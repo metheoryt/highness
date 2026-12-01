@@ -76,7 +76,9 @@ Below, `$O` stands for that executable.
   spend: the person keeps a reserve of each plan window (`crew.budget.*`, 50% of a fresh window),
   shrinking toward its reset. Over it, or with no figure, nothing starts, and an autostarted
   worker already running is paused at its next tool call until the account is back under the
-  line (`lib/hold.sh`; `bash lib/hold.sh held` lists the paused ones).
+  line (`lib/hold.sh`; `bash lib/hold.sh held` lists the paused ones). A repo whose main checkout
+  is not trusted (step 3 below) is never trusted by the watch: its tickets wait, their one try
+  kept, and the log says so once per ticket.
 
 ## Start a ticket
 
@@ -100,6 +102,16 @@ Below, `$O` stands for that executable.
    the whole ticket: the worker reads it itself.
 3. **Pick the repo** the work belongs to. Ask the user only when the ticket does not say. It must be
    an Orca project: `$O repo list --json`; add a missing clone with `$O repo add --path <path> --json`.
+   **Then its folder trust:** `bash "$C" trust id:<repo-id>`. A worker's new workspace is
+   trusted only through the repo's main checkout, in the Claude config the worker runs under;
+   untrusted, the worker sits on Claude Code's folder-trust dialog until Orca fails its Dispatch
+   after 10 minutes. Exit 0: trusted (or `copied`: the person's own answer from another of their
+   Claude configs). Exit 3: it cannot tell (it says why); go on. Exit 1: ask the user before
+   any start in that repo, once per repo for the whole request: "Workers for <repo> would open
+   on Claude Code's folder-trust dialog: its main checkout <path> is not trusted in <config
+   file>. Trust it?". Trusting a folder is their decision: never record it without their yes
+   in this chat. On a yes, `bash "$C" trust id:<repo-id> --grant`; on a no, start nothing in
+   that repo and say why.
 4. **This session's Run.** `bash "$C" run` prints it when this session already has one; use it.
    None yet: `$O orchestration run-create --objective "hi-crew" --json`, then
    `bash "$C" run <run_id>` to register it; that also pins the coordinator root from the cwd, so
@@ -159,8 +171,8 @@ Below, `$O` stands for that executable.
 9. Tell the user in one or two lines: the ticket, the workspace, what the worker will do, that its
    questions come here. Then **end your turn**. Never poll; Orca wakes you.
 
-Several tickets: step 1 for each, the budget once for all of them, then steps 2–8 for each, then
-end the turn once.
+Several tickets: step 1 for each, the budget once for all of them, steps 2–3 for each with one
+question for every untrusted repo among them, then steps 4–8 for each, then end the turn once.
 
 ## Hand over an open PR
 
@@ -174,6 +186,8 @@ fit; one command does the whole start:
    sessions in one workspace confuse each other and the watch.
 2. This session's Run, as step 4 above. The budget as after step 1 above (`budget.sh starts`,
    counting this hand-over with any other starts of the request): show it, warn, never refuse.
+   The PR repo's folder trust as in step 3 above (`bash "$C" trust <its clone's path>`), asked
+   with the other starts' questions.
 3. A brief, only when there is something to add: the team's per-ticket notes (which base the PR
    targets, the merge path, what QA waits for) and the agenda's next step for it. The PR and the
    ticket the worker reads itself.

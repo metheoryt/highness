@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# lib/wt.sh trust — before a worker starts in a new workspace Orca creates (no _pretrust there),
+# is the repo's main checkout trusted in the worker's Claude config? Untrusted is the person's
+# call: nothing is written without --grant. The person's own answer in another config is copied.
+# (highness#197)
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/_assert.sh"
+. "$HERE/_sandbox.sh"
+. "$HERE/_wt_fixture.sh"
+col() { printf '%s\n' "$1" | cut -f"$2"; }
+
+mk_repo; cd "$R"
+RP=$(cd "$R" && pwd -P)
+row=$(bash "$WT" create --kind work --key other --name other --base main --branch work/other 2>/dev/null)
+O=$(cd "$(col "$row" 1)" && pwd -P)
+D="$SANDBOX/acct"; mkdir -p "$D"; F="$D/.claude.json"
+cfg() { local f=$1; shift
+  jq -n --args '{numStartups: 3, projects: ($ARGS.positional | map({key: ., value: {hasTrustDialogAccepted: true, allowedTools: ["x"]}}) | from_entries)}' "$@" > "$f"
+  chmod 600 "$f"; }
+trusted() { jq -r --arg k "$2" '.projects[$k].hasTrustDialogAccepted // false' "$1"; }
+# run from elsewhere: --repo names the repo, as crew.sh calls it
+tr_() { (cd "$SANDBOX" && bash "$WT" --repo "$R" trust --config-dir "$D" "$@" 2>"$SANDBOX/err"); }
+
+# --- the main checkout is trusted: exit 0, nothing written
+cfg "$F" "$RP"; before=$(cat "$F")
+out=$(tr_); rc=$?
+assert_eq "trusted: exit 0" 0 "$rc"
+assert_eq "trusted: the row" "$(printf 'trusted\t%s\t%s' "$RP" "$F")" "$out"
+assert_eq "trusted: nothing written" "$before" "$(cat "$F")"
+
+# --- nothing of the repo is trusted: exit 1, nothing written, the person's call said
+cfg "$F" /elsewhere; before=$(cat "$F")
+out=$(tr_); rc=$?
+assert_eq "untrusted: exit 1" 1 "$rc"
+assert_eq "untrusted: the row" "$(printf 'untrusted\t%s\t%s' "$RP" "$F")" "$out"
+assert_eq "untrusted: nothing written" "$before" "$(cat "$F")"
+assert_contains "untrusted: says it is the person's decision" "$(cat "$SANDBOX/err")" "the person's decision"
+assert_not_contains "untrusted: no sibling note" "$(cat "$SANDBOX/err")" "covered only through"
+
+# --- only a sibling workspace is trusted: a new workspace is not covered by it, so still asks
+cfg "$F" "$O"; before=$(cat "$F")
+out=$(tr_); rc=$?
+assert_eq "sibling only: exit 1" 1 "$rc"
+assert_eq "sibling only: nothing written" "$before" "$(cat "$F")"
+assert_contains "sibling only: says why it does not count" "$(cat "$SANDBOX/err")" "covered only through the main checkout"
+
+# --- a trusted parent folder is not the repo's trust (Claude Code stops at the git root)
+cfg "$F" "$(dirname "$RP")"
+tr_ >/dev/null; assert_eq "parent dir: exit 1" 1 "$?"
+
+# --- --grant: the person said yes — the main checkout key, other keys and the mode kept
+cfg "$F" /elsewhere
+out=$(tr_ --grant); rc=$?
+assert_eq "grant: exit 0" 0 "$rc"
+assert_eq "grant: the row" "$(printf 'granted\t%s\t%s' "$RP" "$F")" "$out"
+assert_eq "grant: main checkout trusted" true "$(trusted "$F" "$RP")"
+assert_eq "grant: Claude Code's entry shape" '[]' "$(jq -c --arg k "$RP" '.projects[$k].mcpContextUris' "$F")"
+assert_eq "grant: other projects kept" '["x"]' "$(jq -c '.projects["/elsewhere"].allowedTools' "$F")"
+assert_eq "grant: other keys kept" 3 "$(jq -r .numStartups "$F")"
+assert_eq "grant: mode kept" 600 "$(stat -c %a "$F" 2>/dev/null || stat -f %Lp "$F")"
+assert_eq "grant: no lock left" no "$([ -e "$F.lock" ] && echo yes || echo no)"
+assert_eq "grant: then trusted" trusted "$(tr_ | cut -f1)"
+# an existing entry keeps its fields
+jq --arg k "$RP" '.projects[$k] = {allowedTools: ["y"], hasTrustDialogAccepted: false}' "$F" > "$F.t" && mv "$F.t" "$F"
+tr_ --grant >/dev/null
+assert_eq "grant: existing entry kept" '["y"] true' "$(jq -r --arg k "$RP" '.projects[$k] | "\(.allowedTools | tojson) \(.hasTrustDialogAccepted)"' "$F")"
+
+# --- the person trusted the main checkout under another Claude config (an Orca profile): the
+# same answer is copied without asking
+cfg "$F" /elsewhere
+OPF="$HOME/.config/orca/claude-profiles/p1/home"; mkdir -p "$OPF"; cfg "$OPF/.claude.json" "$RP"
+out=$(tr_); rc=$?
+assert_eq "copied: exit 0" 0 "$rc"
+assert_eq "copied: the row" copied "$(col "$out" 1)"
+assert_eq "copied: trusted in the worker's config" true "$(trusted "$F" "$RP")"
+assert_contains "copied: says from where" "$(cat "$SANDBOX/err")" "as it already is in $OPF/.claude.json"
+# only a sibling trusted there: not the main checkout's answer, nothing copied
+cfg "$F" /elsewhere; cfg "$OPF/.claude.json" "$O"
+tr_ >/dev/null; assert_eq "sibling elsewhere: exit 1" 1 "$?"
+assert_eq "sibling elsewhere: not copied" false "$(trusted "$F" "$RP")"
+rm -rf "$HOME/.config/orca"
+
+# --- a held lock is never broken: the grant fails, prints nothing
+cfg "$F" /elsewhere; mkdir "$F.lock"
+out=$(HI_TRUST_TRIES=1 tr_ --grant); rc=$?
+assert_eq "lock held: exit 1" 1 "$rc"
+assert_eq "lock held: no row" "" "$out"
+assert_eq "lock held: not written" false "$(trusted "$F" "$RP")"
+assert_contains "lock held: said" "$(cat "$SANDBOX/err")" ".lock is held"
+rmdir "$F.lock"
+
+# --- no config file at all: exit 1, no row, nothing created
+D2="$SANDBOX/empty"; mkdir -p "$D2"
+out=$(cd "$SANDBOX" && bash "$WT" --repo "$R" trust --config-dir "$D2" --grant 2>"$SANDBOX/err"); rc=$?
+assert_eq "no config: exit 1" 1 "$rc"
+assert_eq "no config: no row" "" "$out"
+assert_eq "no config: nothing created" no "$([ -e "$D2/.claude.json" ] && echo yes || echo no)"
+
+# --- no --config-dir value: Claude Code's default, ~/.claude.json
+cfg "$HOME/.claude.json" "$RP"
+assert_eq "default config: ~/.claude.json" "$(printf 'trusted\t%s\t%s' "$RP" "$HOME/.claude.json")" \
+  "$(cd "$SANDBOX" && bash "$WT" --repo "$R" trust --config-dir '' 2>/dev/null)"
+
+assert_summary
