@@ -1035,7 +1035,48 @@ GS=$(PATH="$W/bin:$PATH" bash -c 'eval "$(sed -n "/^gh_state()/,/^}/p" "$1")"; g
 check 'gh_state: findings in a review body' "$(printf '%s' "$GS" | jq -c '{people, findings}')" '{"people":1,"findings":2}'
 GS=$(PATH="$W/bin:$PATH" bash -c 'eval "$(sed -n "/^gh_state()/,/^}/p" "$1")"; gh_state https://github.com/o/r/pull/6 "(agent)" "[\"gatekeeper\"]"' _ "$C")
 check 'gh_state: no patterns, a review body is no finding' "$(printf '%s' "$GS" | jq -c '{people, findings}')" '{"people":1,"findings":0}'
-check 'crew.bots adds to the Actions users' "$(cd "$WR" && HIGHNESS_CONFIG="$W/bots.json" bash -c 'printf "{\"crew\":{\"bots\":[\"gatekeeper\"]}}" >"$HIGHNESS_CONFIG"; eval "$(sed -n "/^BOTS_DEFAULT=/p;/^bots_json()/,/^}/p" "$1")"; CONFIG="$2"; bots_json .' _ "$C" "$(cd "$HERE/../lib" && pwd)/config.sh")" '["forgejo-actions","gatekeeper","gitea-actions","github-actions"]'
+# A person's review that requests changes is a people's event whatever its body: one whose content
+# is only inline threads has an empty body (highness#192). Its inline comments count beside it; an
+# empty COMMENTED review (the wrapper GitHub makes around inline replies) does not. Through the
+# watch, on the default gh_state.
+GH8="$W/gh8"; mkdir -p "$GH8" "$W/root8"; git -C "$W/root8" init -q; export GH8
+cat >"$W/bin/gh" <<'EOF'
+#!/bin/sh
+if [ "$1 $2" = 'api user' ]; then echo me; exit 0; fi
+if [ "$1" = api ]; then
+  case "$*" in
+    *'repos/o/r/pulls/8/comments'*) cat "$GH8/inline.json" ;;
+    *'repos/o/r/issues/8/comments'*|*'repos/o/r/pulls/8/reviews'*) echo '[]' ;;
+    *) exit 1 ;;
+  esac
+  exit 0
+fi
+[ "$1 $2" = 'pr view' ] || exit 1
+jq -nc --slurpfile r "$GH8/reviews.json" '{state: "OPEN", isDraft: false, headRefOid: "abc", statusCheckRollup: [],
+  comments: [], reviews: $r[0], latestReviews: [], reviewRequests: []}'
+EOF
+w8() { printf '%s\n' "$1" >"$GH8/reviews.json"; printf '%s\n' "$2" >"$GH8/inline.json"
+       HIGHNESS_CONFIG="$W/none8.json" PATH="$W/bin:$PATH" bash "$C" watch; }
+bash "$C" events --ack; : >"$SENT"
+bash "$C" record W-8 "{\"pr\":\"https://github.com/o/r/pull/8\",\"run\":\"run_w1\",\"root\":\"$(cd "$W/root8" && pwd -P)\"}"
+I1='{"user":{"login":"rev","type":"User"},"body":"rename this","updated_at":"2026-04-01T00:00:00Z"}'
+I2='{"user":{"login":"rev","type":"User"},"body":"and this","updated_at":"2026-04-03T00:00:00Z"}'
+C1='{"author":{"login":"rev"},"body":"","state":"COMMENTED","submittedAt":"2026-04-01T00:00:00Z"}'
+R2='{"author":{"login":"rev"},"body":"","state":"CHANGES_REQUESTED","submittedAt":"2026-04-02T00:00:00Z"}'
+R3='{"author":{"login":"rev"},"body":"","state":"CHANGES_REQUESTED","submittedAt":"2026-04-03T00:00:00Z"}'
+w8 "[$C1]" "[$I1]"
+check 'changes requested: the first look only records' "$(bash "$C" events | grep -c 'W-8')" 0
+w8 "[$C1,$R2,$C1]" "[$I1]"
+check 'changes requested with an empty body: a people'"'"'s event for the coordinator' \
+  "$(bash "$C" events | grep 'W-8' | cut -f5,6)" "$(printf '1 new comment(s) from people\tcoordinator')"
+bash "$C" events --ack
+w8 "[$C1,$R2,$C1,$R3]" "[$I1,$I2]"
+check 'changes requested again, with an inline comment: both count' \
+  "$(bash "$C" events | grep 'W-8' | cut -f5)" '2 new comment(s) from people'
+check 'changes requested: its time is people_at' "$(jq -r .people_at "$W/state/crew/watch/W-8.json")" '2026-04-03T00:00:00Z'
+bash "$C" events --ack
+
+check 'crew.bots adds to the Actions users'"$(cd "$WR" && HIGHNESS_CONFIG="$W/bots.json" bash -c 'printf "{\"crew\":{\"bots\":[\"gatekeeper\"]}}" >"$HIGHNESS_CONFIG"; eval "$(sed -n "/^BOTS_DEFAULT=/p;/^bots_json()/,/^}/p" "$1")"; CONFIG="$2"; bots_json .' _ "$C" "$(cd "$HERE/../lib" && pwd)/config.sh")" '["forgejo-actions","gatekeeper","gitea-actions","github-actions"]'
 
 QR=$(bash -c 'source /dev/stdin <<<"$(sed -n "/^q()/p" "$1")"; q "it'"'"'s a b"' _ "$C")
 check 'q quotes one shell word' "$(eval "printf %s $QR")" "it's a b"
