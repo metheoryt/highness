@@ -1,0 +1,5 @@
+{
+  "name": "hi-reflect",
+  "description": "A blind second design before building: a fresh subagent designs from the problem alone, then compares its design with the proposal and returns keep, simplify or replace with one sentence why. Advisory, never blocking.",
+  "license": "MIT"
+}

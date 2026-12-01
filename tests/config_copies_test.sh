@@ -8,7 +8,8 @@ rc=0
 same() { # <shared file> <copy>
   if cmp -s "$1" "$2"; then echo "  ok   ${2#"$ROOT"/}"; else echo "  FAIL ${2#"$ROOT"/} differs from ${1#"$ROOT"/} (copy it)"; rc=1; fi
 }
-for d in "$ROOT"/plugins/*/; do same "$ROOT/shared/config.sh" "$d/lib/config.sh"; done
+# A plugin with no lib/ (hi-reflect: a skill and an agent, no scripts) reads no config.
+for d in "$ROOT"/plugins/*/; do [ -d "$d/lib" ] || continue; same "$ROOT/shared/config.sh" "$d/lib/config.sh"; done
 for p in hi hi-crew; do same "$ROOT/shared/session-state.sh" "$ROOT/plugins/$p/lib/session-state.sh"; done
 for p in hi-threads hi-crew; do same "$ROOT/shared/threads-read.sh" "$ROOT/plugins/$p/lib/threads-read.sh"; done
 for p in hi hi-crew; do same "$ROOT/shared/account-health.sh" "$ROOT/plugins/$p/lib/account-health.sh"; done

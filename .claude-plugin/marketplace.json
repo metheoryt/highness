@@ -36,6 +36,11 @@
       "name": "hi-review",
       "source": "./plugins/hi-review",
       "description": "Review a pull request and submit it as one review: findings drafted by a read-only reviewer subagent, each verified by a second pass, one question for the verdict."
+    },
+    {
+      "name": "hi-reflect",
+      "source": "./plugins/hi-reflect",
+      "description": "A blind second design before building: a fresh subagent designs from the problem alone, then compares with the proposal and returns keep, simplify or replace. Advisory."
     }
   ]
 }
