@@ -33,7 +33,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLAUDE_BIN=${HI_CLAUDE:-claude}
 # Every plugin of this marketplace (.claude-plugin/marketplace.json; setup_test.sh holds them equal).
-PLUGINS='hi hi-crew hi-guard hi-threads hi-review hi-docs'
+PLUGINS='hi hi-crew hi-guard hi-threads hi-review hi-docs hi-reflect'
 
 _row() { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4"; }
 

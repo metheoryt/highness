@@ -5,6 +5,10 @@ description: A blind second design before building. A fresh subagent designs a s
 
 # /hi-reflect:reflect
 
+**Session rules** (`${CLAUDE_PLUGIN_ROOT}/reference/session.md`, read before the first reply): chat
+in the user's language (no words of theirs yet: `session.language` in their config); the prompts
+to the designer and its verdict stay in English.
+
 Whoever has seen a proposal is anchored to it: asked to think again, they defend it. So the
 second design is made by a subagent that has not seen it, and only then is the proposal shown,
 to a second fresh subagent that owns neither.

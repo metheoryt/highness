@@ -11,9 +11,8 @@ Public Claude Code plugin marketplace: `hi` (workspaces), `hi-guard` (Bash guard
   each person's file for a repo that cannot carry one. Credentials stay in the person's own file
   (`trackers.<host>`), never in a repo. Test for new code: would another team or a personal repo
   use it unchanged? Then it belongs here; if it names a team, its tracker or its rules, it does not.
-- Each plugin is self-contained (installed on its own); `lib/config.sh` in each plugin that has a
-  `lib/` is a copy of `shared/config.sh` — edit the shared one and copy it
-  (`tests/config_copies_test.sh`).
+- Each plugin is self-contained (installed on its own); `lib/config.sh` in each is a copy of
+  `shared/config.sh` — edit the shared one and copy it (`tests/config_copies_test.sh`).
 - bash 3.2 is the floor; BSD awk/sed (macOS) must work. On Linux, check the floor with
   `bash tests/build-bash32.sh <dir>` (a static bash 3.2.57; needs docker) and
   `bash tests/run.sh --bash <dir>/bash </dev/null`.
