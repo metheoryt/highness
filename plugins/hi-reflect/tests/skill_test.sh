@@ -48,6 +48,16 @@ has "$S" 'the compare call is a new subagent' 'a new subagent, never the'
 has "$S" 'advisory' 'it never blocks'
 has "$S" 'switch only on the person word' 'switch only on their word'
 
+# The designer's model: the person's reflect.model, fable by default, inherit as the escape hatch,
+# and a model error falls back to the session's model instead of failing reflect.
+has "$S" 'model from the personal config' 'get --user .reflect.model'
+has "$S" 'fable by default' 'or `fable` when'
+has "$S" 'inherit passes no model' 'they pass no `model` and the designer runs on the session'
+has "$S" 'a model error falls back' 'make the same call again with no `model`'
+[ "$(fm "$A" | sed -n 's/^model: //p')" = inherit ] \
+  && ok 'designer frontmatter stays model: inherit (the skill picks the model per call)' \
+  || fail 'designer frontmatter model is not inherit: inherit could no longer be chosen'
+
 # Listed in the marketplace.
 grep -qF '"source": "./plugins/hi-reflect"' "$ROOT/.claude-plugin/marketplace.json" \
   && ok 'marketplace lists hi-reflect' || fail 'marketplace does not list hi-reflect'
