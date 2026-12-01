@@ -70,6 +70,9 @@ usage: wt.sh [--repo PATH] <verb> …   (--repo: run as if from PATH, e.g. a clo
        wt.sh remove-if-safe <path> | remove-if-landed <path> | remove <path> | sweep
                 (remove* take a workspace's path, or its folder or name when that names one)
        wt.sh review-head --pr N --base-ref B | waiting
+       wt.sh trust [--config-dir D] [--grant]   (is the main checkout trusted in D's Claude config,
+                    so a new workspace's session opens on no folder-trust dialog? exit 1: no —
+                    ask the person; --grant records their yes. See cmd_trust)
        wt.sh board <path> <column>   (Orca board column: board.sh lists them; prints one row)
        wt.sh board -                 (path<TAB>column lines on stdin; one row each, one listing)
 exit: 0 ok · 1 not found or failed · 2 usage, not in a git work tree, or create in an umbrella
@@ -1022,11 +1025,9 @@ _claude_json() {
 # holds someone else's branch, whose .claude/ settings and CLAUDE.md the dialogs guard: for it
 # only the main checkout's trust counts, as it does for Claude Code itself, and only a "no" to
 # imports is copied — the branch can import files the person never approved.
-# Otherwise the session asks, and dispatch reports the dialog. The write takes the lock Claude
-# Code and Orca take (<file>.lock, a directory; Orca treats it as stale only after days, so it is
-# removed on any exit) and keeps the file's mode.
+# Otherwise the session asks, and dispatch reports the dialog. The write is _config_write's.
 _pretrust() {
-  local w f c keys k tmp n=0 tw='' imp=null ans srcs
+  local w f c keys k tw='' imp=null ans srcs
   w=$(cd "$1" 2>/dev/null && pwd -P) || return 0
   f=$(_claude_json "$2")
   [ -f "$f" ] || { say "dispatch: no Claude Code config at $f — the session may stop on the folder-trust dialog"; return 0; }
@@ -1058,37 +1059,114 @@ EOF
     esac
   fi
   [ -n "$tw" ] || [ "$imp" != null ] || return 0
-  while ! mkdir "$f.lock" 2>/dev/null; do
-    n=$((n + 1))
-    [ "$n" -ge "${HI_TRUST_TRIES:-10}" ] && { say "dispatch: $f.lock is held — $w not prepared; the session may ask"; return 0; }
-    sleep 0.2
-  done
-  tmp="$f.hi-trust.$$"
-  trap "rm -f $(_q "$tmp"); rmdir $(_q "$f.lock") 2>/dev/null" EXIT
-  trap "rm -f $(_q "$tmp"); rmdir $(_q "$f.lock") 2>/dev/null; exit 130" INT TERM
   # A main checkout key Claude Code has not written yet starts from its own defaults, so the
   # entry has the shape it expects; keys already there win, and trust is never touched there.
-  if cp -p "$f" "$tmp" 2>/dev/null &&
-     jq --arg w "$tw" --arg m "$MAIN" --argjson imp "$imp" '
-       if (.projects // {} | type) != "object" then error("projects is not an object") else . end
-       | if $w != "" then .projects[$w] = ((.projects[$w] // {}) + {hasTrustDialogAccepted: true}) else . end
-       | if $imp != null then .projects[$m] = ({allowedTools: [], mcpContextUris: [], mcpServers: {},
-             enabledMcpjsonServers: [], disabledMcpjsonServers: [], hasTrustDialogAccepted: false}
+  if _config_write "$f" '
+       if $w != "" then .projects[$w] = ((.projects[$w] // {}) + {hasTrustDialogAccepted: true}) else . end
+       | if $imp != null then .projects[$m] = ($defaults + {hasTrustDialogAccepted: false}
              + (.projects[$m] // {})
              + {hasClaudeMdExternalIncludesApproved: $imp, hasClaudeMdExternalIncludesWarningShown: true})
-         else . end' "$f" > "$tmp" 2>/dev/null &&
-     mv "$tmp" "$f"; then
+         else . end' --arg w "$tw" --arg m "$MAIN" --argjson imp "$imp"; then
     [ -n "$tw" ] && say "dispatch: trusted $w in $f, as its repo already is"
     case "$imp" in
       true) say "dispatch: allowed external CLAUDE.md imports for $MAIN in $f, as already allowed there" ;;
       false) say "dispatch: declined external CLAUDE.md imports for $MAIN in $f, as already declined there" ;;
     esac
+  elif [ "$_CW_ERR" = locked ]; then
+    say "dispatch: $f.lock is held — $w not prepared; the session may ask"
   else
-    rm -f "$tmp"; say "dispatch: could not write $f — $w not prepared; the session may ask"
+    say "dispatch: could not write $f — $w not prepared; the session may ask"
+  fi
+  return 0
+}
+
+# _config_write <config file> <jq program> [jq options…]: apply the program to a Claude Code config
+# file, under the lock Claude Code and Orca take (<file>.lock, a directory; Orca treats it as stale
+# only after days, so it is removed on any exit), keeping the file's mode. The program sees
+# $defaults, the fields Claude Code gives a new projects entry, and runs only when .projects is an
+# object or absent. Exit 1 with _CW_ERR=locked (the lock stayed held) or write; the file is
+# unchanged then.
+_CW_ERR=''
+_config_write() {
+  local f=$1 prog=$2 n=0 tmp rc=0
+  shift 2
+  _CW_ERR=''
+  while ! mkdir "$f.lock" 2>/dev/null; do
+    n=$((n + 1))
+    [ "$n" -ge "${HI_TRUST_TRIES:-10}" ] && { _CW_ERR=locked; return 1; }
+    sleep 0.2
+  done
+  tmp="$f.hi-trust.$$"
+  trap "rm -f $(_q "$tmp"); rmdir $(_q "$f.lock") 2>/dev/null" EXIT
+  trap "rm -f $(_q "$tmp"); rmdir $(_q "$f.lock") 2>/dev/null; exit 130" INT TERM
+  if cp -p "$f" "$tmp" 2>/dev/null &&
+     jq --argjson defaults '{"allowedTools": [], "mcpContextUris": [], "mcpServers": {},
+           "enabledMcpjsonServers": [], "disabledMcpjsonServers": []}' "$@" '
+       if (.projects // {} | type) != "object" then error("projects is not an object") else . end
+       | '"$prog" "$f" > "$tmp" 2>/dev/null &&
+     mv "$tmp" "$f"; then :
+  else
+    rm -f "$tmp"; _CW_ERR=write; rc=1
   fi
   rmdir "$f.lock" 2>/dev/null
   trap - EXIT INT TERM
-  return 0
+  return $rc
+}
+
+# trust [--config-dir D] [--grant]: whether a session started in a NEW workspace of this repo under
+# config dir D (empty: Claude Code's default) opens on the folder-trust dialog (highness#197). Such
+# a session is trusted through its own path or its repo's main checkout, and a workspace Orca
+# creates itself (orchestration worker-start) gets no _pretrust, so only the main checkout's key
+# counts here: a trusted sibling workspace does not. Prints state<TAB>main checkout<TAB>config file:
+# - trusted (exit 0): the main checkout is trusted in D's config;
+# - copied (exit 0): it was not, but is in another of the person's Claude configs
+#   (_claude_configs) — the same answer for the same folder, so it is copied into D's;
+# - untrusted (exit 1): neither. Trusting a folder is the person's decision: ask them, and only
+#   on their yes run it again with --grant;
+# - granted (exit 0): --grant recorded the main checkout as trusted in D's config.
+# Exit 1 also when D has no config file yet, or the write failed (said on stderr, nothing printed).
+cmd_trust() {
+  local d='' grant='' f m c src='' tree
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --config-dir) d=${2:-}; shift 2 ;;
+      --grant) grant=1; shift ;;
+      *) say "trust: unknown argument '$1'"; return 2 ;;
+    esac
+  done
+  f=$(_claude_json "$d")
+  [ -f "$f" ] || { say "trust: no Claude Code config at $f — a session there starts on Claude Code's first-run screens"; return 1; }
+  m=$(jq -cn --arg m "$MAIN" '[$m]')
+  if _trust_has "$f" "$m"; then printf 'trusted\t%s\t%s\n' "$MAIN" "$f"; return 0; fi
+  if [ -z "$grant" ]; then
+    while IFS= read -r c; do
+      [ -n "$c" ] && [ "$c" != "$f" ] && _trust_has "$c" "$m" && { src=$c; break; }
+    done <<EOF
+$(_claude_configs "$f")
+EOF
+    if [ -z "$src" ]; then
+      printf 'untrusted\t%s\t%s\n' "$MAIN" "$f"
+      tree=$(git -C "$MAIN" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' |
+        while IFS= read -r c; do (cd "$c" 2>/dev/null && pwd -P); done |
+        jq -Rsc 'split("\n") | map(select(. != ""))')
+      _trust_has "$f" "$tree" && say "trust: a workspace of $MAIN is trusted in $f, but a new one is covered only through the main checkout"
+      say "trust: $MAIN is not trusted in $f — a new session in a workspace of it stops on the folder-trust dialog. Trusting it is the person's decision: on their yes, run trust --grant"
+      return 1
+    fi
+  fi
+  if ! _config_write "$f" '.projects[$m] = ($defaults + {hasTrustDialogAccepted: false} + (.projects[$m] // {}) + {hasTrustDialogAccepted: true})' \
+       --arg m "$MAIN"; then
+    if [ "$_CW_ERR" = locked ]; then say "trust: $f.lock is held — $MAIN not trusted; try again"
+    else say "trust: could not write $f — $MAIN not trusted"; fi
+    return 1
+  fi
+  if [ -n "$src" ]; then
+    say "trust: trusted $MAIN in $f, as it already is in $src"
+    printf 'copied\t%s\t%s\n' "$MAIN" "$f"
+  else
+    say "trust: trusted $MAIN in $f, on the person's yes"
+    printf 'granted\t%s\t%s\n' "$MAIN" "$f"
+  fi
 }
 
 # _trust_has <config file> <JSON array of paths>: exit 0 when any of them is trusted there.
@@ -2032,7 +2110,7 @@ if [ "${1:-}" = --repo ]; then
 fi
 verb="${1:-}"; [ $# -gt 0 ] && shift
 case "$verb" in
-  rec|list|find|create|dispatch|land|remove-if-safe|remove-if-landed|remove|sweep|review-head|waiting|board) ;;
+  rec|list|find|create|dispatch|land|remove-if-safe|remove-if-landed|remove|sweep|review-head|waiting|board|trust) ;;
   *) usage ;;
 esac
 # Every command below reads /dev/null: the orca CLI (and gh) behind the verbs may drain stdin,
@@ -2063,7 +2141,7 @@ if [ "$verb" = list ] && U=$(bash "$UMBRELLA_SH" root 2>/dev/null); then
   clones=$(bash "$UMBRELLA_SH" repos 2>/dev/null | cut -f1 | sed 's|.*/||' | tr '\n' ' ')
   [ -n "$clones" ] && say "list: $U is an umbrella — this lists only its own workspaces; each nested clone's: wt.sh --repo <clone> list (clones: ${clones% })"
 fi
-[ "$verb" = rec ] || _backend || exit 1
+case "$verb" in rec|trust) ;; *) _backend || exit 1 ;; esac
 case "$verb" in
   rec) cmd_rec "$@" ;;
   list) cmd_list "$@" ;;
@@ -2078,4 +2156,5 @@ case "$verb" in
   review-head) cmd_review_head "$@" ;;
   board) cmd_board "$@" ;;
   waiting) cmd_waiting ;;
+  trust) cmd_trust "$@" ;;
 esac
