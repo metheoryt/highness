@@ -107,7 +107,7 @@ never an item: defects go to step 5, apart, so the person's attention goes to th
 - **bold** (optional, at most one): one change that closes this case and at least two past problems
   you can cite by link or key (a ticket, a review finding, a commit). Without two citations, no
   bold item.
-- **design** (only from step 3.4, at most one): the second design's verdict as it came, your view
+- **design** (only from step 3.4, at most one, one of the 2 to 4): the second design's verdict as it came, your view
   of it, and the question: ask the author to switch, or keep the PR's design. Advice for the
   person to weigh, never a reason to hold the merge on its own.
 
