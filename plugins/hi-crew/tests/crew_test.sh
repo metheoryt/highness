@@ -509,6 +509,8 @@ case "$(sed -n '/^## 1\. Gather/,/^2\. /p' "$HERE/../skills/agenda/SKILL.md")" i
   *) no 'agenda: a held autostart is read before the empty stop' ;;
 esac
 if grep -q 'a held autostart' "$HERE/../skills/agenda/SKILL.md"; then ok 'agenda: the held line is shown'; else no 'agenda: the held line is shown'; fi
+# hi-reflect, when installed, checks every design the person proposes; its verdict is a question, never a stop (highness#182).
+case "$(cat "$HERE/../skills/start/SKILL.md")" in *'`/hi-reflect:reflect` is among your skills, run it on every such design'*'not only when they ask'*'put'*'the verdict to them as a question'*'carry on with what they asked'*) ok 'coordinator: a proposed design goes through hi-reflect when installed' ;; *) no 'coordinator: a proposed design goes through hi-reflect when installed' ;; esac
 if grep -q 'If this session does work that belongs to an open ticket' "$HERE/../skills/start/SKILL.md"; then ok 'coordinator: out-of-band work rule'; else no 'coordinator: out-of-band work rule'; fi
 printf '{"crew":{"process":"Use the team-task skill.\\nThen the team-pr skill at {{ROOT}}/pr.py.","marker":"[bot]"}}' >"$HIGHNESS_CONFIG"
 out=$(cd "$T" && bash "$C" spec --key ABC-9 --title 'T' --brief-file "$T/brief")

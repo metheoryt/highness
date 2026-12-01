@@ -283,6 +283,15 @@ When the ticket is settled (PR merged or closed), run the short retro in this se
 (`reference/retro.md`, `lib/retro.sh`), then `bash "$C" close <KEY>` and offer to release the
 workspace.
 
+## A design the person proposes
+
+When the person proposes in this chat how something should be built (a mechanism, a plan, a
+ticket's approach) and `/hi-reflect:reflect` is among your skills, run it on every such design
+before you file it or put it in a spec, not only when they ask: their need as the problem, their
+design as the proposal. It only advises. `keep`: say so in one line. `simplify` or `replace`: put
+the verdict to them as a question in the same reply, and carry on with what they asked; on a
+switch, the change reaches a worker already started as a round (above).
+
 ## Work done outside a worker
 
 If this session does work that belongs to an open ticket, its own or another one, comment on that
