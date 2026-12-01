@@ -239,7 +239,19 @@
 #                                     account, else the profile home claude-profiles/selected-host
 #                                     names, else crew.budget.config_dir, else the profile home with
 #                                     the freshest highness-usage.json (see as_account)
-#   crew.sh held                      "autostart held <N> h: <reason>" while every pass has stopped
+#   crew.sh trust <repo> [--grant] [--config-dir D]
+#                                     before worker-start: is the repo's main checkout trusted in
+#                                     the Claude config the worker will run under (D, default
+#                                     `crew.sh account`)? A new workspace Orca creates is trusted
+#                                     only through it; untrusted, the worker sits on the
+#                                     folder-trust dialog until Orca fails its Dispatch after 10
+#                                     minutes (highness#197). <repo>: a path or an Orca selector
+#                                     (path:, id:, name:). Prints hi's `wt.sh trust` row
+#                                     (trusted|copied|untrusted|granted, main checkout, config
+#                                     file). Exit 1 untrusted: ask the person once; only on their
+#                                     own yes run it again with --grant. Exit 3: it cannot tell
+#                                     (no wt.sh, an unknown repo) — said, and the start goes on
+#   crew.sh held                     "autostart held <N> h: <reason>" while every pass has stopped
 #                                     short of starting for over an hour (the budget, no coordinator,
 #                                     no root); nothing otherwise. The agenda shows it
 #   crew.sh usage-save                read Claude Code's statusline JSON on stdin and keep its
@@ -358,6 +370,7 @@ ORCA_SH="${HI_ORCA_SH:-$HERE/../../hi/lib/orca.sh}"
 WS_PATH='.workspace // empty | sub("^[^/]*::"; "")'
 
 die() { printf 'crew: %s\n' "$*" >&2; exit 2; }
+warn() { printf 'crew: %s\n' "$*" >&2; }
 need_jq() { command -v jq >/dev/null 2>&1 || die 'jq is required'; }
 
 # A ticket key becomes a file name: letters, digits, dash, underscore, dot only.
@@ -2124,6 +2137,49 @@ EOF
   printf '%s\n' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 }
 
+# A repo argument as a directory: a path, or an Orca selector (path:, id:, name:) through
+# `orca repo show`. Nothing when it names no directory.
+repo_dir() { # <repo>
+  local p
+  case "$1" in
+    (path:*) p=${1#path:} ;;
+    (id:*|name:*) p=$("$(orca_cmd)" repo show --repo "$1" --json 2>/dev/null </dev/null \
+        | jq -r '.result | (.repo // .) | .path // empty' 2>/dev/null) || p='' ;;
+    (*) p=$1 ;;
+  esac
+  [ -n "$p" ] && [ -d "$p" ] && printf '%s\n' "$p"
+}
+
+# trust: see the header. The check itself is hi's `wt.sh trust`, which owns the Claude config
+# layout and its lock.
+cmd_trust() {
+  local repo='' d='' dset='' grant='' dir out rc
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --grant) grant=--grant; shift ;;
+      --config-dir) d=${2:-}; dset=1; shift 2 ;;
+      -*) die "trust: unknown argument '$1'" ;;
+      *) [ -z "$repo" ] || die "trust: one repo, not '$1'"; repo=$1; shift ;;
+    esac
+  done
+  [ -n "$repo" ] || die 'usage: trust <repo> [--grant] [--config-dir D]'
+  need_jq
+  [ -f "$WT_SH" ] || { warn "trust: hi's wt.sh not found at $WT_SH — folder trust not checked"; exit 3; }
+  dir=$(repo_dir "$repo") || dir=''
+  [ -n "$dir" ] || { warn "trust: no directory for repo '$repo' — folder trust not checked"; exit 3; }
+  if [ -z "$dset" ]; then
+    d=${HI_ACCOUNT:-$(as_account)}
+    # Claude Code with no CLAUDE_CONFIG_DIR keeps its config in ~/.claude.json, not in ~/.claude.
+    [ -n "${CLAUDE_CONFIG_DIR:-}" ] || [ "${d%/}" != "$HOME/.claude" ] || d=''
+  fi
+  out=$(bash "$WT_SH" --repo "$dir" trust --config-dir "$d" $grant); rc=$?
+  # wt.sh prints its row only with an answer; a failure (no config file, a held lock, a failed
+  # write) it says itself on stderr.
+  [ -n "$out" ] || { warn "trust: folder trust of $dir not $([ -n "$grant" ] && echo recorded || echo checked)"; exit 3; }
+  printf '%s\n' "$out"
+  exit $rc
+}
+
 # usage-save: keep the rate_limits Claude Code gives a statusline, for autostart's usage check.
 cmd_usage_save() {
   need_jq
@@ -2172,6 +2228,17 @@ as_start() { # <candidate json> <root> <run> <handle> <dry>
     1) named='' ;;
     *) as_log failed "$key" "$(printf '%s\n' "$named" | sed 's/^crew: //' | head -1)"; return 1 ;;
   esac
+  # Folder trust (highness#197): a worker in an untrusted repo sits on the dialog until Orca
+  # fails its Dispatch. No person is here to say yes, so the ticket waits, its one try kept,
+  # and the log says so once per ticket until the repo is trusted.
+  bash "$HERE/crew.sh" trust "$repo" >/dev/null 2>&1
+  if [ $? = 1 ]; then
+    [ -n "$5" ] || [ ! -f "$AS_DIR/untrusted/$key" ] || return 1
+    as_log untrusted "$key" "$repo: its main checkout is not trusted in the workers' Claude config — not started; on the person's yes: crew.sh trust $repo --grant"
+    [ -n "$5" ] || { mkdir -p "$AS_DIR/untrusted" && : >"$AS_DIR/untrusted/$key"; }
+    return 1
+  fi
+  rm -f "$AS_DIR/untrusted/$key"
   if [ -n "$5" ]; then as_log would-start "$key" "$repo from $base${named:+ as $named}: $title"; return 0; fi
   mkdir -p "$AS_DIR/tried" && date -u +%Y-%m-%dT%H:%M:%SZ >"$AS_DIR/tried/$key"
   if [ -n "$named" ]; then
@@ -3010,6 +3077,7 @@ case "$sub" in
   take) cmd_take "$@" ;;
   usage) cmd_usage "$@" ;;
   account) need_jq; as_account ;;
+  trust) cmd_trust "$@" ;;
   held) cmd_held ;;
   usage-save) cmd_usage_save ;;
   events) cmd_events "$@" ;;

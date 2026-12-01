@@ -32,7 +32,8 @@
 # briefs.jsonl: {at, pr, head, item, kind, outcome, title, note}. It stays on the machine.
 #   kind     lens (picked by the lens) · outside (picked outside it, so the lens does not narrow)
 #            · clash (where people's reviews agree or disagree) · bold (one change that closes
-#            several past problems) · finding (a defect the agent found that no one raised
+#            several past problems) · design (hi-reflect's blind second design says simplify or
+#            replace) · finding (a defect the agent found that no one raised
 #            before, verified by a second pass; counted apart from the items) · empty (the brief
 #            had nothing for the person; item 0)
 #   outcome  discussed (became a review comment or a talk) · ticket · change (the author changed
@@ -47,7 +48,7 @@ CONFIG="$HERE/config.sh"
 GH="${HI_REVIEW_GH:-gh}"
 STATE="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/review"
 JOURNAL="$STATE/briefs.jsonl"
-KINDS='lens outside clash bold finding empty'
+KINDS='lens outside clash bold design finding empty'
 OUTCOMES='discussed ticket change skipped not_interesting'
 
 say() { printf 'brief.sh: %s\n' "$*" >&2; }

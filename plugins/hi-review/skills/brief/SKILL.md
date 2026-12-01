@@ -86,6 +86,13 @@ keeps for them, and `# source: personal`, their own notes); both are theirs.
    read only the hunks an item needs yourself (`git diff "$BASE" "$HEAD" -- <path>`). Their
    `FINDINGS` and `UNANCHORED` lines are step 5's candidates. A slice that failed twice is named in
    the brief as `not read: <paths>`.
+4. **A second design**, only when `/hi-reflect:reflect` is among this session's skills (the
+   `hi-reflect` plugin is installed) and the PR makes a design choice (more than a small fix):
+   run it with the Skill tool. Its `PROBLEM` is the need from the tickets the PR names (1 above),
+   never the PR's own description of its approach; no ticket that states the need → skip this.
+   Its `PROPOSAL` is the PR's approach, from the body and the diff. Its `CWD` is the checkout,
+   unless its working tree holds the PR's code. `keep` → nothing more. `simplify` or `replace` →
+   its question to the person is the `design` item of step 4, not a question asked apart.
 
 ## 4. Pick the items
 
@@ -100,6 +107,9 @@ never an item: defects go to step 5, apart, so the person's attention goes to th
 - **bold** (optional, at most one): one change that closes this case and at least two past problems
   you can cite by link or key (a ticket, a review finding, a commit). Without two citations, no
   bold item.
+- **design** (only from step 3.4, at most one, one of the 2 to 4): the second design's verdict as it came, your view
+  of it, and the question: ask the author to switch, or keep the PR's design. Advice for the
+  person to weigh, never a reason to hold the merge on its own.
 
 Leave out small things, style and optimizations, and costly rare cases that can be handled when
 they actually happen. An idea that reaches beyond this PR is offered as a ticket, never as a
@@ -145,7 +155,7 @@ Talk each item through as the person wants. Log an item's outcome as soon as it 
 each:
 
 ```bash
-bash "$B" log --pr '<repo>#<number>' --head <head> --item <n> --kind <lens|outside|clash|bold|finding> \
+bash "$B" log --pr '<repo>#<number>' --head <head> --item <n> --kind <lens|outside|clash|bold|design|finding> \
   --outcome <discussed|ticket|change|skipped|not_interesting> --title '<the item in a few words>'
 ```
 
