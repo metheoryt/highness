@@ -159,6 +159,49 @@ s=$(st AB-109-landed)
 assert_eq "landed past the PR head: no pr-stale" "" "$(col "$s" 18 | grep -o pr-stale)"
 assert_eq "landed past the PR head: safe" yes "$(col "$s" 17)"
 
+# 16. highness#196: the PR squash-merged, then trunk merged into the branch in the workspace and
+# not pushed → its tree is a trunk commit's, nothing to lose; a commit on top is still refused
+git fetch -q origin && git merge -q --ff-only origin/main
+P=$(mk AB-116 mergeback); (cd "$P" && echo b > b.txt && git add b.txt && git commit -qm b &&
+  echo b2 >> b.txt && git commit -qam b2 && git push -q origin HEAD)
+PH=$(git -C "$P" rev-parse HEAD); pr task/dev/AB-116-mergeback MERGED 116 "$PH"
+git merge -q --squash task/dev/AB-116-mergeback && git commit -qm 'squash AB-116' && git push -q origin main &&
+  git push -q origin --delete task/dev/AB-116-mergeback
+(cd "$P" && git fetch -q origin && git merge -q --no-edit origin/main) 2>/dev/null
+git commit -q --allow-empty -m 'trunk moved after' && git push -q origin main
+s=$(st AB-116-mergeback)
+assert_eq "merged trunk after the squash: setup HEAD is a local merge" no \
+  "$([ -n "$(git -C "$P" branch -r --contains HEAD)" ] && echo yes || echo no)"
+assert_eq "merged trunk after the squash: pushed yes" yes "$(col "$s" 12)"
+assert_eq "merged trunk after the squash: no reasons" "" "$(col "$s" 18)"
+assert_eq "merged trunk after the squash: safe" yes "$(col "$s" 17)"
+(cd "$P" && echo c > c.txt && git add c.txt && git commit -qm 'new work')
+s=$(st AB-116-mergeback)
+assert_eq "merged trunk after the squash, new commit on top: not safe" no "$(col "$s" 17)"
+assert_contains "merged trunk after the squash, new commit on top: unpushed" "$(col "$s" 18)" unpushed
+# a fresh tree whose tree is trunk's, on a reused branch with an old PR it does not descend from
+P=$(mk AB-118 reuse2); pr task/dev/AB-118-reuse2 MERGED 118 "$PH"
+assert_contains "fresh tree, old PR it does not descend from: pr-stale" "$(col "$(st AB-118-reuse2)" 18)" pr-stale
+
+# 17. highness#196: the PR closed unmerged, HEAD only lags its last head → safe, also with the
+# branch gone from origin; a commit on top of the lagging HEAD is still refused
+P=$(mk AB-117 behind); (cd "$P" && git commit -q --allow-empty -m a1 && git commit -q --allow-empty -m a2 &&
+  git push -q origin HEAD)
+pr task/dev/AB-117-behind CLOSED 117 "$(git -C "$P" rev-parse HEAD)"; git -C "$P" reset -q --hard HEAD~1
+s=$(st AB-117-behind)
+assert_eq "lags the closed PR's head: no reasons" "" "$(col "$s" 18)"
+assert_eq "lags the closed PR's head: safe" yes "$(col "$s" 17)"
+git push -q origin --delete task/dev/AB-117-behind; git fetch -q --prune origin
+s=$(st AB-117-behind)
+assert_eq "lags the closed PR's head, branch gone: pushed yes" yes "$(col "$s" 12)"
+assert_eq "lags the closed PR's head, branch gone: safe" yes "$(col "$s" 17)"
+(cd "$P" && git commit -q --allow-empty -m 'new work')
+s=$(st AB-117-behind)
+assert_eq "lagging HEAD, new commit on top: not safe" no "$(col "$s" 17)"
+assert_contains "lagging HEAD, new commit on top: unpushed" "$(col "$s" 18)" unpushed
+(cd "$P" && git push -q origin HEAD)
+assert_contains "lagging HEAD, new commit on top, pushed: pr-stale" "$(col "$(st AB-117-behind)" 18)" pr-stale
+
 # 13. a command that reads stdin must not eat the remaining rows
 n=$(bash "$WT" list | grep -c .)
 touch "$FX/gh.drain"

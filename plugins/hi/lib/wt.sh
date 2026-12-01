@@ -1476,6 +1476,30 @@ _landed_past() {
     git -C "$MAIN" merge-base --is-ancestor "$2" "$t" 2>/dev/null
 }
 
+# _behind_pr <pr head> <HEAD>: HEAD only lags the PR's final head (an ancestor of it, off trunk):
+# all it holds is in that head, which the forge keeps (highness#196). A HEAD in trunk is left
+# out: that is a fresh tree on a reused branch name, not work of this PR.
+_behind_pr() {
+  local t
+  [ -n "$1" ] && [ "$1" != "$2" ] && t=$(_trunk) || return 1
+  git -C "$MAIN" merge-base --is-ancestor "$2" "$1" 2>/dev/null &&
+    ! git -C "$MAIN" merge-base --is-ancestor "$2" "$t" 2>/dev/null
+}
+
+# _merged_back <pr head> <HEAD>: HEAD descends from the PR's final head and its tree is exactly a
+# trunk commit's made after the PR forked — the trunk merged into the branch after the PR's
+# squash, with nothing of its own on top (highness#196). _in_trunk refuses this tree (it equals
+# the fork point's, the merged trunk commit), so it is asked here, where descending from the PR
+# head tells it from a fresh branch. Any commit with a change on top gives a tree no trunk
+# commit has.
+_merged_back() {
+  local t tree
+  [ -n "$1" ] && [ "$1" != "$2" ] && t=$(_trunk) || return 1
+  git -C "$MAIN" merge-base --is-ancestor "$1" "$2" 2>/dev/null || return 1
+  tree=$(git -C "$MAIN" rev-parse --verify --quiet "$2^{tree}") || return 1
+  git -C "$MAIN" log --format=%T "$t" "^$1" -- 2>/dev/null | grep -Fx "$tree" >/dev/null   # no -q: see _is_wt
+}
+
 _in_trunk() {
   local t
   t=$(_trunk) || return 1
@@ -1551,6 +1575,7 @@ _state() {
     if [ -n "$oid" ] && [ "$h" = "$oid" ]; then pushed=yes
     elif [ -n "$(git -C "$p" branch -r --contains "$h" 2>/dev/null)" ]; then pushed=yes
     elif [ "$pr" = landed ] || _in_trunk "$h"; then pushed=yes   # its work is in trunk: nothing to lose
+    elif _behind_pr "$oid" "$h" || _merged_back "$oid" "$h"; then pushed=yes   # in the PR head, or in trunk
     else pushed=no; fi
   fi
   term=$(_terminal "$p" "$name" "$sel")
@@ -1572,10 +1597,12 @@ _state() {
   # into the branch and fast-forwards the trunk to that merge without pushing the branch.
   # Nor when HEAD has commits of its own off trunk and all they hold is in trunk (a squash merged
   # after the trunk moved on, highness#70). A HEAD already in trunk stays stale: that is a fresh
-  # tree on a reused branch name, new work about to start.
+  # tree on a reused branch name, new work about to start. Nor when HEAD only lags the PR's head,
+  # or is the trunk merged in after the PR's squash with nothing on top (highness#196).
   case "$pr" in
     merged#*|closed#*) [ "$kind" != review ] && [ "$pushed" = yes ] && [ "$h" != "$oid" ] &&
-                       ! _landed_past "$oid" "$h" && ! _squashed_in "$h" && reasons="$reasons;pr-stale" ;;
+                       ! _landed_past "$oid" "$h" && ! _squashed_in "$h" &&
+                       ! _behind_pr "$oid" "$h" && ! _merged_back "$oid" "$h" && reasons="$reasons;pr-stale" ;;
   esac
   [ "$memory" = unique ] && reasons="$reasons;memory"
   case "$term" in busy) reasons="$reasons;busy" ;; open) reasons="$reasons;open-window" ;; esac
