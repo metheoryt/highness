@@ -109,6 +109,7 @@ has 'stats: the last outcome wins' "$s" 'led somewhere: 1 of 2 (50%)'
 has 'stats: by kind' "$s" 'lens: ticket 1'
 has 'stats: findings apart' "$s" 'findings: 1, acted on: 1 of 1 (100%)'
 has 'stats: findings by kind' "$s" 'finding: change 1'
+bash "$B" log --pr p#3 --item 1 --kind design --outcome discussed; check 'design is a kind' "$?" 0
 has 'stats --since filters' "$(bash "$B" stats --since 2999-01-01)" 'briefs: 0 PRs'
 
 exit $fail

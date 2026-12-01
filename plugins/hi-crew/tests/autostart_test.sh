@@ -377,5 +377,39 @@ reset; cfg '{}'
 out=$(bash "$C" autostart 2>&1)
 check 'no profile: starts nothing' "$(starts)" 0
 has 'no profile: the log names the reason' "$out" 'could not build the spec: spec: no team profile at'
+echo '{"crew": {"process": "Team process."}}' >"$T/root/.claude/highness.json"
+
+# --- folder trust (highness#197): crew.sh trust checks the repo's main checkout in the workers'
+# config (HI_ACCOUNT here) through hi's wt.sh; autostart never grants it, and an untrusted repo
+# keeps the ticket's one try
+TH="$T/trusthome"; mkdir -p "$TH"
+RT=$(cd "$T/root" && pwd -P)
+jq -n '{numStartups: 1, projects: {"/elsewhere": {hasTrustDialogAccepted: true}}}' >"$T/acct/.claude.json"
+trun_t() { HOME="$TH" CLAUDE_CONFIG_DIR="$T/acct" HI_WT_SH="$HERE/../../hi/lib/wt.sh" bash "$C" "$@"; }
+out=$(trun_t trust "$T/root" 2>"$T/err"); rc=$?
+check 'trust: untrusted exits 1' "$rc" 1
+check 'trust: the row' "$out" "$(printf 'untrusted\t%s\t%s' "$RT" "$T/acct/.claude.json")"
+check 'trust: nothing written' "$(jq -r --arg k "$RT" '.projects[$k] // "none"' "$T/acct/.claude.json")" none
+trun_t trust "id:nope" >/dev/null 2>&1; check 'trust: an unknown repo cannot tell (3)' "$?" 3
+HI_WT_SH="$T/no-wt.sh" bash "$C" trust "$T/root" >/dev/null 2>&1; check 'trust: no wt.sh cannot tell (3)' "$?" 3
+
+reset; cfg '{}'
+printf '%s\n' '{"key":"AB-1","title":"First","url":"https://t/AB-1","created":"2026-01-01"}' >"$T/cands1"
+has 'untrusted: dry run says so' "$(CANDS="$T/cands1" trun_t autostart --dry-run)" 'untrusted'
+out=$(CANDS="$T/cands1" trun_t autostart)
+check 'untrusted: starts nothing' "$(starts)" 0
+has 'untrusted: the log says how to clear it' "$out" "crew.sh trust path:$T/root --grant"
+check 'untrusted: the one try is kept' "$([ -f "$S/autostart/tried/AB-1" ] && echo spent || echo kept)" kept
+CANDS="$T/cands1" trun_t autostart >/dev/null
+check 'untrusted: logged once, not every pass' "$(grep -c 'untrusted' "$S/autostart/log")" 1
+check 'untrusted: no trust written' "$(jq -r --arg k "$RT" '.projects[$k] // "none"' "$T/acct/.claude.json")" none
+
+out=$(trun_t trust "path:$T/root" --grant 2>/dev/null); rc=$?
+check 'grant: exit 0' "$rc" 0
+check 'grant: granted' "$(printf '%s' "$out" | cut -f1)" granted
+check 'grant: trusted in the workers config' "$(jq -r --arg k "$RT" '.projects[$k].hasTrustDialogAccepted' "$T/acct/.claude.json")" true
+CANDS="$T/cands1" trun_t autostart >/dev/null
+check 'trusted: started' "$(starts)" 1
+check 'trusted: the untrusted mark cleared' "$([ -f "$S/autostart/untrusted/AB-1" ] && echo left || echo gone)" gone
 
 exit $fail
