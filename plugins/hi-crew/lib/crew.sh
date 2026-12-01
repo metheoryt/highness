@@ -336,7 +336,9 @@
 # comment. Nor is the workers' bot summons a person's: a comment by the login gh is signed in as
 # that is only a command to a review bot ("@coderabbitai review", "@codex review"; the defaults
 # plus crew.bot_summons, regexes matched against the whole comment), which the worker cannot mark
-# because the bot then ignores it. Another login's summons is a person's.
+# because the bot then ignores it. Another login's summons is a person's. A person's review that
+# requests changes counts as one of their comments even with an empty body (its content only
+# inline threads, each of which counts too).
 # A finding is a not-a-person's inline review comment, its review requesting changes, or
 # its review whose body matches one of crew.finding_patterns (a list of regexes, empty by default):
 # a review bot that puts some findings only in the review body ("outside the diff" sections) is
@@ -1201,8 +1203,10 @@ gh_state() { # <pr url> <marker> <bots json array> [<finding patterns json array
                    | $me != "" and .who == $me
                      and any($summons[]; . as $p | try ($b | test("^(?:" + $p + ")$"; "i")) catch false);
     # A person: what they wrote, apart from an approval (its own event), the workers own words and
-    # a bot summons.
-      [$all[] | select((.bot | not) and (own | not) and (summons | not) and (.body // "") != ""
+    # a bot summons; and a review of theirs that requests changes, whatever its body (one whose
+    # content is only inline threads has none). An empty COMMENTED review only wraps inline comments.
+      [$all[] | select((.bot | not) and (own | not) and (summons | not)
+                       and ((.body // "") != "" or .state == "CHANGES_REQUESTED")
                        and .state != "APPROVED")] as $people
     # A review bot finding: its inline comment, its review that requests changes, or its review
     # whose body matches a finding pattern (an invalid one matches nothing). Its plain comments (a
