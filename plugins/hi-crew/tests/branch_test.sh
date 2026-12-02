@@ -130,6 +130,7 @@ case "$1 $2" in
     [ -z "${FAKE_FAIL:-}" ] || { echo '{"ok":false,"error":{"message":"no such terminal"}}'; exit 1; }
     printf '{"ok":true,"result":{"dispatchId":"ctx_1","taskId":"task_1","runId":"run_aaa111","workspace":"repo1::/elsewhere"}}\n' ;;
   "orchestration send") : ;;
+  "orchestration run-current") echo '{"ok":true,"result":{"runId":"run_aaa111"}}' ;;
   "account list") echo '{"ok":true,"result":{"activeAccountId":null,"accounts":[]}}' ;;
   *) echo '{"ok":false}'; exit 1 ;;
 esac
