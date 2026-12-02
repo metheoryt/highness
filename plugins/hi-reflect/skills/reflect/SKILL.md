@@ -1,6 +1,6 @@
 ---
 name: reflect
-description: A blind second design before building. A fresh subagent designs a solution from the problem alone, without seeing the proposal; a second fresh one then compares that design with the proposal and returns keep, simplify or replace with one sentence why. Advisory, never blocking. Use before building a design that is on the table (the user's or your own), when a direction, plan or PR design is about to be committed to, or when the user asks "is there a simpler way", "can this be simpler", «а можно проще», «подумай ещё раз над решением». Args: optional, the proposal to check.
+description: A blind second design before building. A fresh subagent designs a solution from the problem alone, without seeing the proposal; a second fresh one then compares that design with the proposal and returns keep, simplify or replace with one sentence why, and the blind design is handed on whole. When the person rejects it too, another attempt runs on request, with the rejected designs, the person's reasons and a direction. Advisory, never blocking. Use before building a design that is on the table (the user's or your own), when a direction, plan or PR design is about to be committed to, or when the user asks "is there a simpler way", "can this be simpler", «а можно проще», «подумай ещё раз над решением». Args: optional, the proposal to check.
 ---
 
 # /hi-reflect:reflect
@@ -50,8 +50,9 @@ PROBLEM:
 <the problem>
 ```
 
-Nothing from the proposal goes into this call. The designer has no shell, so it cannot read the
-ticket or the PR on its own. A `NEED_CONTEXT` reply means the prompt broke this: rewrite it.
+Nothing from the proposal goes into this call. The designer has no shell, and it may read the web
+only to research the problem, never the project's own tickets or PRs. A `NEED_CONTEXT` reply
+means the prompt broke this: rewrite it.
 
 ## 3. Compare, fresh
 
@@ -78,5 +79,35 @@ It advises; it never blocks:
 
 - `keep`: say so in one line and carry on.
 - `simplify` or `replace`: put it to the person who owns the decision as a question: the verdict,
-  and whether to switch. Ask the way you normally reach them, and keep working on the current
-  design while they read it; switch only on their word.
+  a digest of the blind design (its mechanism and what it leaves out, in a few lines of their
+  language), and whether to switch, keep the current design, or ask for another attempt (step 5).
+  Ask the way you normally reach them, and keep working on the current design while they read it;
+  switch only on their word.
+
+On a switch, the design phase's reply is the design to build: hand it on verbatim to whoever
+builds (yourself, or the agent you pass the work to), never only the `instead` sentence.
+
+## 5. Another attempt
+
+When the person rejects the blind design too and asks for another one, run steps 2 to 4 again,
+as often as they ask. Only the design prompt grows: it carries every blind design of this run they
+rejected, each with their reason, and the directions from
+`${CLAUDE_PLUGIN_ROOT}/reference/directions.md`, pasted whole:
+
+```
+PHASE=design
+CWD=<the same checkout, or leave the line out>
+PROBLEM:
+<the problem, unchanged>
+REJECTED:
+<each rejected design phase reply, verbatim, oldest first, each followed by: reason: <the reason>>
+DIRECTION: <the direction the person named, or their own words; leave the line out when none>
+DIRECTIONS:
+<the directions file, verbatim>
+```
+
+Write each reason under the rule `PROBLEM` follows: what the person found wrong, never a mechanism
+of the proposal (they may say "I keep my own design"; write "the person keeps the current
+design"). No reason given: `reason: none given`. The proposal still never enters a design call:
+everything in `REJECTED` is the designer's own earlier output. The compare call (step 3) gets the
+new design and the proposal as before.
