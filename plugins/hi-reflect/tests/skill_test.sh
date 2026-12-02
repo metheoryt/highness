@@ -48,11 +48,11 @@ has "$S" 'the compare call is a new subagent' 'a new subagent, never the'
 has "$S" 'advisory' 'it never blocks'
 has "$S" 'switch only on the person word' 'switch only on their word'
 
-# The designer's model: the person's reflect.model, fable by default, inherit as the escape hatch,
-# and a model error falls back to the session's model instead of failing reflect.
-has "$S" 'model from the personal config' 'get --user .reflect.model'
-has "$S" 'fable by default' 'or `fable` when'
-has "$S" 'inherit passes no model' 'they pass no `model` and the designer runs on the session'
+# The designer's model: lib/model.sh decides it (model_test.sh tests it), an empty answer passes
+# no model, and a model error falls back to the session's model instead of failing reflect.
+has "$S" 'model from lib/model.sh' 'bash "${CLAUDE_PLUGIN_ROOT}/lib/model.sh"'
+has "$S" 'empty passes no model' 'when `MODEL` is empty they pass no `model`'
+if grep -qF 'or `fable` when' "$S"; then fail 'skill still defaults to fable on every plan'; else ok 'no fable default outside lib/model.sh'; fi
 has "$S" 'a model error falls back' 'make the same call again with no `model`'
 [ "$(fm "$A" | sed -n 's/^model: //p')" = inherit ] \
   && ok 'designer frontmatter stays model: inherit (the skill picks the model per call)' \

@@ -28,10 +28,12 @@ at hand already holds the proposal's code or a document describing it, leave `CW
 
 ## The designer's model
 
-Reflection is rare, short and decides a lot, so the designer runs on the strongest model:
-`MODEL` is `bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get --user .reflect.model`, or `fable` when
-that is unset. Both `Agent` calls below pass `model: <MODEL>`, unless `MODEL` is `inherit`: then
-they pass no `model` and the designer runs on the session's model.
+Reflection is rare, short and decides a lot, so the designer runs on the strongest model the
+account has without extra cost: `MODEL` is the output of `bash "${CLAUDE_PLUGIN_ROOT}/lib/model.sh"`
+(the person's `reflect.model`, else `fable` on a plan that includes it). Both `Agent` calls below
+pass `model: <MODEL>`; when `MODEL` is empty they pass no `model` and the designer runs on the
+session's model. Never pass a model of your own choosing: on a plan where it costs credits, Claude
+Code stops on a dialog instead of failing.
 
 The model must never make reflect fail. Claude Code does not fall back on its own: a subagent on a
 model the account cannot use ends with an error. When an `Agent` call is refused or fails over its
