@@ -60,8 +60,11 @@ only, since it runs a command and starts agents:
   `bash crew.sh` lists them all.
 - Workers join the Run of the coordinator session that last asked for its Run on this machine, so
   their questions go there. With no such session, nothing starts.
-- A slot is busy while a worker may still work: its PR is open, or it has no PR and has not
-  reported yet. A merged PR frees the slot even when the ticket stays open.
+- A slot is busy while a worker is working: it has not reported on its current round. A worker
+  that reported and waits on people (review, merge) holds no slot, so it does not block tickets
+  that wait only for one; woken for a new round, it holds one again, and several woken at once can
+  pass the limit for a while (nothing new starts meanwhile). A merged PR frees the slot even when
+  the ticket stays open.
 - Each ticket is tried once (`autostart/tried/<KEY>` in the state dir). One line per start or skip
   goes to `autostart/log`. `crew.sh autostart --dry-run` shows what it would do.
 - **The lock.** Right after a worker starts, before it reads the ticket, the watch takes the ticket

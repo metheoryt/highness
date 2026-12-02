@@ -70,7 +70,8 @@ Below, `$O` stands for that executable.
   Run of the coordinator session that last asked for its Run on this machine: that session gets
   their questions. Keys and rules: `bash "$C"` (the `autostart` part of its help);
   `bash "$C" autostart --dry-run` shows the free slots and what would start. A slot frees when
-  the worker's PR is merged or closed, or, with no PR, when the worker has reported. Each ticket is
+  the worker has reported (a worker waiting on people's review holds none; woken for a new
+  round, it holds one again) or its PR is merged or closed. Each ticket is
   tried once. Right after a start the watch takes the ticket (`crew.sh take --exclusive`, step 8
   below) so no other machine or session takes it meanwhile; a take that fails stops the worker.
   Before a start the watch asks `lib/budget.sh check` whether the account may

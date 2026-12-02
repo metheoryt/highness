@@ -117,14 +117,15 @@ bash "$C" close AB-1; cfg '{"max_active": 9}'
 bash "$C" autostart >/dev/null
 check 'a closed ticket that keeps the label is not started again' "$(starts)" 3
 
-# --- slots: a merged PR or a worker that reported with no PR frees one
+# --- slots: a merged PR or a worker that reported frees one, PR or not (one that waits on people)
 reset; cfg '{"max_active": 3}'
 mkdir -p "$S/watch"
 bash "$C" record X-1 '{"pr":"https://f/pr/1","dispatch":"ctx_x1","run":"run_aaa111"}'; echo '{"state":"open"}' >"$S/watch/X-1.json"
 bash "$C" record X-2 '{"pr":"https://f/pr/2","dispatch":"ctx_x2","run":"run_aaa111"}'; echo '{"state":"merged"}' >"$S/watch/X-2.json"
 bash "$C" record X-3 '{"dispatch":"ctx_done","run":"run_aaa111"}'
 bash "$C" record X-4 '{"dispatch":"ctx_running","run":"run_aaa111"}'
-has 'slots: open PR and a running worker are busy; merged and reported are free' "$(bash "$C" autostart --dry-run)" "slots	1 free of 3	busy: X-1,X-4"
+bash "$C" record X-5 '{"pr":"https://f/pr/5","dispatch":"ctx_done","run":"run_aaa111"}'; echo '{"state":"open"}' >"$S/watch/X-5.json"
+has 'slots: open PR with a working worker and a running worker are busy; merged, reported, and an open PR whose worker reported are free' "$(bash "$C" autostart --dry-run)" "slots	1 free of 3	busy: X-1,X-4"
 bash "$C" autostart >/dev/null
 check 'slots: one start into the one free slot' "$(started_keys)" 'AB-1 '
 
