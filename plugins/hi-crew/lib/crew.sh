@@ -2103,9 +2103,12 @@ cmd_setup_status() {
 #   (usage)                      nothing starts while lib/budget.sh holds the account: the
 #                                person's reserve of each plan window, crew.budget.* (budget.sh)
 #
-# A slot is busy while an open ticket's worker may still work: its PR is not merged or closed,
-# and, with no PR, its dispatch has sent no worker_done. A merged PR frees the slot even when the
-# ticket stays open. A ticket is tried once: autostart/tried/<KEY> is written before the start
+# A slot is busy while an open ticket's worker is working: its PR is not merged or closed, and
+# its current dispatch has sent no worker_done. A worker that reported and waits on people
+# (review, merge) holds no slot, so it does not block tickets that wait only for one; the watch
+# wakes it with a new dispatch, which holds a slot again. Several woken at once can pass
+# max_active for a while: nothing new starts until they drop below it. A merged PR frees the
+# slot even when the ticket stays open. A ticket is tried once: autostart/tried/<KEY> is written before the start
 # and never cleared, so a failed start, or a ticket whose facts were closed but which keeps the
 # label, is not picked again (delete the file to let it try again). One log line per start or
 # skip, in autostart/log and on stdout.
@@ -2156,7 +2159,8 @@ as_busy() {
     if [ -n "$pr" ]; then
       st=$(jq -r '.state // empty' "$DIR/watch/$key.json" 2>/dev/null) || st=''
       case "$st" in (merged|closed) continue ;; esac
-    elif [ -n "$d" ] && printf '%s\n' "$done" | grep -qxF "$d"; then
+    fi
+    if [ -n "$d" ] && printf '%s\n' "$done" | grep -qxF "$d"; then
       continue
     fi
     printf '%s\n' "$key"
