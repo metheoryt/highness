@@ -198,7 +198,10 @@
 #                                     whoever handles it. The worker itself, by a round sent to its
 #                                     Dispatch: CI failed, new findings from review bots, a crew.bots
 #                                     login's new plain comment (unless crew.bot_ignore_patterns
-#                                     matches it), and an approval when crew.merge is on_green. The coordinator, by a
+#                                     matches it), and an approval when crew.merge is on_green. The
+#                                     bots' findings and comments go as one round, once the bot
+#                                     counts and the head stood still for crew.bot_quiet minutes
+#                                     (default 15; a push restarts it); nothing else is held. The coordinator, by a
 #                                     status message to its Run: merged or closed, new comments from
 #                                     people, an approval otherwise, an approval that no longer
 #                                     counts, a review re-requested from a person who reviewed
@@ -1354,10 +1357,12 @@ changes() { # <before> <after> <approval goes to: worker | coordinator>
       then "coordinator\t\(($b.people // 0) - ($a.people // 0)) new comment(s) from people"
     elif ($a | has("people_at")) and ($b.people_at // "") > $a.people_at
       then "coordinator\ta comment from people was written or edited" else empty end,
-    if ($a | has("findings")) and ($b.findings // 0) > $a.findings
-      then "worker\t\(($b.findings // 0) - $a.findings) new finding(s) from review bots" else empty end,
-    if ($a | has("bot_comments")) and ($b.bot_comments // 0) > $a.bot_comments
-      then "worker\t\(($b.bot_comments // 0) - $a.bot_comments) new comment(s) from review bots" else empty end,
+    # The review bots: one round for their findings and comments together.
+    ([(if ($a | has("findings")) and ($b.findings // 0) > $a.findings
+         then "\(($b.findings // 0) - $a.findings) new finding(s)" else empty end),
+      (if ($a | has("bot_comments")) and ($b.bot_comments // 0) > $a.bot_comments
+         then "\(($b.bot_comments // 0) - $a.bot_comments) new comment(s)" else empty end)]
+     | if length > 0 then "worker\t\(join(" and ")) from review bots" else empty end),
     if ($a | has("approvals")) then
       (($b.approvals // []) - $a.approvals) as $new
       | if ($new | length) > 0 then "\($ap)\tapproved by \($new | join(", "))" else empty end
@@ -1652,7 +1657,7 @@ sections_raw() {
 
 cmd_watch() {
   need_jq
-  local w="$DIR/watch" lock="$DIR/watch/lock" t key pr run now snap what hit since tool kind tk hs ap to fp ip wp ws dlg told age
+  local w="$DIR/watch" lock="$DIR/watch/lock" t key pr run now snap what hit since tool kind tk hs ap to fp ip wp ws dlg told age bq held
   mkdir -p "$w"
   if ! mkdir "$lock" 2>/dev/null; then
     [ -n "$(find "$lock" -maxdepth 0 -mmin +30 2>/dev/null)" ] || return 0  # another watch runs
@@ -1723,24 +1728,47 @@ cmd_watch() {
     fp=$(patterns_json "$(facts_root "$t")"); [ -n "$fp" ] || fp='[]'
     ip=$(patterns_json "$(facts_root "$t")" bot_ignore_patterns); [ -n "$ip" ] || ip='[]'
     snap="$w/$key.json"
-    if [ -f "$snap" ]; then
+    # The review bots' findings and comments go out once per push, when the bots are done: they
+    # are held until the bot counts and the head have stood still for crew.bot_quiet minutes
+    # (default 15: two still passes of a 10-minute watch, so a bot posting one finding every 10
+    # minutes is never taken as done). The note keeps the counts last sent, what was last seen
+    # (bots_seen) and when that last moved (bots_at); a push moves it too. Everything else is
+    # compared on every pass, never held.
+    bq=$(cd "$(facts_root "$t")" && bash "$CONFIG" get '.crew.bot_quiet' 2>/dev/null) || bq=''
+    case "$bq" in (''|*[!0-9]*) bq=15 ;; esac
+    held=$(jq -c --slurpfile b <(printf '%s' "$now") --argjson fp "$fp" --argjson ip "$ip" \
+          --argjson t "${HI_NOW:-$(date +%s)}" --argjson q "$((bq * 60))" '
+        $b[0] as $b
+        # A note from before v2 counted people another way (approval texts in, inline comments
+        # out): its people count is taken from now, so the switch neither fires nor swallows a
+        # comment. A changed crew.finding_patterns recounts the findings already there: taken
+        # from now too. So does a changed crew.bot_ignore_patterns with the bots comments.
+        | (if .v == 2 then . else . + ($b | {people, people_at} | with_entries(select(.value != null))) end)
+        | (if (.fp // []) == $fp then . else . + ($b | {findings} | with_entries(select(.value != null))) end)
+        | (if (.ip // []) == $ip then . else . + ($b | {bot_comments} | with_entries(select(.value != null))) end)
+        | . as $a
+        | ($b | {head, findings, bot_comments}) as $seen
+        # A note from before the hold has no bots_seen: its clock starts now.
+        | (if $a.bots_seen == $seen then ($a.bots_at // $t) else $t end) as $at
+        # Still moving: the counts sent stay (lowered to a count that fell), so nothing fires.
+        | (if $t - $at >= $q then $b
+           else reduce ("findings", "bot_comments") as $k ($b;
+             if ($a | has($k)) and ($b | has($k)) then .[$k] = ([$a[$k], $b[$k]] | min) else . end) end) as $out
+        | {before: $a, after: $out, note: ($out + {v: 2, fp: $fp, ip: $ip, bots_seen: $seen, bots_at: $at})}' \
+        "${snap}" 2>/dev/null) || held=''
+    if [ -f "$snap" ] && [ -n "$held" ]; then
       # An approval is the worker's when it merges its own PR (crew.merge on_green), else a person's.
       ap=coordinator
       [ "$(cd "$(facts_root "$t")" && bash "$CONFIG" get '.crew.merge' 2>/dev/null)" = on_green ] && ap=worker
-      # A note from before v2 counted people another way (approval texts in, inline comments out):
-      # its people count is taken from now, so the switch neither fires nor swallows a comment.
-      # A changed crew.finding_patterns recounts the findings already there: taken from now too.
-      # So does a changed crew.bot_ignore_patterns with the bots' comments.
-      changes "$(jq -c --slurpfile b <(printf '%s' "$now") --argjson fp "$fp" --argjson ip "$ip" '
-          $b[0] as $b
-          | (if .v == 2 then . else . + ($b | {people, people_at} | with_entries(select(.value != null))) end)
-          | if (.fp // []) == $fp then . else . + ($b | {findings} | with_entries(select(.value != null))) end
-          | if (.ip // []) == $ip then . else . + ($b | {bot_comments} | with_entries(select(.value != null))) end' "$snap")" \
-          "$now" "$ap" | while IFS="$(printf '\t')" read -r to what; do
+      changes "$(printf '%s' "$held" | jq -c .before)" "$(printf '%s' "$held" | jq -c .after)" "$ap" \
+        | while IFS="$(printf '\t')" read -r to what; do
         if [ "$to" = worker ]; then event "$key" "$run" "$pr" "$what" "$t"; else event "$key" "$run" "$pr" "$what"; fi
       done
+      printf '%s' "$held" | jq -c .note >"$snap"
+    else
+      printf '%s' "$now" | jq -c --argjson fp "$fp" --argjson ip "$ip" --argjson t "${HI_NOW:-$(date +%s)}" \
+        '. + {v: 2, fp: $fp, ip: $ip, bots_seen: {head, findings, bot_comments}, bots_at: $t}' >"$snap"
     fi
-    printf '%s' "$now" | jq -c --argjson fp "$fp" --argjson ip "$ip" '. + {v: 2, fp: $fp, ip: $ip}' >"$snap"
   done
   # The budget hold (lib/hold.sh): pause the autostarted workers of an account over the person's
   # reserve, resume them when it is back. Before the slot count, which returns early exactly when
