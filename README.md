@@ -246,10 +246,34 @@ list of them, e.g. `"preferences": ["~/notes/how-i-work.md", "~/notes/prefs/"]`.
 file, `~/.config/highness/preferences.md`. A worker's spec names these files (it never copies
 their text), so its asks cite them in `leans on:`. At the close, the retro turns the ticket's
 recorded choices into proposed lines for the file they fit, shown as a diff and written only on
-your yes (`hi-crew/lib/prefs.sh`); your own sync carries them from there. A choice made the same
-way on several tickets becomes a drafted team rule, opened as a pull request to the team's rules
-file (`crew.team_rules` in the team's settings, a path in its repo) only on your yes, for the
-team to accept or reject in review.
+your yes (`hi-crew/lib/prefs.sh`); your own sync carries them from there.
+
+A choice you made the same way on several tickets, with none going the other way, shows in
+`/hi-crew:agenda` under "preferences to confirm", with its evidence (each ticket, the question,
+what you picked over what). It counts the same option name, the same line of your preferences
+leaned on, or the same side of a `no rule: <what> vs <what>` trade-off. On your yes the line is
+written (after its diff) to the layer you pick; on a no it is remembered and never proposed again.
+The layers are three:
+
+```json
+"preferences": [
+  "~/notes/how-i-work.md",
+  {"context": "~/work/acme", "path": ".me/preferences.md", "authority": "draft"}
+]
+```
+
+- **Every context:** a plain entry, your store for everything you do.
+- **One context:** an entry with `context`, a directory (an umbrella workspace, the coordinator's
+  root); it applies there and below, the deepest one winning. Its `path` (relative to it, or
+  absolute) is a file of your own: in a team's workspace keep it gitignored, never a path the
+  team tracks.
+- **The team,** by your `authority` in that context: `write` (you are the team: your line is the
+  rule, nothing to promote), `pr` (the default: the rule is drafted and opened as a pull request
+  to the team's rules file, `crew.team_rules` in the team's settings, only on your yes, for the
+  team to accept or reject in review) or `draft` (you are one of many: you get the proposal text
+  to raise with the team, and the line stays in your context file until they agree).
+
+All of it is read from your own config only: a repo's file cannot set it.
 
 To start that file from what you already did, run `/hi:meet` (`/hi:setup` offers it when you have
 no preference file yet). It reads your own Claude Code sessions on this machine (the last 60 days,

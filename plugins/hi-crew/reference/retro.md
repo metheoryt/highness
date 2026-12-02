@@ -83,14 +83,19 @@ keeping as a line in their own preferences, so the next worker reads it before a
    '<heading>']` to the person. On their yes, and only then, `bash "$P" write` with the same
    arguments; it writes only to a file `prefs.sh targets` lists. The person's own sync carries
    it from there: never copy it anywhere else.
-3. `bash "$P" repeats` lists a choice made the same way on two or more tickets. For one that
-   would serve the whole team (not one person's taste), `bash "$P" draft-rule <basis> <value>`
-   drafts a team rule as a pull request body: reword its rule line in the team's terms first.
-   Its `target:` is the team's rules file (`crew.team_rules` in the team's settings, a path in
-   the coordinator root's repo). Show the draft; on the person's yes, open it as a draft PR to
-   that repo from a fresh worktree off its trunk (never the main checkout), adding the rule line
-   to that file. `target: none`: offer the draft as an issue in that repo instead. The team
-   accepts or rejects it in review; nothing becomes a team rule without that.
+3. `bash "$P" pending` lists a choice made the same way on two or more tickets that no ticket
+   went against and the person has not answered yet: work through each as the agenda's "A
+   preference to confirm" says (yes or no, the layer, `verdict`). Where it goes follows `bash "$P"
+   layers`, and the team step the context's authority (the person's `preferences` entry for it):
+   `write`, none; `draft`, `draft-rule`'s text only, for the person to raise, with the line in
+   their context file meanwhile; `pr` (the default), as follows. For one that would serve the
+   whole team (not one person's taste), `bash "$P" draft-rule <basis> <value>` drafts a team rule
+   as a pull request body: reword its rule line in the team's terms first. Its `target:` is the
+   team's rules file (`crew.team_rules` in the team's settings, a path in the coordinator root's
+   repo). Show the draft; on the person's yes, open it as a draft PR to that repo from a fresh
+   worktree off its trunk (never the main checkout), adding the rule line to that file.
+   `target: none` under `pr`: offer the draft as an issue in that repo instead. The team accepts
+   or rejects it in review; nothing becomes a team rule without that.
 
 These lines and drafts never go into the retro comment or the filed findings: the person's
 replies are theirs, and the draft carries none of them verbatim. The draft's question and picked
