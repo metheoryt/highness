@@ -43,6 +43,13 @@ Write this down in your working notes (not in the document) and settle it with t
   the overview serves the broader one and the sub-pages go deeper.
 - **"Must do" is a verb**: decide, answer the questions, fix, approve. The document is built around
   that act; everything that does not help it is a sub-page or an appendix.
+- **A design gets a second one before you write it.** When the document proposes how something
+  should be built (a design doc, a spec, a decision record; not a findings report or a wiki page)
+  and `/hi-reflect:reflect` is among your skills, run it on that design before drafting: the need
+  the document answers as the problem, never the document's own approach, and the design as the
+  proposal. It only advises. `keep`: say so in one line. `simplify` or `replace`: put the verdict
+  to the user as a question in the same reply, and write on with the design as it stands until
+  they answer.
 
 ## 2. Shape: overview plus sub-pages
 

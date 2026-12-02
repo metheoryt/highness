@@ -40,6 +40,7 @@ done
 has() { if grep -qF -- "$3" "$PLUGIN/skills/$1/SKILL.md"; then ok "$1: $2"; else fail "$1: $2 (missing: $3)"; fi; }
 has write-doc 'loads the user'"'"'s own calls' 'read them in full before composing'
 has write-doc 'declare the reader' 'Reader: <a named person or role>'
+has write-doc 'a proposed design goes through hi-reflect when installed' '`/hi-reflect:reflect` is among your skills, run it on that design before drafting'
 has write-doc 'grounding of identifiers' 'An identifier never stands alone.'
 has write-doc 'claim before evidence' 'Evidence last, on one line'
 has write-doc 'no fact lost in a rewrite' 'never adds or drops a fact'
@@ -54,5 +55,19 @@ has reader-test 'no author context' 'Never pass the author'"'"'s notes'
 has reader-test 'expected answers first' 'Write down the answer you expect'
 has reader-test 'expert calibration' 'Calibrate to the reader.'
 has reader-test 'bounded rounds' 'after three rounds'
+# research: one store in the repo, read before the web, in the question-file shape; its two keys.
+has research 'store dir from config' 'get .research.dir'
+has research 'store default' 'unset: docs/research'
+has research 'a fixed age, and refresh on request' 'younger than 30 days, and the asker did not say `refresh`'
+grep -qF 'max_age' "$PLUGIN/skills/research/SKILL.md" && fail 'research: research.dir is the only key (max_age is back)' || ok 'research: research.dir is the only key'
+has research 'store in the working tree, not another checkout' 'never another checkout'
+has research 'one file per question' '<dir>/questions/<slug>.md'
+has research 'index line with its last-finding date' ', last finding YYYY-MM-DD'
+has research 'dated sections' '## YYYY-MM-DD'
+has research 'a fresh match needs no web call' 'No web call.'
+has research 'a stale match searches only what is newer' 'search only for what appeared after its last finding'
+has research 'the team sources before the open web' 'look there first; then the open'
+has research 'outside sources only' 'never cite the asking project'
+has research 'sharing is the repo PR' 'this skill commits nothing'
 
 exit $rc
