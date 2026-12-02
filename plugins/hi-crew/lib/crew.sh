@@ -1602,7 +1602,7 @@ sections_raw() {
 
 cmd_watch() {
   need_jq
-  local w="$DIR/watch" lock="$DIR/watch/lock" t key pr run now snap what hit since tool kind tk hs ap to fp ip wp ws
+  local w="$DIR/watch" lock="$DIR/watch/lock" t key pr run now snap what hit since tool kind tk hs ap to fp ip wp ws dlg told age
   mkdir -p "$w"
   if ! mkdir "$lock" 2>/dev/null; then
     [ -n "$(find "$lock" -maxdepth 0 -mmin +30 2>/dev/null)" ] || return 0  # another watch runs
@@ -1613,14 +1613,26 @@ cmd_watch() {
     key=$(printf '%s' "$t" | jq -r .key); pr=$(printf '%s' "$t" | jq -r '.pr // empty')
     run=$(printf '%s' "$t" | jq -r '.run // empty')
     tk=$(printf '%s' "$t" | jq -r '.kind // "ticket"')
-    # A dialog is told once: its `since` is kept until the next one.
+    # A dialog is told when it opens, and again every HI_PROMPT_STUCK minutes while it stays open:
+    # the worker waits on a person until its own hooks say the dialog is gone, whatever Orca's
+    # approval mail said ("Worker approval closed" came while the dialog was still on the screen,
+    # highness#212). The note keeps the dialog's `since` and when it was last told.
     if hit=$(on_prompt "$t"); then
       since=$(printf '%s' "$hit" | cut -f1); tool=$(printf '%s' "$hit" | cut -f2); kind=$(printf '%s' "$hit" | cut -f3)
-      if [ "$(cat "$w/$key.prompt" 2>/dev/null)" != "$since" ]; then
-        printf '%s\n' "$since" >"$w/$key.prompt"
-        event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r '.workspace')}" \
-          "$(case "$kind" in (input) echo 'waits on an MCP input dialog' ;; (question) echo 'waits on a question form' ;;
+      dlg="$(case "$kind" in (input) echo 'waits on an MCP input dialog' ;; (question) echo 'waits on a question form' ;;
                (*) echo 'waits on a permission dialog' ;; esac)${tool:+ for $tool}"
+      now=$(date +%s)
+      if [ "$(head -1 "$w/$key.prompt" 2>/dev/null)" != "$since" ]; then
+        printf '%s\n%s\n' "$since" "$now" >"$w/$key.prompt"
+        event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r '.workspace')}" "$dlg"
+      else
+        told=$(sed -n 2p "$w/$key.prompt" 2>/dev/null); case "$told" in (''|*[!0-9]*) told=0 ;; esac
+        if [ $(( now - told )) -ge $(( ${HI_PROMPT_STUCK:-30} * 60 )) ]; then
+          age=$(jq -rn --arg s "$since" '$s | sub("\\.[0-9]+"; "") | sub("Z?$"; "Z") | fromdateiso8601? // empty' 2>/dev/null)
+          printf '%s\n%s\n' "$since" "$now" >"$w/$key.prompt"
+          event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r '.workspace')}" \
+            "still $dlg${age:+ after $(( (now - age) / 60 )) min}: no one has answered it; a person answers it in its terminal"
+        fi
       fi
     fi
     # A tool call open too long: told once per call. Stillness never says "hung"; age does.
