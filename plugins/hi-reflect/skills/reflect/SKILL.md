@@ -36,7 +36,9 @@ session's model. Never pass a model of your own choosing: on a plan where it cos
 Code stops on a dialog instead of failing.
 
 The model must never make reflect fail. Claude Code does not fall back on its own: a subagent on a
-model the account cannot use ends with an error. When an `Agent` call is refused or fails over its
+model the account cannot use ends with an error, and on a plan where the model costs credits it
+stops on a dialog that no retry can catch (which is why `lib/model.sh` picks `fable` only on a plan
+that includes it). When an `Agent` call is refused or fails over its
 model (the call itself or its completion notice names the model), make the same call again with no `model`, keep it off for the rest of this run, and say in
 one line that the designer ran on the session's model.
 
