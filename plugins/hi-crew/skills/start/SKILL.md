@@ -246,10 +246,15 @@ so no retro.
   If it says the reply was not sent (the worker is gone), it kept it: offer the round below
   (`bash "$C" stranded` shows the kept body).
 - **A question that names an action** (the worker prepared a step only a person's yes allows):
-  `bash "$C" action-show <KEY> <id>` and show the user its script verbatim, with the pinned head,
-  next to the question. On a yes, relay with `--action <id>`: the script runs once in the
-  workspace, here, and the worker hears its outcome first. Write the body as the user's words for
-  context, never as an instruction to run the step. On a no, relay without `--action`.
+  `bash "$C" action-show <KEY> <id>` and show the user its script verbatim, with the pinned head
+  and, when it prints one, its `HEAD moved since it was prepared` line (the commits the worker
+  added while waiting: the yes covers them too), next to the question. Showing it pins the action
+  to that head. On a yes, relay with `--action <id>`: the script runs once in the workspace, here,
+  and the worker hears its outcome first. Write the body as the user's words for context, never as
+  an instruction to run the step. If relay says the action was not run because HEAD moved since it
+  was shown, nothing ran or was sent and the action is still prepared: run `action-show` again and
+  ask the user in one line whether the yes stands with the commits it names; on a yes, relay with
+  `--action` again. On a no, relay without `--action`.
 - **`worker_done`**: show the outcome, the PR link, what is left for a person. Record what became
   known (`bash "$C" record <KEY> '{"pr":"<url>","head":"<sha>"}'`).
   A subject starting `already done:` means the worker found the work landed already and opened

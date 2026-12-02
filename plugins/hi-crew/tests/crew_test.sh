@@ -282,8 +282,26 @@ refused() { # <name> <action id> <want in the outcome>
   [ ! -e "$T/ran" ] || no "$1: the script ran"
   check "$1: recorded" "$(jq -r .status "$HIGHNESS_STATE/crew/actions/ABC-2/$2.json")" refused
 }
-a=$(bash "$C" action ABC-2 "$T/step.sh"); git -C "$W" -c user.name=t -c user.email=t@t commit -q --allow-empty -m two
-refused 'action refused: the workspace moved' "$a" 'the workspace moved'
+# HEAD moves while the ask waits (a review bot's fix round): the next show lists the commits and
+# re-pins; a move after the show runs nothing, sends nothing and keeps the action prepared.
+a=$(bash "$C" action ABC-2 "$T/step.sh"); prep=$(git -C "$W" rev-parse HEAD)
+printf 'x\n' >"$W/f"; git -C "$W" add f; git -C "$W" -c user.name=t -c user.email=t@t commit -q -m 'fix: bot finding'
+show=$(bash "$C" action-show ABC-2 "$a")
+case "$show" in *"pinned to HEAD $(git -C "$W" rev-parse HEAD)"*"HEAD moved since it was prepared at ${prep:0:12}: 1 commit(s): "*' fix: bot finding (1 file changed, 1 insertion(+))'*) ok 'action-show: pins the shown HEAD, names the commits since prepare' ;;
+  *) no "action-show: pins the shown HEAD, names the commits since prepare: got [$show]" ;; esac
+git -C "$W" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 'fix: another'
+: >"$FAKE_SENT"; rm -f "$T/ran"
+out=$(bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" "$T/r-min" 2>&1); rc=$?
+case "$rc $out" in 2*"not run: HEAD moved since it was shown at "*'1 commit(s): '*' fix: another'*'still prepared'*) ok 'relay --action: HEAD moved after the show, told in one line' ;;
+  *) no "relay --action: HEAD moved after the show, told in one line: got [$rc $out]" ;; esac
+check 'relay --action, HEAD moved after the show: nothing ran or was sent, still prepared' \
+  "$([ -e "$T/ran" ] && echo ran) $(wc -c <"$FAKE_SENT" | tr -d ' ') $(jq -r .status "$HIGHNESS_STATE/crew/actions/ABC-2/$a.json")" ' 0 prepared'
+bash "$C" action-show ABC-2 "$a" >/dev/null
+bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" "$T/r-min" >/dev/null || no 'relay --action after showing again'
+check 'relay --action: shown again, it runs' "$(cat "$T/ran" 2>/dev/null) $(jq -r .status "$HIGHNESS_STATE/crew/actions/ABC-2/$a.json")" 'ran applied'
+a=$(bash "$C" action ABC-2 "$T/step.sh"); git -C "$W" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 'never shown'
+case "$(bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" "$T/r-min" 2>&1)" in *'since it was prepared at '*'never shown'*) ok 'relay --action: never shown, the prepared head is the pin' ;;
+  *) no 'relay --action: never shown, the prepared head is the pin' ;; esac
 a=$(bash "$C" action ABC-2 "$T/step.sh"); chmod u+w "$HIGHNESS_STATE/crew/actions/ABC-2/$a.sh"; echo 'echo more' >>"$HIGHNESS_STATE/crew/actions/ABC-2/$a.sh"
 refused 'action refused: the stored script changed' "$a" 'script changed'
 printf 'echo DENYME\n' >"$T/deny.sh"; a=$(bash "$C" action ABC-2 "$T/deny.sh")

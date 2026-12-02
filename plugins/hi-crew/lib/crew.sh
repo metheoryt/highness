@@ -31,8 +31,9 @@
 #                                     The reply file and the record are described at cmd_relay
 #   crew.sh action <KEY> <script-file>
 #   crew.sh action-show <KEY> [<id>]  a step that needs a person's yes, prepared by the worker as
-#                                     exact commands pinned to its HEAD; the coordinator shows it
-#                                     verbatim and runs it with relay --action (lib/action.sh)
+#                                     exact commands; the coordinator shows it verbatim (which
+#                                     pins it to the HEAD shown) and runs it with relay --action
+#                                     (lib/action.sh)
 #   crew.sh stranded                  answers no worker will act on (the worker is gone, or a reply
 #                                     Orca refused), one JSON object per line, with the live session
 #                                     in the workspace if any; the agenda asks "resume it?"
