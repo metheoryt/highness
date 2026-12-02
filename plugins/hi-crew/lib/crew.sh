@@ -276,7 +276,8 @@
 #                                     session's state (session-state.sh), which adds the question
 #                                     forms (AskUserQuestion, ExitPlanMode). A worker's session is the
 #                                     one whose cwd is in the ticket's `workspace`; its terminal is
-#                                     empty. Then every other agent Orca knows on this box, in any
+#                                     the agent Orca shows blocked in that workspace (empty when
+#                                     Orca shows none). Then every other agent Orca knows on this box, in any
 #                                     repo, from `orca worktree ps --agent-wait` (see orca_prompts):
 #                                     key and run empty, kind also `dialog` (an MCP tool) or Orca's
 #                                     reason (agent-trust-workspace). The watch wakes the coordinator
@@ -1795,11 +1796,7 @@ cmd_states() {
 # reason for a dialog it read on the screen (agent-trust-workspace), `dialog` for an MCP tool
 # (Orca does not tell its permission dialog from its input dialog), else `permission`.
 # This session's own terminal is left out. Nothing (exit 0) when Orca does not answer.
-orca_prompts() { # <workspaces, one per line>
-  local psf
-  psf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-ps.XXXXXX") || return 0
-  # Through a file, never an argument: a box with many workspaces passes the kernel's limit.
-  "$(orca_cmd)" worktree ps --agent-wait --limit 10000 --json 2>/dev/null </dev/null | unsurrogate >"$psf"
+orca_prompts() { # <workspaces, one per line> <worktree ps answer, a file>
   jq -r --arg ws "$1" --arg self "${ORCA_TERMINAL_HANDLE:-}" '
     def mine($p): any(($ws | split("\n"))[] | select(. != ""); . as $w | $p == $w or ($p | startswith($w + "/")));
     def iso: if type == "number" then (. / 1000 | floor | todate) else "" end;
@@ -1811,8 +1808,19 @@ orca_prompts() { # <workspaces, one per line>
         (if $tool == "AskUserQuestion" or $tool == "ExitPlanMode" then "question"
          elif $r != "" then $r elif ($tool | startswith("mcp__")) then "dialog" else "permission" end),
         $p, (.address // "") ]
-    | map(tostring | gsub("[\t\n]"; " ")) | @tsv' "$psf" 2>/dev/null
-  rm -f "$psf"
+    | map(tostring | gsub("[\t\n]"; " ")) | @tsv' "$2" 2>/dev/null
+  return 0
+}
+
+# The terminal a person answers a ticket worker's dialog in: the address of the agent `worktree ps`
+# shows blocked in that workspace (or a folder under it), this session's own left out. Empty when
+# Orca does not answer or shows none blocked there.
+ws_terminal() { # <workspace> <worktree ps answer, a file>
+  jq -r --arg w "$1" --arg self "${ORCA_TERMINAL_HANDLE:-}" '
+    [(.result.worktrees // [])[] | (.path // "") as $p | select($p != "" and ($p == $w or ($p | startswith($w + "/"))))
+     | (.agents // [])[] | select(type == "object" and (.programStatus.state // "") == "blocked")
+     | (.address // "") | select(. != "" and (. != $self or $self == ""))] | first // ""
+    | gsub("[\t\n]"; " ")' "$2" 2>/dev/null
   return 0
 }
 
@@ -1836,20 +1844,28 @@ pane_unblocked() { # <terminal>
 
 cmd_prompts() {
   need_jq
-  local t hit ws all=''
-  # The tickets' workers first, from their own hooks; then every other agent Orca knows.
+  local t hit ws pws all='' psf
+  psf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-ps.XXXXXX") || return 0
+  # One `worktree ps` answer for every row. Through a file, never an argument: a box with many
+  # workspaces passes the kernel's limit.
+  "$(orca_cmd)" worktree ps --agent-wait --limit 10000 --json 2>/dev/null </dev/null | unsurrogate >"$psf"
+  # The tickets' workers first, from their own hooks, each with the terminal to answer it in;
+  # then every other agent Orca knows.
   while IFS= read -r t; do
     [ -n "$t" ] || continue
     ws=$(printf '%s' "$t" | jq -r "$WS_PATH")
+    pws=''; [ -n "$ws" ] && pws=$( (cd "$ws" 2>/dev/null && pwd -P) )
     [ -n "$ws" ] && all="$all$ws
-$( (cd "$ws" 2>/dev/null && pwd -P) )
+$pws
 "
     hit=$(on_prompt "$t") || continue
-    printf '%s\t%s\t%s\t%s\t\n' "$(printf '%s' "$t" | jq -r .key)" "$(printf '%s' "$t" | jq -r '.run // ""')" "$hit" "$ws"
+    printf '%s\t%s\t%s\t%s\t%s\n' "$(printf '%s' "$t" | jq -r .key)" "$(printf '%s' "$t" | jq -r '.run // ""')" "$hit" "$ws" \
+      "$(ws_terminal "${pws:-$ws}" "$psf")"
   done <<EOF
 $(cmd_list)
 EOF
-  orca_prompts "$all" | while IFS= read -r hit; do printf '\t\t%s\n' "$hit"; done
+  orca_prompts "$all" "$psf" | while IFS= read -r hit; do printf '\t\t%s\n' "$hit"; done
+  rm -f "$psf"
   return 0
 }
 

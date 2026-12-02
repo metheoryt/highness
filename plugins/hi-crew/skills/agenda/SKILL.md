@@ -127,7 +127,8 @@ One short list, most urgent first, each item with its next step in words:
 
 1. **Waiting on you** — a held autostart's line as it came (its reason says what to fix: the
    budget, a coordinator session to open; for the budget, with the account that has room, if any), open questions and gates (with the worker's proposals), workers on a
-   dialog (since when, which tool), stopped workers, workers an Orca restart orphaned ("<KEY>
+   dialog (since when, which tool, and the terminal to answer it in: the row's `terminal`, else
+   its workspace; whatever Orca's approval mail said, it waits on the person), stopped workers, workers an Orca restart orphaned ("<KEY>
    <title>: an Orca restart left it no terminal — resume it?"), stranded answers ("resume it?"), people's new comments on a
    PR, PRs whose review loop finished and that wait for a person to resolve threads and merge;
    then the sections' `you` items, by section. A thread left unfinished (`paused`) carries its

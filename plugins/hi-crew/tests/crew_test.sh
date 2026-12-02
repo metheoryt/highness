@@ -900,6 +900,12 @@ jq -n -c --arg ws2 "$WS2" --arg o "$OTHER" '{ok: true, result: {hostScope: {host
     {address: "term_self", programStatus: {state: "blocked"}, toolName: "Bash"}]}]}}' >"$W/ps.json"
 P=$(FAKE_PS="$W/ps.json" ORCA_TERMINAL_HANDLE=term_self bash "$C" prompts)
 check 'prompts: a ticket workspace is listed once, from its hooks' "$(printf '%s\n' "$P" | grep -c "$WS2")" 1
+# highness#199: a worker blocked on a dialog waits on the person, who answers it in its terminal
+# (Orca's approve/deny could not: approval_not_open). The row names that terminal.
+check 'prompts: a ticket worker on a dialog names the terminal to answer it in' "$(printf '%s\n' "$P" | grep '^W-2' | cut -f1,5,7)" \
+  "$(printf 'W-2\tquestion\tterm_w2')"
+check 'prompts: no Orca answer, a ticket row with no terminal' "$(FAKE_PS=/nonexistent bash "$C" prompts | grep '^W-2' | cut -f7)" ''
+check 'prompts: this session is never the terminal to answer in' "$(FAKE_PS="$W/ps.json" ORCA_TERMINAL_HANDLE=term_w2 bash "$C" prompts | grep '^W-2' | cut -f7)" ''
 check 'prompts: other agents, blocked only, this session left out' "$(printf '%s\n' "$P" | grep -v '^W-2' | cut -f1,2,4-7)" "$(printf '\t\tBash\tpermission\t%s\tterm_a\n\t\t\tagent-trust-workspace\t%s\tterm_c\n\t\tmcp__probe__ask_name\tdialog\t%s\tterm_d\n\t\tExitPlanMode\tquestion\t%s\tterm_e' "$OTHER" "$OTHER" "$OTHER" "$OTHER")"
 check 'prompts: an Orca row since is UTC' "$(printf '%s\n' "$P" | grep term_a | cut -f3)" '2026-11-27T08:07:03Z'
 check 'prompts: no Orca answer, only the tickets' "$(FAKE_PS=/nonexistent bash "$C" prompts | grep -vc '^W-2')" 0

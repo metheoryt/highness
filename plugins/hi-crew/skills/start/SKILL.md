@@ -213,6 +213,13 @@ fit; one command does the whole start:
 
 `$O orchestration check --run "$(bash "$C" run)"` and handle the whole batch.
 
+**Before you tell the user a worker is going** (after a relay, an action, a handoff, an
+adopt or any approval step), read `bash "$C" prompts` and report what is there: a row with that
+worker's key means it still sits on a dialog and waits on the person, who answers it in the row's
+`terminal` (else in its workspace). Say that, never "going" or "done". Orca's "Worker approval
+closed" means the prompt left Orca's queue, not that it was allowed; `orchestration deny --prompt`
+then answers `approval_not_open`, and only the worker's terminal can answer it.
+
 A message from the dispatch of facts with a `kind` and a `guide` (a worker `crew.sh dispatch`
 started for another plugin, such as a deep review): read that guide file and handle the message
 as it says. Its answers still go through `relay`, below; it has no ticket and no PR of its own,
@@ -275,8 +282,8 @@ so no retro.
   closed → offer to close the facts; a person's comment, an approval, or a worker event that fell back to you →
   read it, show it with your read, and send the worker a round only on the user's decision.
 - **A worker on a dialog** (the watch's `waits on …`, or Orca's "Worker is waiting for
-  permission"): it waits on the person, who answers it in the worker's terminal. No Orca approval
-  mail settles a dialog: "Worker approval closed" came while the dialog was still on the screen.
+  permission"): it waits on the person, who answers it in the worker's terminal (`prompts` names
+  it). No Orca approval mail settles a dialog: "Worker approval closed" came while the dialog was still on the screen.
   The worker waits for as long as `bash "$C" prompts` lists it, and the watch tells it again
   (`still waits on …`) every `HI_PROMPT_STUCK` minutes (default 30) until it is answered.
 - **An escalation** (stopped without `worker_done`): tell the user; steer with
