@@ -273,7 +273,9 @@
 #                                     repo, from `orca worktree ps --agent-wait` (see orca_prompts):
 #                                     key and run empty, kind also `dialog` (an MCP tool) or Orca's
 #                                     reason (agent-trust-workspace). The watch wakes the coordinator
-#                                     once per dialog of a ticket's worker; the other agents have no
+#                                     when a ticket's worker opens a dialog, and again ("still waits
+#                                     on …") every HI_PROMPT_STUCK minutes (default 30) while it
+#                                     stays open; the other agents have no
 #                                     Run to wake and show in the agenda only. Not covered: agents
 #                                     on a paired Orca server (worktree ps leaves those hosts out)
 #                                     and Orca's chat agents (no programStatus; not measured)

@@ -266,6 +266,11 @@ so no retro.
   `bash "$C" events --ack`, and handle it as `hi-crew:agenda` does: the ticket's own PR merged or
   closed → offer to close the facts; a person's comment, an approval, or a worker event that fell back to you →
   read it, show it with your read, and send the worker a round only on the user's decision.
+- **A worker on a dialog** (the watch's `waits on …`, or Orca's "Worker is waiting for
+  permission"): it waits on the person, who answers it in the worker's terminal. No Orca approval
+  mail settles a dialog: "Worker approval closed" came while the dialog was still on the screen.
+  The worker waits for as long as `bash "$C" prompts` lists it, and the watch tells it again
+  (`still waits on …`) every `HI_PROMPT_STUCK` minutes (default 30) until it is answered.
 - **An escalation** (stopped without `worker_done`): tell the user; steer with
   `$O orchestration send --to dispatch:<id>` only on their say. Orca's "Worker stopped without
   reporting" (`stopReason` `finished`: the worker only ended a turn) is not a lost worker when
