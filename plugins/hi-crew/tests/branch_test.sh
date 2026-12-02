@@ -50,6 +50,53 @@ check 'a name git refuses: exit 2' "$rc [$out]" '2 []'
 out=$(b --key 'a b' --title 'Fix it'); rc=$?
 check 'a bad key: exit 2' "$rc" 2
 
+# --- --repo: the forge's branch rules (highness#213). Fake gh: rules/branches answers
+# FAKE_RULES, rulesets/<id> answers FAKE_RULESET; FAKE_GH_FAIL fails every call, as gh does for a
+# repo with no GitHub remote. Each call is logged.
+mkdir -p "$T/bin"
+cat >"$T/bin/gh" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"$FAKE_GH_LOG"
+[ -z "${FAKE_GH_FAIL:-}" ] || { echo 'none of the git remotes point to a known GitHub host' >&2; exit 1; }
+case "$2" in
+  */rules/branches/*) printf '%s\n' "${FAKE_RULES:-[]}" ;;
+  */rulesets/*) printf '%s\n' "${FAKE_RULESET:-{\}}" ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$T/bin/gh"
+export PATH="$T/bin:$PATH" FAKE_GH_LOG="$T/gh.log"
+team '{{TYPE}}/{{KEY}}-{{SLUG}}'
+CREATION='[{"type":"creation","ruleset_id":7},{"type":"non_fast_forward","ruleset_id":8}]'
+ruleset() { jq -nc --arg b "$1" '{id: 7, name: "branch naming", enforcement: "active", current_user_can_bypass: $b,
+  conditions: {ref_name: {include: ["~ALL"], exclude: ["refs/heads/task/**", "refs/heads/bug/**"]}}}'; }
+
+rm -f "$T/gh.log"
+out=$(b --key AB-1 --title 'Fix it'); rc=$?
+check 'no --repo: no forge call' "$rc $out $([ -f "$T/gh.log" ] && echo called || echo none)" '0 feat/AB-1-fix-it none'
+out=$(b --key AB-1 --title 'Fix it' --repo "path:$T/root"); rc=$?
+check 'no creation rule: the name' "$rc $out" '0 feat/AB-1-fix-it'
+has 'asks rules/branches for the name, slash kept' "$(cat "$T/gh.log")" 'api repos/{owner}/{repo}/rules/branches/feat/AB-1-fix-it'
+out=$(FAKE_RULES=$CREATION FAKE_RULESET=$(ruleset never) b --key AB-1 --title 'Fix it' --repo "path:$T/root"); rc=$?
+check 'a creation rule the person cannot bypass: exit 2, no name' "$rc [$out]" '2 []'
+has 'refused: says which name and why' "$(cat "$T/err")" "the forge refuses to create 'feat/AB-1-fix-it' (from crew.branch '{{TYPE}}/{{KEY}}-{{SLUG}}'): ruleset \"branch naming\""
+has 'refused: quotes the patterns' "$(cat "$T/err")" 'exclude: refs/heads/task/**, refs/heads/bug/**'
+has 'refused: says what to set' "$(cat "$T/err")" 'set crew.branch to a name it accepts'
+for by in always exempt; do
+  out=$(FAKE_RULES=$CREATION FAKE_RULESET=$(ruleset $by) b --key AB-1 --title 'Fix it' --repo "path:$T/root"); rc=$?
+  check "bypass $by: the name" "$rc $out" '0 feat/AB-1-fix-it'
+done
+out=$(FAKE_RULES=$CREATION FAKE_RULESET='{"name":"x"}' b --key AB-1 --title 'Fix it' --repo "path:$T/root"); rc=$?
+check 'bypass unknown: refused' "$rc" 2
+out=$(FAKE_GH_FAIL=1 b --key AB-1 --title 'Fix it' --repo "path:$T/root"); rc=$?
+check 'gh fails (another forge, no network): the name, nothing said' "$rc $out [$(cat "$T/err")]" '0 feat/AB-1-fix-it []'
+out=$(FAKE_RULES='{"message":"Not Found"}' b --key AB-1 --title 'Fix it' --repo "path:$T/root"); rc=$?
+check 'an answer that is not a rule list: the name' "$rc $out" '0 feat/AB-1-fix-it'
+echo '{}' >"$T/root/.claude/highness.json"
+out=$(FAKE_RULES=$CREATION FAKE_RULESET=$(ruleset never) b --key AB-1 --title 'Fix it' --repo "path:$T/root"); rc=$?
+check 'unset crew.branch: exit 1, as before' "$rc [$out]" '1 []'
+echo '{}' >"$HIGHNESS_CONFIG"
+
 # --- autostart: with crew.branch set, the workspace is created on the branch, then the worker
 # starts in it. Fake Orca: worktree create checks out the branch in a new repo (with a -2 suffix
 # when FAKE_TAKEN is set, as Orca does for a taken name); worker-start answers a receipt.

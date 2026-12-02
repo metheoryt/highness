@@ -127,7 +127,7 @@ Below, `$O` stands for that executable.
    `--no-profile` and say so to the user. Read the spec once before starting: a
    `Team process (none configured…)` there means the worker gets no team process.
 6. **Start.** First the team's branch name:
-   `bash "$C" branch --key <KEY> --title '<title>' [--type <feat|fix|…, from the ticket>] [--slug '<short slug>']`.
+   `bash "$C" branch --key <KEY> --title '<title>' --repo id:<repo-id> [--type <feat|fix|…, from the ticket>] [--slug '<short slug>']`.
    - It prints nothing (exit 1): no `crew.branch`, so Orca names the branch:
      ```bash
      $O orchestration worker-start --spec-file <spec-file> --task-title '<KEY>: <title>' \
@@ -146,7 +146,9 @@ Below, `$O` stands for that executable.
      call a 600000 ms timeout), since Orca holds back only an agent it starts with the workspace.
      Exit 3: the workspace exists but its setup still runs; append what it printed on stderr to
      the spec file (it tells the worker to wait for the setup), then start.
-   - Exit 2 (a placeholder with no value, a bad template): show the error and stop.
+   - Exit 2 (a placeholder with no value, a bad template, or a name the repo's GitHub ruleset
+     refuses to create): show the error and stop. For a refused name the fix is the team's
+     `crew.branch` (or the ticket's `--type`), set to a name the patterns it quotes accept.
 
    If worker-start fails, do not rerun it: read `failedStage` and load
    `$O skills get orchestration --reference references/recovery-and-cleanup.md`.
