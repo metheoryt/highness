@@ -27,6 +27,19 @@ if bash "$C" get ABC-1 >/dev/null; then no 'closed facts not readable as open'; 
 if bash "$C" record '../evil' '{}' 2>/dev/null; then no 'bad key refused'; else ok 'bad key refused'; fi
 if bash "$C" record ABC-3 '[1]' 2>/dev/null; then no 'non-object refused'; else ok 'non-object refused'; fi
 
+# --- a failed send read as success (highness#200): a dispatch or task that is not Orca's id is refused
+bash "$C" record ABC-200 '{"dispatch":"ctx_real","task":"task_real"}'
+for bad in '{"dispatch":"null"}' '{"dispatch":null}' '{"dispatch":""}' '{"dispatch":"ctx_"}' '{"task":"null"}' \
+    '{"task":""}' '{"pr":"https://forge/pr/200","dispatch":"null"}'; do
+  if err=$(bash "$C" record ABC-200 "$bad" 2>&1); then no "record refuses $bad"; else ok "record refuses $bad"; fi
+done
+check 'refused: the old dispatch and task are kept, nothing else merged' \
+  "$(bash "$C" get ABC-200 | jq -r '[.dispatch, .task, (.pr // "-")] | join(" ")')" 'ctx_real task_real -'
+case "$err" in *'is not a ctx_ id'*'.ok'*'run-use'*) ok 'refused: says why and how to check' ;; *) no "refused: says why: $err" ;; esac
+bash "$C" record ABC-200 '{"dispatch":"ctx_next","task":"task_next"}' || no 'record takes a real dispatch'
+check 'a real dispatch replaces it' "$(bash "$C" get ABC-200 | jq -r '.dispatch + " " + .task')" 'ctx_next task_next'
+bash "$C" close ABC-200
+
 # --- choices: append-only, kept across close
 bash "$C" choice ABC-1 '{"question":"q1","took":"option","picked":"A"}' || no 'choice appends'
 bash "$C" choice ABC-2 '{"question":"q2","took":"own","reply":"neither: C"}' || no 'choice appends a second'
