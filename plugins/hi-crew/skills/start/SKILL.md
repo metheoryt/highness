@@ -128,7 +128,7 @@ Below, `$O` stands for that executable.
    `--no-profile` and say so to the user. Read the spec once before starting: a
    `Team process (none configured…)` there means the worker gets no team process.
 6. **Start.** First the team's branch name:
-   `bash "$C" branch --key <KEY> --title '<title>' [--type <feat|fix|…, from the ticket>] [--slug '<short slug>']`.
+   `bash "$C" branch --key <KEY> --title '<title>' --repo id:<repo-id> [--type <feat|fix|…, from the ticket>] [--slug '<short slug>']`.
    - It prints nothing (exit 1): no `crew.branch`, so Orca names the branch:
      ```bash
      $O orchestration worker-start --spec-file <spec-file> --task-title '<KEY>: <title>' \
@@ -147,7 +147,9 @@ Below, `$O` stands for that executable.
      call a 600000 ms timeout), since Orca holds back only an agent it starts with the workspace.
      Exit 3: the workspace exists but its setup still runs; append what it printed on stderr to
      the spec file (it tells the worker to wait for the setup), then start.
-   - Exit 2 (a placeholder with no value, a bad template): show the error and stop.
+   - Exit 2 (a placeholder with no value, a bad template, or a name the repo's GitHub ruleset
+     refuses to create): show the error and stop. For a refused name the fix is the team's
+     `crew.branch` (or the ticket's `--type`), set to a name the patterns it quotes accept.
 
    If worker-start fails, do not rerun it: read `failedStage` and load
    `$O skills get orchestration --reference references/recovery-and-cleanup.md`.
@@ -267,6 +269,11 @@ so no retro.
   `bash "$C" events --ack`, and handle it as `hi-crew:agenda` does: the ticket's own PR merged or
   closed → offer to close the facts; a person's comment, an approval, or a worker event that fell back to you →
   read it, show it with your read, and send the worker a round only on the user's decision.
+- **A worker on a dialog** (the watch's `waits on …`, or Orca's "Worker is waiting for
+  permission"): it waits on the person, who answers it in the worker's terminal. No Orca approval
+  mail settles a dialog: "Worker approval closed" came while the dialog was still on the screen.
+  The worker waits for as long as `bash "$C" prompts` lists it, and the watch tells it again
+  (`still waits on …`) every `HI_PROMPT_STUCK` minutes (default 30) until it is answered.
 - **An escalation** (stopped without `worker_done`): tell the user; steer with
   `$O orchestration send --to dispatch:<id>` only on their say. Orca's "Worker stopped without
   reporting" (`stopReason` `finished`: the worker only ended a turn) is not a lost worker when

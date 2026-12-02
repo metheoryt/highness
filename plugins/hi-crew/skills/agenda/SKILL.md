@@ -89,7 +89,8 @@ this skill" printed above, two levels up.
    such as `agent-trust-workspace`). Rows with a key are ticket workers; rows without one are any
    other agent Orca knows on this box, in any repo: name it by its workspace. Such an agent waits
    for someone to click in its terminal and sends no question, so nothing else shows it; the
-   person answers it there (the workspace in Orca, or `$O terminal list`).
+   person answers it there (the workspace in Orca, or `$O terminal list`). A row listed here is
+   still open, whatever Orca's approval mail said: "Worker approval closed" does not mean answered.
    **Workers an Orca restart orphaned**: `bash "$C" orphaned` (TSV: key, workspace, dispatch,
    state). Orca left the worker's workspace with only orphaned terminals and no agent, so nothing
    there can act. `live` (Orca still counts it running) shows nowhere else: the worker just went
