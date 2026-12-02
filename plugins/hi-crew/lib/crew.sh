@@ -1992,7 +1992,9 @@ cmd_setup_status() {
 #                                (default: the root). A bare path is relative to the root
 #   crew.autostart.base          base branch (default origin/main)
 #   crew.autostart.run           the Run the started workers join (default: the hi-crew Run whose
-#                                coordinator last asked for it here; its terminal sends the start)
+#                                coordinator asked for it here most recently and is still bound
+#                                to it in Orca; its terminal sends the start). No bound
+#                                coordinator: the pass holds before any ticket is tried
 #   (usage)                      nothing starts while lib/budget.sh holds the account: the
 #                                person's reserve of each plan window, crew.budget.* (budget.sh)
 #
@@ -2014,8 +2016,9 @@ as_log() { # <kind> <key> <detail>
 }
 
 # A pass that stopped short of the candidates (a skip of the whole pass: the budget, no
-# coordinator, no root) keeps $AS_DIR/held: since<TAB>reason, since kept from the first such pass.
-# A pass that gets past them, or autostart turned off, removes it. `crew.sh held` reads it.
+# coordinator, no root, a failed candidates command) keeps $AS_DIR/held: since<TAB>reason, since
+# kept from the first such pass. A pass that reads the candidates, or autostart turned off,
+# removes it. `crew.sh held` reads it.
 as_hold() { # <reason>
   local since
   since=$(cut -f1 "$AS_DIR/held" 2>/dev/null | head -1)
@@ -2060,12 +2063,12 @@ as_candidates() { # <root> <label>
   local cmd line name
   cmd=$(as_get candidates) || cmd=''
   if [ -z "$cmd" ] && (cd "$1" && bash "$CONFIG" get '.tracker.kind' >/dev/null 2>&1); then
-    bash "$HERE/tracker.sh" --root "$1" candidates "$2" 2>/dev/null \
+    bash "$HERE/tracker.sh" --root "$1" candidates "$2" \
       | jq -c 'select(type == "object" and (.key | type) == "string")' || return 1
   elif [ -z "$cmd" ]; then
-    name=$(git -C "$1" config --get remote.origin.url 2>/dev/null) || return 1
+    name=$(git -C "$1" config --get remote.origin.url 2>/dev/null) || { echo "no origin remote in $1" >&2; return 1; }
     name=${name%/}; name=${name%.git}; name=${name##*/}; name=${name##*:}
-    (cd "$1" && gh issue list --label "$2" --state open --limit 100 --json number,title,url,createdAt) 2>/dev/null \
+    (cd "$1" && gh issue list --label "$2" --state open --limit 100 --json number,title,url,createdAt) \
       | jq -c --arg p "$name" '.[] | {key: "\($p)-\(.number)", title, url, created: .createdAt}' || return 1
   else
     line=$(LABEL=$(q "$2") ROOT=$(q "$1") TRACKER=$(tracker_cmd "$1") awk '
@@ -2075,8 +2078,31 @@ as_candidates() { # <root> <label>
         return out s
       }
       { print rep(rep(rep($0, "{{LABEL}}", ENVIRON["LABEL"]), "{{ROOT}}", ENVIRON["ROOT"]), "{{TRACKER}}", ENVIRON["TRACKER"]) }' <<<"$cmd")
-    (cd "$1" && sh -c "$line") 2>/dev/null | jq -c 'select(type == "object" and (.key | type) == "string")' || return 1
+    (cd "$1" && sh -c "$line") | jq -c 'select(type == "object" and (.key | type) == "string")' || return 1
   fi | jq -sc 'sort_by(.created // "", .key)[]'
+}
+
+# The Run the started workers join and its coordinator's terminal, "<run><TAB><handle>":
+# crew.autostart.run, else each Run whose coordinator asked for it here, newest first — the first
+# whose stored terminal Orca still has bound to that Run (`orchestration run-current --from`).
+# A stored handle alone proves nothing: a coordinator that exited leaves its file behind, and
+# worker-start from it fails every start of the pass, each one spending its ticket's single try
+# (highness#210). None bound: the reason on stdout, exit 1, and the pass holds.
+as_coordinator() {
+  local runs r h got
+  runs=$(as_get run) || runs=$(ls -t "$DIR/handles" 2>/dev/null)
+  [ -n "$runs" ] || { echo 'no Run has a coordinator terminal here'; return 1; }
+  while IFS= read -r r; do
+    h=$(cat "$DIR/handles/$r" 2>/dev/null) || h=''
+    [ -n "$r" ] && [ -n "$h" ] || continue
+    got=$("$(orca_cmd)" orchestration run-current --from "$h" --json </dev/null 2>/dev/null \
+      | jq -r '.result.runId // empty' 2>/dev/null) || got=''
+    [ "$got" = "$r" ] && { printf '%s\t%s\n' "$r" "$h"; return 0; }
+  done <<EOF
+$runs
+EOF
+  echo "Orca has no live coordinator bound to $(printf '%s\n' "$runs" | awk 'NF' | wc -l | tr -d ' ') Run(s) known here"
+  return 1
 }
 
 # The dirs that hold Orca's Claude profiles (<dir>/<id>/home), one per line, those that exist:
@@ -2421,7 +2447,7 @@ take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
 
 cmd_autostart() {
   need_jq
-  local dry='' root label max run handle busy nbusy free cands c key why n=0
+  local dry='' root label max run handle rh busy nbusy free cands c key why errf n=0
   [ "${1:-}" = --dry-run ] && dry=1
   AS_DRY=$dry
   if [ "$(as_get enabled)" != true ]; then
@@ -2438,10 +2464,11 @@ cmd_autostart() {
   free=$(( ${max%.*} - nbusy ))
   [ -z "$dry" ] || printf 'slots\t%s free of %s\tbusy: %s\n' "$free" "${max%.*}" "$(printf '%s' "$busy" | paste -sd, -)"
   [ "$free" -gt 0 ] || { as_unhold; return 0; }
-  run=$(as_get run) || run=$(ls -t "$DIR/handles" 2>/dev/null | head -1)
-  handle=$(cat "$DIR/handles/$run" 2>/dev/null) || handle=''
-  if [ -z "$run" ] || [ -z "$handle" ]; then
-    as_log skip - "no coordinator to start under${run:+ (Run $run has no terminal here)}: open a session and run /hi-crew:start or /hi-crew:agenda once"
+  if rh=$(as_coordinator); then
+    run=${rh%%"$TAB"*}; handle=${rh#*"$TAB"}
+  else
+    run=''; handle=''
+    as_log skip - "no coordinator to start under ($rh): open a session and run /hi-crew:start or /hi-crew:agenda once"
     [ -n "$dry" ] || return 0
   fi
   if why=$(as_usage); then
@@ -2450,8 +2477,15 @@ cmd_autostart() {
     as_log skip - "$why; nothing started"
     [ -n "$dry" ] || return 0
   fi
+  # Its stderr's last line goes into the skip line: the log is the only record of why it failed.
+  errf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-cands.XXXXXX") || errf=/dev/null
+  if ! cands=$(as_candidates "$root" "$label" 2>"$errf"); then
+    why=$(awk 'NF' "$errf" 2>/dev/null | tail -1 | cut -c1-300)
+    [ "$errf" = /dev/null ] || rm -f "$errf"
+    as_log skip - "the candidates command failed in $root${why:+: $why}"; return 0
+  fi
+  [ "$errf" = /dev/null ] || rm -f "$errf"
   as_unhold
-  cands=$(as_candidates "$root" "$label") || { as_log skip - "the candidates command failed in $root"; return 0; }
   while IFS= read -r c; do
     [ -n "$c" ] || continue
     [ "$n" -lt "$free" ] || break

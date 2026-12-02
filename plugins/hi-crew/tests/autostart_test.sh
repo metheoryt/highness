@@ -41,6 +41,13 @@ case "$1 $2" in
   "orchestration inbox")
     echo '{"ok":true,"result":{"messages":[{"id":"m1","run_id":"run_aaa111","type":"worker_done","created_at":"2026-01-01T00:00:00Z","subject":"done","payload":"{\"dispatchId\":\"ctx_done\",\"outcome\":\"succeeded\"}"}]}}' ;;
   "orchestration send") printf 'send %s\n' "$*" >>"$FAKE_LOG.send" ;;
+  # The Run a terminal is bound to: FAKE_BOUND "<handle> <run>" lines (default term_1 on
+  # run_aaa111); a terminal not listed is not live (Orca: stable_pane_required).
+  "orchestration run-current")
+    h=$(printf '%s\n' "$@" | sed -n '/^--from$/{n;p;}')
+    r=$(printf '%s\n' "${FAKE_BOUND-term_1 run_aaa111}" | awk -v h="$h" '$1 == h { print $2; exit }')
+    [ -n "$r" ] || { echo '{"ok":false,"error":{"code":"stable_pane_required"}}'; exit 1; }
+    printf '{"ok":true,"result":{"runId":"%s"}}\n' "$r" ;;
   "orchestration worker-stop") printf '%s\n' "$*" >>"$FAKE_LOG.stop"
     [ -z "${FAKE_STOP_FAIL:-}" ] || { echo '{"ok":false,"error":{"message":"stop_unknown"}}'; exit 1; }
     echo '{"ok":true,"result":{"processAction":"closed_agent_terminal"}}' ;;
@@ -132,6 +139,28 @@ check 'label: tickets with it start' "$(starts)" 2
 reset; rm -f "$S/handles/run_aaa111"; cfg '{}'
 has 'no coordinator terminal: one skip line' "$(bash "$C" autostart)" 'skip	-	no coordinator'
 check 'no coordinator: nothing starts' "$(starts)" 0
+# highness#210: a coordinator that exited leaves its handle file. Trusting the file, the pass
+# started under it, Orca refused every start, and each refusal spent its ticket's single try.
+reset; cfg '{}'
+out=$(FAKE_BOUND='' bash "$C" autostart)
+has 'coordinator not bound in Orca: one skip line' "$out" 'skip	-	no coordinator to start under (Orca has no live coordinator bound'
+check 'coordinator not bound: nothing starts, no ticket spends its try' "$(starts) $(ls "$S/autostart/tried" 2>/dev/null | wc -l | tr -d ' ')" '0 0'
+has 'coordinator not bound: the pass holds, so the agenda shows it' "$(cut -f2 "$S/autostart/held")" 'no coordinator to start under'
+FAKE_BOUND='' bash "$C" autostart >/dev/null
+check 'it comes back: the tickets start' "$(bash "$C" autostart >/dev/null; started_keys)" 'AB-1 AB-2 '
+reset; cfg '{}'
+echo term_2 >"$S/handles/run_bbb222"; touch -t 203001010000 "$S/handles/run_bbb222"
+bash "$C" autostart >/dev/null
+has 'the newest Run whose coordinator is gone: an older bound one is used' "$(head -1 "$T/starts")" '--run run_aaa111 --from term_1'
+reset; cfg '{}'
+echo term_2 >"$S/handles/run_bbb222"
+FAKE_BOUND='term_2 run_ccc333' bash "$C" autostart >/dev/null
+check 'a terminal bound to another Run is not that Run'"'"'s coordinator' "$(starts)" 0
+reset; cfg '{"candidates": "echo NEED_TOKEN: set the token >&2; exit 1"}'
+has 'candidates fail: the skip line keeps their last stderr line' "$(bash "$C" autostart)" \
+  'the candidates command failed in '"$T/root"': NEED_TOKEN: set the token'
+since=$(cut -f1 "$S/autostart/held"); HI_NOW=$((since + 900)) bash "$C" autostart >/dev/null
+check 'candidates fail: the hold keeps its first time across passes' "$(cut -f1 "$S/autostart/held")" "$since"
 reset; cfg '{}'
 out=$(FAKE_FAIL=1 bash "$C" autostart)
 has 'failed start: logged with the reason' "$out" 'failed	AB-1	worker-start: no such terminal'
