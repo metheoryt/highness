@@ -37,6 +37,7 @@ STATE="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}"
 HELD="$STATE/held"
 CREW="$STATE/crew"
 WT_SH="${HI_WT_SH:-$HERE/../../hi/lib/wt.sh}"
+. "$HERE/ws.sh"   # WS_PATH: a record's `workspace` as a path, either form it is recorded in
 MAXAGE="${HI_HOLD_MAX_AGE_MIN:-30}"
 case "$MAXAGE" in ''|*[!0-9]*) MAXAGE=30 ;; esac
 
@@ -67,8 +68,8 @@ cmd_mark() {
 key_for() {
   local f
   command -v jq >/dev/null 2>&1 || return 1
-  for f in $(grep -lF "\"$1\"" "$CREW"/*.json 2>/dev/null); do
-    jq -re --arg p "$1" 'select(.autostart == true and .workspace == $p) | .key' "$f" 2>/dev/null && return 0
+  for f in $(grep -lF "$1\"" "$CREW"/*.json 2>/dev/null); do
+    jq -re --arg p "$1" 'select(.autostart == true and ('"$WS_PATH"') == $p) | .key' "$f" 2>/dev/null && return 0
   done
   return 1
 }

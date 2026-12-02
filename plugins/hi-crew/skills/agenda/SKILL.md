@@ -164,7 +164,7 @@ and say in one line that Orca now wakes this session, not the other one, for tha
   person's decision otherwise): with a `session`, through `threads-read.sh relay <workspace>
   <session> <brief file>` as for a thread below; without one, as a new round,
   `$O orchestration send --to dispatch:<dispatch> --subject … --body …`, and record the new
-  dispatch id, which retires the line.
+  dispatch id, which retires the line (only from an `.ok` send, as `hi-crew:start` says for a round).
 - **A worker lost without reporting**: an escalation in `asks` whose line says the worker "is
   gone ... without sending worker_done" (Orca's "Worker lost without reporting": a usage limit,
   an account switch, a closed session). Find its ticket by the dispatch in the facts
@@ -185,7 +185,8 @@ and say in one line that Orca now wakes this session, not the other one, for tha
 - **A person's comment on a PR**: show it with your read; on the user's decision, send the worker a
   round: `$O orchestration send --to dispatch:<dispatch> --subject … --body …`, saying what to
   change and how to reply, and only that: the worker has its spec and chat (`hi-crew:start`,
-  "another round"). Record the new dispatch id from the receipt.
+  "another round"). Record the new dispatch id from the receipt, only when it says `.ok` true
+  (a failed send: show it, as `hi-crew:start` says).
 - **Ready to merge**: that is the person's own step; give the link.
 - **A thread**: its open items say what is left. The journal is a model's notes: check a PR or
   ticket state before acting on it. Continue it here when this session can (same repo).
