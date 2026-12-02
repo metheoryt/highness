@@ -29,6 +29,10 @@
 #   config.sh files [--user|--personal]            the files that exist, repo first
 #   config.sh root                      the directory whose team file applies here (the toplevel, or
 #                                       the umbrella), physical path; exit 1 when no team file does
+#   config.sh trusted                   exit 0 when the team file that applies here is an
+#                                       umbrella's (owner-checked, as _is_umbrella does), so a key
+#                                       that widens what agents may do is honoured from it; 1 for a
+#                                       clone's own file, or none
 #
 # --user reads the user file's top level only. A key that switches a protection off, or runs a
 # command the person did not write for this repo, must be read with it: the repo file comes with
@@ -190,5 +194,7 @@ case "${1:-}" in
   has)   [ -n "${2:-}" ] || { echo "usage: config.sh has $F <jq-path>" >&2; exit 2; }; _has "$2" ;;
   files) _files ;;
   root)  f=$(_team_file) || exit 1; d=${f%/.claude/highness.json}; (cd "$d" && pwd -P) ;;
-  *) echo "usage: config.sh get|list|has $F <jq-path> | files $F | root" >&2; exit 2 ;;
+  trusted) f=$(_team_file) || exit 1; d=$(cd "${f%/.claude/highness.json}" 2>/dev/null && pwd -P) || exit 1
+         _is_umbrella "$d" ;;
+  *) echo "usage: config.sh get|list|has $F <jq-path> | files $F | root | trusted" >&2; exit 2 ;;
 esac

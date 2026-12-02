@@ -79,6 +79,21 @@ has 'signals: the stall' "$out" $'stall\t2026-01-01T10:01:00.000Z\t\t\t40 min'
 has 'denials of the session kept' "$out" '"by":"hi-guard"'
 case "$out" in *'"/elsewhere"'*) no 'denials of other sessions dropped' ;; *) ok 'denials of other sessions dropped' ;; esac
 has 'choices handed over' "$out" '"took":"own"'
+has 'no authority conflict: the denial hit no rung given to the agent' "$out" $'## authority conflicts (a denial inside a rung the list gives the agent)\nnone'
+
+# --- authority conflicts (highness-233): a denial inside a rung the list gives the agent
+printf '%s\n' '{"time":"2026-01-01T10:00:04Z","session":"tr","cwd":"/ws","tool":"Bash","command":"gh pr merge 7 --squash","by":"hi-guard","rule":"deny_patterns","decision":"deny","reason":"r"}' \
+  '{"time":"2026-01-01T10:00:05Z","session":"tr","cwd":"/ws","tool":"Bash","command":"terraform apply","by":"hi-guard","rule":"deny_patterns","decision":"deny","reason":"r"}' \
+  >"$HIGHNESS_STATE/denials.jsonl"
+printf '{"crew":{"merge":"on_green"}}' >"$HIGHNESS_CONFIG"
+out=$(bash "$R" gather proj-7)
+has 'conflict: crew.merge on_green, the merge was denied' "$out" 'merge (alone): merge the pull request — denied by hi-guard (deny_patterns) at 2026-01-01T10:00:04Z: gh pr merge 7 --squash'
+printf '{"authority":[{"id":"prod","can":"apply infrastructure","degree":"pick","match":"terraform apply"},{"id":"ship","can":"ship","degree":"veto","match":"terraform"}]}' >"$HIGHNESS_CONFIG"
+out=$(bash "$R" gather proj-7)
+has 'conflict: a veto rung matched' "$out" 'ship (veto): ship — denied by hi-guard'
+case "$out" in *'prod (pick)'*) no 'a pick rung is no conflict' ;; *) ok 'a pick rung is no conflict' ;; esac
+case "$out" in *'merge (person)'*) no 'merge at person is no conflict' ;; *) ok 'merge at person is no conflict' ;; esac
+rm -f "$HIGHNESS_CONFIG"
 
 # --- close without findings: nothing filed, the comment says so
 echo '[]' >"$T/none.json"

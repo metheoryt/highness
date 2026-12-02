@@ -44,7 +44,7 @@ Below, `$O` stands for that executable.
   | key | what | when unset |
   |---|---|---|
   | `crew.process` | the team's process text appended to every spec: how to take and comment a ticket, open a PR, run the review loop. `{{ROOT}}` in it becomes the absolute path of the coordinator root: the worker runs in another tree, where the team's skills may not be loaded, so name its scripts by that path | a generic line |
-  | `crew.merge` | `on_green`: the worker merges its own PR once it is ready and its checks pass (a brief that says merging is the person's call still wins). For repos where the person has decided agents merge | `never`: merging is a person's call |
+  | `crew.merge` | `on_green`: the worker merges its own PR once it is ready and its checks pass (a brief that says merging is the person's call still wins). For repos where the person has decided agents merge. The default of the `merge` rung of an `authority` list (README, Authority), which also sets the spec's ask lines | `never`: merging is a person's call |
   | `crew.agent` | Orca agent id for workers | `claude` |
   | `crew.model` | provider model id for workers | say so to the user once; Orca then uses the agent's own default, which differs per person |
   | `crew.branch` | the worker's branch name, for a team whose forge accepts only its own scheme: `{{KEY}}`, `{{SLUG}}` (a short slug of the title), `{{TYPE}}` (`feat`, `fix`, … from the ticket; default `feat`), `{{OWNER}}` (`crew.owner`). Example: `{{TYPE}}/{{OWNER}}/{{KEY}}-{{SLUG}}` | Orca names the branch from `--name` |

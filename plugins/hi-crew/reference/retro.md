@@ -27,7 +27,9 @@ Look only at what cost time or went wrong:
 - **stalls**: a long gap, a dialog nobody answered, a session that sat idle, a worker stopped at a
   usage limit (`limit`) and the wait until its restart;
 - **permission denies**: a guard rule or the harness refused a command (the denial log, `error`
-  signals naming a hook);
+  signals naming a hook). One listed under `authority conflicts` hit inside a rung the context's
+  authority list gives the agent: the list and the enforcer disagree, a `decision` finding unless
+  the worker already asked it as a conflict;
 - **retries**: the same command run again and again, a tool that failed the same way twice;
 - **asks**: a question to the person that the spec, the ticket or the code already answered;
 - **dropped scope**: something the ticket asked for that the PR does not do and does not say so;

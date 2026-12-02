@@ -1,0 +1,9 @@
+[
+  {"id": "product", "can": "product", "degree": "pick", "why": "what is built for whom is a person's call", "held": null},
+  {"id": "money", "can": "money", "degree": "pick", "why": "spending is a person's call", "held": null},
+  {"id": "security", "can": "security", "degree": "pick", "why": "a person answers for it", "held": null},
+  {"id": "production", "can": "production", "degree": "pick", "why": "a person answers for it", "held": null},
+  {"id": "access", "can": "access or secrets", "degree": "pick", "why": "a person answers for it", "held": null},
+  {"id": "rule-intent", "can": "a rule's intent", "degree": "pick", "why": "the people who set a rule know what it is for", "held": null},
+  {"id": "undo-agreed", "can": "anything that would undo what was agreed earlier on this ticket", "degree": "pick", "why": "an agreement is undone by the people who made it", "held": null}
+]

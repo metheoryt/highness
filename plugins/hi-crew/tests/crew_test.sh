@@ -714,6 +714,15 @@ st5 '{"state":"open","ci":"success","head":"c3","people":0,"findings":6,"approva
 check 'on_green: an approval wakes the worker, who merges' "$(bash "$C" events | grep 'approved by new' | cut -f5,6)" "$(printf 'approved by new\tworker')"
 check 'on_green: an approval lost is still the coordinator'"'"'s' "$(bash "$C" events | tail -1 | cut -f5,6)" "$(printf 'approval by rev no longer counts\tcoordinator')"
 mv "$W/cfg.bak" "$WR/.claude/highness.json"
+# The merge rung of a declared authority list routes it the same way (highness-233), crew.merge unset.
+printf '{"authority":[{"id":"merge","can":"merge my own PR","degree":"veto"}]}' >"$HIGHNESS_CONFIG"
+st5 '{"state":"open","ci":"success","head":"c3","people":0,"findings":6,"approvals":["lead","new","third"]}'
+check 'authority merge rung at veto: an approval wakes the worker' "$(bash "$C" events | grep 'approved by third' | cut -f5,6)" "$(printf 'approved by third\tworker')"
+printf '{"authority":[{"id":"merge","can":"merge my own PR","degree":"wild"}]}' >"$HIGHNESS_CONFIG"
+st5 '{"state":"open","ci":"success","head":"c3","people":0,"findings":6,"approvals":["lead","new","third","fourth"]}'
+check 'an invalid list: the approval is a person'"'"'s, the watch goes on' "$(bash "$C" events | grep 'approved by fourth' | cut -f5,6)" "$(printf 'approved by fourth\tcoordinator')"
+rm -f "$HIGHNESS_CONFIG"
+st5 '{"state":"open","ci":"success","head":"c3","people":0,"findings":6,"approvals":["lead","new"]}'
 bash "$C" events --ack; : >"$SENT"
 FAKE_SEND_FAIL=1 st5 '{"state":"open","ci":"failure","head":"c4c4c4c4c4","people":0,"findings":6,"approvals":["lead","new"]}'
 check 'a refused round wakes the coordinator instead' "$(bash "$C" events | cut -f5,6)" "$(printf 'CI failed on c4c4c4c4\tcoordinator')"
