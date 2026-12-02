@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # hi-reflect: the skill and the agent have frontmatter, the blind step holds on every attempt (no
-# design prompt has a place for the proposal, the designer refuses one, has no shell, and reads the
-# web only for the problem), another attempt carries the rejected designs and the directions file,
-# and the verdict stays three lines. bash 3.2 compatible.
+# design prompt has a place for the proposal, the designer refuses one and has no shell or web),
+# another attempt carries the rejected designs, the directions file and, for the outside view,
+# research made from the problem alone, and the verdict stays three lines. bash 3.2 compatible.
 set -uo pipefail
 PLUGIN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ROOT="$(cd "$PLUGIN/../.." && pwd)"
@@ -23,16 +23,20 @@ for f in "$S" "$A"; do
   fi
 done
 
-# The designer reads only: no shell (it would reach the ticket or PR that carries the proposal),
-# no edits, no other agents.
+# The designer reads only the repo: no shell and no web (either would reach the ticket or PR that
+# carries the proposal), no edits, no other agents.
 tools=$(fm "$A" | sed -n 's/^tools: //p')
 [ -n "$tools" ] && ok "designer tools: $tools" || fail 'designer has no tools line (it would inherit every tool)'
-for t in Bash Edit Write NotebookEdit Agent; do
+for t in Bash Edit Write NotebookEdit Agent WebFetch WebSearch; do
   if printf '%s' "$tools" | tr ',' '\n' | sed 's/^ *//' | grep -qx "$t"; then fail "designer can $t"; else ok "designer has no $t"; fi
 done
-# It may read the web (the Outside view direction researches how others solve the problem), so
-# blindness there holds by instruction: the problem, never the project's own tickets or PRs.
-has "$A" "web research never opens the project's tickets or PRs" 'never the proposal. Never open the tickets, issues, pull requests'
+# Outside research reaches it only as RESEARCH: the skill runs /hi-docs:research in a fresh
+# subagent on a question from the problem alone, and goes on without it when hi-docs is absent.
+has "$A" 'the designer takes RESEARCH as an input' '`RESEARCH` (design only, optional)'
+has "$S" 'outside view runs /hi-docs:research' 'only when `/hi-docs:research` is among this session'
+has "$S" 'the research question comes from the problem alone' 'Write one question from `PROBLEM` alone'
+has "$S" 'research runs in a fresh subagent' 'a fresh subagent that has seen nothing of this run'
+has "$S" 'without hi-docs it goes on' 'Without `hi-docs`, say in one line'
 
 # Both calls go to the plugin-qualified agent.
 n=$(grep -cF 'subagent_type: "hi-reflect:designer"' "$S")
@@ -48,7 +52,7 @@ for sec in 2 5; do
 done
 # Another attempt carries the rejected designs with reasons, an optional direction and the list.
 block=$(prompt_under 5)
-for f in 'PROBLEM:' 'REJECTED:' 'reason:' 'DIRECTION:' 'DIRECTIONS:'; do
+for f in 'PROBLEM:' 'REJECTED:' 'reason:' 'DIRECTION:' 'DIRECTIONS:' 'RESEARCH:'; do
   case "$block" in *"$f"*) ok "attempt prompt has $f" ;; *) fail "attempt prompt lacks $f" ;; esac
 done
 

@@ -31,8 +31,9 @@ start.
 ## Outside view
 
 How others and neighbouring systems solve this problem, before designing: other tools, other
-fields, the well-known patterns. Search the web for them, and read what the repo already holds;
-research the problem, never the proposal.
+fields, the well-known patterns. When the person names this direction, the skill researches the
+problem first (with `/hi-docs:research`, when installed) and passes the findings as `RESEARCH`;
+design from them and from what the repo already holds, or from what you know when there are none.
 
 ## Move a constraint
 

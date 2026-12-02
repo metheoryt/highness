@@ -50,9 +50,9 @@ PROBLEM:
 <the problem>
 ```
 
-Nothing from the proposal goes into this call. The designer has no shell, and it may read the web
-only to research the problem, never the project's own tickets or PRs. A `NEED_CONTEXT` reply
-means the prompt broke this: rewrite it.
+Nothing from the proposal goes into this call. The designer has no shell and no web, so it cannot
+read the ticket or the PR on its own. A `NEED_CONTEXT` reply means the prompt broke this: rewrite
+it.
 
 ## 3. Compare, fresh
 
@@ -104,7 +104,19 @@ REJECTED:
 DIRECTION: <the direction the person named, or their own words; leave the line out when none>
 DIRECTIONS:
 <the directions file, verbatim>
+RESEARCH:
+<the research subagent's reply, verbatim; leave the field out when there was no research>
 ```
+
+**Outside view runs research first.** When the person names the `Outside view` direction, research
+the problem before the design call, and only when `/hi-docs:research` is among this session's skills
+(the `hi-docs` plugin is installed). Write one question from `PROBLEM` alone: how others solve this
+need, with no project name and nothing from the proposal. Then one `Agent` call,
+`subagent_type: "general-purpose"`, a fresh subagent that has seen nothing of this run, with this
+prompt: `Run /hi-docs:research with the Skill tool on this question, and reply with its answer
+only: <the question>`. Its reply is `RESEARCH`. The store files it writes stay in this working tree,
+for its normal pull request. Without `hi-docs`, say in one line that the outside view runs on the
+designer's own knowledge, and go on.
 
 Write each reason under the rule `PROBLEM` follows: what the person found wrong, never a mechanism
 of the proposal (they may say "I keep my own design"; write "the person keeps the current
