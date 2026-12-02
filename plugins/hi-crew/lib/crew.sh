@@ -857,7 +857,7 @@ cmd_reports() {
 }
 
 cmd_spec() {
-  local key='' title='' brief_file='' brief='' process marker merge crew root='' prefs copy no_profile='' take
+  local key='' title='' brief_file='' brief='' process marker merge ask crew root='' prefs copy no_profile='' take
   local handover='' pr='' ws='' bg='' view='' stands='' branch='' base='' mode=FRESH task_file='' task=''
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -930,12 +930,17 @@ $bg"
     take='- Read the ticket in full, comments included, then check it is not already done (below) before
   you take it, plan, branch or change anything. Then take it per the team process. A comment from'
   fi
-  merge=$(cd "$root" && bash "$CONFIG" get '.crew.merge') || merge=never
+  # The merge line and the Asking lines come from the context's authority list (lib/authority.sh):
+  # its merge rung, derived from crew.merge when no list sets one; with no list, the asks the spec
+  # always had. An invalid list or crew.merge refuses the spec, as a bad crew.merge always did.
+  merge=$(bash "$HERE/authority.sh" --root "$root" merge 2>&1) || die "${merge#authority: }"
   case "$merge" in
-    never) merge="Never merge. That is a person's call." ;;
-    on_green) merge="Merge your own pull request once it is ready for review and its checks pass, the way the team's process below says. If your brief says merging is the person's call, it is: then never merge." ;;
-    *) die "crew.merge '$merge' is not never or on_green" ;;
+    person) merge="Never merge. That is a person's call." ;;
+    pick) merge="Never merge yourself. Once the pull request is ready for review and its checks pass, prepare the merge as a step only a person's yes allows (below) and ask." ;;
+    alone) merge="Merge your own pull request once it is ready for review and its checks pass, the way the team's process below says. If your brief says merging is the person's call, it is: then never merge." ;;
+    veto) merge="Merge your own pull request once it is ready for review and its checks pass, the way the team's process below says, and say in your worker_done that you merged, so a person can revert it. If your brief says merging is the person's call, it is: then never merge." ;;
   esac
+  ask=$(bash "$HERE/authority.sh" --root "$root" ask 2>&1) || die "${ask#authority: }"
   # The person's preference files, cited by path (never inlined: such stores can be large).
   prefs=$(bash "$HERE/prefs.sh" paths 2>/dev/null | awk '
     NR == 1 { print "- The person'"'"'s own preferences are in these files; read the headings that bear on" }
@@ -954,7 +959,7 @@ $bg"
   # its own, never nested) keep only the mode's own blocks: a handover replaces the fresh-ticket
   # steps, never contradicts them. {{#TICKET}} blocks are FRESH and HANDOVER's shared ones.
   MODE=$mode PR=$pr BRANCH=$branch BASE=$base STANDS=$stands BACKGROUND=$bg TASK=$task TAKE=$take \
-  PREFS=$prefs KEY=$key TITLE=$title BRIEF=$brief PROCESS=$process MARKER=$marker MERGE=$merge CREW=$crew ROOT=$root TRACKER=$(tracker_cmd "$root") awk '
+  PREFS=$prefs ASK=$ask KEY=$key TITLE=$title BRIEF=$brief PROCESS=$process MARKER=$marker MERGE=$merge CREW=$crew ROOT=$root TRACKER=$(tracker_cmd "$root") awk '
     function rep(s, ph, val,   out, i) {
       out = ""
       while ((i = index(s, ph)) > 0) { out = out substr(s, 1, i - 1) val; s = substr(s, i + length(ph)) }
@@ -968,6 +973,7 @@ $bg"
     { line = $0
       if (line == "{{TASK}}") { print ENVIRON["TASK"]; next }
       if (line == "{{TAKE}}") { print ENVIRON["TAKE"]; next }
+      if (line == "{{ASK}}") { print ENVIRON["ASK"]; next }
       if (line == "{{STANDS}}") { print ENVIRON["STANDS"]; next }
       if (line == "{{BACKGROUND}}") { if (ENVIRON["BACKGROUND"] != "") printf "%s", ENVIRON["BACKGROUND"]; next }
       line = rep(line, "{{PR}}", ENVIRON["PR"])
@@ -1757,9 +1763,11 @@ cmd_watch() {
         | {before: $a, after: $out, note: ($out + {v: 2, fp: $fp, ip: $ip, bots_seen: $seen, bots_at: $at})}' \
         "${snap}" 2>/dev/null) || held=''
     if [ -f "$snap" ] && [ -n "$held" ]; then
-      # An approval is the worker's when it merges its own PR (crew.merge on_green), else a person's.
+      # An approval is the worker's when it merges its own PR (the authority list's merge rung at
+      # alone or veto; with no list, crew.merge on_green), else a person's. An invalid list or
+      # crew.merge reads as a person's: the watch never dies on it.
       ap=coordinator
-      [ "$(cd "$(facts_root "$t")" && bash "$CONFIG" get '.crew.merge' 2>/dev/null)" = on_green ] && ap=worker
+      case "$(bash "$HERE/authority.sh" --root "$(facts_root "$t")" merge 2>/dev/null)" in alone|veto) ap=worker ;; esac
       changes "$(printf '%s' "$held" | jq -c .before)" "$(printf '%s' "$held" | jq -c .after)" "$ap" \
         | while IFS="$(printf '\t')" read -r to what; do
         if [ "$to" = worker ]; then event "$key" "$run" "$pr" "$what" "$t"; else event "$key" "$run" "$pr" "$what"; fi

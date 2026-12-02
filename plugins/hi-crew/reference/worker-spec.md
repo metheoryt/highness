@@ -153,8 +153,7 @@ Ask the coordinator with Orca's `ask`, then end your turn; the answer wakes you.
   take their decision: take no option, keep the pull request a draft, merge nothing, and end
   your turn again. Orca still delivers the answer when it comes, and it wakes you.
 
-- Ask when the decision is a person's: product, money, security, production, access or secrets, a
-  rule's intent, or anything that would undo what was agreed earlier on this ticket.
+{{ASK}}
 - Everything else: decide, and say what you decided in the PR. When one answer is clearly right,
   take it; do not ask to be safe.
 - Before you ask, do everything you can: read the ticket and its comments, the code, the team's
