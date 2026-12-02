@@ -54,5 +54,18 @@ has reader-test 'no author context' 'Never pass the author'"'"'s notes'
 has reader-test 'expected answers first' 'Write down the answer you expect'
 has reader-test 'expert calibration' 'Calibrate to the reader.'
 has reader-test 'bounded rounds' 'after three rounds'
+# research: one store in the repo, read before the web, in the question-file shape; its two keys.
+has research 'store dir from config' 'get .research.dir'
+has research 'store default' 'unset: docs/research'
+has research 'max age from config' 'get .research.max_age'
+has research 'store in the working tree, not another checkout' 'never another checkout'
+has research 'one file per question' '<dir>/questions/<slug>.md'
+has research 'index line with its last-finding date' ', last finding YYYY-MM-DD'
+has research 'dated sections' '## YYYY-MM-DD'
+has research 'a fresh match needs no web call' 'No web call.'
+has research 'a stale match searches only what is newer' 'search only for what appeared after its last finding'
+has research 'the team sources before the open web' 'look there first; then the open'
+has research 'outside sources only' 'never cite the asking project'
+has research 'sharing is the repo PR' 'this skill commits nothing'
 
 exit $rc
