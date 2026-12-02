@@ -241,7 +241,9 @@ so no retro.
   and takes its recommended option. Give a point its own `took`, `picked` and `reply` only where
   the person answered it otherwise ("yes, but for the third C"); a blanket "no" or "neither" is
   no shared yes, so give those points their own answer. Relay refuses a covered point that has
-  nothing recommended to take.
+  nothing recommended to take, and an option whose `leans_on` is a bare `no rule`: it must name
+  the trade-off it decides, `no rule: <what> vs <what>`. Write it from the ask's `loses:` lines
+  when they name both sides; otherwise ask the worker. Never drop the point or the option.
   `recommended` is the option the worker recommended in its ask, by its `name` there (the one
   `picked` holds when they take it), and null when the ask recommended none; `bash "$C" choices`
   then reads each answer as taken as recommended or against it.

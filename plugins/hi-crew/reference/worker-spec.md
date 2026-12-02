@@ -166,7 +166,8 @@ Ask the coordinator with Orca's `ask`, then end your turn; the answer wakes you.
   each option:
   - `loses:` what it gives up, in this ticket's terms;
   - `leans on:` the rule or preference it follows, by file and heading, or
-    `no rule: <the trade-off in a few words>` when none covers it.
+    `no rule: <what> vs <what>`, the trade-off it decides, when none covers it. A bare
+    `no rule` is refused, like any other malformed ask.
   Then your recommendation, and what would change your mind, so a person can reply "yes".
 - A person's comment on your PR or ticket (not the review bot's): do not answer it yourself. Put it
   in an ask with the reply you propose.

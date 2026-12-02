@@ -545,6 +545,13 @@ relayed_last() {
     "$DIR/choices.jsonl" 2>/dev/null | tail -1
 }
 
+# bare_no_rule: a leans_on that says `no rule` without the trade-off it decides, in the form
+# `no rule: <what> vs <what>` (highness#240). Only a new relay is checked: lines already in
+# choices.jsonl keep their bare `no rule` and read back as they are.
+BARE_NO_RULE='def bare_no_rule: (. // "") | tostring
+  | test("^\\s*no\\s+rule\\b"; "i") and (test("^\\s*no\\s+rule\\s*:\\s*\\S.*\\svs\\.?\\s+\\S"; "i") | not);
+  '
+
 # relay <KEY> [--id <message_id>] [--action <action_id> --head <sha>] [--again] <reply-file>: answer a worker's question or decision gate and
 # record the person's choices in one step. The reply file is JSON:
 #   {"body": "<the text sent to the worker>",
@@ -561,7 +568,8 @@ relayed_last() {
 # "option", picked to the point's recommended, reply is the shared one, and the line is marked
 # covered (true). A point the person answered otherwise carries its own took/picked/reply and is
 # kept as given. A covered point that ends up taking an option with nothing to pick (no picked, no
-# recommended) refuses the relay.
+# recommended) refuses the relay. So does an option whose leans_on is a bare `no rule`: it must name
+# the trade-off it decides, `no rule: <what> vs <what>`.
 # --action <id> --head <sha>: the person said yes to the worker's prepared action (lib/action.sh),
 # shown to them at HEAD <sha> (action-show prints it). It runs once, here, before the reply goes
 # out, only while the workspace's HEAD and the PR's head are <sha>, and the reply starts with its
@@ -604,6 +612,10 @@ cmd_relay() {
                  and (.value.picked // .value.recommended) == null)
         | "point \(.key + 1) (\(.value.question // "no question"))"' | paste -sd ' ' -)
   [ -z "$out" ] || die "relay: the shared reply covers $out, which names no recommended option to take; give it its own took/picked/reply. Nothing sent"
+  out=$(printf '%s' "$reply" | jq -r "$BARE_NO_RULE"'[(.points // []) | to_entries[] | (.key + 1) as $n
+        | (.value.options // []) | select(type == "array") | .[] | select(type == "object" and (.leans_on | bare_no_rule))
+        | "point \($n) option \"\(.name // "?")\""] | join(", ")')
+  [ -z "$out" ] || die "relay: $out leans on a bare \`no rule\`; write the trade-off it decides: \`no rule: <what> vs <what>\` (from the ask's loses: lines, or ask the worker). Nothing sent"
   if [ -z "$id" ]; then
     local d ids
     d=$(cmd_get "$key" 2>/dev/null | jq -r '.dispatch // empty')
