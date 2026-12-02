@@ -55,6 +55,7 @@ Below, `$O` stands for that executable.
   | `crew.finding_patterns` | regexes (jq syntax) for a review bot that puts some findings only in its review body, with no inline comment: a not-a-person's review whose body matches one counts as a finding and wakes the worker. Name the marker of the bot's findings sections, which its summary-only reviews lack (for CodeRabbit: `Outside diff range comments`, `Nitpick comments`, `Additional comments`). A changed list fires nothing for the reviews already there | none: a review body is never a finding |
   | `crew.bot_summons` | regexes (jq syntax, matched case-insensitively against the whole trimmed comment) for a comment that only summons a review bot: posted by the login gh is signed in as (the workers'), it wakes no one; another login's summons is a person's comment. A team's own `crew.pr_state` gets them as `{{BOT_SUMMONS}}` and decides authorship itself. A worker cannot mark a summons with `crew.marker`, since CodeRabbit runs a command only when it is alone on its line. Add a bot whose handle or commands differ | CodeRabbit's `review`, `full review`, `pause`, `resume`, `resolve`, `summary`, `help` and `configuration` (as `@coderabbitai` or `@coderabbit`, with flags), and a bare `@codex review` |
   | `crew.bot_ignore_patterns` | regexes (jq syntax) for the known noise among `crew.bots` logins' plain comments, which otherwise all go to the worker: nobody knows which bots will come or what they will report, so an unknown bot's word reaches the worker and the team silences what it knows (an "all clear" header, `Auto-assigned reviewers`). A changed list fires nothing for the comments already there | none: every plain comment of a `crew.bots` login goes to the worker |
+  | `crew.bot_quiet` | minutes the review bots' counts and the PR head must stand still before their findings and comments go to the worker, all in one round: a bot that posts one finding at a time is not a round per finding, and a push restarts the wait. A CI failure, people's comments and approvals are never held. Longer than the gap between two posts of the slowest bot; 0 sends on the pass that sees them | 15 |
 
   Read them at that root: `(cd "$(bash "$C" root)" && bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get '.crew.<key>')`.
 - **The watch.** Workers report on their own, but nobody tells the person when a PR is merged,
@@ -258,7 +259,7 @@ so no retro.
 - **A `status` from the watch** (body starts `hi-crew watch:`; the subject is `<KEY>: <what>`):
   a PR merged or closed, people commented, a person approved it, an approval stopped counting, or
   a review was re-requested from a person (by anyone, a bot included). A CI failure and review
-  bots' findings and comments go to the worker itself as a round (and an approval too, when crew.merge is
+  bots' findings and comments go to the worker itself as a round (the bots' as one round per push, once they stand still for `crew.bot_quiet`) (and an approval too, when crew.merge is
   `on_green`), and so does a PR the ticket waits on (`waits_on`) merging or closing; they reach
   you only when no worker Dispatch took them. A waited-on PR merging or closing (`a PR it waits on
   was …`) is not the ticket settling: never close its facts or run its retro for it; tell the
