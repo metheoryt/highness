@@ -17,8 +17,7 @@ how teammates share it.
 ## 1. Find the store
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get .research.dir      # unset: docs/research
-bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get .research.max_age  # days; unset: 30
+bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get .research.dir   # unset: docs/research
 ```
 
 `~/` is the home directory; a relative path resolves against the git toplevel of the current
@@ -64,8 +63,8 @@ No store yet: create `README.md` with a `# research` heading, an empty `## Sourc
 Read the index. A question matches when its answer would answer the one asked: the same need, even
 in other words. Read the matching file.
 
-- **Fresh** (its last finding is younger than `max_age` days, and the asker did not ask to refresh):
-  answer from the file. No web call.
+- **Fresh** (its last finding is younger than 30 days, and the asker did not say `refresh`): answer
+  from the file. No web call.
 - **Stale:** search only for what appeared after its last finding (step 3), and append the result as
   a new `## <today>` section. A search that finds nothing new still appends a section saying so
   in one line, so the date says when it was last checked.
