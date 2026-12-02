@@ -161,7 +161,7 @@
 #                                     (the facts' `resumed_spec` while its worker is the recorded
 #                                     dispatch, else `spec`)
 #                                     to re-read; anywhere else nothing. Never fails a start
-#   crew.sh branch --key K --title T [--type X] [--slug S] [--root R]
+#   crew.sh branch --key K --title T [--type X] [--slug S] [--root R] [--repo SEL]
 #                                     the worker's branch name from the team's crew.branch template,
 #                                     read at R (default: `crew.sh root`); exit 1, printing nothing,
 #                                     when crew.branch is unset (Orca then names the branch from
@@ -170,7 +170,12 @@
 #                                     most 5 words and 40 characters, "work" when none), {{TYPE}} (X,
 #                                     default feat), {{OWNER}} (crew.owner, the person's own name in
 #                                     branches, from their file). A placeholder with no value, an
-#                                     unknown one, or a result git refuses as a branch name: exit 2
+#                                     unknown one, or a result git refuses as a branch name: exit 2.
+#                                     With --repo (a repo selector, as `workspace` takes), also exit
+#                                     2 when that repo is on GitHub and a ruleset the person cannot
+#                                     bypass refuses to create the name (rules/branches answers a
+#                                     "creation" rule): the message names the ruleset and its
+#                                     patterns. Another forge or a failed gh call: no check
 #   crew.sh workspace --repo SEL --name N --branch B --base REF [--pr N] [--setup-timeout S]
 #                                     create a top-level Orca workspace on branch B (no name prefix;
 #                                     Orca adds a numeric suffix when B is taken, so read the branch
@@ -1011,10 +1016,11 @@ slugify() {
 }
 
 cmd_branch() {
-  local key='' title='' type='' slug='' root='' tpl owner='' name
+  local key='' title='' type='' slug='' root='' repo='' tpl owner='' name dir why
   while [ $# -gt 0 ]; do
     case "$1" in
       --root) root=${2:-}; shift 2 ;;
+      --repo) repo=${2:-}; shift 2 ;;
       --key) key=${2:-}; shift 2 ;;
       --title) title=${2:-}; shift 2 ;;
       --type) type=${2:-}; shift 2 ;;
@@ -1022,7 +1028,7 @@ cmd_branch() {
       *) die "branch: unknown argument '$1'" ;;
     esac
   done
-  [ -n "$key" ] && [ -n "$title" ] || die 'usage: branch --key K --title T [--type X] [--slug S] [--root R]'
+  [ -n "$key" ] && [ -n "$title" ] || die 'usage: branch --key K --title T [--type X] [--slug S] [--root R] [--repo SEL]'
   keyfile "$key" >/dev/null || exit 2
   [ -n "$root" ] || root=$(cmd_root)
   [ -d "$root" ] || die "branch: the root is not a directory: '$root'"
@@ -1042,7 +1048,32 @@ cmd_branch() {
     { print rep(rep(rep(rep($0, "{{KEY}}", ENVIRON["KEY"]), "{{SLUG}}", ENVIRON["SLUG"]), "{{TYPE}}", ENVIRON["TYPE"]), "{{OWNER}}", ENVIRON["OWNER"]) }' <<<"$tpl")
   case "$name" in *'{{'*'}}'*) die "branch: crew.branch '$tpl' has a placeholder other than {{KEY}}, {{SLUG}}, {{TYPE}}, {{OWNER}}" ;; esac
   git check-ref-format --branch "$name" >/dev/null 2>&1 || die "branch: '$name' (from crew.branch '$tpl') is not a valid branch name"
+  if [ -n "$repo" ] && dir=$(repo_dir "$repo") && why=$(forge_refuses "$dir" "$name"); then
+    die "branch: the forge refuses to create '$name' (from crew.branch '$tpl'): $why — set crew.branch to a name it accepts"
+  fi
   printf '%s\n' "$name"
+}
+
+# forge_refuses <dir> <name>: on GitHub, a ruleset's "creation" rule covers branch <name> of the
+# repo at <dir> and the person cannot bypass it (highness#213). Prints the ruleset's name and its
+# patterns. GitHub matches the patterns itself (rules/branches answers only the rules that apply),
+# so nothing is evaluated here. Exit 1, printing nothing, on no such rule, another forge (gh finds
+# no GitHub remote), or any gh failure: then the name goes out as before.
+forge_refuses() {
+  local dir=$1 enc ids id rs why
+  command -v gh >/dev/null 2>&1 || return 1
+  enc=$(jq -rn --arg n "$2" '$n | @uri | gsub("%2F"; "/")') || return 1
+  ids=$(cd "$dir" && gh api "repos/{owner}/{repo}/rules/branches/$enc" 2>/dev/null \
+    | jq -r '.[]? | select(.type == "creation") | .ruleset_id' 2>/dev/null | sort -u)
+  for id in $ids; do
+    rs=$(cd "$dir" && gh api "repos/{owner}/{repo}/rulesets/$id" 2>/dev/null) || continue
+    why=$(printf '%s' "$rs" | jq -r '
+      select((.current_user_can_bypass // "never") as $b | ["always", "exempt"] | index($b) | not)
+      | (.conditions.ref_name // {}) as $c
+      | "ruleset \"\(.name)\" restricts which branches can be created (include: \($c.include // [] | join(", ")); exclude: \($c.exclude // [] | join(", ")))"' 2>/dev/null)
+    [ -z "$why" ] || { printf '%s\n' "$why"; return 0; }
+  done
+  return 1
 }
 
 cmd_workspace() {
@@ -2221,7 +2252,7 @@ as_start() { # <candidate json> <root> <run> <handle> <dry>
   base=$(as_get base) || base=origin/main
   label=$(as_get label) || label=auto
   # The team's branch template (crew.branch), when it has one: exit 1 is unset, 2 an error.
-  named=$(bash "$HERE/crew.sh" branch --key "$key" --title "$title" --root "$root" \
+  named=$(bash "$HERE/crew.sh" branch --key "$key" --title "$title" --root "$root" --repo "$repo" \
     --type "$(printf '%s' "$c" | jq -r '.type // empty')" 2>&1)
   case $? in
     0) ;;
