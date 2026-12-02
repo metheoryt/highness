@@ -19,20 +19,22 @@
 #                                     their loses:/leans on: lines, what the person took ("option",
 #                                     "own" or "reframed"), their reply verbatim. Kept across close,
 #                                     so a person's choices can be read back over many tickets
-#   crew.sh relay <KEY> [--id <message_id>] [--action <action_id>] [--again] <reply-file>
+#   crew.sh relay <KEY> [--id <message_id>] [--action <action_id> --head <sha>] [--again] <reply-file>
 #                                     THE way to answer a worker's question or decision gate: sends
 #                                     the reply (orchestration reply) and appends its choices in the
 #                                     same step. --id may be left out when <KEY> has one open ask.
 #                                     Safe to repeat: an ask already answered is not sent again
 #                                     ("already relayed <when>", exit 0); --again sends a second
 #                                     answer (the person changed their mind), recorded as superseding.
-#                                     --action: the person said yes to the worker's prepared action;
-#                                     it runs once here and the worker hears its outcome.
+#                                     --action: the person said yes to the worker's prepared action
+#                                     at --head, the HEAD action-show showed them; it runs once here,
+#                                     only at that head, and the worker hears its outcome.
 #                                     The reply file and the record are described at cmd_relay
 #   crew.sh action <KEY> <script-file>
 #   crew.sh action-show <KEY> [<id>]  a step that needs a person's yes, prepared by the worker as
-#                                     exact commands pinned to its HEAD; the coordinator shows it
-#                                     verbatim and runs it with relay --action (lib/action.sh)
+#                                     exact commands; the coordinator shows it verbatim with the
+#                                     HEAD now and runs it with relay --action --head
+#                                     (lib/action.sh)
 #   crew.sh stranded                  answers no worker will act on (the worker is gone, or a reply
 #                                     Orca refused), one JSON object per line, with the live session
 #                                     in the workspace if any; the agenda asks "resume it?"
@@ -525,7 +527,7 @@ relayed_last() {
     "$DIR/choices.jsonl" 2>/dev/null | tail -1
 }
 
-# relay <KEY> [--id <message_id>] [--action <action_id>] [--again] <reply-file>: answer a worker's question or decision gate and
+# relay <KEY> [--id <message_id>] [--action <action_id> --head <sha>] [--again] <reply-file>: answer a worker's question or decision gate and
 # record the person's choices in one step. The reply file is JSON:
 #   {"body": "<the text sent to the worker>",
 #    "points": [{"question":…, "options":[{"name":…,"loses":…,"leans_on":…}],
@@ -542,9 +544,11 @@ relayed_last() {
 # covered (true). A point the person answered otherwise carries its own took/picked/reply and is
 # kept as given. A covered point that ends up taking an option with nothing to pick (no picked, no
 # recommended) refuses the relay.
-# --action <id>: the person said yes to the worker's prepared action (lib/action.sh). It runs
-# once, here, before the reply goes out, and the reply starts with its outcome; the body follows
-# as the person's words. A reply Orca refuses (the worker is gone) is kept for `stranded`, and its
+# --action <id> --head <sha>: the person said yes to the worker's prepared action (lib/action.sh),
+# shown to them at HEAD <sha> (action-show prints it). It runs once, here, before the reply goes
+# out, only while the workspace's HEAD and the PR's head are <sha>, and the reply starts with its
+# outcome; the body follows as the person's words. A head that moved runs and sends nothing, and
+# the action stays prepared, to be shown again. A reply Orca refuses (the worker is gone) is kept for `stranded`, and its
 # choice lines are still written, marked undelivered: the person decided all the same.
 # Idempotent per ask: a coordinator can be handed one answer twice (its session resumed again,
 # say). When an answer to this ask is already delivered, relay sends, runs and writes nothing,
@@ -553,18 +557,22 @@ relayed_last() {
 # second answer; its lines carry supersedes, the `at` of the answer they replace.
 # On success it prints one line: relayed <KEY> <what was picked> → <dispatch>.
 cmd_relay() {
-  local key='' id='' file='' aid='' again='' ask reply recs out body outcome prev
-  local usage='usage: relay <KEY> [--id <message_id>] [--action <action_id>] [--again] <reply-file>'
+  local key='' id='' file='' aid='' ahead='' again='' ask reply recs out body outcome prev
+  local usage='usage: relay <KEY> [--id <message_id>] [--action <action_id> --head <sha>] [--again] <reply-file>'
   while [ $# -gt 0 ]; do
     case "$1" in
       --id) id=${2:-}; shift 2 ;;
       --action) aid=${2:-}; [ -n "$aid" ] || die "$usage"; shift 2 ;;
+      --head) ahead=${2:-}; [ -n "$ahead" ] || die "$usage"; shift 2 ;;
       --again) again=1; shift ;;
       -*) die "relay: unknown argument '$1'" ;;
       *) if [ -z "$key" ]; then key=$1; elif [ -z "$file" ]; then file=$1; else die "$usage"; fi; shift ;;
     esac
   done
   [ -n "$key" ] && [ -n "$file" ] || die "$usage"
+  [ -z "$aid" ] || [ -n "$ahead" ] \
+    || die "relay: --action needs --head <the HEAD action-show showed the person>; nothing sent"
+  [ -n "$aid" ] || [ -z "$ahead" ] || die "relay: --head goes with --action"
   need_jq
   keyfile "$key" >/dev/null || exit 2
   [ -f "$file" ] || die "relay: no reply file: $file"
@@ -609,7 +617,7 @@ cmd_relay() {
     [ -f "$out" ] || die "relay: $key has no action $aid; nothing sent"
     [ "$(jq -r .status "$out")" = prepared ] \
       || die "relay: action $aid was run already ($(jq -r .status "$out")); nothing sent. The worker prepares a new one"
-    outcome=$(act_run "$key" "$aid") || die "relay: action $aid was not run; nothing sent"
+    outcome=$(act_run "$key" "$aid" "$ahead") || die "relay: action $aid was not run; nothing sent"
     body="$outcome
 
 The person's reply, for context (the step above is done; do not run it yourself):
@@ -2065,7 +2073,9 @@ cmd_setup_status() {
 #                                (default: the root). A bare path is relative to the root
 #   crew.autostart.base          base branch (default origin/main)
 #   crew.autostart.run           the Run the started workers join (default: the hi-crew Run whose
-#                                coordinator last asked for it here; its terminal sends the start)
+#                                coordinator asked for it here most recently and is still bound
+#                                to it in Orca; its terminal sends the start). No bound
+#                                coordinator: the pass holds before any ticket is tried
 #   (usage)                      nothing starts while lib/budget.sh holds the account: the
 #                                person's reserve of each plan window, crew.budget.* (budget.sh)
 #
@@ -2087,8 +2097,9 @@ as_log() { # <kind> <key> <detail>
 }
 
 # A pass that stopped short of the candidates (a skip of the whole pass: the budget, no
-# coordinator, no root) keeps $AS_DIR/held: since<TAB>reason, since kept from the first such pass.
-# A pass that gets past them, or autostart turned off, removes it. `crew.sh held` reads it.
+# coordinator, no root, a failed candidates command) keeps $AS_DIR/held: since<TAB>reason, since
+# kept from the first such pass. A pass that reads the candidates, or autostart turned off,
+# removes it. `crew.sh held` reads it.
 as_hold() { # <reason>
   local since
   since=$(cut -f1 "$AS_DIR/held" 2>/dev/null | head -1)
@@ -2133,12 +2144,12 @@ as_candidates() { # <root> <label>
   local cmd line name
   cmd=$(as_get candidates) || cmd=''
   if [ -z "$cmd" ] && (cd "$1" && bash "$CONFIG" get '.tracker.kind' >/dev/null 2>&1); then
-    bash "$HERE/tracker.sh" --root "$1" candidates "$2" 2>/dev/null \
+    bash "$HERE/tracker.sh" --root "$1" candidates "$2" \
       | jq -c 'select(type == "object" and (.key | type) == "string")' || return 1
   elif [ -z "$cmd" ]; then
-    name=$(git -C "$1" config --get remote.origin.url 2>/dev/null) || return 1
+    name=$(git -C "$1" config --get remote.origin.url 2>/dev/null) || { echo "no origin remote in $1" >&2; return 1; }
     name=${name%/}; name=${name%.git}; name=${name##*/}; name=${name##*:}
-    (cd "$1" && gh issue list --label "$2" --state open --limit 100 --json number,title,url,createdAt) 2>/dev/null \
+    (cd "$1" && gh issue list --label "$2" --state open --limit 100 --json number,title,url,createdAt) \
       | jq -c --arg p "$name" '.[] | {key: "\($p)-\(.number)", title, url, created: .createdAt}' || return 1
   else
     line=$(LABEL=$(q "$2") ROOT=$(q "$1") TRACKER=$(tracker_cmd "$1") awk '
@@ -2148,8 +2159,31 @@ as_candidates() { # <root> <label>
         return out s
       }
       { print rep(rep(rep($0, "{{LABEL}}", ENVIRON["LABEL"]), "{{ROOT}}", ENVIRON["ROOT"]), "{{TRACKER}}", ENVIRON["TRACKER"]) }' <<<"$cmd")
-    (cd "$1" && sh -c "$line") 2>/dev/null | jq -c 'select(type == "object" and (.key | type) == "string")' || return 1
+    (cd "$1" && sh -c "$line") | jq -c 'select(type == "object" and (.key | type) == "string")' || return 1
   fi | jq -sc 'sort_by(.created // "", .key)[]'
+}
+
+# The Run the started workers join and its coordinator's terminal, "<run><TAB><handle>":
+# crew.autostart.run, else each Run whose coordinator asked for it here, newest first — the first
+# whose stored terminal Orca still has bound to that Run (`orchestration run-current --from`).
+# A stored handle alone proves nothing: a coordinator that exited leaves its file behind, and
+# worker-start from it fails every start of the pass, each one spending its ticket's single try
+# (highness#210). None bound: the reason on stdout, exit 1, and the pass holds.
+as_coordinator() {
+  local runs r h got
+  runs=$(as_get run) || runs=$(ls -t "$DIR/handles" 2>/dev/null)
+  [ -n "$runs" ] || { echo 'no Run has a coordinator terminal here'; return 1; }
+  while IFS= read -r r; do
+    h=$(cat "$DIR/handles/$r" 2>/dev/null) || h=''
+    [ -n "$r" ] && [ -n "$h" ] || continue
+    got=$("$(orca_cmd)" orchestration run-current --from "$h" --json </dev/null 2>/dev/null \
+      | jq -r '.result.runId // empty' 2>/dev/null) || got=''
+    [ "$got" = "$r" ] && { printf '%s\t%s\n' "$r" "$h"; return 0; }
+  done <<EOF
+$runs
+EOF
+  echo "Orca has no live coordinator bound to $(printf '%s\n' "$runs" | awk 'NF' | wc -l | tr -d ' ') Run(s) known here"
+  return 1
 }
 
 # The dirs that hold Orca's Claude profiles (<dir>/<id>/home), one per line, those that exist:
@@ -2494,7 +2528,7 @@ take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
 
 cmd_autostart() {
   need_jq
-  local dry='' root label max run handle busy nbusy free cands c key why n=0
+  local dry='' root label max run handle rh busy nbusy free cands c key why errf n=0
   [ "${1:-}" = --dry-run ] && dry=1
   AS_DRY=$dry
   if [ "$(as_get enabled)" != true ]; then
@@ -2511,10 +2545,11 @@ cmd_autostart() {
   free=$(( ${max%.*} - nbusy ))
   [ -z "$dry" ] || printf 'slots\t%s free of %s\tbusy: %s\n' "$free" "${max%.*}" "$(printf '%s' "$busy" | paste -sd, -)"
   [ "$free" -gt 0 ] || { as_unhold; return 0; }
-  run=$(as_get run) || run=$(ls -t "$DIR/handles" 2>/dev/null | head -1)
-  handle=$(cat "$DIR/handles/$run" 2>/dev/null) || handle=''
-  if [ -z "$run" ] || [ -z "$handle" ]; then
-    as_log skip - "no coordinator to start under${run:+ (Run $run has no terminal here)}: open a session and run /hi-crew:start or /hi-crew:agenda once"
+  if rh=$(as_coordinator); then
+    run=${rh%%"$TAB"*}; handle=${rh#*"$TAB"}
+  else
+    run=''; handle=''
+    as_log skip - "no coordinator to start under ($rh): open a session and run /hi-crew:start or /hi-crew:agenda once"
     [ -n "$dry" ] || return 0
   fi
   if why=$(as_usage); then
@@ -2523,8 +2558,15 @@ cmd_autostart() {
     as_log skip - "$why; nothing started"
     [ -n "$dry" ] || return 0
   fi
+  # Its stderr's last line goes into the skip line: the log is the only record of why it failed.
+  errf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-cands.XXXXXX") || errf=/dev/null
+  if ! cands=$(as_candidates "$root" "$label" 2>"$errf"); then
+    why=$(awk 'NF' "$errf" 2>/dev/null | tail -1 | cut -c1-300)
+    [ "$errf" = /dev/null ] || rm -f "$errf"
+    as_log skip - "the candidates command failed in $root${why:+: $why}"; return 0
+  fi
+  [ "$errf" = /dev/null ] || rm -f "$errf"
   as_unhold
-  cands=$(as_candidates "$root" "$label") || { as_log skip - "the candidates command failed in $root"; return 0; }
   while IFS= read -r c; do
     [ -n "$c" ] || continue
     [ "$n" -lt "$free" ] || break

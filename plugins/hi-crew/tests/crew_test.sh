@@ -262,28 +262,49 @@ check 'action-show: the script verbatim after ---' "$(bash "$C" action-show ABC-
 if [ -w "$HIGHNESS_STATE/crew/actions/ABC-2/$aid.sh" ]; then no 'action: the stored copy is read-only'; else ok 'action: the stored copy is read-only'; fi
 if bash "$C" action-show ABC-2 '../x' 2>/dev/null; then no 'action-show refuses a bad id'; else ok 'action-show refuses a bad id'; fi
 : >"$FAKE_SENT"
-bash "$C" relay ABC-2 --id msg_q2 --again --action "$aid" "$T/r-min" >/dev/null || no 'relay --action'
+bash "$C" relay ABC-2 --id msg_q2 --again --action "$aid" --head "$(git -C "$W" rev-parse HEAD)" "$T/r-min" >/dev/null || no 'relay --action'
 check 'relay --action: ran once, in the workspace' "$(cat "$T/ran")" ran
 case "$(head -1 "$FAKE_SENT")" in "msg_q2|hi-crew ran action $aid once"*) ok 'relay --action: the worker hears the outcome first' ;; *) no 'relay --action: the worker hears the outcome first' ;; esac
 case "$(cat "$FAKE_SENT")" in *'step done'*'do not run it yourself'*yes) ok 'relay --action: output, then the person'"'"'s words' ;; *) no 'relay --action: output, then the person'"'"'s words' ;; esac
 check 'relay --action: applied and delivered' "$(bash "$C" action-show ABC-2 "$aid" | head -1) $(jq -r .delivered "$HIGHNESS_STATE/crew/actions/ABC-2/$aid.json")" "action $aid of ABC-2: applied true"
 check 'relay --action: the choice names the action' "$(tail -1 "$HIGHNESS_STATE/crew/choices.jsonl" | jq -r .action)" "$aid"
 : >"$FAKE_SENT"
-case "$(bash "$C" relay ABC-2 --id msg_q2 --action "$aid" "$T/r-min" 2>&1; echo "exit $?")" in
+case "$(bash "$C" relay ABC-2 --id msg_q2 --action "$aid" --head "$(git -C "$W" rev-parse HEAD)" "$T/r-min" 2>&1; echo "exit $?")" in
   'already relayed '*'exit 0') ok 'relay --action: a repeated relay is told as relayed already' ;;
   *) no 'relay --action: a repeated relay is told as relayed already' ;; esac
-case "$(bash "$C" relay ABC-2 --id msg_q2 --again --action "$aid" "$T/r-min" 2>&1; echo "exit $?")" in
+case "$(bash "$C" relay ABC-2 --id msg_q2 --again --action "$aid" --head "$(git -C "$W" rev-parse HEAD)" "$T/r-min" 2>&1; echo "exit $?")" in
   *'run already'*'exit 2') ok 'relay --action: a second run is refused' ;; *) no 'relay --action: a second run is refused' ;; esac
 check 'relay --action: nothing ran or was sent the second time' "$(wc -l <"$T/ran" | tr -d ' ') $(wc -c <"$FAKE_SENT" | tr -d ' ')" '1 0'
 refused() { # <name> <action id> <want in the outcome>
   : >"$FAKE_SENT"; rm -f "$T/ran"
-  bash "$C" relay ABC-2 --id msg_q2 --again --action "$2" "$T/r-min" >/dev/null 2>&1 || { no "$1: relay failed"; return; }
+  bash "$C" relay ABC-2 --id msg_q2 --again --action "$2" --head "$(git -C "$W" rev-parse HEAD)" "$T/r-min" >/dev/null 2>&1 || { no "$1: relay failed"; return; }
   case "$(cat "$FAKE_SENT")" in *'did NOT run'*"$3"*) ok "$1" ;; *) no "$1: got [$(cat "$FAKE_SENT")]" ;; esac
   [ ! -e "$T/ran" ] || no "$1: the script ran"
   check "$1: recorded" "$(jq -r .status "$HIGHNESS_STATE/crew/actions/ABC-2/$2.json")" refused
 }
-a=$(bash "$C" action ABC-2 "$T/step.sh"); git -C "$W" -c user.name=t -c user.email=t@t commit -q --allow-empty -m two
-refused 'action refused: the workspace moved' "$a" 'the workspace moved'
+# HEAD moves while the ask waits (a review bot's fix round): the show names the commits since
+# prepare and the HEAD now, which the yes carries (--head); a move after the show runs nothing,
+# sends nothing and keeps the action prepared.
+a=$(bash "$C" action ABC-2 "$T/step.sh"); prep=$(git -C "$W" rev-parse HEAD)
+printf 'x\n' >"$W/f"; git -C "$W" add f; git -C "$W" -c user.name=t -c user.email=t@t commit -q -m 'fix: bot finding'
+before=$(cat "$HIGHNESS_STATE/crew/actions/ABC-2/$a.json")
+show=$(bash "$C" action-show ABC-2 "$a"); shown=$(git -C "$W" rev-parse HEAD)
+case "$show" in *"HEAD now $shown (relay --head $shown)"*"HEAD moved since it was prepared at ${prep:0:12}: 1 commit(s): "*' fix: bot finding (1 file changed, 1 insertion(+))'*) ok 'action-show: the HEAD now, the commits since prepare' ;;
+  *) no "action-show: the HEAD now, the commits since prepare: got [$show]" ;; esac
+check 'action-show changes nothing' "$(cat "$HIGHNESS_STATE/crew/actions/ABC-2/$a.json")" "$before"
+case "$(bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" "$T/r-min" 2>&1; echo " exit $?")" in
+  *'--action needs --head'*'exit 2') ok 'relay --action with no --head: refused' ;; *) no 'relay --action with no --head: refused' ;; esac
+git -C "$W" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 'fix: another'
+: >"$FAKE_SENT"; rm -f "$T/ran"
+out=$(bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" --head "$shown" "$T/r-min" 2>&1); rc=$?
+case "$rc $out" in 2*"not run: HEAD moved since it was shown at ${shown:0:12}: 1 commit(s): "*' fix: another'*'still prepared'*) ok 'relay --action: HEAD moved after the show, told in one line' ;;
+  *) no "relay --action: HEAD moved after the show, told in one line: got [$rc $out]" ;; esac
+check 'relay --action, HEAD moved after the show: nothing ran or was sent, still prepared' \
+  "$([ -e "$T/ran" ] && echo ran) $(wc -c <"$FAKE_SENT" | tr -d ' ') $(jq -r .status "$HIGHNESS_STATE/crew/actions/ABC-2/$a.json")" ' 0 prepared'
+shown=$(bash "$C" action-show ABC-2 "$a" | sed -n 's/^HEAD now \([0-9a-f]*\) .*/\1/p')
+bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" --head "${shown:0:12}" "$T/r-min" >/dev/null || no 'relay --action after showing again'
+check 'relay --action: shown again, it runs at that head (a short sha resolves)' \
+  "$(cat "$T/ran" 2>/dev/null) $(jq -r '.status + " " + .ran_head' "$HIGHNESS_STATE/crew/actions/ABC-2/$a.json")" "ran applied $(git -C "$W" rev-parse HEAD)"
 a=$(bash "$C" action ABC-2 "$T/step.sh"); chmod u+w "$HIGHNESS_STATE/crew/actions/ABC-2/$a.sh"; echo 'echo more' >>"$HIGHNESS_STATE/crew/actions/ABC-2/$a.sh"
 refused 'action refused: the stored script changed' "$a" 'script changed'
 printf 'echo DENYME\n' >"$T/deny.sh"; a=$(bash "$C" action ABC-2 "$T/deny.sh")
@@ -294,18 +315,22 @@ printf '#!/bin/sh\ngrep -q ASKME && printf "A\\tcheck: ask\\n"\nexit 0\n' >"$T/a
 jq -n --arg c "$T/askcheck" '{guard: {checks: [$c]}}' >"$HIGHNESS_CONFIG"
 [ -f "$HERE/../../hi-guard/lib/guard.sh" ] || no 'the real hi-guard is beside hi-crew (else the probe tests nothing)'
 printf 'echo ASKME >>"%s"\n' "$T/ran" >"$T/ask.sh"; a=$(bash "$C" action ABC-2 "$T/ask.sh"); rm -f "$T/ran"
-HI_GUARD="$HERE/../../hi-guard/lib/guard.sh" bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" "$T/r-min" >/dev/null || no 'relay --action under the real guard'
+HI_GUARD="$HERE/../../hi-guard/lib/guard.sh" bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" --head "$(git -C "$W" rev-parse HEAD)" "$T/r-min" >/dev/null || no 'relay --action under the real guard'
 check 'relay --action: an ask from the probe does not stop the approved action' "$(cat "$T/ran" 2>/dev/null)" ASKME
 check 'relay --action: the probe leaves no line in the denial log' "$(cat "$HIGHNESS_STATE/denials.jsonl" 2>/dev/null)" ''
 jq -n '{crew: {pr_state: "echo '"'"'{\"head\":\"0000beef\"}'"'"'"}}' >"$HIGHNESS_CONFIG"
-bash "$C" record ABC-2 '{"pr":"https://forge/pr/2"}'; a=$(bash "$C" action ABC-2 "$T/step.sh")
-refused 'action refused: the PR head is not the pinned head' "$a" 'PR head is 0000beef'
+bash "$C" record ABC-2 '{"pr":"https://forge/pr/2"}'; a=$(bash "$C" action ABC-2 "$T/step.sh"); : >"$FAKE_SENT"; rm -f "$T/ran"
+case "$(bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" --head "$(git -C "$W" rev-parse HEAD)" "$T/r-min" 2>&1; echo " exit $?")" in
+  *'not run: the PR head is 0000beef'*'still prepared'*'exit 2') ok 'relay --action: a PR head not at the pin runs nothing' ;;
+  *) no 'relay --action: a PR head not at the pin runs nothing' ;; esac
+check 'relay --action, PR head not at the pin: nothing ran or was sent, still prepared' \
+  "$([ -e "$T/ran" ] && echo ran) $(wc -c <"$FAKE_SENT" | tr -d ' ') $(jq -r .status "$HIGHNESS_STATE/crew/actions/ABC-2/$a.json")" ' 0 prepared'
 rm -f "$HIGHNESS_CONFIG"
 printf 'echo ran >>"%s"\nexit 3\n' "$T/ran" >"$T/fail.sh"; a=$(bash "$C" action ABC-2 "$T/fail.sh"); : >"$FAKE_SENT"
-bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" "$T/r-min" >/dev/null || no 'relay --action of a failing step'
+bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" --head "$(git -C "$W" rev-parse HEAD)" "$T/r-min" >/dev/null || no 'relay --action of a failing step'
 case "$(cat "$FAKE_SENT")" in *'FAILED (exit 3)'*) ok 'relay --action: a failure is told, not retried' ;; *) no 'relay --action: a failure is told' ;; esac
 a=$(bash "$C" action ABC-2 "$T/step.sh"); rm -f "$T/ran"
-FAKE_REPLY_FAIL=1 bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" "$T/r-min" 2>/dev/null && no 'relay --action: a failed send exits non-zero'
+FAKE_REPLY_FAIL=1 bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" --head "$(git -C "$W" rev-parse HEAD)" "$T/r-min" 2>/dev/null && no 'relay --action: a failed send exits non-zero'
 check 'relay --action, send failed: the action ran, the outcome is kept, not delivered' \
   "$(cat "$T/ran") $(tail -1 "$HIGHNESS_STATE/crew/unsent/ABC-2.jsonl" | jq -r '.action + " " + (.body | split("\n")[0] | .[0:14])') $(jq -r .delivered "$HIGHNESS_STATE/crew/actions/ABC-2/$a.json")" \
   "ran $a hi-crew ran ac false"
@@ -314,14 +339,14 @@ check 'relay --action, send failed: the action ran, the outcome is kept, not del
 # pipes, never as an argument, so relay delivers it whole.
 big=1500000 longest='def longest(s): s | split("\n") | map(length) | max; longest'
 printf 'head -c %s /dev/zero | tr '"'"'\\0'"'"' x; echo\n' "$big" >"$T/big.sh"; a=$(bash "$C" action ABC-2 "$T/big.sh"); : >"$FAKE_SENT"
-out=$(LC_ALL=C bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" "$T/r-min" 2>&1); rc=$?
+out=$(LC_ALL=C bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" --head "$(git -C "$W" rev-parse HEAD)" "$T/r-min" 2>&1); rc=$?
 check 'relay --action, output over the argv limit: relayed' "$rc $(printf '%s' "$out" | grep -c 'Argument list too long')" '0 0'
 check 'relay --action, output over the argv limit: the worker gets it whole' "$(awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }' "$FAKE_SENT")" "$big"
 check 'relay --action, output over the argv limit: recorded whole, delivered' \
   "$(tail -1 "$HIGHNESS_STATE/crew/choices.jsonl" | jq -r "$longest(.sent)") $(jq -r '"\(.tail | length) \(.delivered)"' "$HIGHNESS_STATE/crew/actions/ABC-2/$a.json")" \
   "$big $big true"
 a=$(bash "$C" action ABC-2 "$T/big.sh")
-out=$(LC_ALL=C FAKE_REPLY_FAIL=1 bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" "$T/r-min" 2>&1)
+out=$(LC_ALL=C FAKE_REPLY_FAIL=1 bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" --head "$(git -C "$W" rev-parse HEAD)" "$T/r-min" 2>&1)
 check 'relay --action, output over the argv limit, send failed: kept whole' \
   "$(printf '%s' "$out" | grep -c 'Argument list too long') $(tail -1 "$HIGHNESS_STATE/crew/unsent/ABC-2.jsonl" | jq -r "$longest(.body)")" "0 $big"
 check 'relay --action, output over the argv limit: stranded shows the kept reply' \

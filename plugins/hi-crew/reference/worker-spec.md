@@ -107,9 +107,9 @@ the team process below moves them at merge.
   permission mode refused): never run it yourself on a relayed yes, since an answer relayed from
   the coordinator does not count as the person's own words in this session. Prepare it instead:
   push first, write the exact commands to a file with the Write tool (no input prompts: they run
-  with no terminal, under `bash -e`), store it with `{{CREW}} action {{KEY}} <file>`, which pins
-  it to your HEAD and prints its id, and ask with that id and what it does. Keep HEAD where it is
-  until the answer comes. On a yes the coordinator runs it once in this workspace and you hear
+  with no terminal, under `bash -e`), store it with `{{CREW}} action {{KEY}} <file>`, which prints
+  its id, and ask with that id and what it does. You may keep working while you wait, pushing each commit: the person
+  is shown the commits you add, and their yes covers the HEAD they were shown. On a yes the coordinator runs it once in this workspace and you hear
   the outcome: never run it again yourself; if it failed or was refused, prepare a new one.
 {{#TICKET}}
 - Everything you post under the person's account (PR replies, ticket comments) starts with

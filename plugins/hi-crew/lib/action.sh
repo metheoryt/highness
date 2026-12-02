@@ -2,27 +2,39 @@
 #
 # Under Claude Code's auto mode a worker is refused an action whose approval only reached it as a
 # relayed message: the classifier sees its own session, and the yes was typed in another one. So
-# the worker never runs such a step itself. It prepares it as an action — the exact commands,
-# pinned to the workspace's HEAD — and asks; the coordinator shows the action verbatim with the
-# question, and on yes `crew.sh relay` runs it once in the workspace, in the session where the
-# person said yes, records the result and wakes the worker with the outcome, not the instruction.
+# the worker never runs such a step itself. It prepares it as an action — the exact commands —
+# and asks; the coordinator shows the action verbatim with the question, and on yes
+# `crew.sh relay` runs it once in the workspace, in the session where the person said yes, records
+# the result and wakes the worker with the outcome, not the instruction.
 #
-#   crew.sh action <KEY> <script-file>   store the script as a new action of <KEY>, pinned to the
+# A yes covers what the person was shown: the script and the code it runs, the workspace's HEAD.
+# So the head travels with the yes, a compare-and-swap like `gh pr merge --match-head-commit`:
+# `action-show` prints the workspace's HEAD now (and the commits since the action was prepared),
+# and `relay --action <id> --head <that sha>` runs it only while the workspace's HEAD and the PR's
+# head are still that sha. The worker keeps working while the ask waits (a review bot's fix round
+# moves HEAD); a head that moved after the show runs nothing and keeps the action prepared, to be
+# shown again with the new commits named.
+#
+#   crew.sh action <KEY> <script-file>   store the script as a new action of <KEY>, at the
 #                                        workspace's HEAD; prints its id. Write-once: the stored
 #                                        copy is read-only and its sha256 is checked before a run
-#   crew.sh action-show <KEY> [<id>]     with <id>: the action's pins, then the script verbatim
-#                                        after a `---` line. Without: one line per action, TSV:
-#                                        id, status, prepared_at, head
+#   crew.sh action-show <KEY> [<id>]     with <id>: the action, the workspace's HEAD now (to pass
+#                                        to relay --head) and the commits since it was prepared,
+#                                        then the script verbatim after a `---` line. Changes
+#                                        nothing. Without: one line per action, TSV: id, status,
+#                                        prepared_at, head
 #
 # Store: $DIR/actions/<KEY>/<id>.sh (the script) and <id>.json:
-#   {id, key, workspace, head, pr, pr_head, sha256, prepared_at,
+#   {id, key, workspace, head, pr, sha256, prepared_at, ran_head,
 #    status: prepared | running | applied | failed | refused, rc, ran_at, reason, tail, delivered}
+# head is where it was prepared; ran_head the head the person's yes named.
 # A run happens at most once: status leaves `prepared` under a mkdir lock before the script
-# starts, so a crash mid-run reads `running` and is never run again. Before the run, in order:
-# the stored script still has its sha256; the workspace's HEAD is the pinned head; the PR's head
-# (when the ticket has a PR and its state can be read) is the pinned head too; and hi-guard, when
-# installed beside this plugin, does not deny the script as a Bash command. A check that fails
-# refuses the action: nothing runs, and the worker hears why.
+# starts, so a crash mid-run reads `running` and is never run again. A workspace HEAD, or a PR head
+# (when the ticket has a PR and its state can be read), that is not the head the yes named stops
+# the run before that, under the lock: nothing runs, nothing changes, and relay says why.
+# Then, in order: the stored script still has its sha256; and hi-guard, when installed beside
+# this plugin, does not deny the script as a Bash command. A check that fails refuses the action:
+# nothing runs, and the worker hears why.
 
 act_dir() { printf '%s/actions/%s\n' "$DIR" "$1"; }
 
@@ -76,11 +88,34 @@ cmd_action_show() {
     return 0
   fi
   m=$(act_meta "$1" "$2"); [ -f "$m" ] || die "action-show: $1 has no action $2"
-  jq -r '"action \(.id) of \(.key): \(.status)", "workspace \(.workspace)", "pinned to HEAD \(.head)",
+  local ws prep now
+  ws=$(jq -r .workspace "$m"); prep=$(jq -r .head "$m")
+  now=$(git -C "$ws" rev-parse HEAD 2>/dev/null) || now=''
+  jq -r '"action \(.id) of \(.key): \(.status)", "workspace \(.workspace)", "prepared at HEAD \(.head)",
          (if .pr != "" then "PR \(.pr) (its head must be the same)" else empty end),
          "sha256 \(.sha256)", "prepared \(.prepared_at)"' "$m"
+  if [ -z "$now" ]; then
+    printf 'HEAD now: unreadable (%s)\n' "$ws"
+  else
+    printf 'HEAD now %s (relay --head %s)\n' "$now" "$now"
+    [ "$now" = "$prep" ] || printf 'HEAD moved since it was prepared at %s: %s\n' "${prep:0:12}" "$(act_moved "$ws" "$prep" "$now")"
+  fi
   echo '---'
   cat "${m%.json}.sh"
+}
+
+# What moved HEAD from <from> to <to>, on one line: the commits and their diffstat, or that <to>
+# does not descend from <from> (history was rewritten).
+act_moved() { # <workspace> <from> <to>
+  local stat
+  if git -C "$1" merge-base --is-ancestor "$2" "$3" 2>/dev/null; then
+    stat=$(git -C "$1" diff --shortstat "$2" "$3" | sed 's/^ *//')
+    printf '%s commit(s): %s%s' "$(git -C "$1" rev-list --count "$2..$3")" \
+      "$(git -C "$1" log --format='%h %s' "$2..$3" | paste -sd ';' - | sed 's/;/; /g')" "${stat:+ ($stat)}"
+  else
+    printf 'now %s, which does not descend from %s (history rewritten)' \
+      "$(git -C "$1" rev-parse --short=12 "$3" 2>/dev/null)" "${2:0:12}"
+  fi
 }
 
 # The hi-guard hook script installed beside this plugin: the repo or marketplace layout
@@ -108,11 +143,12 @@ act_guard() { # <script> <workspace>; prints the reason and exit 1 on a deny
   return 1
 }
 
-# Run one action once; print the outcome as the worker should hear it. Exit 0 once the action is
-# settled (applied, failed or refused); exit 2, with nothing run and nothing changed, when it
-# cannot be (no such action, already run, another run holds it).
-act_run() { # <KEY> <id>
-  local key=$1 id=$2 m s ws head now pr facts st reason='' out rc tail
+# Run one action once, at the head the person's yes named; print the outcome as the worker should
+# hear it. Exit 0 once the action is settled (applied, failed or refused); exit 2, with nothing run
+# and nothing changed, when it cannot be (no such action, already run, another run holds it, the
+# head moved after the person saw it).
+act_run() { # <KEY> <id> <head the person was shown>
+  local key=$1 id=$2 head=$3 m s ws now pr facts st reason='' out rc tail
   m=$(act_meta "$key" "$id"); s=${m%.json}.sh
   [ -f "$m" ] && [ -f "$s" ] || { printf 'crew: relay: %s has no action %s\n' "$key" "$id" >&2; return 2; }
   mkdir "$m.lock" 2>/dev/null || { printf 'crew: relay: action %s is being run already\n' "$id" >&2; return 2; }
@@ -122,19 +158,35 @@ act_run() { # <KEY> <id>
     printf 'crew: relay: action %s was run already (%s); an action runs once: the worker prepares a new one\n' "$id" "$st" >&2
     return 2
   fi
+  ws=$(jq -r .workspace "$m"); pr=$(jq -r '.pr // ""' "$m")
+  # The head as the person was shown it, in full (action-show prints it whole; a prefix resolves).
+  if [ -d "$ws" ] && out=$(git -C "$ws" rev-parse --verify --quiet "$head^{commit}" 2>/dev/null); then head=$out; fi
+  # HEAD moved after the person was shown the action (the worker kept working): their yes does not
+  # cover the new commits. Nothing runs and the action stays prepared, to be shown again.
+  if [ -d "$ws" ] && now=$(git -C "$ws" rev-parse HEAD 2>/dev/null) && [ "$now" != "$head" ]; then
+    rmdir "$m.lock"
+    printf 'crew: relay: action %s not run: HEAD moved since it was shown at %s: %s. It is still prepared: show it again (crew.sh action-show %s %s), ask the person in one line, and relay with the new --head\n' \
+      "$id" "${head:0:12}" "$(act_moved "$ws" "$head" "$now")" "$key" "$id" >&2
+    return 2
+  fi
+  # The PR's head (when the ticket has a PR and its state can be read) must be it too: a deploy or
+  # a merge acts on what was pushed. Not pushed yet: nothing runs, it stays prepared.
+  if [ -n "$pr" ] && facts=$(cmd_get "$key" 2>/dev/null) && out=$(pr_state "$facts") \
+     && out=$(printf '%s' "$out" | jq -r '.head // empty' 2>/dev/null) && [ -n "$out" ] && [ "$out" != "$head" ]; then
+    rmdir "$m.lock"
+    printf 'crew: relay: action %s not run: the PR head is %s, not the shown head %s (the worker has not pushed it). It is still prepared: once it is pushed, relay it again\n' \
+      "$id" "${out:0:12}" "${head:0:12}" >&2
+    return 2
+  fi
   now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  act_set "$m" "$(jq -nc --arg now "$now" '{status: "running", ran_at: $now}')" || { rmdir "$m.lock"; return 2; }
+  act_set "$m" "$(jq -nc --arg now "$now" --arg h "$head" '{status: "running", ran_at: $now, ran_head: $h}')" || { rmdir "$m.lock"; return 2; }
   rmdir "$m.lock"
-  ws=$(jq -r .workspace "$m"); head=$(jq -r .head "$m"); pr=$(jq -r '.pr // ""' "$m")
   if [ "$(act_sha "$s")" != "$(jq -r .sha256 "$m")" ]; then
     reason='the stored script changed after it was prepared'
   elif [ ! -d "$ws" ]; then
     reason="the workspace $ws is gone"
   elif [ "$(git -C "$ws" rev-parse HEAD 2>/dev/null)" != "$head" ]; then
-    reason="the workspace moved from the pinned head ${head:0:12} to $(git -C "$ws" rev-parse --short=12 HEAD 2>/dev/null)"
-  elif [ -n "$pr" ] && facts=$(cmd_get "$key" 2>/dev/null) && out=$(pr_state "$facts") \
-       && out=$(printf '%s' "$out" | jq -r '.head // empty' 2>/dev/null) && [ -n "$out" ] && [ "$out" != "$head" ]; then
-    reason="the PR head is ${out:0:12}, not the pinned head ${head:0:12} (push first, then prepare it again)"
+    reason="the workspace moved from the shown head ${head:0:12} to $(git -C "$ws" rev-parse --short=12 HEAD 2>/dev/null)"
   else
     reason=$(act_guard "$s" "$ws") && reason=''
   fi

@@ -84,9 +84,10 @@ coordinator).
      first and marked recommended, and **Terminal only**. Edits ("drop 2", "softer on 3") come as
      the free-text answer.
   4. Relay the answer with hi-crew's relay, the only way a worker is answered
-     (`bash "$C" relay "$KEY" --id <message_id> [--action <id>] <reply-file>`, reply file as
-     `/hi-crew:start` describes, one point: the verdict). A verdict → `--action` with that
-     verdict's id: the post runs once, here, and the worker hears its outcome. Terminal only or
+     (`bash "$C" relay "$KEY" --id <message_id> [--action <id> --head <sha>] <reply-file>`, reply
+     file as `/hi-crew:start` describes, one point: the verdict). A verdict → `--action` with that
+     verdict's id and `--head` the `HEAD now` its action-show printed: the post runs once, here,
+     and the worker hears its outcome. Terminal only or
      edits → no `--action`, the body says which: the worker posts nothing, or re-renders and asks
      again.
 - **`worker_done`.** Show the review's state and link, or why nothing was posted, and the
