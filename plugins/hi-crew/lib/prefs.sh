@@ -126,19 +126,23 @@ entries() {
 
 # The context entry that applies at the root (the deepest dir the root is in or under):
 # dir<US>path<US>authority, path absolute (or empty); nothing when none applies.
+# (A function of its own: bash 3.2 cannot parse a `case` inside $( ).)
+ctx_scan() {
+  local r k d p a
+  r=$(root)
+  raw | while IFS=$US read -r k d p a; do
+    [ "$k" = context ] || continue
+    d=$(expand "$d") || { printf 'prefs: skipping relative context in preferences: %s\n' "$d" >&2; continue; }
+    d=$(cd "$d" 2>/dev/null && pwd -P) || continue
+    case "$r/" in "$d/"*) ;; *) continue ;; esac
+    case "$p" in '') ;; /*|'~'|'~/'*) p=$(expand "$p") ;; *) p="$d/${p%/}" ;; esac
+    printf '%s\t%s%s%s%s%s\n' "${#d}" "$d" "$US" "$p" "$US" "$a"
+  done | LC_ALL=C sort -t "$(printf '\t')" -k1,1nr | head -1 | cut -f2-
+}
 CTX_DONE='' CTX=''
 ctx() {
   if [ -z "$CTX_DONE" ]; then
-    local r k d p a
-    r=$(root)
-    CTX=$(raw | while IFS=$US read -r k d p a; do
-        [ "$k" = context ] || continue
-        d=$(expand "$d") || { printf 'prefs: skipping relative context in preferences: %s\n' "$d" >&2; continue; }
-        d=$(cd "$d" 2>/dev/null && pwd -P) || continue
-        case "$r/" in "$d/"*) ;; *) continue ;; esac
-        case "$p" in '') ;; /*|'~'|'~/'*) p=$(expand "$p") ;; *) p="$d/${p%/}" ;; esac
-        printf '%s\t%s%s%s%s%s\n' "${#d}" "$d" "$US" "$p" "$US" "$a"
-      done | LC_ALL=C sort -t "$(printf '\t')" -k1,1nr | head -1 | cut -f2-)
+    CTX=$(ctx_scan)
     CTX_DONE=1
   fi
   [ -z "$CTX" ] || printf '%s\n' "$CTX"
