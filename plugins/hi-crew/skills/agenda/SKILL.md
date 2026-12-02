@@ -35,7 +35,9 @@ this skill" printed above, two levels up.
    **The forge sections** come last in the same output, built in (README, Forge sections): `my
    PRs` (the person's open PRs no worker owns, `next` the step in words), `reviews asked of me`,
    `reviews asked of my team` and any queue the team configured. A worker's PR is never among
-   them; show these like any section.
+   them; show these like any section. After them, section `authority` (only when the context
+   declares an authority list, README Authority): where the list and an enforcer disagree, `you`
+   items to resolve (grant or remove the right, or move the rung), and probes that failed.
    **Threads** come first among the sections, as section `threads`, when the hi-threads plugin
    keeps a journal on this machine: the work the person left in any session of this project, with
    `status`, `waits_on`, `open_items` (what is left), `session` and `cwd` (the session it was

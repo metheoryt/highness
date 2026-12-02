@@ -182,7 +182,7 @@ denials() { # <facts json> <session ids, one per line, or empty>
 
 cmd_gather() {
   [ $# -eq 1 ] || die 'usage: gather <KEY>'
-  local f t sid
+  local f t sid root
   f=$(facts "$1") || die "no facts for $1"
   printf '# retro bundle: %s\n\n## facts\n%s\n\n' "$1" "$(printf '%s' "$f" | jq -c .)"
   # The facts' `spec` (recorded at start), else the copy crew.sh spec keeps for the key.
@@ -202,7 +202,12 @@ cmd_gather() {
     sid=''
     printf '## transcripts\nnot found\n\n## signals\nnone (no transcript)\n'
   fi
-  printf '\n## denials\n'; denials "$f" "$sid"
+  printf '\n## denials\n'; t=$(denials "$f" "$sid"); printf '%s\n' "$t"
+  # A denial inside a rung the context's authority list gives the agent (alone or veto) is a
+  # conflict between the list and an enforcer (lib/authority.sh conflicts, matched by `match`).
+  printf '\n## authority conflicts (a denial inside a rung the list gives the agent)\n'
+  root=$(fact "$f" root); [ -n "$root" ] && [ -d "$root" ] || root=$(pwd -P)
+  printf '%s\n' "$t" | bash "$HERE/authority.sh" --root "$root" conflicts 2>/dev/null | grep . || echo none
   printf '\n## choices\n'; bash "$CREW" choices "$1" 2>/dev/null | grep . || echo none
 }
 

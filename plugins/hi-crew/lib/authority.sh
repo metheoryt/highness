@@ -111,7 +111,6 @@ effective() {
     | {set: ($src != "default" or $clone != null), rungs, ignored, errors: $errors}'
 }
 
-# Words joined "A, B, or C" (conj "or") or "A and B".
 # Greedy word wrap of stdin at $WIDTH, continuation lines indented by two spaces.
 wrap() {
   awk -v w="$WIDTH" '{

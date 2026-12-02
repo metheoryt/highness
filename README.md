@@ -452,6 +452,78 @@ Settings, under `agenda.forge` (`"forge": false` turns the sections off):
 - `reviews`: extra review queues, `[{"name": "...", "query": "label:needs-review", "group":
   "others"}]`, each a section of its own.
 
+### Authority
+
+What agents are meant to decide in a context, in one list: `authority` in the config, an array of
+rungs ordered from atomic work (a ticket, a PR) up to strategy. hi-crew follows it and checks it
+against the enforcers (hi-guard, Claude Code permissions, the forge); it enforces nothing itself.
+
+| field | |
+|---|---|
+| `id` | a short name, to find a rung across files; `merge` is the merge rung |
+| `can` | the kind of work or decision, in plain words: it goes into the worker spec |
+| `degree` | `alone`; `veto` (the agent acts, records and reports, a person may reverse); `pick` (a person picks from the agent's options: an ask); `person` |
+| `why` | why the rung stands where it does |
+| `held` | a reason when the limit is deliberate; `null` when it is simply not reached yet |
+| `probe` | optional: a read-only command printing `allowed` or `blocked`. `{{PROBE}} merge` (may gh's login merge here), `{{PROBE}} review` (does the trunk take a merge without an approving review), `{{PROBE}} scope <name>` (does the token carry that OAuth scope) are built in |
+| `match` | optional: a regex over a denied command, path or input, so the retro ties a denial to the rung |
+
+- **The worker spec derives from it.** `pick` rungs are the "Ask when the decision is a person's"
+  line, `person` rungs a "never do these yourself" line, `alone` and `veto` rungs a "yours to
+  decide" line, and with a list the spec tells the worker to ask as a conflict when something
+  outside blocks it inside a rung the list gives it. The merge rung sets the merge line, and whose
+  an approval is in the watch (the worker's at `alone` or `veto`).
+- **No list: nothing changes.** highness's default (`hi-crew/reference/authority.json`) is the asks
+  the spec always listed, and `crew.merge` is the merge rung's default (`never`: `person`;
+  `on_green`: `alone`), honoured from any config file as before. It also decides the merge rung of
+  a list that has none.
+- **Trust.** The list is read from the umbrella's team file, else from your own config (its top
+  level, or `repos.<owner>` for one context), else the default. A repo's own committed file may only
+  narrow it: a lower degree for a rung of the same `id`, or a new rung at `pick` or `person`;
+  anything wider is ignored and its probes never run. A repo must not grant itself rights. Known
+  limit: a cloned repo that commits its own `repos.txt` beside `.claude/highness.json` passes as an
+  umbrella while you work at its top (the owner check is file ownership), as `crew.merge` in any
+  repo's file always could.
+- **The check.** `crew.sh authority [--root R]` prints the list and runs every probe in the cwd's
+  repo: the list gives it but the enforcer blocks it, or the list reserves it but the enforcer
+  permits it, are mismatches (exit 1); a rung with no probe shows `unchecked`. The agenda shows the
+  mismatches and failed probes (section `authority`, probed in the root's repo), nothing when no
+  list is set or all agree. The retro lists the worker's denials that hit inside an `alone` or
+  `veto` rung.
+
+Three shapes, in the person's own config (or an umbrella's file):
+
+```json
+{"authority": [
+  {"id": "code", "can": "the code, its tests and the PR", "degree": "alone", "why": "my own repos", "held": null},
+  {"id": "merge", "can": "merge my own PR once green", "degree": "alone", "why": "revert is the undo", "held": null, "probe": "{{PROBE}} merge"},
+  {"id": "public", "can": "make a repo public", "degree": "pick", "why": "publication cannot be undone", "held": "irreversible"}
+]}
+```
+
+An owner's own repos, above. A rank-and-file developer, where the agent does one person's work and
+anything above it is not theirs to hand over, under `repos.<their employer>`:
+
+```json
+{"authority": [
+  {"id": "code", "can": "one ticket's code and its PR", "degree": "alone", "why": "my own work", "held": null},
+  {"id": "merge", "can": "merge a PR", "degree": "person", "why": "the team's reviewers merge", "held": "not mine to hand over", "probe": "{{PROBE}} merge"},
+  {"id": "scope", "can": "what the team builds next", "degree": "person", "why": "the team lead's", "held": "not mine to hand over"}
+]}
+```
+
+A team that runs its whole development through agents, with some limits held on purpose:
+
+```json
+{"authority": [
+  {"id": "code", "can": "the code, its tests and the PR", "degree": "alone", "why": "the team's agreement", "held": null},
+  {"id": "deps", "can": "a new dependency", "degree": "veto", "why": "cheap to revert", "held": null},
+  {"id": "merge", "can": "merge after a person's approval", "degree": "alone", "why": "a person reviewed it", "held": null, "probe": "{{PROBE}} review", "match": "gh pr merge"},
+  {"id": "review", "can": "be the responsible second reviewer", "degree": "person", "why": "an AI reviewer is never the responsible second reviewer", "held": "deliberate"},
+  {"id": "production", "can": "production, card data and money", "degree": "person", "why": "compliance", "held": "deliberate"}
+]}
+```
+
 ## Orca
 
 `hi` writes a small launcher, `~/.local/bin/highness`, at session start, so Orca (outside Claude

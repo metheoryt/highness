@@ -135,9 +135,12 @@
 #                                     must be named by absolute path. {{TRACKER}} becomes the
 #                                     tracker adapter reading its config there (`{{TRACKER}} read
 #                                     {{KEY}}`, `move`, `comment`: lib/tracker.sh), {{KEY}} the key.
-#                                     crew.merge sets the merge line: "never" (default) leaves
-#                                     merging to a person; "on_green" has the worker merge its own
-#                                     PR once ready and green, unless its brief says otherwise.
+#                                     The merge line and the Asking lines come from the context's
+#                                     authority list (lib/authority.sh): its merge rung, which
+#                                     crew.merge derives when no list sets one ("never", the
+#                                     default, leaves merging to a person; "on_green" has the
+#                                     worker merge its own PR once ready and green, unless its
+#                                     brief says otherwise); with no list, the asks it always had.
 #                                     {{CREW}} in the template becomes this crew.sh as a command,
 #                                     for the worker's own `record <KEY> '{"pr":…}'`.
 #                                     The person's preference files (prefs.sh paths) are cited in
@@ -305,7 +308,13 @@
 #                                     PRs no worker owns, and the reviews waiting on them. Each
 #                                     item carries "mark": "new" | "changed" when it moved since the
 #                                     last read (none on the first read). See sections_mark.
-#   crew.sh sections --ack            take the last `sections` pass as read: the next one marks
+#                                     Last, section "authority": where the declared authority
+#                                     list and its probes disagree (none when no list is set)
+#   crew.sh authority [--root R] [--repo D] [--json|--section]
+#                                     the context's authority list for chat, every probe run in D
+#                                     (default the cwd), mismatches both ways, `unchecked` rungs;
+#                                     exit 1 on a mismatch. lib/authority.sh check
+#   crew.sh sections --ack           take the last `sections` pass as read: the next one marks
 #                                     against it
 #   crew.sh orphaned                  open tickets whose workspace an Orca restart left with only
 #                                     orphaned terminals and no live agent (hi's orca.sh orphaned
@@ -1659,6 +1668,10 @@ sections_raw() {
   # The built-in forge sections (lib/forge.sh): what the team's sections and the workers' PRs
   # already show is not listed again.
   { printf '%s' "$team"; cmd_list | jq -c 'select(.pr) | {url: .pr}'; } | bash "$HERE/forge.sh" --root "$root" sections
+  # Where the context's authority list and its enforcers disagree (lib/authority.sh), probed in the
+  # root's repo: nothing when no list is declared or nothing disagrees.
+  bash "$HERE/authority.sh" --root "$root" check --section 2>/dev/null
+  return 0
 }
 
 cmd_watch() {
@@ -3235,6 +3248,8 @@ case "$sub" in
   prompts) cmd_prompts ;;
   states) cmd_states ;;
   sections) cmd_sections "$@" ;;
+  authority) r=''; if [ "${1:-}" = --root ]; then r=${2:-}; shift 2; fi
+    exec bash "$HERE/authority.sh" --root "${r:-$(derive_root)}" check --repo "$PWD" "$@" ;;
   orca) orca_cmd ;;
   orphaned) cmd_orphaned ;;
   setup-status) cmd_setup_status ;;
