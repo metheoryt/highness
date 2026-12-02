@@ -114,7 +114,7 @@ echo 'echo posted' >"$T/post.sh"
 id=$(bash "$C" action review-o-r-7 "$T/post.sh" 2>&1); rc=$?
 check 'action on task facts: exit 0' "$rc" 0
 show=$(bash "$C" action-show review-o-r-7 "$id" 2>&1)
-has 'action: pinned to the workspace HEAD' "$show" "pinned to HEAD $WSHEAD"
+has 'action: prepared at the workspace HEAD' "$show" "prepared at HEAD $WSHEAD"
 hasnt 'action: no PR line (a task owns none)' "$show" 'PR '
 has 'action: the script verbatim' "$show" 'echo posted'
 
