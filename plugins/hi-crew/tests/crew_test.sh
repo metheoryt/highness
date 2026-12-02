@@ -821,11 +821,20 @@ check 'watch: a dialog is an event' "$(bash "$C" events | cut -f2,4,5)" "$(print
 case "$(cat "$SENT")" in *'--subject W-2: waits on a permission dialog for Bash'*) ok 'watch: wakes the coordinator about the dialog' ;; *) no "dialog send: $(cat "$SENT")" ;; esac
 bash "$C" watch
 check 'watch: the same dialog is told once' "$(bash "$C" events | wc -l | tr -d ' ')" 1
+# Still open after HI_PROMPT_STUCK minutes: told again, as still waiting (highness#212: Orca's
+# "Worker approval closed" came while the dialog was on the screen).
+HI_PROMPT_STUCK=0 bash "$C" watch
+check 'watch: a dialog still open is told again' "$(bash "$C" events | sed -n 2p | cut -f2,5 | sed 's/after [0-9]* min/after N min/')" \
+  "$(printf 'W-2\tstill waits on a permission dialog for Bash after N min: no one has answered it; a person answers it in its terminal')"
+case "$(cat "$SENT")" in *'--subject W-2: still waits on a permission dialog for Bash'*) ok 'watch: wakes the coordinator again' ;; *) no "dialog re-send: $(cat "$SENT")" ;; esac
+bash "$C" watch
+check 'watch: not again before HI_PROMPT_STUCK minutes' "$(bash "$C" events | wc -l | tr -d ' ')" 2
+bash "$C" events --ack
 printf '%s\n' '{"type":"user","timestamp":"2999-01-01T00:00:00.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"tu_9"}]}}' >>"$PTR"
 check 'prompts: answered, gone' "$(bash "$C" prompts)" ''
 printf '%s\n' '{"type":"assistant","timestamp":"2999-01-01T00:00:01.000Z","message":{"content":[{"type":"tool_use","id":"tu_10","name":"Edit"}]}}' >"$PTR"
 sleep 1; pnotify; bash "$C" watch
-check 'watch: a new dialog is told again' "$(bash "$C" events | wc -l | tr -d ' ')" 2
+check 'watch: a new dialog is told again' "$(bash "$C" events | wc -l | tr -d ' ')" 1
 bash "$C" events --ack
 # an MCP server's input dialog is told as one
 printf '%s\n' '{"type":"assistant","timestamp":"2999-01-01T00:00:02.000Z","message":{"content":[{"type":"tool_use","id":"tu_11","name":"mcp__docs__ask"}]}}' >"$PTR"
