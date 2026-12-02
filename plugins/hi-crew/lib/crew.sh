@@ -421,6 +421,15 @@ cmd_record() {
   local f tmp now
   f=$(keyfile "$1") || exit 2
   printf '%s' "$2" | jq -e 'type == "object"' >/dev/null 2>&1 || die 'record: the second argument must be a JSON object'
+  # A dispatch or task that is not Orca's id is a failed send or worker-start read as success
+  # (`jq -r .result.dispatchId` prints "null"): refused, so it never replaces the real one (highness#200).
+  local bad
+  bad=$(printf '%s' "$2" | jq -r '[
+      (if has("dispatch") and ((.dispatch | type) != "string" or (.dispatch | test("^ctx_.") | not))
+       then "dispatch \(.dispatch | tojson) is not a ctx_ id" else empty end),
+      (if has("task") and ((.task | type) != "string" or (.task | test("^task_.") | not))
+       then "task \(.task | tojson) is not a task_ id" else empty end)] | join(", ")')
+  [ -z "$bad" ] || die "record: $bad, so $1's facts are unchanged; did the orchestration send or worker-start fail? Check its .ok first (consumer_fenced: this session coordinates another Run; orchestration run-use --id <run>, then send again)"
   mkdir -p "$DIR"
   now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   tmp="$f.tmp.$$"

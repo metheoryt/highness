@@ -288,7 +288,11 @@ so no retro.
   terminal is gone (`asks` lists it then).
 - **The user wants another round** (a person's new review comments, a change of mind): send it to
   the same worker, `$O orchestration send --to dispatch:<last dispatch> --subject … --body …`. It
-  arrives as a follow-up Task in the same workspace and chat; record the new dispatch id. Never a
+  arrives as a follow-up Task in the same workspace and chat; record the new dispatch id
+  (`bash "$C" record <KEY> '{"dispatch":"<.result.dispatchId>"}'`) only when the send answered
+  `.ok` true: a failed send has none, and `record` refuses a dispatch that is not a `ctx_` id.
+  Show a failed send to the user instead; `consumer_fenced` means this session still coordinates
+  another Run: `$O orchestration run-use --id <the ticket's run>`, then send again. Never a
   new `worker-start` for a round: that is a second worker on the whole spec. The body is only
   the delta: what the person decided, what to change, how to reply. The worker has its spec and
   its chat, so do not restate them (same branch, same PR, no force-push, the review loop).
