@@ -344,6 +344,7 @@ run move AB-1 done 2>"$T/err"; check "move done: two done-category targets, no s
 has "move done: names Rejected" "$(cat "$T/err")" 'Rejected → Rejected'
 has "move done: names Done" "$(cat "$T/err")" 'merged to develop → Done'
 has "move done: asks for tracker.transitions.done" "$(cat "$T/err")" 'tracker.transitions.done'
+has "move done: or for tracker.statuses" "$(cat "$T/err")" 'name the done status in tracker.statuses'
 check "move done: ambiguous → nothing is posted" "$(grep -c '^POST' "$FAKE/req")" 0
 team '{"tracker": {"kind": "jira", "base_url": "https://example.atlassian.net", "transitions": {"done": "merged to develop"}}}'
 reset; route GET 'issue/AB-1?' 200 issue.json; route GET transitions 200 trans-rej.json; route POST transitions 204 empty.json

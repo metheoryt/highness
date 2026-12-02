@@ -175,7 +175,7 @@ t_move() { # <KEY> <role>
                  else role_of(.to.name; cat_role(.to.statusCategory.key // "") // "") == $r end) ]
     | if length == 0 then {error: "no transition from here to \($r)"}
       elif length > 1 and $name == "" then
-        {ambiguous: "more than one transition leads to \($r): \(map("\(.name) → \(.to.name)") | join(", ")); set tracker.transitions.\($r) to the one to take"}
+        {ambiguous: "more than one transition leads to \($r): \(map("\(.name) → \(.to.name)") | join(", ")); set tracker.transitions.\($r) to the one to take, or name the \($r) status in tracker.statuses"}
       else .[0] | {id, name, to: .to.name,
                    missing: [(.fields // {}) | to_entries[]
                              | .key as $k
