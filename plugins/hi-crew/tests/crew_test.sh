@@ -178,7 +178,7 @@ check 'relay: a failed send sends nothing, keeps the reply, records the choice u
   "0 msg_q2|ctx_b|yes|Open one? true"
 n0=$(lines)
 jq -n '{body: "The person'"'"'s decisions:\n(1) A.\n(2) their own: C.",
-  points: [{question: "first", options: [{name: "A", loses: "x", leans_on: "no rule: y"}], took: "option", picked: "A", reply: "A"},
+  points: [{question: "first", options: [{name: "A", loses: "x", leans_on: "no rule: x vs y"}], took: "option", picked: "A", reply: "A"},
            {question: "second", took: "own", picked: "C", reply: "neither: C"}]}' >"$T/r-two"
 check 'relay: after an undelivered try, the ask still counts as unanswered, and success is one line' \
   "$(bash "$C" relay ABC-2 "$T/r-two" || no 'relay finds the ticket'"'"'s one open ask')" 'relayed ABC-2 A, C → ctx_b'
@@ -222,6 +222,27 @@ case "$(bash "$C" relay ABC-2 --id msg_q2 --again "$T/r-norec" 2>&1; echo "exit 
 jq -n '{body: "yes", reply: 5, points: [{question: "t1", recommended: "A"}]}' >"$T/r-badreply"
 if bash "$C" relay ABC-2 --id msg_q2 --again "$T/r-badreply" 2>/dev/null; then no 'relay refuses a reply that is not a string'; else ok 'relay refuses a reply that is not a string'; fi
 check 'relay: a refused shared reply sends and records nothing' "$(wc -c <"$FAKE_SENT" | tr -d ' ') $(lines)" "0 $n0"
+# An option that leans on no rule names the trade-off it decides (highness#240): a bare one, an
+# empty tail, another case, or a tail with no "vs" is refused, naming the form; nothing goes out.
+for lo in 'no rule' 'no rule:' 'No Rule' '  no rule.' 'no rule: size'; do
+  jq -n --arg lo "$lo" '{body: "B.", points: [{question: "t1", options: [{name: "A", leans_on: "values.md › Small diffs"}],
+    took: "option", picked: "A", reply: "A"}, {question: "t2", options: [{name: "A", leans_on: "values.md › Small diffs"},
+    {name: "B", loses: "a wide diff", leans_on: $lo}], took: "option", picked: "B", reply: "B"}]}' >"$T/r-norule"
+  case "$(bash "$C" relay ABC-2 --id msg_q2 --again "$T/r-norule" 2>&1; echo "exit $?")" in
+    *'point 2 option "B" leans on a bare `no rule`'*'`no rule: <what> vs <what>`'*'Nothing sent'*'exit 2')
+      ok "relay: leans on '$lo' is refused, naming the form" ;;
+    *) no "relay: leans on '$lo' is refused, naming the form" ;; esac
+done
+check 'relay: a bare no rule sends and records nothing' "$(wc -c <"$FAKE_SENT" | tr -d ' ') $(lines)" "0 $n0"
+jq '.points[1].options[1].leans_on = "No rule: one more file vs. a wide diff"' "$T/r-norule" >"$T/r-rule"
+check 'relay: no rule with its trade-off goes out' "$(bash "$C" relay ABC-2 --id msg_q2 --again "$T/r-rule" 2>&1 | cut -d' ' -f1-4)" 'relayed ABC-2 A, B'
+n0=$(lines); : >"$FAKE_SENT"
+# A line recorded before the form was required keeps its bare no rule and reads back as written.
+printf '%s\n' '{"key":"ABC-2","at":"2026-01-01T00:00:01Z","question":"old","options":[{"name":"B","leans_on":"no rule"}],"took":"option","picked":"B","reply":"B"}' \
+  >>"$HIGHNESS_STATE/crew/choices.jsonl"
+check 'choices: an old line with a bare no rule reads back unchanged' \
+  "$(bash "$C" choices ABC-2 | jq -r 'select(.question == "old") | .options[0].leans_on')" 'no rule'
+n0=$(lines)
 # A line written before replies were split bundles several points; it still reads.
 printf '%s\n' '{"key":"ABC-1","at":"2026-01-01T00:00:00Z","question":"five points: ship, notes, docs, tag, post","took":"option","picked":"yes, send it","reply":"yes, send it","ask":"msg_old","dispatch":"ctx_old"}' \
   '{"key":"ABC-1","at":"2026-01-01T00:00:01Z","question":"two points: a, b","took":"option","picked":"A","recommended":"A","reply":"yes"}' >>"$HIGHNESS_STATE/crew/choices.jsonl"
@@ -524,7 +545,7 @@ case "$out" in *'Only landed work counts'*'An open pull request, or a branch fro
 case "$out" in *'**All of it is done:** open no pull request.'*'subject that starts `already done:`'*) ok 'already done: no PR, reported as such' ;; *) no 'already done: no PR, reported as such' ;; esac
 # The ask: research first, options with what each loses and what it leans on, a direction note.
 case "$out" in *'Before you ask, do everything you can'*) ok 'ask: research before asking' ;; *) no 'ask: research before asking' ;; esac
-case "$out" in *'`loses:`'*'`leans on:`'*'`no rule: '*'what would change your mind'*) ok 'ask: options carry loses and leans on' ;; *) no 'ask: options carry loses and leans on' ;; esac
+case "$out" in *'`loses:`'*'`leans on:`'*'`no rule: <what> vs <what>`'*'A bare'*'what would change your mind'*) ok 'ask: options carry loses and leans on' ;; *) no 'ask: options carry loses and leans on' ;; esac
 case "$out" in *'take it; do not ask to be safe'*) ok 'ask: obvious calls are taken' ;; *) no 'ask: obvious calls are taken' ;; esac
 case "$out" in *'write your direction in three lines'*'start without waiting'*) ok 'direction note before building' ;; *) no 'direction note before building' ;; esac
 # hi-reflect, when installed, checks the direction; its verdict is an ask, never a stop (highness#181).
