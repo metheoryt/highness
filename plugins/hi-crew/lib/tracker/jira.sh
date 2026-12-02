@@ -43,15 +43,21 @@ jira_search_v2() {
   done
 }
 
+# The role a Jira status category gives a status tracker.statuses does not name: todo for "new",
+# done for "done", else null. A role tracker.statuses names any status for is given by those
+# names only, never by category: an unmapped Rejected (category done) is not done when Done is.
+JQ_CAT='def cat_role($cat): ({new: "todo", done: "done"}[$cat] // null) as $r
+  | if $r != null and ($statuses | to_entries | any(.value == $r)) then null else $r end;'
+
 # {key, fields} lines → normalized tickets. A status tracker.statuses does not name takes its
-# role from Jira's status category. [sprint field]: add `sprint`, whether the ticket is in an
-# active sprint. A `handed` on the line is kept.
+# role from Jira's status category (cat_role), else active. [sprint field]: add `sprint`, whether
+# the ticket is in an active sprint. A `handed` on the line is kept.
 jira_norm() {
-  jq -c --argjson statuses "$STATUSES" --arg base "$BASE" --arg sf "${1:-}" "$JQ_DEFS$JQ_SPRINT"'
+  jq -c --argjson statuses "$STATUSES" --arg base "$BASE" --arg sf "${1:-}" "$JQ_DEFS$JQ_CAT$JQ_SPRINT"'
     .fields as $f
     | ($f.status.statusCategory.key // "") as $cat
     | {key, title: ($f.summary // ""), status: ($f.status.name // ""),
-       role: role_of($f.status.name; ({new: "todo", done: "done"}[$cat] // "active")),
+       role: role_of($f.status.name; cat_role($cat) // "active"),
        url: "\($base)/browse/\(.key)", updated: $f.updated, created: $f.created,
        labels: ($f.labels // [])}
       + (if $sf != "" then {sprint: in_active_sprint($f[$sf])} else {} end)
@@ -157,16 +163,19 @@ t_move() { # <KEY> <role>
     printf '%s: already %s (%s)\n' "$key" "$role" "$(printf '%s' "$cur" | jq -r .status)"; return 0
   fi
   http GET "rest/api/2/issue/$key/transitions?expand=transitions.fields"; check
-  # The configured transition by name, else the first whose target status has the role (by
-  # tracker.statuses, else by category for todo and done).
+  # The configured transition by name, else the one whose target status has the role (by
+  # tracker.statuses, else by category for todo and done, see cat_role). More than one such
+  # transition is refused, never guessed: a wrong move costs more than one config line.
   pick=$(printf '%s' "$RESP" | jq -c --argjson statuses "$STATUSES" --argjson tr "$TRANSITIONS" \
-         --argjson fields "$FIELDS" --arg r "$role" "$JQ_DEFS"'
+         --argjson fields "$FIELDS" --arg r "$role" "$JQ_DEFS$JQ_CAT"'
     ($tr[$r] // "" | ascii_downcase) as $name
     | ($fields[$r] // {}) as $given
     | [ .transitions[]?
         | select(if $name != "" then (.name | ascii_downcase) == $name
-                 else role_of(.to.name; ({new: "todo", done: "done"}[.to.statusCategory.key // ""] // "")) == $r end) ]
+                 else role_of(.to.name; cat_role(.to.statusCategory.key // "") // "") == $r end) ]
     | if length == 0 then {error: "no transition from here to \($r)"}
+      elif length > 1 and $name == "" then
+        {ambiguous: "more than one transition leads to \($r): \(map("\(.name) → \(.to.name)") | join(", ")); set tracker.transitions.\($r) to the one to take"}
       else .[0] | {id, name, to: .to.name,
                    missing: [(.fields // {}) | to_entries[]
                              | .key as $k
@@ -174,6 +183,9 @@ t_move() { # <KEY> <role>
                              | "\(.key) (\(.value.name // ""))"]} end')
   if [ "$(printf '%s' "$pick" | jq -r '.error // empty')" != '' ]; then
     die 5 "$key ($(printf '%s' "$cur" | jq -r .status)): $(printf '%s' "$pick" | jq -r .error); transitions: $(printf '%s' "$RESP" | jq -r '[.transitions[]? | "\(.name) → \(.to.name)"] | join(", ")')"
+  fi
+  if [ "$(printf '%s' "$pick" | jq -r '.ambiguous // empty')" != '' ]; then
+    die 5 "$key ($(printf '%s' "$cur" | jq -r .status)): $(printf '%s' "$pick" | jq -r .ambiguous)"
   fi
   if [ "$(printf '%s' "$pick" | jq -r '.missing | length')" != 0 ]; then
     die 5 "$key: transition '$(printf '%s' "$pick" | jq -r .name)' requires $(printf '%s' "$pick" | jq -r '.missing | join(", ")'): set them in tracker.fields.$role"

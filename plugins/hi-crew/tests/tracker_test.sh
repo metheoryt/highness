@@ -326,6 +326,40 @@ reset; route GET 'issue/AB-1?' 200 issue.json
 out=$(run move AB-1 todo); check "move: already in the role does nothing" "$out" 'AB-1: already todo (To Do)'
 run move AB-1 shipped 2>/dev/null; check "move: an unknown role → exit 3" "$?" 3
 
+# A status in the done category that tracker.statuses leaves out is not done once statuses names a
+# done status; with no statuses, two done-category targets are refused, not guessed.
+body trans-rej.json <<'EOF'
+{"transitions":[
+ {"id":"51","name":"To Do","to":{"name":"To Do","statusCategory":{"key":"new"}}},
+ {"id":"52","name":"Rejected","to":{"name":"Rejected","statusCategory":{"key":"done"}}},
+ {"id":"53","name":"merged to develop","to":{"name":"Done","statusCategory":{"key":"done"}}}]}
+EOF
+team '{"tracker": {"kind": "jira", "base_url": "https://example.atlassian.net", "statuses": {"Done": "done"}}}'
+reset; route GET 'issue/AB-1?' 200 issue.json; route GET transitions 200 trans-rej.json; route POST transitions 204 empty.json
+out=$(run move AB-1 done); check "move done: statuses names Done → the Done transition, not Rejected" "$out" 'AB-1: To Do → Done'
+check "move done: posts Done's transition" "$(grep '^POST' "$FAKE/req" | sed 's/^POST [^ ]* //' | jq -c .)" '{"transition":{"id":"53"}}'
+team '{"tracker": {"kind": "jira", "base_url": "https://example.atlassian.net"}}'
+reset; route GET 'issue/AB-1?' 200 issue.json; route GET transitions 200 trans-rej.json; route POST transitions 204 empty.json
+run move AB-1 done 2>"$T/err"; check "move done: two done-category targets, no statuses → exit 5" "$?" 5
+has "move done: names Rejected" "$(cat "$T/err")" 'Rejected → Rejected'
+has "move done: names Done" "$(cat "$T/err")" 'merged to develop → Done'
+has "move done: asks for tracker.transitions.done" "$(cat "$T/err")" 'tracker.transitions.done'
+check "move done: ambiguous → nothing is posted" "$(grep -c '^POST' "$FAKE/req")" 0
+team '{"tracker": {"kind": "jira", "base_url": "https://example.atlassian.net", "transitions": {"done": "merged to develop"}}}'
+reset; route GET 'issue/AB-1?' 200 issue.json; route GET transitions 200 trans-rej.json; route POST transitions 204 empty.json
+run move AB-1 done >/dev/null
+check "move done: tracker.transitions.done settles it" "$(grep '^POST' "$FAKE/req" | sed 's/^POST [^ ]* //' | jq -c .)" '{"transition":{"id":"53"}}'
+body issue-rej.json <<'EOF'
+{"key":"AB-1","fields":{"summary":"First","status":{"name":"Rejected","statusCategory":{"key":"done"}}}}
+EOF
+team '{"tracker": {"kind": "jira", "base_url": "https://example.atlassian.net", "statuses": {"Done": "done"}}}'
+reset; route GET 'issue/AB-1?' 200 issue-rej.json; route GET transitions 200 trans-rej.json; route POST transitions 204 empty.json
+out=$(run move AB-1 done); check "move done: an unmapped Rejected is not already done" "$out" 'AB-1: Rejected → Done'
+team '{"tracker": {"kind": "jira", "base_url": "https://example.atlassian.net"}}'
+reset; route GET 'issue/AB-1?' 200 issue-rej.json
+out=$(run move AB-1 done); check "move done: with no statuses, a done-category status is already done" "$out" 'AB-1: already done (Rejected)'
+team "$JIRA"
+
 reset; route POST 'issue/AB-1/comment' 201 empty.json
 out=$(printf '(agent) Done in abc123.' | run comment AB-1); check "comment: exit 0" "$?" 0
 check "comment: the body" "$(grep '^POST' "$FAKE/req" | sed 's/^POST [^ ]* //' | jq -r .body)" '(agent) Done in abc123.'

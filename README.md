@@ -380,8 +380,12 @@ the team's file (or an overlay); the credential never does:
 - `statuses` maps each status name to a role: `todo`, `active`, `in_review`, `waiting`, `testing`,
   `done`, `bounced`. On GitHub the names are labels. A status left out falls back to Jira's status
   category, YouTrack's resolved flag, or GitHub's open/closed (open with no role label is `todo`).
+  On Jira the category stands in only for a role `statuses` names no status for: once it maps
+  `Done: done`, an unmapped `Rejected` (category done) is not `done`.
 - `transitions` names, per role, the Jira transition to take or the YouTrack command to apply;
-  without it a move takes the first transition (state, label) that lands in that role. `fields`
+  without it a move takes the first transition (state, label) that lands in that role, except on
+  Jira, where more than one such transition is refused (exit 5, naming them) until
+  `transitions.<role>` picks one. `fields`
   gives the fields a move to a role must set, so a transition with required fields goes through.
 - `state_field` (YouTrack, default `State`); `query`: a clause in the tracker's own query language
   that narrows the person's tickets and the candidates (a sprint, a component).
