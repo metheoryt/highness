@@ -40,6 +40,7 @@ done
 has() { if grep -qF -- "$3" "$PLUGIN/skills/$1/SKILL.md"; then ok "$1: $2"; else fail "$1: $2 (missing: $3)"; fi; }
 has write-doc 'loads the user'"'"'s own calls' 'read them in full before composing'
 has write-doc 'declare the reader' 'Reader: <a named person or role>'
+has write-doc 'a proposed design goes through hi-reflect when installed' '`/hi-reflect:reflect` is among your skills, run it on that design before drafting'
 has write-doc 'grounding of identifiers' 'An identifier never stands alone.'
 has write-doc 'claim before evidence' 'Evidence last, on one line'
 has write-doc 'no fact lost in a rewrite' 'never adds or drops a fact'
