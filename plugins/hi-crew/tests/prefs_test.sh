@@ -244,5 +244,18 @@ picked:use a new script|yes|every'
 printf '%s\n' '{"key":"u-1","options":[{"name":"write the test first"}],"took":"option","picked":"write the test first"}' '{"key":"u-2","options":[{"name":"write the test first"}],"took":"option","picked":"write the test first"}' >>"$HIGHNESS_STATE/crew/choices.jsonl"
 out=$(cd "$CX" && bash "$C" sections 2>/dev/null)
 check 'crew.sh sections: the pending preference, with its id' "$(printf '%s\n' "$out" | jq -r 'select(.section == "preferences to confirm") | .id')" 'picked:write the test first'
+cfg '{"preferences": [{"context": "'"$CX"'", "authority": "boss"}]}'
+check 'section: a bad authority is an error line, not an empty section' "$(bash "$P" --root "$CX" pending --section | jq -r '.section + "|" + (.error | test("boss") | tostring)')" 'preferences to confirm|true'
+
+# A side with "over" in it reverses whole; an answer replaced by relay --again no longer counts.
+cfg '{}'
+cat >"$HIGHNESS_STATE/crew/choices.jsonl" <<'EOF'
+{"key":"v-1","at":"2026-12-01T10:00:00Z","options":[{"name":"switch on its own","leans_on":"no rule: hands-off vs control over spend"},{"name":"ask"}],"took":"option","picked":"switch on its own"}
+{"key":"v-2","at":"2026-12-02T10:00:00Z","options":[{"name":"switch alone","leans_on":"no rule: hands-off vs control over spend"},{"name":"ask him"}],"took":"option","picked":"switch alone"}
+{"key":"v-3","at":"2026-12-02T11:00:00Z","options":[{"name":"ask first","leans_on":"no rule: control over spend vs hands-off"},{"name":"go"}],"took":"option","picked":"ask first"}
+EOF
+hasnt 'trade_off: a side holding "over" picked both ways is no repeat' "$(bash "$P" repeats)" 'hands off over control over spend'
+printf '%s\n' '{"key":"v-3","at":"2026-12-02T12:00:00Z","supersedes":"2026-12-02T11:00:00Z","options":[{"name":"ask first","leans_on":"no rule: control over spend vs hands-off"},{"name":"just go"}],"took":"option","picked":"just go"}' >>"$HIGHNESS_STATE/crew/choices.jsonl"
+has 'an answer replaced by relay --again no longer goes against' "$(bash "$P" repeats)" "$(printf 'trade_off\thands off over control over spend\t3\tv-1,v-2,v-3')"
 
 exit "$fail"

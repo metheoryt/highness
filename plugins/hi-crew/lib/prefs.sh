@@ -303,16 +303,21 @@ basenames() { cmd_targets | awk -F/ '{ print $NF }' | jq -Rsc 'split("\n") | map
 # option: on the picked one, <x> over <y>; on another, <y> over <x>; a choice that reads both ways
 # gives neither. A leans_on that is not of that form (a bare `no rule`, no `vs`, null) gives none.
 chosen() {
-  bash "$CREW" choices | jq -c --argjson b "$(basenames)" '
+  bash "$CREW" choices | jq -sc --argjson b "$(basenames)" '
     def norm: tostring | ascii_downcase | gsub("[^a-z0-9]+"; " ") | ltrimstr(" ") | rtrimstr(" ");
     def one: tostring | gsub("[\\s]+"; " ") | ltrimstr(" ") | rtrimstr(" ");
     def generic: (length < 4) or test("^(option|variant|choice)? ?[a-z0-9]$|^(yes|no|ok|okay|recommended|the recommended one|default)$");
     def prefline: . as $l | $l != "" and ($l | norm | startswith("no rule") | not) and any($b[]; . as $f | $l | contains($f));
     def tradeoff: [(. // "" | tostring) | capture("^\\s*no\\s+rule\\s*:\\s*(?<a>.*\\S)\\s+vs\\.?\\s+(?<b>\\S.*)$"; "i")]
       | first // null | if . == null or (.a | norm) == "" or (.b | norm) == "" then null else . end;
-    def over($x; $y): {basis: "trade_off", value: (($x | norm) + " over " + ($y | norm)), text: (($x | one) + " over " + ($y | one))};
-    select(type == "object" and .took == "option" and (.picked // "") != "")
+    def over($x; $y): {basis: "trade_off", value: (($x | norm) + " over " + ($y | norm)), text: (($x | one) + " over " + ($y | one)),
+                       rev: (($y | norm) + " over " + ($x | norm))};
+    [.[] | select(type == "object")] as $all
+    | ([$all[] | select(.supersedes) | {key, at: .supersedes}]) as $gone
+    | $all[]
     | . as $c
+    | select(any($gone[]; .key == $c.key and .at == $c.at) | not)
+    | select(.took == "option" and (.picked // "") != "")
     | ($c.picked | norm) as $p
     | (($c.options // []) | if type == "array" then map(select(type == "object")) else [] end) as $os
     | ($os | map(select((.name // "" | norm) == $p)) | first // {}) as $o
@@ -320,7 +325,7 @@ chosen() {
     | ($o.leans_on // "" | tostring) as $l
     | ([ $os[] | (.name // "" | norm) as $n | (.leans_on | tradeoff) as $t | select($t != null)
          | if $n == $p then over($t.a; $t.b) else over($t.b; $t.a) end ] | unique_by(.value)) as $t
-    | ($t | map(.value | split(" over ") | reverse | join(" over "))) as $rev
+    | ($t | map(.rev)) as $rev
     | ($t | map(select(.value as $v | any($rev[]; . == $v) | not))) as $t
     | {key, at: (.at // ""), picked: ($c.picked | tostring), leans_on: $l,
        over: [$others[] | .name // "" | tostring | select(. != "")],
@@ -330,7 +335,7 @@ chosen() {
              + $t),
        against: ([ $others[] | (.name // "" | norm) | select(generic | not) | {basis: "picked", value: .} ]
              + [ $others[] | (.leans_on // "" | tostring) | select(prefline) | norm | select(. != ($l | norm)) | {basis: "leans_on", value: .} ]
-             + [ $t[] | {basis: "trade_off", value: (.value | split(" over ") | reverse | join(" over "))} ])}'
+             + [ $t[] | {basis: "trade_off", value: .rev} ])}'
 }
 
 # The repeats as JSON, one per line: basis, value, text (as first written), keys, rows (the
@@ -372,7 +377,11 @@ cmd_pending() {
     esac
   done
   min_arg "$min"
-  a=$(authority) || exit 2
+  if ! a=$(authority 2>&1); then
+    # The agenda shows a section's error in one line; an empty section would hide the bad config.
+    [ "$fmt" != section ] || { jq -nc --arg e "${a#prefs: }" '{section: "preferences to confirm", error: $e}'; return 0; }
+    printf '%s\n' "$a" >&2; exit 2
+  fi
   c=$(ctx_files | head -1)
   t=$(team_target)
   seen=$(jq -sc 'map(.id // empty)' "$VERDICTS" 2>/dev/null) || seen='[]'
@@ -436,6 +445,7 @@ cmd_draft_rule() {
     esac
   done
   [ -n "$basis" ] && [ -n "$value" ] || die 'usage: draft-rule <basis> <value> [--root R]'
+  ROOT=$(root)
   case "$basis" in picked|leans_on|trade_off) ;; *) die "draft-rule: basis is picked, leans_on or trade_off, not '$basis'" ;; esac
   a=$(authority) || exit 2
   [ "$a" != write ] || die "draft-rule: your authority in this context is write: you are the team, so there is nothing to promote; confirm it as a line of your own (prefs.sh layers)"
@@ -462,6 +472,10 @@ cmd_draft_rule() {
       (.[] | "| \(.key) | \(.at[0:10]) | \(.question | one | gsub("\\|"; "/") | .[0:140]) | \(.picked | one | gsub("\\|"; "/")) |")' \
     | awk -v h="$HOME" 'h != "" { while ((p = index($0, h)) > 0) $0 = substr($0, 1, p - 1) "~" substr($0, p + length(h)) } { print }'
 }
+
+# The root once, here: root() runs in subshells below, where what it sets is lost, and each
+# `crew.sh root` asks Orca. draft-rule takes its own --root and resolves it then.
+case "${1:-}" in paths|targets|propose|diff|write|repeats|layers|pending) ROOT=$(root) ;; esac
 
 case "${1:-}" in
   paths) cmd_paths ;;
