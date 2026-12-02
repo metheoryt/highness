@@ -374,9 +374,8 @@ DIR="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/crew"
 # through it, so its rules hold here too (a hand move on the board wins; nothing unsafe is removed).
 WT_SH="${HI_WT_SH:-$HERE/../../hi/lib/wt.sh}"
 ORCA_SH="${HI_ORCA_SH:-$HERE/../../hi/lib/orca.sh}"
-# The facts' `workspace` as a path (jq). /hi-crew:start records what worker-start answered,
-# Orca's worktree id "<repo id>::<path>"; autostart records the bare path. Both read as the path.
-WS_PATH='.workspace // empty | sub("^[^/]*::"; "")'
+# WS_PATH: the facts' `workspace` as a path (jq), either form it is recorded in.
+. "$HERE/ws.sh"
 
 die() { printf 'crew: %s\n' "$*" >&2; exit 2; }
 warn() { printf 'crew: %s\n' "$*" >&2; }
@@ -993,7 +992,7 @@ cmd_reentry() {
   for f in "$DIR"/*.json; do
     [ -f "$f" ] || continue
     row=$(jq -r --arg a "$cwd" --arg b "$real" '
-      (.workspace // "" | sub("^[^/]*::"; "")) as $w | select($w != "")
+      ('"$WS_PATH"') as $w | select($w != "")
       | select([$a, $b] | any(. == $w or startswith($w + "/")))
       | (if (.resumed_spec // "") != "" and .resumed_for == .dispatch then .resumed_spec else (.spec // "") end) as $s
       | [.key, (.title // ""), $s, (.kind // "ticket"), (.pr // "")] | @tsv' "$f" 2>/dev/null) || continue
@@ -1446,7 +1445,7 @@ worker_dispatch() { # <facts json>
   d=$(printf '%s' "$1" | jq -r '.dispatch // empty')
   if [ -n "$ws" ] && [ -n "$run" ]; then
     found=$("$(orca_cmd)" orchestration worker-list --run "$run" --limit 100 --json 2>/dev/null | jq -r --arg ws "$ws" '
-      [.result.workers[]? | select((.workspace // "") | sub("^[^:]*::"; "") == $ws)]
+      [.result.workers[]? | select(('"$WS_PATH"') == $ws)]
       | (map(select(.liveness == "live")) + .) | .[0].dispatchId // empty' 2>/dev/null) || found=''
     [ -n "$found" ] && d=$found
   fi
@@ -1665,13 +1664,13 @@ cmd_watch() {
       now=$(date +%s)
       if [ "$(head -1 "$w/$key.prompt" 2>/dev/null)" != "$since" ]; then
         printf '%s\n%s\n' "$since" "$now" >"$w/$key.prompt"
-        event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r '.workspace')}" "$dlg"
+        event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r "$WS_PATH")}" "$dlg"
       else
         told=$(sed -n 2p "$w/$key.prompt" 2>/dev/null); case "$told" in (''|*[!0-9]*) told=0 ;; esac
         if [ $(( now - told )) -ge $(( ${HI_PROMPT_STUCK:-30} * 60 )) ]; then
           age=$(jq -rn --arg s "$since" '$s | sub("\\.[0-9]+"; "") | sub("Z?$"; "Z") | fromdateiso8601? // empty' 2>/dev/null)
           printf '%s\n%s\n' "$since" "$now" >"$w/$key.prompt"
-          event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r '.workspace')}" \
+          event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r "$WS_PATH")}" \
             "still $dlg${age:+ after $(( (now - age) / 60 )) min}: no one has answered it; a person answers it in its terminal"
         fi
       fi
@@ -1682,7 +1681,7 @@ cmd_watch() {
       if [ -n "$tool" ] && [ -n "$since" ] && [ $(( $(date +%s) - since )) -ge $(( ${HI_TOOL_STUCK:-30} * 60 )) ] \
          && [ "$(cat "$w/$key.tool" 2>/dev/null)" != "$since" ]; then
         printf '%s\n' "$since" >"$w/$key.tool"
-        event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r '.workspace')}" \
+        event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r "$WS_PATH")}" \
           "has had one $tool call open for $(( ($(date +%s) - since) / 60 )) min — a hung command?"
       fi
     fi

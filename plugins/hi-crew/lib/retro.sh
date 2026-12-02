@@ -52,6 +52,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG="$HERE/config.sh"
 CREW="$HERE/crew.sh"
+. "$HERE/ws.sh"                        # WS_PATH: the facts' `workspace` as a path, either form
 STATE="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}"
 DIR="$STATE/crew"
 MAX=3
@@ -116,7 +117,7 @@ transcripts() { # <facts json>
   local t ws f slug d
   {
     t=$(fact "$1" transcript); [ -n "$t" ] && printf '%s\n' "$t"
-    ws=$(fact "$1" workspace)
+    ws=$(printf '%s' "$1" | jq -r "$WS_PATH")
     if [ -n "$ws" ]; then
       for f in "$STATE"/sessions/*; do
         [ -f "$f" ] || continue
@@ -172,7 +173,7 @@ signals() { # <transcript>...
 denials() { # <facts json> <session ids, one per line, or empty>
   local log="${HI_RETRO_DENIALS:-$STATE/denials.jsonl}" ws
   [ -f "$log" ] || { echo "no denial log at $log"; return 0; }
-  ws=$(fact "$1" workspace)
+  ws=$(printf '%s' "$1" | jq -r "$WS_PATH")
   jq -c --arg s "$2" --arg ws "$ws" '
     select(((.session // "") as $id | $id != "" and ($s | split("\n") | index([$id])) != null)
            or ($ws != "" and ((.cwd // "") == $ws or ((.cwd // "") | startswith($ws + "/")))))' "$log" 2>/dev/null \

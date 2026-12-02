@@ -203,6 +203,24 @@ has 'denials of the first session' "$out" '"session":"s-first"'
 has 'denials of the restart' "$out" '"session":"s-restart"'
 case "$out" in *s-other*) no 'denials of other sessions dropped (restart)' ;; *) ok 'denials of other sessions dropped (restart)' ;; esac
 
+# --- a workspace recorded as Orca's worktree id "<repo id>::<path>" (highness#187) reads as the
+# path: the transcript in the config dir, the one a session line names, a denial by its cwd.
+WS3="$T/ws3"; mkdir -p "$WS3/sub"
+SLUG3=$(printf '%s' "$WS3" | sed 's|[/.]|-|g')
+mkdir -p "$T/cfgC/projects/$SLUG3" "$T/elsewhere" "$HIGHNESS_STATE/sessions"
+echo '{"type":"user","timestamp":"2026-03-01T09:00:00.000Z","message":{"content":"go"}}' >"$T/cfgC/projects/$SLUG3/s-pre.jsonl"
+echo '{"type":"user","timestamp":"2026-03-01T10:00:00.000Z","message":{"content":"go"}}' >"$T/elsewhere/s-line.jsonl"
+printf 'idle\t1\t-\t-\t-\t-\t-\t%s\t%s\ts-line\t-\n' "$WS3/sub" "$T/elsewhere/s-line.jsonl" >"$HIGHNESS_STATE/sessions/s-line"
+printf '%s\n' "{\"session\":\"s-nobody\",\"cwd\":\"$WS3/sub\",\"by\":\"hi-guard\",\"decision\":\"deny\"}" >"$T/den3.jsonl"
+for form in "$WS3" "a1b2c3d4-repo::$WS3"; do
+  bash "$C" record proj-15 "{\"title\":\"Fifteen\",\"repo\":\"team/proj\",\"workspace\":\"$form\",\"root\":\"$ROOT\"}"
+  out=$(HI_RETRO_CONFIG_DIRS="$T/cfgC" HI_RETRO_DENIALS="$T/den3.jsonl" bash "$R" gather proj-15)
+  has "workspace $form: the config dir's transcript" "$out" $'1\t'"$T/cfgC/projects/$SLUG3/s-pre.jsonl"
+  has "workspace $form: the session line's transcript" "$out" $'2\t'"$T/elsewhere/s-line.jsonl"
+  has "workspace $form: the denial by cwd" "$out" '"session":"s-nobody"'
+done
+rm -f "$HIGHNESS_STATE/sessions/s-line"
+
 # --- the configured sink: placeholders shell-quoted, its last line is the result, dup passes through
 cat >"$T/sink" <<'EOF'
 #!/bin/sh

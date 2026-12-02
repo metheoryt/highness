@@ -64,6 +64,10 @@ check 'a hand-started hi-crew worker (no autostart): untouched' "$(hook)" ''
 jq -n --arg w "$W" '{key: "K-1", workspace: $w, dispatch: "d-1", run: "run_1", autostart: true}' >"$T/state/crew/K-1.json"
 check 'an autostarted hi-crew worker: stopped' "$(hook | jq -r '.continue')" false
 check 'its marker resumes through the crew' "$(jq -r '.via + " " + .key' "$T/state/held"/*.json)" 'crew K-1'
+rm -rf "$T/state/held"
+# The workspace as Orca's worktree id "<repo id>::<path>" reads as the path (highness#187).
+jq -n --arg w "repo-1::$W" '{key: "K-1", workspace: $w, dispatch: "d-1", run: "run_1", autostart: true}' >"$T/state/crew/K-1.json"
+check 'an autostarted worker, workspace with the repo id: stopped' "$(hook | jq -r '.continue')" false
 rm -rf "$T/state/held"; rm -f "$T/state/crew/K-1.json"
 
 # --- a stale flag (the watch stopped writing it) lets the call run
