@@ -58,8 +58,9 @@ usage: wt.sh [--repo PATH] <verb> …   (--repo: run as if from PATH, e.g. a clo
        wt.sh rec get|set (--ticket K|--review N|--work S) <field> [<value> [<field> <value>]…]
        wt.sh list [--state]
        wt.sh find --branch B | --ticket K | --review N | --work S | --path P
-       wt.sh create --kind ticket|review|work --key K --name N [--base REF] [--branch B | --adopt B] [--umbrella]
-                    [--detach SHA] [--parent PATH (default: the workspace it runs in)] [--slug S] [--tests]
+U
+  _create_usage '       '
+  cat >&2 <<'U'
        wt.sh dispatch <path> --brief <file> [--name N] [--resume ID] [--config-dir D] [--pretool CMD]
                     (a live agent session there gets the brief; else a new terminal, which
                     waits out gortex indexing itself; exit 3: that session is mid-turn;
@@ -587,13 +588,18 @@ _create_leftover() {
   fi
 }
 
+# The one text of create's per-kind rules: `create --help` prints it, and so does the top-level
+# usage, so the two cannot drift (highness#195: the top-level line showed --base/--branch as
+# optional). $1 starts the first line: "usage: " here, the usage block's indent there.
 _create_usage() {
+  printf '%s' "${1:-usage: }" >&2
   cat >&2 <<'U'
-usage: wt.sh create --kind work   --key SLUG --name N --base REF --branch B   [--parent P] [--tests]
+wt.sh create --kind work   --key SLUG --name N --base REF --branch B
        wt.sh create --kind ticket --key KEY  --name N --base REF (--branch B | --adopt B) [--slug S]
-              (--name is "<KEY> · <title>"; the folder is <KEY with # as ->-<slug of title>)
-       wt.sh create --kind review --key PR#  --name N --detach SHA
-       --umbrella: in an umbrella repo, a workspace of the umbrella itself (its own files)
+                    (--name is "<KEY> · <title>"; the folder is <KEY with # as ->-<slug of title>)
+       wt.sh create --kind review --key PR#  --name N --detach SHA [--tests (set the tree up)]
+                    any kind: [--parent PATH (default: the workspace it runs in)] [--umbrella
+                    (in an umbrella repo, a workspace of the umbrella itself: its own files)]
 U
 }
 

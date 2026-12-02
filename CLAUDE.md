@@ -16,6 +16,8 @@ Public Claude Code plugin marketplace: `hi` (workspaces), `hi-guard` (Bash guard
 - bash 3.2 is the floor; BSD awk/sed (macOS) must work. On Linux, check the floor with
   `bash tests/build-bash32.sh <dir>` (a static bash 3.2.57; needs docker) and
   `bash tests/run.sh --bash <dir>/bash </dev/null`.
-- Run `bash tests/run.sh </dev/null` before landing on `main`. Land by fast-forward.
+- Run `bash tests/run.sh </dev/null` before landing on `main`. A pull request lands by squash merge
+  (`gh pr merge --squash`) once that suite is green: a hi-crew worker merges its own (`crew.merge:
+  on_green`). A direct push to `main`, rare, lands by fast-forward.
 - Bump `version` in `plugins/hi/.claude-plugin/plugin.json` with every change to `hi`: `main` reaches installs as soon as it moves (teams follow it unpinned), and `claude plugin update` skips a plugin whose version did not change. `hi-docs`, `hi-guard`, `hi-crew`, `hi-threads`, `hi-review` and `hi-reflect` declare no version, so they update by commit.
 - No `Co-Authored-By` trailer on commits. English everywhere.
