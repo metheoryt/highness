@@ -19,20 +19,22 @@
 #                                     their loses:/leans on: lines, what the person took ("option",
 #                                     "own" or "reframed"), their reply verbatim. Kept across close,
 #                                     so a person's choices can be read back over many tickets
-#   crew.sh relay <KEY> [--id <message_id>] [--action <action_id>] [--again] <reply-file>
+#   crew.sh relay <KEY> [--id <message_id>] [--action <action_id> --head <sha>] [--again] <reply-file>
 #                                     THE way to answer a worker's question or decision gate: sends
 #                                     the reply (orchestration reply) and appends its choices in the
 #                                     same step. --id may be left out when <KEY> has one open ask.
 #                                     Safe to repeat: an ask already answered is not sent again
 #                                     ("already relayed <when>", exit 0); --again sends a second
 #                                     answer (the person changed their mind), recorded as superseding.
-#                                     --action: the person said yes to the worker's prepared action;
-#                                     it runs once here and the worker hears its outcome.
+#                                     --action: the person said yes to the worker's prepared action
+#                                     at --head, the HEAD action-show showed them; it runs once here,
+#                                     only at that head, and the worker hears its outcome.
 #                                     The reply file and the record are described at cmd_relay
 #   crew.sh action <KEY> <script-file>
 #   crew.sh action-show <KEY> [<id>]  a step that needs a person's yes, prepared by the worker as
-#                                     exact commands pinned to its HEAD; the coordinator shows it
-#                                     verbatim and runs it with relay --action (lib/action.sh)
+#                                     exact commands; the coordinator shows it verbatim with the
+#                                     HEAD now and runs it with relay --action --head
+#                                     (lib/action.sh)
 #   crew.sh stranded                  answers no worker will act on (the worker is gone, or a reply
 #                                     Orca refused), one JSON object per line, with the live session
 #                                     in the workspace if any; the agenda asks "resume it?"
@@ -522,7 +524,7 @@ relayed_last() {
     "$DIR/choices.jsonl" 2>/dev/null | tail -1
 }
 
-# relay <KEY> [--id <message_id>] [--action <action_id>] [--again] <reply-file>: answer a worker's question or decision gate and
+# relay <KEY> [--id <message_id>] [--action <action_id> --head <sha>] [--again] <reply-file>: answer a worker's question or decision gate and
 # record the person's choices in one step. The reply file is JSON:
 #   {"body": "<the text sent to the worker>",
 #    "points": [{"question":…, "options":[{"name":…,"loses":…,"leans_on":…}],
@@ -539,9 +541,11 @@ relayed_last() {
 # covered (true). A point the person answered otherwise carries its own took/picked/reply and is
 # kept as given. A covered point that ends up taking an option with nothing to pick (no picked, no
 # recommended) refuses the relay.
-# --action <id>: the person said yes to the worker's prepared action (lib/action.sh). It runs
-# once, here, before the reply goes out, and the reply starts with its outcome; the body follows
-# as the person's words. A reply Orca refuses (the worker is gone) is kept for `stranded`, and its
+# --action <id> --head <sha>: the person said yes to the worker's prepared action (lib/action.sh),
+# shown to them at HEAD <sha> (action-show prints it). It runs once, here, before the reply goes
+# out, only while the workspace's HEAD and the PR's head are <sha>, and the reply starts with its
+# outcome; the body follows as the person's words. A head that moved runs and sends nothing, and
+# the action stays prepared, to be shown again. A reply Orca refuses (the worker is gone) is kept for `stranded`, and its
 # choice lines are still written, marked undelivered: the person decided all the same.
 # Idempotent per ask: a coordinator can be handed one answer twice (its session resumed again,
 # say). When an answer to this ask is already delivered, relay sends, runs and writes nothing,
@@ -550,18 +554,22 @@ relayed_last() {
 # second answer; its lines carry supersedes, the `at` of the answer they replace.
 # On success it prints one line: relayed <KEY> <what was picked> → <dispatch>.
 cmd_relay() {
-  local key='' id='' file='' aid='' again='' ask reply recs out body outcome prev
-  local usage='usage: relay <KEY> [--id <message_id>] [--action <action_id>] [--again] <reply-file>'
+  local key='' id='' file='' aid='' ahead='' again='' ask reply recs out body outcome prev
+  local usage='usage: relay <KEY> [--id <message_id>] [--action <action_id> --head <sha>] [--again] <reply-file>'
   while [ $# -gt 0 ]; do
     case "$1" in
       --id) id=${2:-}; shift 2 ;;
       --action) aid=${2:-}; [ -n "$aid" ] || die "$usage"; shift 2 ;;
+      --head) ahead=${2:-}; [ -n "$ahead" ] || die "$usage"; shift 2 ;;
       --again) again=1; shift ;;
       -*) die "relay: unknown argument '$1'" ;;
       *) if [ -z "$key" ]; then key=$1; elif [ -z "$file" ]; then file=$1; else die "$usage"; fi; shift ;;
     esac
   done
   [ -n "$key" ] && [ -n "$file" ] || die "$usage"
+  [ -z "$aid" ] || [ -n "$ahead" ] \
+    || die "relay: --action needs --head <the HEAD action-show showed the person>; nothing sent"
+  [ -n "$aid" ] || [ -z "$ahead" ] || die "relay: --head goes with --action"
   need_jq
   keyfile "$key" >/dev/null || exit 2
   [ -f "$file" ] || die "relay: no reply file: $file"
@@ -606,7 +614,7 @@ cmd_relay() {
     [ -f "$out" ] || die "relay: $key has no action $aid; nothing sent"
     [ "$(jq -r .status "$out")" = prepared ] \
       || die "relay: action $aid was run already ($(jq -r .status "$out")); nothing sent. The worker prepares a new one"
-    outcome=$(act_run "$key" "$aid") || die "relay: action $aid was not run; nothing sent"
+    outcome=$(act_run "$key" "$aid" "$ahead") || die "relay: action $aid was not run; nothing sent"
     body="$outcome
 
 The person's reply, for context (the step above is done; do not run it yourself):
