@@ -140,14 +140,122 @@ hasnt 'repeats: a generic option name is not a repeat' "$rep" 'g-1'
 check 'repeats --min 3: none' "$(bash "$P" repeats --min 3)" ''
 echo '{"crew": {"team_rules": "docs/team-rules.md"}}' >"$R/.claude/highness.json"
 dr=$(bash "$P" draft-rule leans_on 'values md small diffs' --root "$R")
-check 'draft: target is the team rules file' "$(printf '%s\n' "$dr" | head -1)" 'target: docs/team-rules.md'
+check 'draft: unset authority is pr, target the team rules file' "$(printf '%s\n' "$dr" | head -2)" 'authority: pr
+target: docs/team-rules.md'
 has 'draft: the rule line' "$dr" '- values.md › Small diffs'
 has 'draft: the evidence names both tickets' "$dr" 'p-1, p-2'
 has 'draft: one row per choice' "$dr" '| p-2 | 2026-11-03 | Where does the cache go? | a new script |'
 hasnt 'draft: never the verbatim reply' "$dr" 'VERBATIM-REPLY'
 hasnt 'draft: never a home path' "$dr" "$HOME"
 echo '{}' >"$R/.claude/highness.json"
-check 'draft: no team rules file says none' "$(bash "$P" draft-rule picked 'a new script' --root "$R" | head -1)" 'target: none'
+check 'draft: no team rules file says none' "$(bash "$P" draft-rule picked 'a new script' --root "$R" | sed -n 2p)" 'target: none'
 if bash "$P" draft-rule picked 'never chosen' --root "$R" 2>/dev/null; then no 'draft refuses an unknown choice'; else ok 'draft refuses an unknown choice'; fi
+
+# --- layers: every context, one context, the team's authority
+CX="$T/ctx"; mkdir -p "$CX/sub/deeper" "$T/elsewhere"
+cfg '{"preferences": ["'"$S"'/values.md", {"context": "'"$CX"'", "path": ".me/prefs.md", "authority": "draft"}]}'
+check 'layers: in the context, its file (relative to it) and its authority' "$(bash "$P" --root "$CX/sub" layers)" "$(printf 'every\t%s\ncontext\t%s\nteam\tdraft\tnone' "$S/values.md" "$CX/.me/prefs.md")"
+has 'targets: the context file in its context' "$(bash "$P" --root "$CX" targets)" "$CX/.me/prefs.md"
+hasnt 'targets: not outside it' "$(bash "$P" --root "$T/elsewhere" targets)" "$CX/.me/prefs.md"
+check 'layers: outside it, no context and the default authority' "$(bash "$P" --root "$T/elsewhere" layers | tail -2)" "$(printf 'context\t-\nteam\tpr\tnone')"
+mkdir -p "$CX/.me" && echo '# Here' >"$CX/.me/prefs.md"
+has 'paths: the context file is cited in its context' "$(bash "$P" --root "$CX" paths)" "$CX/.me/prefs.md"
+hasnt 'paths: and not outside it' "$(bash "$P" --root "$T/elsewhere" paths)" "$CX/.me/prefs.md"
+cfg '{"preferences": ["'"$S"'/values.md", {"context": "'"$CX"'", "path": ".me/prefs.md", "authority": "draft"}, {"context": "'"$CX"'/sub", "authority": "write"}]}'
+check 'layers: the deepest context wins' "$(bash "$P" --root "$CX/sub/deeper" layers | tail -2)" "$(printf 'context\t-\nteam\twrite\tnone')"
+check 'layers: the shallower one still holds beside it' "$(bash "$P" --root "$CX" layers | tail -1)" "$(printf 'team\tdraft\tnone')"
+cfg '{"preferences": [{"context": "'"$CX"'", "authority": "boss"}]}'
+if bash "$P" --root "$CX" layers >/dev/null 2>&1; then no 'layers refuses an unknown authority'; else ok 'layers refuses an unknown authority'; fi
+# A repo file cannot set a context entry or an authority either.
+echo '{"preferences": [{"context": "'"$R"'", "path": "/etc/evil.md", "authority": "write"}], "crew": {"team_rules": "docs/team-rules.md"}}' >"$R/.claude/highness.json"
+cfg '{}'
+check 'a repo file cannot set the authority' "$(bash "$P" --root "$R" layers | tail -1)" "$(printf 'team\tpr\tdocs/team-rules.md')"
+hasnt 'a repo file cannot add a context file' "$(bash "$P" --root "$R" targets)" '/etc/evil.md'
+# The worker spec cites the context file of the root it is made for.
+cfg '{"preferences": [{"context": "'"$CX"'", "path": ".me/prefs.md"}]}'
+has 'spec cites the context file' "$(bash "$C" spec --key k-1 --title T --root "$CX" --no-profile)" "\`$CX/.me/prefs.md\`"
+hasnt 'spec elsewhere does not' "$(bash "$C" spec --key k-1 --title T --root "$R")" "$CX/.me/prefs.md"
+
+# --- trade-offs, contested repeats, old records
+cfg '{"preferences": ["'"$S"'/values.md"]}'
+cat >"$HIGHNESS_STATE/crew/choices.jsonl" <<'EOF'
+{"key":"t-1","at":"2026-12-01T10:00:00Z","question":"Ship now?","options":[{"name":"ship it now","loses":"a check","leans_on":"no rule: speed vs safety"},{"name":"wait a day","loses":"a day","leans_on":"values.md › Scope"}],"took":"option","picked":"ship it now"}
+{"key":"t-2","at":"2026-12-02T10:00:00Z","question":"Measure first?","options":[{"name":"skip the measure","loses":"certainty"},{"name":"measure it","loses":"an hour","leans_on":"No Rule: Safety vs. Speed"}],"took":"option","picked":"skip the measure"}
+{"key":"t-3","at":"2026-12-02T11:00:00Z","question":"Old one","options":[{"name":"keep","leans_on":"no rule"},{"name":"drop","leans_on":"no rule: size"},{"name":"other","leans_on":null}],"took":"option","picked":"keep"}
+{"key":"t-4","at":"2026-12-02T12:00:00Z","question":"Old two","options":[{"name":"keep","leans_on":"no rule"}],"took":"option","picked":"keep"}
+EOF
+rep=$(bash "$P" repeats)
+has 'trade_off: the same side on two tickets, whichever option carried it' "$rep" "$(printf 'trade_off\tspeed over safety\t2\tt-1,t-2')"
+hasnt 'trade_off: a bare or vs-less no rule makes none' "$rep" 'size'
+has 'old records still read (picked keep on two tickets)' "$rep" "$(printf 'picked\tkeep\t2\tt-3,t-4')"
+dr=$(bash "$P" draft-rule trade_off 'speed over safety' --root "$R")
+has 'draft: a trade-off rule reads as written' "$dr" '- speed over safety'
+printf '%s\n' '{"key":"t-5","at":"2026-12-03T10:00:00Z","question":"Rush it?","options":[{"name":"slow down","leans_on":"no rule: safety vs speed"},{"name":"rush"}],"took":"option","picked":"slow down"}' \
+  '{"key":"t-6","at":"2026-12-03T11:00:00Z","question":"Keep it?","options":[{"name":"keep"},{"name":"toss"}],"took":"option","picked":"toss"}' >>"$HIGHNESS_STATE/crew/choices.jsonl"
+rep=$(bash "$P" repeats)
+hasnt 'trade_off: the opposite side on another ticket is no repeat' "$rep" 'speed over safety'
+hasnt 'picked: a ticket that offered it and picked another is no repeat' "$rep" "$(printf 'picked\tkeep')"
+
+# --- pending, the agenda section, verdicts
+cat >"$HIGHNESS_STATE/crew/choices.jsonl" <<'EOF'
+{"key":"t-1","at":"2026-12-01T10:00:00Z","question":"Ship now?","options":[{"name":"ship it now","leans_on":"no rule: speed vs safety"},{"name":"wait a day"}],"took":"option","picked":"ship it now","reply":"VERBATIM"}
+{"key":"t-2","at":"2026-12-02T10:00:00Z","question":"Measure first?","options":[{"name":"skip the measure"},{"name":"measure it","leans_on":"no rule: safety vs speed"}],"took":"option","picked":"skip the measure"}
+EOF
+pj=$(bash "$P" --root "$T/elsewhere" pending --json)
+check 'pending: one proposal' "$(printf '%s\n' "$pj" | jq -r .id)" 'trade_off:speed over safety'
+check 'pending: the raw line' "$(printf '%s\n' "$pj" | jq -r .line)" 'speed over safety'
+check 'pending: evidence, what was picked over what' "$(printf '%s\n' "$pj" | jq -c '[.evidence[] | [.key, .at, .picked, .over]]')" '[["t-1","2026-12-01","ship it now",["wait a day"]],["t-2","2026-12-02","skip the measure",["measure it"]]]'
+hasnt 'pending: never the verbatim reply' "$pj" 'VERBATIM'
+sec=$(bash "$P" --root "$T/elsewhere" pending --section)
+check 'section: the agenda line' "$(printf '%s\n' "$sec" | jq -r '[.section, .group, .id] | join("|")')" 'preferences to confirm|you|trade_off:speed over safety'
+has 'section: evidence on the line' "$(printf '%s\n' "$sec" | jq -r .evidence)" 't-1 2026-12-01: Ship now? — ship it now over wait a day'
+has 'section pr: a team rule is offered as a pull request' "$(printf '%s\n' "$sec" | jq -r .next)" 'a team rule (a pull request'
+cfg '{"preferences": ["'"$S"'/values.md", {"context": "'"$CX"'", "path": ".me/prefs.md", "authority": "draft"}]}'
+nx=$(bash "$P" --root "$CX" pending --section | jq -r .next)
+has 'section draft: this context is offered' "$nx" 'this context only'
+has 'section draft: a proposal to raise, no pull request' "$nx" 'a proposal to raise with the team'
+hasnt 'section draft: no pull request' "$nx" 'pull request'
+dr=$(bash "$P" draft-rule trade_off 'speed over safety' --root "$CX")
+check 'draft-rule draft: text only, no target even with a rules file' "$(printf '%s\n' "$dr" | head -2)" 'authority: draft
+target: none'
+has 'draft-rule draft: still the rule and its evidence' "$dr" '| t-2 | 2026-12-02 |'
+cfg '{"preferences": [{"context": "'"$CX"'", "authority": "write"}]}'
+nx=$(bash "$P" --root "$CX" pending --section | jq -r .next)
+hasnt 'section write: no team step' "$nx" 'team'
+if bash "$P" draft-rule trade_off 'speed over safety' --root "$CX" >/dev/null 2>"$T/err"; then no 'draft-rule write refuses'; else ok 'draft-rule write refuses'; fi
+has 'draft-rule write: says there is nothing to promote' "$(cat "$T/err")" 'nothing to promote'
+if bash "$P" verdict 'bogus' no 2>/dev/null; then no 'verdict refuses an id that is not basis:value'; else ok 'verdict refuses an id that is not basis:value'; fi
+if bash "$P" verdict 'trade_off:speed over safety' maybe 2>/dev/null; then no 'verdict refuses maybe'; else ok 'verdict refuses maybe'; fi
+cp "$HIGHNESS_STATE/crew/choices.jsonl" "$T/choices.before"; cp "$S/values.md" "$T/values.before"
+bash "$P" verdict 'trade_off:speed over safety' no >/dev/null
+check 'a no: gone from pending' "$(bash "$P" --root "$CX" pending)" ''
+check 'a no: gone from the agenda section' "$(bash "$P" --root "$CX" pending --section)" ''
+cmp -s "$S/values.md" "$T/values.before" && ok 'a verdict writes no preference line' || no 'a verdict writes no preference line'
+printf '%s\n' '{"key":"t-7","at":"2026-12-03T10:00:00Z","question":"Again?","options":[{"name":"go","leans_on":"no rule: speed vs safety"},{"name":"hold"}],"took":"option","picked":"go"}' >>"$HIGHNESS_STATE/crew/choices.jsonl"
+has 'the repeat grew a third ticket' "$(bash "$P" repeats)" 't-1,t-2,t-7'
+check 'a no holds when a new ticket repeats it' "$(bash "$P" --root "$CX" pending)" ''
+printf '%s\n' '{"key":"t-8","options":[{"name":"use a new script"}],"took":"option","picked":"use a new script"}' '{"key":"t-9","options":[{"name":"use a new script"}],"took":"option","picked":"use a new script"}' >>"$HIGHNESS_STATE/crew/choices.jsonl"
+bash "$P" verdict 'picked:use a new script' yes --layer every >/dev/null
+check 'a yes: not proposed again either' "$(bash "$P" --root "$CX" pending)" ''
+check 'verdicts are remembered with their layer' "$(jq -r '[.id, .verdict, (.layer // "-")] | join("|")' "$HIGHNESS_STATE/crew/prefs-verdicts.jsonl")" 'trade_off:speed over safety|no|-
+picked:use a new script|yes|every'
+
+# The agenda's sections carry the pending ones.
+printf '%s\n' '{"key":"u-1","options":[{"name":"write the test first"}],"took":"option","picked":"write the test first"}' '{"key":"u-2","options":[{"name":"write the test first"}],"took":"option","picked":"write the test first"}' >>"$HIGHNESS_STATE/crew/choices.jsonl"
+out=$(cd "$CX" && bash "$C" sections 2>/dev/null)
+check 'crew.sh sections: the pending preference, with its id' "$(printf '%s\n' "$out" | jq -r 'select(.section == "preferences to confirm") | .id')" 'picked:write the test first'
+cfg '{"preferences": [{"context": "'"$CX"'", "authority": "boss"}]}'
+check 'section: a bad authority is an error line, not an empty section' "$(bash "$P" --root "$CX" pending --section | jq -r '.section + "|" + (.error | test("boss") | tostring)')" 'preferences to confirm|true'
+
+# A side with "over" in it reverses whole; an answer replaced by relay --again no longer counts.
+cfg '{}'
+cat >"$HIGHNESS_STATE/crew/choices.jsonl" <<'EOF'
+{"key":"v-1","at":"2026-12-01T10:00:00Z","options":[{"name":"switch on its own","leans_on":"no rule: hands-off vs control over spend"},{"name":"ask"}],"took":"option","picked":"switch on its own"}
+{"key":"v-2","at":"2026-12-02T10:00:00Z","options":[{"name":"switch alone","leans_on":"no rule: hands-off vs control over spend"},{"name":"ask him"}],"took":"option","picked":"switch alone"}
+{"key":"v-3","at":"2026-12-02T11:00:00Z","options":[{"name":"ask first","leans_on":"no rule: control over spend vs hands-off"},{"name":"go"}],"took":"option","picked":"ask first"}
+EOF
+hasnt 'trade_off: a side holding "over" picked both ways is no repeat' "$(bash "$P" repeats)" 'hands off over control over spend'
+printf '%s\n' '{"key":"v-3","at":"2026-12-02T12:00:00Z","supersedes":"2026-12-02T11:00:00Z","options":[{"name":"ask first","leans_on":"no rule: control over spend vs hands-off"},{"name":"just go"}],"took":"option","picked":"just go"}' >>"$HIGHNESS_STATE/crew/choices.jsonl"
+has 'an answer replaced by relay --again no longer goes against' "$(bash "$P" repeats)" "$(printf 'trade_off\thands off over control over spend\t3\tv-1,v-2,v-3')"
 
 exit "$fail"

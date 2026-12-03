@@ -38,6 +38,10 @@ this skill" printed above, two levels up.
    them; show these like any section. After them, section `authority` (only when the context
    declares an authority list, README Authority): where the list and an enforcer disagree, `you`
    items to resolve (grant or remove the right, or move the rung), and probes that failed.
+   Last, section `preferences to confirm`: a choice the person made the same way on two or more
+   tickets, with no ticket going the other way and no answer from them yet (`prefs.sh pending`),
+   each with its `id`, a raw `title` (the line and its tickets), its `evidence` (per ticket: date,
+   question, what was picked over what) and `next` (the layers this context offers).
    **Threads** come first among the sections, as section `threads`, when the hi-threads plugin
    keeps a journal on this machine: the work the person left in any session of this project, with
    `status`, `waits_on`, `open_items` (what is left), `session` and `cwd` (the session it was
@@ -226,6 +230,21 @@ and say in one line that Orca now wakes this session, not the other one, for tha
     `resume` line (`<detail>`) and the decisions as a paste-ready message.
 
   With nothing to carry, the `resume` line alone reopens it.
+- **A preference to confirm** (`P="${CLAUDE_PLUGIN_ROOT}/lib/prefs.sh"`): show its evidence, then
+  your reading of it as one line in the person's terms (the title is raw material). A group whose
+  picks do not say one thing in general (a choice that only fits those tickets) is yours to call
+  out: propose a no. Ask yes or no, and on a yes where it goes, offering only what `bash "$P"
+  layers` gives here: `every` (the person's store for every context), `context` (this context's
+  own file; absent when `context -`), and the team step by `team <authority>`:
+  - `write`: none: the person is the team; their own line is the rule.
+  - `pr`: a team rule. `bash "$P" draft-rule <basis> <value>` (the id is `<basis>:<value>`)
+    drafts the pull request body; open it as retro.md step 3 says, merged on their yes.
+  - `draft`: a proposal to raise with the team. Show `draft-rule`'s text for them to take there
+    (never a pull request), and write the line to `context` meanwhile (no context file: say so,
+    and offer `every` or adding one to `preferences`).
+  A line is written only as retro.md step 2 says: `diff`, their yes, `write`. Then `bash "$P"
+  verdict <id> yes --layer <every|context|team>`. On a no, `bash "$P" verdict <id> no`: it is
+  never proposed again, even when a new ticket repeats it.
 - **A section item**: its `next` says what to do; do it with the team's own tools (the item's
   `url`, the skill the team's process names). Starting a ticket on a worker is `/hi-crew:start`.
 - **Merged or closed**: run the retro (`reference/retro.md`), then `bash "$C" close <KEY>`. For a

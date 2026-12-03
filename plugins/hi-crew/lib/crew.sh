@@ -308,8 +308,10 @@
 #                                     PRs no worker owns, and the reviews waiting on them. Each
 #                                     item carries "mark": "new" | "changed" when it moved since the
 #                                     last read (none on the first read). See sections_mark.
-#                                     Last, section "authority": where the declared authority
-#                                     list and its probes disagree (none when no list is set)
+#                                     Then section "authority": where the declared authority
+#                                     list and its probes disagree (none when no list is set).
+#                                     Last, section "preferences to confirm": choices repeated
+#                                     across tickets with no verdict yet (prefs.sh pending)
 #   crew.sh authority [--root R] [--repo D] [--json|--section]
 #                                     the context's authority list for chat, every probe run in D
 #                                     (default the cwd), mismatches both ways, `unchecked` rungs;
@@ -569,7 +571,7 @@ BARE_NO_RULE='def bare_no_rule: (. // "") | tostring
 # covered (true). A point the person answered otherwise carries its own took/picked/reply and is
 # kept as given. A covered point that ends up taking an option with nothing to pick (no picked, no
 # recommended) refuses the relay. So does an option whose leans_on is a bare `no rule`: it must name
-# the trade-off it decides, `no rule: <what> vs <what>`.
+# the trade-off it decides, `no rule: <what this option favours> vs <what it gives up>`.
 # --action <id> --head <sha>: the person said yes to the worker's prepared action (lib/action.sh),
 # shown to them at HEAD <sha> (action-show prints it). It runs once, here, before the reply goes
 # out, only while the workspace's HEAD and the PR's head are <sha>, and the reply starts with its
@@ -615,7 +617,7 @@ cmd_relay() {
   out=$(printf '%s' "$reply" | jq -r "$BARE_NO_RULE"'[(.points // []) | to_entries[] | (.key + 1) as $n
         | (.value.options // []) | select(type == "array") | .[] | select(type == "object" and (.leans_on | bare_no_rule))
         | "point \($n) option \"\(.name // "?")\""] | join(", ")')
-  [ -z "$out" ] || die "relay: $out leans on a bare \`no rule\`; write the trade-off it decides: \`no rule: <what> vs <what>\` (from the ask's loses: lines, or ask the worker). Nothing sent"
+  [ -z "$out" ] || die "relay: $out leans on a bare \`no rule\`; write the trade-off it decides: \`no rule: <what this option favours> vs <what it gives up>\` (from the ask's loses: lines, or ask the worker). Nothing sent"
   if [ -z "$id" ]; then
     local d ids
     d=$(cmd_get "$key" 2>/dev/null | jq -r '.dispatch // empty')
@@ -963,7 +965,7 @@ $bg"
   esac
   ask=$(bash "$HERE/authority.sh" --root "$root" ask 2>&1) || die "${ask#authority: }"
   # The person's preference files, cited by path (never inlined: such stores can be large).
-  prefs=$(bash "$HERE/prefs.sh" paths 2>/dev/null | awk '
+  prefs=$(bash "$HERE/prefs.sh" --root "$root" paths 2>/dev/null | awk '
     NR == 1 { print "- The person'"'"'s own preferences are in these files; read the headings that bear on" }
     NR == 1 { print "  the question, and cite one by file and heading in `leans on:`:" }
     { print "  - `" $0 "`" }')
@@ -1683,6 +1685,9 @@ sections_raw() {
   # Where the context's authority list and its enforcers disagree (lib/authority.sh), probed in the
   # root's repo: nothing when no list is declared or nothing disagrees.
   bash "$HERE/authority.sh" --root "$root" check --section 2>/dev/null
+  # The person's repeated choices still to confirm as preferences (lib/prefs.sh pending), each with
+  # its evidence and the layers this context offers: nothing when none is pending.
+  bash "$HERE/prefs.sh" --root "$root" pending --section 2>/dev/null
   return 0
 }
 
@@ -2095,9 +2100,9 @@ cmd_setup_status() {
     fi
   done
   # The person's preference files (prefs.sh): none yet is when /hi:setup offers /hi:meet.
-  v=$(bash "$HERE/prefs.sh" paths 2>/dev/null | awk 'NF { n++; if (n == 1) f = $0 } END { if (n) printf "%s%s", f, (n > 1 ? " (+" n - 1 " more)" : "") }')
+  v=$(bash "$HERE/prefs.sh" --root "$(derive_root)" paths 2>/dev/null | awk 'NF { n++; if (n == 1) f = $0 } END { if (n) printf "%s%s", f, (n > 1 ? " (+" n - 1 " more)" : "") }')
   if [ -n "$v" ]; then printf 'preferences\tok\t%s\n' "$v"
-  else printf 'preferences\tmissing\tnone of the files prefs.sh targets exists: %s\n' "$(bash "$HERE/prefs.sh" targets 2>/dev/null | tail -1)"; fi
+  else printf 'preferences\tmissing\tnone of the files prefs.sh targets exists: %s\n' "$(bash "$HERE/prefs.sh" --root "$(derive_root)" targets 2>/dev/null | tail -1)"; fi
   # The tracker answers with the person's credential, when the repo (or the person) configures one.
   if bash "$CONFIG" get '.tracker.kind' >/dev/null 2>&1; then
     if out=$(bash "$HERE/tracker.sh" status 2>&1); then
