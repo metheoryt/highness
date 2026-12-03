@@ -229,7 +229,7 @@ for lo in 'no rule' 'no rule:' 'No Rule' '  no rule.' 'no rule: size'; do
     took: "option", picked: "A", reply: "A"}, {question: "t2", options: [{name: "A", leans_on: "values.md › Small diffs"},
     {name: "B", loses: "a wide diff", leans_on: $lo}], took: "option", picked: "B", reply: "B"}]}' >"$T/r-norule"
   case "$(bash "$C" relay ABC-2 --id msg_q2 --again "$T/r-norule" 2>&1; echo "exit $?")" in
-    *'point 2 option "B" leans on a bare `no rule`'*'`no rule: <what> vs <what>`'*'Nothing sent'*'exit 2')
+    *'point 2 option "B" leans on a bare `no rule`'*'`no rule: <what this option favours> vs <what it gives up>`'*'Nothing sent'*'exit 2')
       ok "relay: leans on '$lo' is refused, naming the form" ;;
     *) no "relay: leans on '$lo' is refused, naming the form" ;; esac
 done
@@ -545,7 +545,7 @@ case "$out" in *'Only landed work counts'*'An open pull request, or a branch fro
 case "$out" in *'**All of it is done:** open no pull request.'*'subject that starts `already done:`'*) ok 'already done: no PR, reported as such' ;; *) no 'already done: no PR, reported as such' ;; esac
 # The ask: research first, options with what each loses and what it leans on, a direction note.
 case "$out" in *'Before you ask, do everything you can'*) ok 'ask: research before asking' ;; *) no 'ask: research before asking' ;; esac
-case "$out" in *'`loses:`'*'`leans on:`'*'`no rule: <what> vs <what>`'*'A bare'*'what would change your mind'*) ok 'ask: options carry loses and leans on' ;; *) no 'ask: options carry loses and leans on' ;; esac
+case "$out" in *'`loses:`'*'`leans on:`'*'`no rule: <what this option favours> vs <what it gives up>`'*'side first'*'A bare'*'what would change your mind'*) ok 'ask: options carry loses and leans on' ;; *) no 'ask: options carry loses and leans on' ;; esac
 case "$out" in *'take it; do not ask to be safe'*) ok 'ask: obvious calls are taken' ;; *) no 'ask: obvious calls are taken' ;; esac
 case "$out" in *'write your direction in three lines'*'start without waiting'*) ok 'direction note before building' ;; *) no 'direction note before building' ;; esac
 # hi-reflect, when installed, checks the direction; its verdict is an ask, never a stop (highness#181).

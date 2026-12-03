@@ -43,7 +43,7 @@
 #                                     `leans_on`: the picked options lean on the same line of one
 #                                     of the person's preference files; `picked`: the same option
 #                                     name was picked; `trade_off`: the same side of a
-#                                     `no rule: <what> vs <what>` was taken, value `<x> over <y>`
+#                                     `no rule: <favours> vs <gives up>` was taken, value `<x> over <y>`
 #                                     (the picked option's leans_on names <x> first; an option
 #                                     not picked names what was given up first). Only choices that
 #                                     took an offered option, and only a repeat no ticket went

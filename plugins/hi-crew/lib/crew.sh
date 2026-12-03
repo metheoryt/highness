@@ -571,7 +571,7 @@ BARE_NO_RULE='def bare_no_rule: (. // "") | tostring
 # covered (true). A point the person answered otherwise carries its own took/picked/reply and is
 # kept as given. A covered point that ends up taking an option with nothing to pick (no picked, no
 # recommended) refuses the relay. So does an option whose leans_on is a bare `no rule`: it must name
-# the trade-off it decides, `no rule: <what> vs <what>`.
+# the trade-off it decides, `no rule: <what this option favours> vs <what it gives up>`.
 # --action <id> --head <sha>: the person said yes to the worker's prepared action (lib/action.sh),
 # shown to them at HEAD <sha> (action-show prints it). It runs once, here, before the reply goes
 # out, only while the workspace's HEAD and the PR's head are <sha>, and the reply starts with its
@@ -617,7 +617,7 @@ cmd_relay() {
   out=$(printf '%s' "$reply" | jq -r "$BARE_NO_RULE"'[(.points // []) | to_entries[] | (.key + 1) as $n
         | (.value.options // []) | select(type == "array") | .[] | select(type == "object" and (.leans_on | bare_no_rule))
         | "point \($n) option \"\(.name // "?")\""] | join(", ")')
-  [ -z "$out" ] || die "relay: $out leans on a bare \`no rule\`; write the trade-off it decides: \`no rule: <what> vs <what>\` (from the ask's loses: lines, or ask the worker). Nothing sent"
+  [ -z "$out" ] || die "relay: $out leans on a bare \`no rule\`; write the trade-off it decides: \`no rule: <what this option favours> vs <what it gives up>\` (from the ask's loses: lines, or ask the worker). Nothing sent"
   if [ -z "$id" ]; then
     local d ids
     d=$(cmd_get "$key" 2>/dev/null | jq -r '.dispatch // empty')
