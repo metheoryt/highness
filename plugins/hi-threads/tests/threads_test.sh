@@ -425,6 +425,67 @@ for i in 1 2 3; do u "turn $i" >>"$T/t8.jsonl"; a 'ok' >>"$T/t8.jsonl"; bash "$T
 check 'log: the model'"'"'s stderr repeated each turn is one line' "$(grep -c 'Plugin hooks not loaded' "$DIR/log")|$(grep -c '(x3 since' "$DIR/log")" '1|1'
 check 'log: earlier messages are still there' "$(grep -c 'model said: You.ve hit your usage limit' "$DIR/log")" '1'
 
+cat >"$T/bin/claude" <<'EOF'
+#!/usr/bin/env bash
+n=$(ls "$FAKE_CALLS" | grep -vc args)
+cat >"$FAKE_CALLS/$n"
+printf '%s\n' "$*" >"$FAKE_CALLS/$n.args"
+cat "$FAKE_REPLY"
+EOF
+# fork: the side topic is its own thread under the new session, linked to the thread this session
+# was on; the new terminal resumes this session as a fork, with its permission flags only.
+reply '{"ops":[{"op":"create","title":"Main topic","status":"active","next":"x","note":"n"}]}'
+u 'the main topic' >"$T/tf.jsonl"; a 'ok' >>"$T/tf.jsonl"
+bash "$TH" process "$T/tf.jsonl" pf "$T/umb/repos/svc"
+pid=$(jq -r '.threads[] | select(.title == "Main topic") | .id' "$DIR/threads.json")
+cat >"$T/bin/orca" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >"$FAKE_ORCA"
+printf '{"ok":true,"result":{"terminal":{"handle":"term-9"}}}\n'
+EOF
+chmod +x "$T/bin/orca"
+fargv='claude
+--plugin-dir
+/x/agent-view
+--dangerously-skip-permissions
+--model
+opus
+--resume
+old-id
+--name
+parent name
+do the main thing'
+out=$(cd "$T/umb/repos/svc" && HI_THREADS_SESSION=pf HI_UUID=AAAA-1 HI_THREADS_ARGV="$fargv" FAKE_ORCA="$T/orca.args" \
+      bash "$TH" fork 'Side: the cache'; echo "rc=$?")
+check 'fork: opened in a new Orca terminal' "$out" "opened	term-9	aaaa-1
+rc=0"
+check 'fork: its own thread under the new session, linked to the parent' \
+  "$(jq -r '.threads[] | select(.title == "Side: the cache") | [.status, .waits_on, (.sessions | join(",")), .parent] | @tsv' "$DIR/threads.json")" \
+  "active	person	aaaa-1	$pid"
+check 'fork: the terminal opens in the repo, titled after the topic' \
+  "$(sed -n '3,6p' "$T/orca.args" | tr '\n' '|')" "--worktree|path:$T/umb/repos/svc|--title|Side: the cache|"
+cmdl=$(sed -n '8p' "$T/orca.args")
+case "$cmdl" in
+  "cd '$T/umb/repos/svc' && claude --dangerously-skip-permissions --model opus --resume pf --fork-session --session-id aaaa-1 'This session is a fork"*'Side: the cache'*) ok 'fork: resumes this session as a fork, with its permission and model flags' ;;
+  *) no "fork: resumes this session as a fork, with its permission and model flags: got [$cmdl]" ;;
+esac
+case "$cmdl" in *plugin-dir*|*old-id*|*'parent name'*|*'do the main thing'*) no 'fork: never the parent'"'"'s prompt, name, ids or plugin dirs' ;;
+  *) ok 'fork: never the parent'"'"'s prompt, name, ids or plugin dirs' ;; esac
+# The fork's first turn: the model sees the pre-registered thread as this session's, and reads
+# only the fork's own turn, not the copied history.
+reply '{"ops":[]}'
+{ cat "$T/tf.jsonl"; u 'fork opening'; a 'side answer'; } >"$T/tf2.jsonl"
+n=$(calls)
+bash "$TH" process "$T/tf2.jsonl" aaaa-1 "$T/umb/repos/svc"
+check 'fork: the hook updates the fork thread, not a new one' \
+  "$(sed -n 2p "$T/calls/$n" | jq -c '.[] | select(.title == "Side: the cache") | .this_session')" 'true'
+check 'fork: the copied history is not read again' "$(grep -c 'the main topic' "$T/calls/$n")|$(grep -c 'fork opening' "$T/calls/$n")" '0|1'
+rm -f "$T/bin/orca"
+out=$(cd "$T/umb/repos/svc" && HI_THREADS_SESSION=pf HI_UUID=bbbb-2 HI_THREADS_ARGV='' HI_ORCA=no-such-orca bash "$TH" fork 'Side two'; echo "rc=$?")
+case "$out" in "manual	cd '$T/umb/repos/svc' && claude --resume pf --fork-session --session-id bbbb-2 "*"rc=1") ok 'fork: no Orca, the line to run' ;;
+  *) no "fork: no Orca, the line to run: got [$out]" ;; esac
+check 'fork: no session id, refused' "$(cd "$T/plain" && HI_THREADS_SESSION= CLAUDE_CODE_SESSION_ID= bash "$TH" fork x 2>/dev/null; echo $?)" '2'
+
 # The skill relays first and gives the resume line last: sent, then started, then manual.
 SK="$HERE/../skills/where/SKILL.md"
 case "$(cat "$SK")" in *'"$TH" relay'*'`queued`'*'never send it again'*'`sent`'*'`started`'*'`manual`'*) ok 'where: relay, then new terminal, then the resume line' ;; *) no 'where: relay, then new terminal, then the resume line' ;; esac
