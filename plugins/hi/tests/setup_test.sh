@@ -31,7 +31,7 @@ SH
 FAKE_CLAUDE="$SHIM/fake-claude"
 cat > "$FAKE_CLAUDE" <<SH
 #!/bin/sh
-printf '%s\n' "\$CLAUDE_CONFIG_DIR" >> "$SANDBOX/claude-profile"
+printf '%s\n' "\${CLAUDE_CONFIG_DIR-unset}" >> "$SANDBOX/claude-profile"
 [ "\$1 \$2 \$3" = "plugin list --json" ] || exit 1
 if [ -f "\$CLAUDE_CONFIG_DIR/fake-plugins.json" ]; then cat "\$CLAUDE_CONFIG_DIR/fake-plugins.json"
 else printf '%s\n' "\${FAKE_PLUGINS:-[]}"; fi
@@ -100,6 +100,11 @@ assert_eq "profile: Orca's active account's dir" "$P" "$(printf '%s' "$out" | cu
 rm -f "$SANDBOX/claude-profile"
 (cd "$SANDBOX" && FAKE_ACCOUNT='"acc-1"' bash "$S" status >/dev/null)
 assert_eq "plugins are listed for the worker profile" "$P" "$(head -1 "$SANDBOX/claude-profile")"
+# highness-91: on Claude Code's default ~/.claude, no CLAUDE_CONFIG_DIR (set to it, Claude would
+# read ~/.claude/.claude.json instead of ~/.claude.json), not even the caller's.
+rm -f "$SANDBOX/claude-profile"
+(cd "$SANDBOX" && CLAUDE_CONFIG_DIR="$SANDBOX/elsewhere" bash "$S" status >/dev/null)
+assert_eq "plugins on the default ~/.claude: no CLAUDE_CONFIG_DIR" unset "$(head -1 "$SANDBOX/claude-profile")"
 out=$(cd "$SANDBOX" && FAKE_ACCOUNT='"acc-1"' bash "$S" status)
 assert_contains "plugin rows name the profile" "$(detail "$out" machine plugin:hi)" "$P"
 out=$(cd "$SANDBOX" && HI_CLAUDE_PROFILE=/elsewhere bash "$S" profile | cut -f1)

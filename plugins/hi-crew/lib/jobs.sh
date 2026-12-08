@@ -42,7 +42,9 @@
 #     reset does not spill into the window the person is about to use. Being overdue does not lift
 #     this.
 #
-# The job's contract. It runs with CLAUDE_CONFIG_DIR set to the account the tick measured, and
+# The job's contract. It runs with CLAUDE_CONFIG_DIR set to the account the tick measured (unset
+# when that is Claude Code's default ~/.claude: set to it, Claude would read ~/.claude/.claude.json
+# instead of ~/.claude.json, a second global config), and
 # HI_HOLD_HOOK holding the PreToolUse hook line its `claude` takes in --settings (`hold.sh hook
 # --worker`), so the budget line stops it mid-run too. Exit 0 = done (the interval restarts);
 # 75 = not done, try again at the next tick (a lock elsewhere, a stop at the line, its own gate);
@@ -222,7 +224,8 @@ EOF
   rc=0
   (
     [ -z "$JDIR" ] || cd "$(tilde "$JDIR")" || exit 2
-    CLAUDE_CONFIG_DIR="$d" HI_HOLD_HOOK="bash $(printf '%q' "$HERE/hold.sh") hook --worker" HI_JOB="$name" \
+    if [ "${d%/}" = "$HOME/.claude" ]; then unset CLAUDE_CONFIG_DIR; else export CLAUDE_CONFIG_DIR="$d"; fi
+    HI_HOLD_HOOK="bash $(printf '%q' "$HERE/hold.sh") hook --worker" HI_JOB="$name" \
       exec bash -c "$JRUN" </dev/null
   ) >>"$J/$name.log" 2>&1 || rc=$?
   # The hold markers the hook left for this job (via "job"): the job has read them by now.

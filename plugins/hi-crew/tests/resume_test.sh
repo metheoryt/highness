@@ -361,6 +361,17 @@ has 'new terminal: says which way it went' "$out" 'in a new terminal of its work
 check 'new terminal: records the new dispatch, the pane and the session' \
   "$(bash "$C" get AB-1 | jq -r '[.dispatch, (.resumed | join(",")), .resumed_in, .session] | join("|")')" 'ctx_new|ctx_old|term_new|sid1'
 
+# highness-91: workers run on Claude Code's default ~/.claude (Orca has no active account): no
+# CLAUDE_CONFIG_DIR, which would make Claude read ~/.claude/.claude.json, a second global config.
+mkdir -p "$T/home"; ln -sfn "$T/cfg" "$T/home/.claude"
+jq --arg d "$T/home/.claude/" '.crew.budget.config_dir = $d' "$T/user.json" >"$T/user.json.new" && mv "$T/user.json.new" "$T/user.json"
+inpane FAKE_START=1 FAKE_PANE_GONE=closed FAKE_CREATE=1 HOME="$T/home"
+check 'new terminal on the default ~/.claude: exit 0' "$rc" 0
+check 'new terminal on the default ~/.claude: no CLAUDE_CONFIG_DIR' \
+  "$(cat "$FAKE_LOG.create" 2>/dev/null)" \
+  "terminal create --worktree path:$T/ws --keep-open --title AB-1 (resumed) --command claude --resume sid1 --plugin-dir '$T/av' --dangerously-skip-permissions --model 'opus' --json"
+jq --arg d "$T/cfg" '.crew.budget.config_dir = $d' "$T/user.json" >"$T/user.json.new" && mv "$T/user.json.new" "$T/user.json"
+
 # Opened, but the session never seen running there: stop, start nothing beside it.
 inpane FAKE_PANE_GONE=closed FAKE_CREATE=1 HI_RESUME_START_WAIT=1
 [ "$rc" != 0 ] && ok 'new terminal, unconfirmed: exit non-zero' || no 'new terminal, unconfirmed: exit non-zero'

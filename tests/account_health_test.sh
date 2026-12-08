@@ -31,6 +31,7 @@ S
 cat >"$T/bin/claude" <<'S'
 #!/bin/sh
 echo x >>"$STUB/claude.calls"
+printf '[%s]' "${CLAUDE_CONFIG_DIR-unset}" >"$STUB/claude.env"
 echo 'Warning: this sign-in ends between 2033-05-20 and 2033-05-23 (in 5 days at the earliest). Run claude auth login before then.' >&2
 case "$(cat "$STUB/mode")" in
   ok) touch "$STUB/refreshed"; echo ok ;;
@@ -96,6 +97,15 @@ printf '#!/bin/sh\ncat >/dev/null\nprintf "{}\\n429"\n' >"$T/bin/curl"
 out=$(bash "$H" "$T/acct")
 check 'the probe runs, the endpoint still 429: unknown' "$(printf '%s' "$out" | cut -f1)" unknown
 has '…and says so' "$out" 'the probe ran, but the usage endpoint still answers 429'
+
+echo '== the probe on the account it checks'
+figures 37 34; run 429 ok
+check 'the probe runs with CLAUDE_CONFIG_DIR set to the account' "$(cat "$T/claude.env")" "[$T/acct]"
+# highness-91: on Claude Code's default ~/.claude, none (it would read ~/.claude/.claude.json).
+mkdir -p "$T/home"; ln -sfn "$T/acct" "$T/home/.claude"
+rm -f "$T/refreshed"; echo 429 >"$T/code"; echo ok >"$T/mode"
+HOME="$T/home" CLAUDE_CONFIG_DIR="$T/other" bash "$H" "$T/home/.claude/" >/dev/null
+check 'the probe on the default ~/.claude runs with no CLAUDE_CONFIG_DIR' "$(cat "$T/claude.env")" '[unset]'
 
 echo '== the classification'
 . "$H"

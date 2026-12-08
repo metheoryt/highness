@@ -65,8 +65,11 @@ EOF
 }
 
 # `claude plugin list --json` as the worker profile sees it.
+# Not for Claude Code's default ~/.claude: set to it, CLAUDE_CONFIG_DIR makes Claude read
+# ~/.claude/.claude.json instead of ~/.claude.json, a second global config (highness-91).
 _plugin_list() {
-  CLAUDE_CONFIG_DIR=$1 "$CLAUDE_BIN" plugin list --json 2>/dev/null
+  if [ "${1%/}" = "$HOME/.claude" ]; then (unset CLAUDE_CONFIG_DIR; "$CLAUDE_BIN" plugin list --json) 2>/dev/null
+  else CLAUDE_CONFIG_DIR=$1 "$CLAUDE_BIN" plugin list --json 2>/dev/null; fi
 }
 
 # Every enabled entry of plugin <name> that a session in <top> loads: user scope, or a project

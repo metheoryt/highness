@@ -2823,7 +2823,10 @@ EOF
       "$(orca_cmd)" terminal send --terminal "$pane" --text "$line" --enter --json >/dev/null 2>&1 </dev/null || return 1
     else
       # No pane of its own left: a new terminal in its workspace, on the account workers run on.
+      # Not for Claude Code's default ~/.claude: set to it, CLAUDE_CONFIG_DIR makes Claude read
+      # ~/.claude/.claude.json instead of ~/.claude.json, a second global config (highness-91).
       acct=$(as_account 2>/dev/null) || acct=''
+      [ "${acct%/}" = "$HOME/.claude" ] && acct=''
       [ -n "$acct" ] && line="CLAUDE_CONFIG_DIR=$(q "$acct") $line"
       pane=$("$(orca_cmd)" terminal create --worktree "path:$ws" --keep-open --title "$key (resumed)" \
         --command "$line" --json 2>/dev/null </dev/null \

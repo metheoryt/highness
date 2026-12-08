@@ -118,7 +118,11 @@ ah_probe() { # <config dir>
   command -v claude >/dev/null 2>&1 || return 1
   o=$(mktemp "${TMPDIR:-/tmp}/ah-probe.XXXXXX") || return 1
   e=$(mktemp "${TMPDIR:-/tmp}/ah-probe.XXXXXX") || { rm -f "$o"; return 1; }
-  (cd "${TMPDIR:-/tmp}" && CLAUDE_CONFIG_DIR="$1" exec claude -p --model haiku --max-turns 1 \
+  # Not for Claude Code's default ~/.claude: set to it, CLAUDE_CONFIG_DIR makes Claude read
+  # ~/.claude/.claude.json instead of ~/.claude.json, a second global config (highness-91).
+  (cd "${TMPDIR:-/tmp}" || exit
+   if [ "${1%/}" = "$HOME/.claude" ]; then unset CLAUDE_CONFIG_DIR; else export CLAUDE_CONFIG_DIR="$1"; fi
+   exec claude -p --model haiku --max-turns 1 \
      --no-session-persistence --strict-mcp-config --setting-sources '' -- 'reply ok' >"$o" 2>"$e" </dev/null) &
   p=$!
   # No `timeout` on macOS: a watchdog, its output away from any caller's pipe.

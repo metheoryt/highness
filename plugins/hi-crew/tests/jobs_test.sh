@@ -95,6 +95,13 @@ mkdir -p "$T/other"
 add c '{"run": "printf %s \"$CLAUDE_CONFIG_DIR\" >'"$T"'/out/c", "config_dir": "'"$T"'/other/"}'
 tick >/dev/null
 check 'a job names its own account' "$(cat "$T/out/c")" "$T/other"
+# highness-91: on Claude Code's default ~/.claude the job gets no CLAUDE_CONFIG_DIR (set to it,
+# Claude reads ~/.claude/.claude.json instead of ~/.claude.json), not even the tick's own.
+reset
+mkdir -p "$T/home/.claude"
+add d '{"run": "printf \"[%s]\" \"${CLAUDE_CONFIG_DIR-unset}\" >'"$T"'/out/d", "config_dir": "~/.claude/"}'
+HOME="$T/home" CLAUDE_CONFIG_DIR="$T/other" tick >/dev/null
+check 'a job on the default ~/.claude runs with no CLAUDE_CONFIG_DIR' "$(cat "$T/out/d" 2>/dev/null)" '[unset]'
 
 # --- hours
 reset
