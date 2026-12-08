@@ -44,6 +44,8 @@
 #   threads.sh log-in                   fold the lines on stdin into the log
 #   threads.sh project [<dir>]          the project a directory belongs to
 #   threads.sh relay <cwd> <session> <brief>   give a thread's own session the brief (threads-read.sh)
+#   threads.sh fork <topic>             a side topic in a new tab: this whole conversation copied into
+#                                       a new session, registered as its own thread (th_fork)
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHUNK_MAX=${HI_THREADS_CHUNK_MAX:-60000}
@@ -176,7 +178,8 @@ _apply() { # <ops-json> <session> <cwd> <project>
       | if $o.op == "create" then
           .threads += [({id: ("t" + ($now | tostring) + "-" + ($e.key | tostring)), project: $p,
                          created: $iso, status: "active", open_items: [], waits_on: "none",
-                         ticket: "", pr: "", next: "", title: "", imported: $replay} + ($o | fields) | touch($o))]
+                         ticket: "", pr: "", next: "", title: "", imported: $replay} + ($o | fields)
+                        + (if ($o.parent // "") != "" then {parent: $o.parent} else {} end) | touch($o))]
         elif ($o.op == "update" or $o.op == "close") and ($o.id | type) == "string" then
           .threads |= map(if .id == $o.id then
                             (. + ($o | fields)
@@ -437,6 +440,60 @@ th_backfill() { # [--days N]
   done
 }
 
+# th_fork <topic>: split a side topic off the conversation into a session of its own. Claude
+# Code's `--resume <this session> --fork-session --session-id <new>` copies the whole
+# conversation into a new session and leaves this one as it is; it opens in a new Orca terminal of
+# the same directory, with an opening that names the topic. Before it opens, the fork is a thread
+# of its own in the journal under the new session id, with `parent` the thread this session was
+# on, so the Stop hook updates that thread instead of making a second one; a session met for the
+# first time is read from its last turn (th_process), so the copied history is not journaled
+# again. Nothing goes back into this session: where and the agenda show how the fork ended.
+# This session: HI_THREADS_SESSION, else CLAUDE_CODE_SESSION_ID. Its permission mode, model and
+# effort go to the fork: from HI_THREADS_ARGV (one argument per line), else the argv of
+# CLAUDE_PID. HI_ORCA: the orca binary (default: orca on PATH). One line on stdout:
+#   opened <terminal> <session>   a new Orca terminal runs the fork          exit 0
+#   manual <line>                 no Orca: the line to run in a terminal     exit 1
+th_fork() {
+  local topic="${1:-}" sid=${HI_THREADS_SESSION:-${CLAUDE_CODE_SESSION_ID:-}} cwd=$PWD new proj parent op
+  local argv flags opening line orca js handle root
+  [ -n "$topic" ] || { echo 'fork: <topic>' >&2; return 2; }
+  case "$sid" in ''|*[!A-Za-z0-9_-]*) echo 'fork: no session id to fork (run it from a Claude Code session)' >&2; return 2 ;; esac
+  new=${HI_UUID:-$(uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null)}
+  new=$(printf '%s' "$new" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+  [ -n "$new" ] || { echo 'fork: cannot make a session id (no HI_UUID, uuidgen or /proc uuid)' >&2; return 1; }
+  proj=$(th_project "$cwd"); mkdir -p "$TH_DIR"
+  parent=$(jq -r --arg s "$sid" --arg p "$proj" '[.threads[] | select(.project == $p)
+            | select((.sessions // []) | index($s)) | select(.status | IN("done", "dropped") | not)]
+            | max_by(.updated_epoch) | .id // empty' "$LEDGER" 2>/dev/null)
+  op=$(jq -n -c --arg t "$topic" --arg p "$parent" --arg s "$sid" \
+       '{ops: [{op: "create", title: $t, status: "active", waits_on: "person", parent: $p,
+                note: ("split off session " + $s + " as a side topic")}]}')
+  _apply "$op" "$new" "$cwd" "$proj" || { echo 'fork: could not write the journal' >&2; return 1; }
+  # Only flags that keep the fork working the same way; never the parent's prompt, name or ids.
+  if [ -n "${HI_THREADS_ARGV+x}" ]; then argv=$HI_THREADS_ARGV
+  elif [ -n "${CLAUDE_PID:-}" ] && [ -r "/proc/$CLAUDE_PID/cmdline" ]; then argv=$(tr '\0' '\n' <"/proc/$CLAUDE_PID/cmdline")
+  elif [ -n "${CLAUDE_PID:-}" ]; then argv=$(ps -o args= -p "$CLAUDE_PID" 2>/dev/null | tr ' ' '\n')
+  else argv=''; fi
+  flags=$(printf '%s\n' "$argv" | awk '
+    take { printf " %s", $0; take = 0; next }
+    $0 == "--dangerously-skip-permissions" || $0 == "--allow-dangerously-skip-permissions" { printf " %s", $0; next }
+    $0 == "--permission-mode" || $0 == "--model" || $0 == "--effort" { printf " %s", $0; take = 1; next }
+    $0 ~ /^--(permission-mode|model|effort)=[A-Za-z0-9._:-]+$/ { printf " %s", $0 }')
+  opening="This session is a fork of the conversation above, opened in its own tab for one side topic: $topic. The main conversation goes on in the other tab: stay on this topic here, and do not act on the main topic's open decisions or files. Start by saying in two or three lines, in the language of the conversation, what you take the side topic to be and where you would begin."
+  line="claude$flags --resume $sid --fork-session --session-id $new $(jq -rn --arg o "$opening" '$o | @sh')"
+  [ -z "${CLAUDE_CONFIG_DIR:-}" ] || line="env CLAUDE_CONFIG_DIR=$(jq -rn --arg c "$CLAUDE_CONFIG_DIR" '$c | @sh') $line"
+  line="cd $(jq -rn --arg c "$cwd" '$c | @sh') && $line"
+  orca=${HI_ORCA:-orca}
+  root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || root=$cwd
+  if command -v "$orca" >/dev/null 2>&1 &&
+     js=$("$orca" terminal create --worktree "path:$root" --title "$topic" --command "$line" --json 2>/dev/null) &&
+     [ "$(printf '%s' "$js" | jq -r '.ok // false' 2>/dev/null)" = true ]; then
+    handle=$(printf '%s' "$js" | jq -r '.result.terminal.handle // .result.handle // ""' 2>/dev/null)
+    printf 'opened\t%s\t%s\n' "$handle" "$new"; return 0
+  fi
+  printf 'manual\t%s\n' "$line"; return 1
+}
+
 th_hook_stop() {
   local in tr sid cwd
   [ -z "${HI_THREADS_INNER:-}" ] || { cat >/dev/null; return 0; }
@@ -488,5 +545,6 @@ case "$cmd" in
   log-in) _log_in ;;
   project) th_project "${1:-$PWD}" ;;
   relay) th_relay "$@" ;;
-  *) sed -n '2,46p' "$0" >&2; exit 2 ;;
+  fork) th_fork "$@" ;;
+  *) sed -n '2,48p' "$0" >&2; exit 2 ;;
 esac

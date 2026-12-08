@@ -30,7 +30,7 @@
     {
       "name": "hi-threads",
       "source": "./plugins/hi-threads",
-      "description": "A journal of work threads across sessions: what was done, what is left, who waits on whom; the most urgent shown at session start and by /hi-threads:where."
+      "description": "A journal of work threads across sessions: what was done, what is left, who waits on whom; the most urgent shown at session start and by /hi-threads:where; /hi-threads:fork opens a side topic in a new tab that carries the conversation."
     },
     {
       "name": "hi-review",
