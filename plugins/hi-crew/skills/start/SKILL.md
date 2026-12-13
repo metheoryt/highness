@@ -230,7 +230,11 @@ fit; one command does the whole start:
 
 ## When Orca wakes you
 
-`$O orchestration check --run "$(bash "$C" run)"` and handle the whole batch.
+`$O orchestration check --run "$(bash "$C" run)"` and handle the whole batch. Once it is handled,
+file the coordinator's report, one per batch, before you end your turn:
+`bash "$C" batch-report '<what you did, in one line>' ['<what you left for later>']`. The coordinator
+is a recurring job in the register (`coordinator`, due a day): a day with no batch handled shows as
+its missed report.
 
 **Before you tell the user a worker is going** (after a relay, an action, a handoff, an
 adopt or any approval step), read `bash "$C" prompts` and report what is there: a row with that
