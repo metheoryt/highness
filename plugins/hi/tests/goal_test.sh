@@ -96,10 +96,10 @@ assert_eq 'parking never warns' '' "$err"
 echo '--- done'
 refused 'done needs a result' done G-1
 refused 'done with an empty result' done G-1 ''
-goal done G-1 'PR #300 merged; the agenda groups by goal on g16'
+goal done G-1 'PR #300 merged; the agenda groups by goal'
 assert_status 'done with the result that confirms it' 0 $?
 assert_eq 'done' 'done' "$(state G-1)"
-assert_eq 'the result rides on the decision' 'done PR #300 merged; the agenda groups by goal on g16' \
+assert_eq 'the result rides on the decision' 'done PR #300 merged; the agenda groups by goal' \
   "$(reg log read --entry G-1 | tail -1 | jq -r '[.state, .result] | join(" ")')"
 refused 'done is final: no drive' drive G-1
 refused 'done is final: no park' park G-1
@@ -119,12 +119,13 @@ assert_eq 'dropped, the reason in the log' 'dropped superseded by G-3' \
   "$(state G-2) $(reg log read --entry G-2 | tail -1 | jq -r .reason)"
 refused 'dropped is final' drive G-2
 goal drop S-1 'no longer my duty'
-assert_eq 'drop closes a standing goal' 'dropped' "$(state S-1)"
+assert_eq 'drop closes a standing goal' 'closed' "$(state S-1)"
+refused 'closed is final' drop S-1 'again'
 refused 'the inbox is never dropped' drop inbox 'tidy'
 refused 'drop a small item' drop I-1 'x'
 
 echo '--- list'
-assert_eq 'every goal, by id, with its state' 'G-1:done G-2:dropped G-3:parked G-4:parked G-5:parked G-6:open G-7:done S-1:dropped inbox:open' \
+assert_eq 'every goal, by id, with its state' 'G-1:done G-2:dropped G-3:parked G-4:parked G-5:parked G-6:open G-7:done S-1:closed inbox:open' \
   "$(goal list | jq -r '"\(.id):\(.state)"' | tr '\n' ' ' | sed 's/ $//')"
 goal drive G-6
 assert_eq '--state filters' 'G-6' "$(goal list --state driven | jq -r .id)"

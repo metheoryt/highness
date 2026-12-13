@@ -15,7 +15,7 @@ once he has said it; the script does not check who is speaking.
 | `drive <id>` | `driven`: one of the goals he works himself. | open, parked |
 | `park <id>` | `parked`: put aside where it stopped. | open, driven |
 | `done <id> <result>` | `done`, with the result that confirms the done criterion (`result` in the record). | open, driven, parked |
-| `drop <id> <reason>` | `dropped`, with the reason (`reason` in the record). On a standing goal this is how it closes. | open, driven, parked |
+| `drop <id> <reason>` | `dropped`, with the reason (`reason` in the record); a standing goal is `closed` instead. | open, driven, parked |
 | `list [--state S]` | every goal, one JSON line each, by id: the entry plus `state` and `since`. | — |
 
 Exit: 0 done, 1 no such goal, 2 refused (bad usage, a move its state or kind does not allow). A refused call
@@ -23,10 +23,10 @@ writes nothing and says why on stderr.
 
 ## Rules
 
-- `done` and `dropped` are final: nothing moves a goal out of them.
+- `done`, `dropped` and `closed` are final: nothing moves a goal out of them.
 - A move to the state the goal is in already (`drive` a driven goal, `park` a parked one) is refused.
-- `drive` and `park` are for a goal with an end. A standing goal is held to its bar: it is open until dropped,
-  and never counts as driven.
+- `drive` and `park` are for a goal with an end. A standing goal is held to its bar: it is open until `drop`
+  closes it, and never counts as driven.
 - `done` is for a goal with an end only: a standing goal has no done criterion.
 - The inbox is never dropped: small items land there.
 - **He drives at most two goals.** Driving a third (`drive`, or `open --drive`) still drives it, exit 0, and warns

@@ -9,7 +9,7 @@
 #   goal.sh drive <id>                   one of the goals he works himself (at most two: a third warns)
 #   goal.sh park <id>                    put aside where it stopped
 #   goal.sh done <id> <result>           a goal with an end, its done criterion confirmed by <result>
-#   goal.sh drop <id> <reason>           given up (a standing goal: closed), the reason to the log
+#   goal.sh drop <id> <reason>           dropped (a standing goal: closed), the reason to the log
 #   goal.sh list [--state S]             every goal with its state and since, one JSON line each
 #
 # Exit: 0 done (a warning on stderr does not change it), 1 no such goal, 2 refused.
@@ -53,7 +53,7 @@ warn_if_third() {
   [ "$n" -lt 2 ] || warn "$1 is a third driven goal: he drives at most two (driven: $(printf '%s' "$others" | tr '\n' ' ' | sed 's/ $//')); park one"
 }
 
-# A transition goes from a live state (open, driven, parked); done and dropped are final.
+# A transition goes from a live state (open, driven, parked); done, dropped and closed are final.
 require_live() {
   case "$2" in
     open|driven|parked) ;;
@@ -106,9 +106,12 @@ cmd_done() {
 cmd_drop() {
   [ $# -eq 2 ] && [ -n "$2" ] || die 'usage: drop <id> <reason>'
   [ "$1" != inbox ] || die 'drop inbox: the inbox is where small items land; it is never dropped'
-  goal_entry "$1" >/dev/null || exit $?
+  local e to=dropped
+  e=$(goal_entry "$1") || exit $?
   require_live "$1" "$(state_of "$1")"
-  decide "$1" dropped "$(jq -cn --arg r "$2" '{reason: $r}')"
+  # A standing goal has no end to give up: it is closed (domain.md's word for it).
+  printf '%s' "$e" | jq -e 'has("bar")' >/dev/null && to=closed
+  decide "$1" "$to" "$(jq -cn --arg r "$2" '{reason: $r}')"
 }
 
 cmd_list() {
