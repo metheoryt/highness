@@ -16,6 +16,11 @@
 #   crew.sh get [--any] <KEY>         <KEY>'s open facts; exit 1 when there are none. --any: open
 #                                     or closed, the last facts it had
 #   crew.sh list                      one JSON object per line, every open ticket
+#   crew.sh goals                     the goals a ticket can serve (open, driven or parked; the
+#                                     inbox always), one JSON object per line: hi's goal.sh list
+#   crew.sh link <KEY> <goal>         the open ticket now serves <goal> (its entry's `parent`);
+#                                     `inbox` unlinks it. A `parent` in any record must be such a
+#                                     goal: not another ticket, not a goal done or dropped
 #   crew.sh close <KEY>               close <KEY> (the ticket is settled): a `closed` decision in the
 #                                     log carrying its facts; and drop the watch's notes on it
 #   crew.sh release <KEY>             remove <KEY>'s workspace, only once its PR shows merged (asked
@@ -471,7 +476,48 @@ cmd_record() {
   bad=$(printf '%s' "$2" | jq -r --arg key "$1" "$FACT_RESERVED")
   [ -z "$bad" ] || die "record: $bad; $1's facts are unchanged"
   fold_old
+  if printf '%s' "$2" | jq -e 'has("parent")' >/dev/null; then
+    bad=$(live_goal "$(printf '%s' "$2" | jq -r '.parent | if type == "string" then . else tojson end')")
+    [ -z "$bad" ] || die "record: $bad; $1's facts are unchanged"
+  fi
   facts_put "$1" "$2"
+}
+
+# live_goal <id>: nothing when <id> is a goal a ticket can serve (an entry of kind goal, open, driven
+# or parked: reference/goal.md), else why not. register.sh checks only that a parent exists; a ticket
+# under another ticket, or under a goal already done, would sit where no one looks.
+live_goal() {
+  local e k s
+  e=$(reg get "$1" 2>/dev/null) || { printf 'no goal %s in the register (crew.sh goals lists them)' "$1"; return 0; }
+  k=$(printf '%s' "$e" | jq -r .kind)
+  [ "$k" = goal ] || { printf '%s is a %s, not a goal' "$1" "$k"; return 0; }
+  s=$(reg state "$1" | jq -r .state)
+  case "$s" in
+    open|driven|parked) ;;
+    *) printf 'goal %s is %s: a ticket serves a live goal' "$1" "$s" ;;
+  esac
+  return 0
+}
+
+# goals: the goals a ticket can be linked to, one JSON line each (goal.sh list beside register.sh:
+# the entry, its state and since), the live ones only. The inbox is always among them.
+cmd_goals() {
+  [ $# -eq 0 ] || die 'usage: goals'
+  need_jq
+  reg list >/dev/null || exit 2 # finds register.sh, and makes sure the inbox exists
+  local g
+  g="$(dirname "$REGISTER_SH")/goal.sh"
+  [ -f "$g" ] || die "goals: no goal.sh beside $REGISTER_SH: update the hi plugin"
+  bash "$g" list | jq -c 'select(.state == "open" or .state == "driven" or .state == "parked")'
+}
+
+# link <KEY> <goal>: the open ticket now serves <goal> (its entry's parent); the inbox unlinks it.
+cmd_link() {
+  [ $# -eq 2 ] || die 'usage: link <KEY> <goal>'
+  local was
+  was=$(cmd_get "$1" | jq -r '.parent // "inbox"') || die "link: no open facts for $1"
+  cmd_record "$1" "$(jq -nc --arg g "$2" '{parent: $g}')"
+  printf 'crew: %s serves %s (was %s)\n' "$1" "$2" "$was" >&2
 }
 
 # The fields of a ticket's entry the register owns (hi/reference/register.md): `kind` is the entry's
@@ -3402,6 +3448,8 @@ case "$sub" in
   record) cmd_record "$@" ;;
   get) cmd_get "$@" ;;
   list) cmd_list ;;
+  goals) cmd_goals "$@" ;;
+  link) cmd_link "$@" ;;
   close) cmd_close "$@" ;;
   release) cmd_release "$@" ;;
   choice) cmd_choice "$@" ;;

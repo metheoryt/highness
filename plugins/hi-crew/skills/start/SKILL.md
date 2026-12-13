@@ -102,6 +102,14 @@ Below, `$O` stands for that executable.
 2. **Read the ticket** with the team's tracker tool (the process text names it) or what the session
    has: its title, and a brief of three to six lines (what, why, constraints, links). Do not paste
    the whole ticket: the worker reads it itself.
+   **Then the goal it serves**, the entry's `parent`: `bash "$C" goals` lists the goals a ticket
+   can serve (open, driven or parked), each with its `done_criterion` or `bar` and its `plan`; the
+   inbox is always there. Propose one from the ticket: what it says, its links, its epic or parent
+   issue, what the user said when they asked for the start. Only the inbox, or no goal the ticket
+   serves: the inbox, no question. One goal clearly fits: take it, and name it in step 9. Two or
+   more could: ask the user, with those goals and the inbox as the options and your pick first,
+   together with any folder-trust question of step 3 (one question for the whole request), or
+   alone when there is none.
 3. **Pick the repo** the work belongs to. Ask the user only when the ticket does not say. It must be
    an Orca project: `$O repo list --json`; add a missing clone with `$O repo add --path <path> --json`.
    **Then its folder trust:** `bash "$C" trust id:<repo-id>`. A worker's new workspace is
@@ -157,8 +165,8 @@ Below, `$O` stands for that executable.
 7. **Record the facts** from the receipt, with the branch read from the workspace
    (`git -C <workspace path> branch --show-current`: Orca adds a suffix when the name is taken;
    until the worker records its PR, the digest and the watch find the PR by it):
-   `bash "$C" record <KEY> '{"title":…,"repo":…,"workspace":…,"branch":…,"dispatch":…,"task":…,"run":…,"agent":…,"model":…,"root":…,"spec":…}'`,
-   where `root` is the coordinator root (`bash "$C" root`), never re-derived from the cwd: the watch
+   `bash "$C" record <KEY> '{"title":…,"parent":…,"repo":…,"workspace":…,"branch":…,"dispatch":…,"task":…,"run":…,"agent":…,"model":…,"root":…,"spec":…}'`,
+   where `parent` is the goal from step 2 (left out, the ticket sits under the inbox), `root` is the coordinator root (`bash "$C" root`), never re-derived from the cwd: the watch
    reads the team's settings there; `spec` is the copy step 5 kept. After a compaction the
    worker's session is pointed back at it (`crew.sh reentry`), and the retro reads it.
    When the ticket must wait for another pull request to merge first (its links name one, a note
@@ -172,11 +180,17 @@ Below, `$O` stands for that executable.
    worker takes it per the team process. Exit 2: the take failed, the worker was stopped (its
    facts closed once the stop is confirmed) and the ticket left as it was: tell the user why it
    printed, and start again only once the cause is fixed.
-9. Tell the user in one or two lines: the ticket, the workspace, what the worker will do, that its
+9. Tell the user in one or two lines: the ticket, the goal it serves, the workspace, what the worker will do, that its
    questions come here. Then **end your turn**. Never poll; Orca wakes you.
 
 Several tickets: step 1 for each, the budget once for all of them, steps 2–3 for each with one
-question for every untrusted repo among them, then steps 4–8 for each, then end the turn once.
+question for every untrusted repo and every unclear goal among them, then steps 4–8 for each, then
+end the turn once.
+
+**Re-link a running ticket** when the user says it serves another goal (or none):
+`bash "$C" link <KEY> <goal>` (`inbox` unlinks it). It refuses a key with no open facts, and a
+goal that is not live, as `record` does for any `parent`. Tickets started with no one to ask (the
+watch's autostart, a `dispatch`) sit under the inbox until linked this way.
 
 ## Hand over an open PR
 
@@ -209,7 +223,10 @@ fit; one command does the whole start:
    It refuses, starting nothing, a PR that is merged, closed or from a fork, and a key with open
    facts. If worker-start fails, read `failedStage` as in step 6, then run the same `adopt` again:
    it takes over the facts it recorded.
-5. Tell the user in one or two lines, as step 8, and end your turn.
+5. **The goal it serves**, picked as in step 2 above (asked, when unclear, with this request's other
+   questions): once `adopt` has recorded the facts, `bash "$C" link <KEY> <goal>`; with the inbox,
+   nothing to do.
+6. Tell the user in one or two lines, as step 9, and end your turn.
 
 ## When Orca wakes you
 
