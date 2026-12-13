@@ -18,6 +18,11 @@
 #   crew.sh list                      one JSON object per line, every open ticket
 #   crew.sh goals                     the goals a ticket can serve (open, driven or parked; the
 #                                     inbox always), one JSON object per line: hi's goal.sh list
+#   crew.sh groups                    the agenda's groups, one JSON object per line in the order
+#                                     shown: `group` driven, past-bar (a standing goal whose last
+#                                     report says past_bar), goals (the other live goals), then
+#                                     inbox last; with the goal's fields, state, since and `tickets`
+#                                     (the open tickets it holds; one whose goal is gone: inbox)
 #   crew.sh link <KEY> <goal>         the open ticket now serves <goal> (its entry's `parent`);
 #                                     `inbox` unlinks it. A `parent` in any record must be such a
 #                                     goal: not another ticket, not a goal done or dropped
@@ -509,6 +514,39 @@ cmd_goals() {
   g="$(dirname "$REGISTER_SH")/goal.sh"
   [ -f "$g" ] || die "goals: no goal.sh beside $REGISTER_SH: update the hi plugin"
   bash "$g" list | jq -c 'select(.state == "open" or .state == "driven" or .state == "parked")'
+}
+
+# groups: the agenda's goal groups in the order the agenda shows them (hi-crew:agenda, Show), one
+# JSON line each: the live goal (goals above) plus `group` and `tickets`, the keys of the open
+# tickets under it. Order: the driven goals; a standing goal past its bar; the other live goals
+# (open, parked, a standing goal within its bar); the inbox last. By id inside a group. "Past its
+# bar" is a fact a report brings: the goal's last `report` in the log says `past_bar: true`.
+# Nothing measures a bar yet, so until something files such reports no goal ranks there. A ticket
+# whose parent is no live goal (finished, or gone from the register) falls under the inbox.
+cmd_groups() {
+  [ $# -eq 0 ] || die 'usage: groups'
+  need_jq
+  local goals tickets g id past='[]'
+  goals=$(cmd_goals) || exit $?
+  tickets=$(cmd_list | jq -c '{key, parent: (.parent // "inbox")}') || exit 2
+  for id in $(printf '%s\n' "$goals" | jq -r 'select(has("bar") and .id != "inbox") | .id'); do
+    g=$(reg log read --entry "$id" --kind report | tail -1)
+    if [ -n "$g" ] && printf '%s' "$g" | jq -e '.past_bar == true' >/dev/null 2>&1; then
+      past=$(printf '%s' "$past" | jq -c --arg id "$id" '. + [$id]')
+    fi
+  done
+  jq -nc --argjson past "$past" \
+      --slurpfile goals <(printf '%s\n' "$goals") --slurpfile tickets <(printf '%s\n' "$tickets") '
+    ($goals | map(.id)) as $live
+    | ($tickets | map(if (.parent as $p | $live | any(. == $p)) then . else .parent = "inbox" end)) as $t
+    | $goals[]
+    | . + {group: (if .id == "inbox" then "inbox"
+                   elif .state == "driven" then "driven"
+                   elif (.id as $i | $past | any(. == $i)) then "past-bar"
+                   else "goals" end)}
+    | . + {tickets: [.id as $i | $t[] | select(.parent == $i) | .key]}
+    | [({driven: 0, "past-bar": 1, goals: 2, inbox: 3})[.group], .id, .]' \
+    | jq -sc 'sort_by(.[0], .[1]) | .[] | .[2]'
 }
 
 # link <KEY> <goal>: the open ticket now serves <goal> (its entry's parent); the inbox unlinks it.
@@ -3452,6 +3490,7 @@ case "$sub" in
   get) cmd_get "$@" ;;
   list) cmd_list ;;
   goals) cmd_goals "$@" ;;
+  groups) cmd_groups "$@" ;;
   link) cmd_link "$@" ;;
   close) cmd_close "$@" ;;
   release) cmd_release "$@" ;;
