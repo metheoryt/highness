@@ -24,13 +24,30 @@ uc() { printf '%s' "$1" >"$HIGHNESS_CONFIG"; }
 spec() { (cd "${1:-$T}" && bash "$C" spec --key ABC-1 --title T --no-profile 2>&1); }
 
 # --- no list: highness's default, today's sentence exactly (two lines), merge from crew.merge
-# (highness-237 added the file-ticket rung at pick: filing a ticket for a problem found along the way.)
+# (highness-237 added the file-ticket rung at pick: filing a ticket for a problem found along the way;
+# highness-239 the reframe-ticket and drop-ticket rungs at pick: what a worker may do when its check
+# of the ticket itself says no.)
 OLD="- Ask when the decision is a person's: product, money, security, production, access or secrets, a
-  rule's intent, anything that would undo what was agreed earlier on this ticket, or filing a ticket
-  for a problem found outside this one."
+  rule's intent, anything that would undo what was agreed earlier on this ticket, filing a ticket
+  for a problem found outside this one, building a different change than the ticket asks to meet its
+  real need, or not building a ticket whose need is not real or not worth the change."
 check 'no list: the ask sentence of old' "$(cd "$T" && bash "$A" ask)" "$OLD"
-check 'no list: not set' "$(cd "$T" && bash "$A" list | jq -c '[.set, (.rungs | length), .rungs[-1].id, .rungs[-1].degree]')" '[false,9,"merge","person"]'
+check 'no list: not set' "$(cd "$T" && bash "$A" list | jq -c '[.set, (.rungs | length), .rungs[-1].id, .rungs[-1].degree]')" '[false,11,"merge","person"]'
 check 'no list: file-ticket at pick' "$(cd "$T" && bash "$A" list | jq -r '.rungs[] | select(.id == "file-ticket") | .degree')" pick
+check 'no list: reframe-ticket and drop-ticket at pick' "$(cd "$T" && bash "$A" list | jq -c '[.rungs[] | select(.id == "reframe-ticket" or .id == "drop-ticket") | .degree]')" '["pick","pick"]'
+# The check of the ticket itself: unconditional, with or without a list; a list may move its rungs.
+has 'no list: the spec carries the ticket check' "$(spec)" 'check the ticket itself, as its owner would'
+uc '{"authority":[{"id":"reframe-ticket","can":"build a better change than the ticket asks","degree":"veto"}]}'
+out=$(spec)
+has 'list: the spec still carries the ticket check' "$out" 'Never close or rewrite the ticket yourself'
+has 'list: reframe-ticket raised to veto' "$(printf '%s' "$out" | tr '\n' ' ' | tr -s ' ')" 'so a person can reverse it: build a better change than the ticket asks.'
+uc '{"authority":[{"id":"money","can":"money","degree":"pick"}]}'
+out=$(spec)
+has 'list without the ticket rungs: the fallback is in the spec' "$out" 'where it names neither, ask'
+check 'list without the ticket rungs: no default rung added' "$(cd "$T" && bash "$A" list | jq -c '[.rungs[] | select(.id == "reframe-ticket" or .id == "drop-ticket")] | length')" 0
+has 'no list: a stop without building ends with no PR' "$(rm -f "$HIGHNESS_CONFIG"; spec)" 'a
+    subject that starts `not built:`'
+rm -f "$HIGHNESS_CONFIG"
 # Found along the way: unconditional, with or without a list; a list may move file-ticket.
 has 'no list: the spec carries Found along the way' "$(spec)" 'under a "Found along the way" heading'
 uc '{"authority":[{"id":"file-ticket","can":"file a ticket for a problem found along the way","degree":"alone"}]}'
