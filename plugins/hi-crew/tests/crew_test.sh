@@ -4,7 +4,8 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 C="$HERE/../lib/crew.sh"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-export HIGHNESS_STATE="$T/state" HIGHNESS_CONFIG="$T/user.json"
+# XDG_CONFIG_HOME too: prefs.sh's default file lives there, and the person's own must not count.
+export HIGHNESS_STATE="$T/state" HIGHNESS_CONFIG="$T/user.json" XDG_CONFIG_HOME="$T/xdg"
 # No hi wt.sh: the watch's board moves are workspace_sync_test.sh's, never the real Orca's.
 export HI_WT_SH="$T/no-wt.sh"
 unset ORCA_CLI_COMMAND
