@@ -205,9 +205,12 @@ assert_status "long worktree list: create exit 0" 0 "$rc"
 assert_not_contains "long worktree list: the fresh tree is not read as removed" "$out" "removed while setup ran"
 assert_eq "long worktree list: recorded" "$D/biglist" "$(bash "$WT" rec get --work biglist workspace)"
 
-# the default setup is the plugin's own worktree-setup.sh, run from inside the new tree
+# the default setup is the plugin's own worktree-setup.sh, run from inside the new tree. It is
+# silent with nothing to do, so a local delegate gives it a line to say.
+mkdir -p "$R/.git/hi"; printf '#!/usr/bin/env bash\n:\n' > "$R/.git/hi/worktree-setup.sh"; chmod +x "$R/.git/hi/worktree-setup.sh"
 out=$(env -u HI_WT_SETUP bash "$WT" create --kind work --key dflt --name 'default setup' --base main --branch work/dflt 2>&1 >/dev/null)
+rm -rf "$R/.git/hi"
 assert_contains "default setup: lib/worktree-setup.sh" "$out" "setup: $(cd "$HERE/../lib" && pwd)/worktree-setup.sh"
-assert_contains "default setup: it ran there" "$out" "[worktree-setup]"
+assert_contains "default setup: it ran there" "$out" "[worktree-setup] running the local delegate"
 
 assert_summary

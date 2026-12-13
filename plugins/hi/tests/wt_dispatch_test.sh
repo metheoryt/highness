@@ -81,51 +81,6 @@ out=$(bash "$WT" dispatch "$OP" --brief "$SANDBOX/brief.md" 2>/dev/null)
 assert_eq "orca failure: falls back to tmux" tmux "$(col "$(printf '%s\n' "$out" | sed -n 1p)" 2)"
 rm -f "$FX/term.json"; orca_off
 
-# A background gortex track (setup's gortex-track.pid) never holds dispatch: the
-# launched line waits for it itself, through await-track.sh, bounded by HI_TRACK_WAIT.
-G=$(git -C "$P" rev-parse --absolute-git-dir)
-AW="$(cd "$HERE/../lib" && pwd)/await-track.sh"
-sleep 5 & sp=$!; echo "$sp" > "$G/gortex-track.pid"
-t0=$(date +%s)
-out=$(HI_TMUX=none HI_TRACK_WAIT=600 bash "$WT" dispatch "$P" --brief "$SANDBOX/brief.md" 2>"$SANDBOX/err")
-assert_status "track: dispatch still succeeds" 0 "$?"
-assert_eq "track: dispatch returns at once" yes "$([ $(( $(date +%s) - t0 )) -lt 3 ] && echo yes || echo no)"
-assert_eq "track: the line waits first, then starts claude" \
-  "cd $P && bash $AW $G 600 claude $AD --session-id $U --name 'AB-101 · Retry lock ordering' 'Read $B and follow it.'" \
-  "$(printf '%s\n' "$out" | sed -n 2p)"
-assert_contains "track: says where the wait went" "$(cat "$SANDBOX/err")" "the session starts when it is done"
-kill "$sp" 2>/dev/null; wait "$sp" 2>/dev/null; rm -f "$G/gortex-track.pid"
-echo 99999999 > "$G/gortex-track.pid"
-out=$(HI_TMUX=none bash "$WT" dispatch "$P" --brief "$SANDBOX/brief.md" 2>"$SANDBOX/err")
-assert_not_contains "track: a stale pid file is no wait" "$(printf '%s\n' "$out" | sed -n 2p)" "await-track"
-rm -f "$G/gortex-track.pid"
-printf 'boom\nexit 1\n' > "$G/gortex-track.log"
-bash "$WT" dispatch "$P" --brief "$SANDBOX/brief.md" >/dev/null 2>"$SANDBOX/err"
-assert_contains "track: a failed track is said" "$(cat "$SANDBOX/err")" "gortex track exited 1"
-printf 'exit 0\n' > "$G/gortex-track.log"
-bash "$WT" dispatch "$P" --brief "$SANDBOX/brief.md" >/dev/null 2>"$SANDBOX/err"
-assert_not_contains "track: a finished good track is silent" "$(cat "$SANDBOX/err")" "gortex"
-rm -f "$G/gortex-track.log"
-
-# await-track.sh itself: waits while the track runs, then execs the command; bounded.
-sleep 2 & sp=$!; echo "$sp" > "$G/gortex-track.pid"
-t0=$(date +%s)
-out=$(HI_TRACK_POLL=1 bash "$AW" "$G" 60 printf '%s|' ran 'two words')
-assert_eq "await: execs the command, words intact" "ran|two words|" "$(printf '%s\n' "$out" | tail -1)"
-assert_eq "await: waited for the track" yes "$([ $(( $(date +%s) - t0 )) -ge 1 ] && echo yes || echo no)"
-assert_contains "await: says it waits" "$out" "still indexing"
-assert_contains "await: says when done" "$out" "indexing done"
-sleep 30 & sp=$!; echo "$sp" > "$G/gortex-track.pid"
-out=$(HI_TRACK_POLL=1 bash "$AW" "$G" 1 echo started)
-assert_contains "await: past the bound it starts anyway" "$out" "starting anyway"
-assert_eq "await: and runs the command" started "$(printf '%s\n' "$out" | tail -1)"
-kill "$sp" 2>/dev/null; wait "$sp" 2>/dev/null; rm -f "$G/gortex-track.pid"
-printf 'exit 2\n' > "$G/gortex-track.log"
-out=$(bash "$AW" "$G" 5 echo started)
-assert_contains "await: a failed track is said" "$out" "gortex track exited 2"
-rm -f "$G/gortex-track.log"
-bash "$AW" "$G" >/dev/null 2>&1; assert_status "await: no command is 2" 2 "$?"
-
 # A live agent session in the workspace: the brief goes to it, never a second session.
 orca_on
 bash "$WT" rec set --work spike session 99999999-2222-3333-4444-555555555555 >/dev/null 2>&1

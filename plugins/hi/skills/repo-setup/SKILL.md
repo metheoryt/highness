@@ -1,6 +1,6 @@
 ---
 name: repo-setup
-description: Set up or re-check one repo for hi workspaces — gortex tracking and index health, the gortex MCP wiring, the Python type view gortex's resolver keys off (a type checker plus ruff annotation rules), the highness launcher, the Orca worktree hooks (a committed orca.yaml and each person's own hook fields), the repo's own worktree delegate, and the Orca board columns hi needs. One status table, then one proposed fix per gap. In "local" mode (the default; config repo_setup.mode) it never writes a file the repo tracks. Use when the user asks to set up, align, onboard or check a repo for gortex or for Orca worktrees.
+description: Set up or re-check one repo for hi workspaces — the highness launcher, the Orca worktree hooks (a committed orca.yaml and each person's own hook fields), the repo's own worktree delegate, and the Orca board columns hi needs. One status table, then one proposed fix per gap. In "local" mode (the default; config repo_setup.mode) it never writes a file the repo tracks. Use when the user asks to set up, align, onboard or check a repo for Orca worktrees.
 ---
 
 # /hi:repo-setup
@@ -36,47 +36,6 @@ highness config — the repo's `.claude/highness.json` (a team's), else the user
 
 In this order, one payload per row, each shown before it runs and run only on a yes. Rows that
 are already fine get no line.
-
-### gortex
-
-- `absent` / `down`: installing or starting gortex is a machine-level job, never this skill's.
-  Name it and skip the gortex rows. No piped installer, no daemon start.
-- `untracked`: `gortex track <repo-top>`, then re-run status until the row reads
-  `tracked indexed`. Graph answers mid-warmup are not trusted.
-- `tracked stale`: say so; the daemon re-indexes on its own.
-
-### wiring
-
-- `machine`: nothing to do. The user-scope gortex MCP already serves the repo.
-- `missing` in `commit` mode: the reduced init, preview first:
-
-      gortex init --dry-run --yes --agents claude-code --no-skills --no-hooks
-      gortex init --yes --agents claude-code --no-skills --no-hooks
-
-  Never a bare `gortex init`: it writes about 32 files across every detected adapter,
-  including ~20 generated `.claude/skills/generated/gortex-*` routing skills and per-repo
-  hooks. Then add `.claude/skills/generated/` to `.gitignore`. If generated skills are already
-  committed, `git rm -r .claude/skills/generated/` and drop the block between the
-  `<!-- gortex:communities:start/end -->` or `<!-- gortex:skills:start/end -->` markers in
-  `CLAUDE.md` / `AGENTS.md`. If `gortex repos --json` still does not list the repo, run
-  `gortex daemon reload`. New MCP tools appear only in a session started afterwards.
-- `missing` in `local` mode: the user-scope gortex MCP entry is missing on this machine. That
-  is a machine-level fix: name it and move on.
-- An allowlist `.gitignore` (`*`, then `!` lines) silently ignores `.mcp.json` and `.claude/`.
-  After a commit-mode write, check `git status` and say so when nothing got into the commit.
-
-### checker / ann (Python)
-
-Read `${CLAUDE_PLUGIN_ROOT}/reference/type-governance.md` before proposing anything here.
-
-- `checker none`: ty by default (its `[tool.ty]` block), pyright or mypy on request. A
-  checker that is already configured is used as is; never add a second one.
-- `ann off`: add `ANN` to ruff's `select`, or the reference's `[tool.ruff.lint]` block when
-  there is no ruff. Detail `ANN ignored`: the repo turned it off on purpose; propose dropping
-  `ANN` from `ignore` only as a proposal, and say why it was likely ignored (the noise).
-- In `local` mode these are proposals only: `pyproject.toml` is tracked, so `guard` refuses it.
-- Either mode: a checker needs an env with the dependencies installed (`.venv`). Without one,
-  every import reads as unresolved and no config helps.
 
 ### launcher
 
@@ -166,15 +125,5 @@ me) for a plugin built on it, which checks those itself (`board.sh missing <colu
 ## 3. Close
 
 Re-run `status` and show only the rows that changed. Say what was written, what was committed,
-and what was printed as a proposal. A durable fact learned here (a checker that needs a
-particular env, a repo quirk) belongs in the repo's own agent instructions or memory, never in
-gortex memory: that has no backup and no tracking.
-
-## Limits (say them when they apply)
-
-- No static checker is the framework. ty and pyright do not load the django-stubs mypy
-  plugin, so Django manager and queryset types stay partly unresolved; mypy with the plugin
-  resolves the most.
-- Framework-invoked code (signals, Celery `@shared_task`, admin registration, settings string
-  lists, templates) reads as unused in the graph however clean the checker is. Never act on
-  "0 usages" there.
+and what was printed as a proposal. A durable fact learned here (a repo quirk) belongs in the
+repo's own agent instructions or memory.
