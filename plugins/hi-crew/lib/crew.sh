@@ -706,9 +706,12 @@ cmd_close() {
   local t
   t=$(cmd_get "$1") || die "no open facts for $1"
   printf '%s' "$t" | jq -e '.retro_at' >/dev/null 2>&1 || printf 'crew: %s closed without a retro (lib/retro.sh, reference/retro.md)\n' "$1" >&2
-  printf '%s' "$t" | jq -c --arg k "$1" '{kind: "decision", crew: "closed", entry: $k, state: "closed", facts: .}' \
-    | reg log append - || exit 1
-  reg remove "$1" || die "close: $1's closed decision is logged, but its entry is still in the register; run close $1 again"
+  # register.sh finish: the closed decision with the facts as they are, then the entry leaves the
+  # register (reference/register.md, "Finished entries leave the register"). An hi older than
+  # finish would only answer with its usage line, so say what to do instead.
+  reg list >/dev/null || exit 2 # finds register.sh in this shell
+  grep -q 'cmd_finish' "$REGISTER_SH" || die "close: $REGISTER_SH has no finish: update the hi plugin"
+  reg finish "$1" '{"crew":"closed","state":"closed"}' || exit 1
   # The watch's notes on it (last PR state, the dialog and tool call told), so a ticket opened
   # again under the same key starts from a first look. Named one by one: a glob on "<KEY>.*"
   # would also take a key that extends this one ("A-1" and "A-1.2").
