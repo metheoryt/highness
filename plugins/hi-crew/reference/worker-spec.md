@@ -97,6 +97,14 @@ the team process below moves them at merge.
   on the ticket, and while any remain link the ticket without closing it: `Refs #N`, never
   `Closes #N` or `Fixes #N` (on a tracker other than GitHub Issues, the same split between its
   closing and plain references). "Probably fixed elsewhere" is not reproduced.
+- A passing test command is the floor, not the check: tests barely see a timer, a deploy
+  definition, a shell script or a config file. Before you mark the pull request ready, run once
+  what you changed the way it runs for real (the script, the command, the page, the service), or
+  the closest way that has no production effect (a dry run, a render, a lint, a throwaway target in
+  this workspace). Write it in the pull request under a "Verified" heading: each check, what you
+  ran and what it showed; then each thing you did not verify, why (it needs production, another
+  machine, a person) and what a person or QA should run to check it. Where the team has QA, QA
+  still tests: this tells it what you already checked.
 - Carry the PR through the team's review loop. Check every finding against the code before acting
   on it: a reviewer is often right and sometimes wrong.
 - {{MERGE}}

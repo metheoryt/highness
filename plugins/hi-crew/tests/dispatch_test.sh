@@ -65,6 +65,7 @@ hasnt 'task spec: no team process' "$spec" 'TEAM PROCESS'
 hasnt 'task spec: no draft PR step' "$spec" 'Open the pull request early'
 hasnt 'task spec: no already-done step' "$spec" 'Already done?'
 hasnt 'task spec: no merge line' "$spec" 'Never merge'
+hasnt 'task spec: no Verified heading, a ticket step' "$spec" 'under a "Verified" heading'
 hasnt 'task spec: no block markers left' "$spec" '{{#'
 out=$(bash "$C" spec --key K --title T --task-file "$T/task.md" --brief-file "$T/task.md" 2>&1); rc=$?
 check 'task file and brief file together refused' "$rc" 2
