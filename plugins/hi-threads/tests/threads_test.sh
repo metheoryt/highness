@@ -7,6 +7,8 @@ TH="$HERE/../lib/threads.sh"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 T=$(cd "$T" && pwd -P)
 export HIGHNESS_STATE="$T/state" HIGHNESS_CONFIG="$T/config.json" XDG_CONFIG_HOME="$T/xdg"
+# An agent session exports its own config dir, which fork puts on the line it opens.
+unset CLAUDE_CONFIG_DIR
 DIR="$HIGHNESS_STATE/threads"
 fail=0
 ok() { echo "  ok   $1"; }
@@ -484,6 +486,9 @@ rm -f "$T/bin/orca"
 out=$(cd "$T/umb/repos/svc" && HI_THREADS_SESSION=pf HI_UUID=bbbb-2 HI_THREADS_ARGV='' HI_ORCA=no-such-orca bash "$TH" fork 'Side two'; echo "rc=$?")
 case "$out" in "manual	cd '$T/umb/repos/svc' && claude --resume pf --fork-session --session-id bbbb-2 "*"rc=1") ok 'fork: no Orca, the line to run' ;;
   *) no "fork: no Orca, the line to run: got [$out]" ;; esac
+out=$(cd "$T/umb/repos/svc" && CLAUDE_CONFIG_DIR="$T/my profile's" HI_THREADS_SESSION=pf HI_UUID=cccc-3 HI_THREADS_ARGV='' HI_ORCA=no-such-orca bash "$TH" fork 'Side three'; echo "rc=$?")
+case "$out" in "manual	cd '$T/umb/repos/svc' && env CLAUDE_CONFIG_DIR='$T/my profile'\\''s' claude --resume pf --fork-session --session-id cccc-3 "*"rc=1") ok 'fork: a non-default config dir goes on the line, quoted' ;;
+  *) no "fork: a non-default config dir goes on the line, quoted: got [$out]" ;; esac
 check 'fork: no session id, refused' "$(cd "$T/plain" && HI_THREADS_SESSION= CLAUDE_CODE_SESSION_ID= bash "$TH" fork x 2>/dev/null; echo $?)" '2'
 
 # The skill relays first and gives the resume line last: sent, then started, then manual.
