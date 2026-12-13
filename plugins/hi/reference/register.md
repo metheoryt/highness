@@ -23,7 +23,7 @@ computed at every read and never stored.
 | `log append <json>` | appends one record | 0, 2 refused |
 | `log read [--entry ID] [--kind K]` | the records, oldest first, one JSON line each | 0 |
 
-Every command first makes sure the **inbox** exists: the standing goal `inbox`, title "settle small items",
+Every command first makes sure the **inbox** exists: the standing goal `inbox`, bar "settle small items",
 parent `person`. A refused call writes nothing and says why on stderr.
 
 ## Entry
@@ -34,9 +34,8 @@ parent `person`. A refused call writes nothing and says why on stderr.
 | `kind` | `goal`, `small-item`, `recurring-job` or `channel`. Required. |
 | `parent` | `person` or another entry's id; never the entry itself or one below it. Required. |
 | `due` | how long after the last report the next one is owed: `<n>h`, `<n>d` or `<n>w`. Default `1d`. A period, not a time, so a report never edits an entry. |
-| `standing` | goals only: `true` for a standing goal, `false` for a goal with an end. Required on a goal. |
-| `done_criterion`, `appetite` | a goal with an end only. |
-| `bar`, `budget` | a standing goal only. |
+| `done_criterion`, `appetite` | a goal with an end only: `done_criterion` is what makes it one. |
+| `bar`, `budget` | a standing goal only: `bar` is what makes it one. A goal carries exactly one of `done_criterion` and `bar`. |
 | `plan` | goals only: the path of steps and the decisions taken on it, rewritten in place. |
 | `created_at`, `updated_at` | UTC times, set by `add`. |
 | anything else | kept as given (hi-crew's ticket facts: `title`, `pr`, `workspace`, `dispatch`…). |

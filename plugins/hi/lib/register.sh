@@ -51,11 +51,12 @@ ENTRY_RULES='
     (if (.due | type) != "string" or (.due | test("^[1-9][0-9]*[hdw]$") | not)
        then "due must be a period such as 1d, 12h or 2w" else empty end),
     (if .kind == "goal" then
-       (if (.standing | type) != "boolean"
-          then "a goal needs standing: true (bar, budget) or false (done_criterion, appetite)"
-        elif .standing then (limits_end[] as $f | select(has($f)) | "a standing goal has no \($f)")
+       # A goal with an end carries its done criterion, a standing goal its bar: exactly one.
+       (if has("done_criterion") == has("bar")
+          then "a goal carries exactly one of done_criterion (a goal with an end) or bar (a standing goal)"
+        elif has("bar") then (limits_end[] as $f | select(has($f)) | "a standing goal has no \($f)")
         else (limits_standing[] as $f | select(has($f)) | "a goal with an end has no \($f)") end)
-     else ((["standing", "plan"] + limits_end + limits_standing)[] as $f | select(has($f))
+     else ((["plan"] + limits_end + limits_standing)[] as $f | select(has($f))
        | "only a goal has \($f)") end)
   ] | join("; ")'
 
@@ -75,8 +76,8 @@ write_entry() {
 ensure_inbox() {
   local f; f=$(entry_file inbox)
   [ -f "$f" ] && return 0
-  write_entry inbox "$(jq -cn --arg now "$(now)" '{id: "inbox", kind: "goal", standing: true,
-    title: "settle small items", parent: "person", due: "1d", created_at: $now, updated_at: $now}')"
+  write_entry inbox "$(jq -cn --arg now "$(now)" '{id: "inbox", kind: "goal",
+    bar: "settle small items", parent: "person", due: "1d", created_at: $now, updated_at: $now}')"
 }
 
 # check_parent <id> <parent>: the parent is the person, or an entry that is not <id> and has not
