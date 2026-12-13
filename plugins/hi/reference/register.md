@@ -19,7 +19,8 @@ computed at every read and never stored.
 | `add <id> <json>` | creates the entry, or merges these fields into it (shallow, like hi-crew's `record`) | 0, 2 refused |
 | `get <id>` | the entry, one JSON line | 0, 1 none |
 | `list [--kind K] [--parent P]` | every entry, one JSON line each, by id | 0 |
-| `remove <id>` | takes a finished entry out of the register; refused while another entry names it as parent | 0, 1 none, 2 refused |
+| `finish <id> <json>` | a finished entry leaves the register: its finishing decision, with the entry as `facts`, goes to the log, then the entry is deleted (below) | 0, 1 none, 2 refused |
+| `remove <id>` | takes an entry out of the register with no decision; refused while another entry names it as parent | 0, 1 none, 2 refused |
 | `state <id>` | `{"id","state","since"}` | 0, 1 none |
 | `log append <json>` | appends one record | 0, 2 refused |
 | `log read [--entry ID] [--kind K]` | the records, oldest first, one JSON line each | 0 |
@@ -33,9 +34,11 @@ parent `person`. A refused call writes nothing and says why on stderr.
 
 The register holds what is still moving; the log is the history. One rule for every kind: when an entry
 is finished (a goal done, dropped or closed, a ticket closed, a small item done or dropped), the command
-that finishes it appends the finishing `decision` with the entry's last facts as `facts`, then calls
-`remove`. It checks first that no entry names this one as parent, so a refused finish writes nothing. So
-the open set is the register itself, read with no pass over the log, and a finished entry's facts are read
+that finishes it calls `finish <id> <json>`, `<json>` being the decision's own fields (`state` and, say, a
+`result` or `reason`). `finish` checks everything first (the entry exists, no entry names it as parent,
+the record is valid), so a refused finish writes nothing; then it appends `{kind: "decision", entry: <id>,
+…, facts: <the entry as it was>}` and deletes the entry. Should the delete fail after the append, it says
+so and `remove <id>` finishes the job. So the open set is the register itself, read with no pass over the log, and a finished entry's facts are read
 back from its last finishing decision. An id used again starts a new entry with only its new fields; its
 command appends a decision with state `open` first, since `state` reads the last decision about the id.
 `lib/goal.sh` and hi-crew's `crew.sh close` follow it.

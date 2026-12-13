@@ -65,18 +65,11 @@ warn_if_third() {
   [ "$n" -lt 2 ] || warn "$1 is a third driven goal: he drives at most two (driven: $(printf '%s' "$others" | tr '\n' ' ' | sed 's/ $//')); park one"
 }
 
-# finish <id> <entry> <state> <json of more fields>: the finishing decision, carrying the entry as
-# its `facts`, then the entry leaves the register. Refused before anything is written while another
-# entry names the goal as its parent: register.sh would refuse the removal.
+# finish <id> <state> <json of more fields>: the goal leaves the register through register.sh
+# finish, which logs the decision with the goal as its facts (refused, writing nothing, while
+# another entry names the goal as its parent).
 finish() {
-  local kids
-  kids=$(reg list --parent "$1" | jq -r .id | tr '\n' ' ' | sed 's/ $//')
-  [ -z "$kids" ] || die "$1 is the parent of $kids: finish or move them first"
-  # Through stdin: the facts carry the goal's plan, which can outgrow an argument.
-  printf '%s' "$4" | jq -c --arg id "$1" --arg s "$3" --argjson f "$2" \
-    '{kind: "decision", entry: $id, state: $s} + . + {facts: $f}' | reg log append - || exit 2
-  reg remove "$1" \
-    || die "$1 is $3 in the log, but its entry is still in the register: run register.sh remove $1"
+  reg finish "$1" "$(printf '%s' "$3" | jq -c --arg s "$2" '{state: $s} + .')" || exit 2
 }
 
 # A transition goes from a live state (open, driven, parked); done, dropped and closed are final
@@ -127,7 +120,7 @@ cmd_done() {
   e=$(goal_entry "$1") || exit $?
   printf '%s' "$e" | jq -e 'has("done_criterion")' >/dev/null || die "done $1: a standing goal has no done criterion; drop closes it"
   require_live "$1" "$(state_of "$1")"
-  finish "$1" "$e" done "$(jq -cn --arg r "$2" '{result: $r}')"
+  finish "$1" done "$(jq -cn --arg r "$2" '{result: $r}')"
 }
 
 cmd_drop() {
@@ -138,7 +131,7 @@ cmd_drop() {
   require_live "$1" "$(state_of "$1")"
   # A standing goal has no end to give up: it is closed (domain.md's word for it).
   printf '%s' "$e" | jq -e 'has("bar")' >/dev/null && to=closed
-  finish "$1" "$e" "$to" "$(jq -cn --arg r "$2" '{reason: $r}')"
+  finish "$1" "$to" "$(jq -cn --arg r "$2" '{reason: $r}')"
 }
 
 cmd_list() {

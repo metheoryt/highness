@@ -23,9 +23,9 @@ state or kind does not allow). A refused call writes nothing and says why on std
 
 ## Rules
 
-- `done`, `dropped` and `closed` are final: the goal leaves the register (reference/register.md, "Finished
-  entries leave the register"). Its finishing decision carries the goal as it was, as `facts`; every other
-  command answers that there is no such goal, and when it finished. `open` with its id starts a new goal.
+- `done`, `dropped` and `closed` are final: the goal leaves the register through `register.sh finish`
+  (reference/register.md, "Finished entries leave the register"). Its finishing decision carries the goal as
+  it was, as `facts`; every other command answers that there is no such goal, and when it finished. `open` with its id starts a new goal.
 - A goal that another entry names as its parent is neither done nor dropped: finish or move that entry
   first.
 - A move to the state the goal is in already (`drive` a driven goal, `park` a parked one) is refused.

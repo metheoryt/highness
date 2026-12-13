@@ -5,8 +5,10 @@
 #   register.sh add <id> <json>            create the entry, or merge these fields into it
 #   register.sh get <id>                   the entry as JSON; exit 1 when there is none
 #   register.sh list [--kind K] [--parent P]   every entry, one JSON line each, by id
-#   register.sh remove <id>                take a finished entry out of the register (its last
-#                                          facts are on the decision that finished it, in the log)
+#   register.sh finish <id> <json>         a finished entry leaves the register: its finishing
+#                                          decision (<json>: state and more) with the entry as
+#                                          facts goes to the log, then the entry is removed
+#   register.sh remove <id>                take an entry out whose finishing decision is logged
 #   register.sh state <id>                 {"id","state","since"}, computed from the entry and the log
 #   register.sh log append <json>          append one record (report | decision | feedback)
 #   register.sh log read [--entry ID] [--kind K]   the records, oldest first, one JSON line each
@@ -17,7 +19,7 @@
 # entry's decisions in the log. Every first use creates the inbox, the standing goal `inbox`
 # ("settle small items") whose parent is the person.
 #
-# Exit: 0 done, 1 not found (get, state), 2 refused (bad usage or a field the schema forbids).
+# Exit: 0 done, 1 not found (get, state, remove, finish), 2 refused (bad usage or a field the schema forbids).
 set -uo pipefail
 
 # `list` goes by id in byte order on every box, whatever the person's locale sorts by.
@@ -144,20 +146,51 @@ cmd_list() {
   return 0
 }
 
-# remove <id>: a finished entry leaves the register; its history and its last facts stay in the
-# log, on the decision that finished it (the caller appends that first). Refused while another
-# entry names it as its parent: a child would point at nothing.
-cmd_remove() {
-  [ $# -eq 1 ] || die 'usage: remove <id>'
-  check_id "$1"
-  local f g kids=''; f=$(entry_file "$1")
-  [ -f "$f" ] || return 1
+# The entries that name <id> as their parent, each after a space (empty when none).
+children_of() {
+  local g kids=''
   for g in "$REG"/*.json; do
     [ -f "$g" ] || continue
     [ "$(jq -r '.parent' "$g")" = "$1" ] && kids="$kids $(basename "$g" .json)"
   done
+  printf '%s' "$kids"
+}
+
+# remove <id>: an entry leaves the register. A finished one leaves through `finish`, which logs its
+# last facts first; `remove` alone is for an entry whose decision is already logged. Refused while
+# another entry names it as its parent: a child would point at nothing.
+cmd_remove() {
+  [ $# -eq 1 ] || die 'usage: remove <id>'
+  check_id "$1"
+  local f kids; f=$(entry_file "$1")
+  [ -f "$f" ] || return 1
+  kids=$(children_of "$1")
   [ -z "$kids" ] || die "remove $1: it is the parent of$kids"
   rm -f "$f" || die "remove $1: could not delete $f"
+}
+
+# finish <id> <json>|-: a finished entry leaves the register, one rule for every kind. <json> is
+# the finishing decision's own fields: `state` (the word it finished in) and any others (a result,
+# a reason). The record is {kind: decision, entry: <id>, …, facts: <the entry as it was>}. Every
+# check runs before anything is written; then the record goes to the log and the entry is removed.
+cmd_finish() {
+  [ $# -eq 2 ] || die 'usage: finish <id> <json>|-'
+  check_id "$1"
+  local f kids rec e
+  f=$(entry_file "$1")
+  [ -f "$f" ] || return 1
+  if [ "$2" = - ]; then rec=$(cat); else rec=$2; fi
+  printf '%s' "$rec" | jq -e 'type == "object"' >/dev/null 2>&1 || die 'finish: the decision must be a JSON object'
+  printf '%s' "$rec" | jq -e '(.state | type) == "string"' >/dev/null || die "finish $1: the decision needs the state it finishes in"
+  printf '%s' "$rec" | jq -e 'has("kind") or has("entry") or has("facts")' >/dev/null \
+    && die "finish $1: kind, entry and facts are set by finish"
+  kids=$(children_of "$1")
+  [ -z "$kids" ] || die "finish $1: it is the parent of$kids; finish or move them first"
+  e=$(jq -c . "$f") || die "finish $1: could not read $f"
+  rec=$(printf '%s' "$rec" | jq -c --arg id "$1" --argjson e "$e" '{kind: "decision", entry: $id} + . + {facts: $e}') \
+    || die "finish $1: could not build the record"
+  log_append "$rec"
+  rm -f "$f" || die "finish $1: its decision is logged, but $f could not be deleted; run remove $1"
 }
 
 # A record's state is a word; it rides only on a decision about an entry (a goal opened, driven,
@@ -173,20 +206,26 @@ LOG_RULES='
   elif has("at") and (.at | type) != "string" then "at must be a UTC time"
   else "" end'
 
+# log_append <record>: checks it against LOG_RULES, stamps `at` when absent, appends it.
+log_append() {
+  local bad line
+  bad=$(printf '%s' "$1" | jq -r "$LOG_RULES" 2>/dev/null) || die 'log append: not JSON'
+  [ -z "$bad" ] || die "log append: $bad"
+  line=$(printf '%s' "$1" | jq -c --arg now "$(now)" '{at: $now} + .') || die 'log append: could not read the record'
+  mkdir -p "$STATE" || die "could not create $STATE"
+  # One write per record, so concurrent appends do not interleave inside a line.
+  printf '%s\n' "$line" >>"$LOG" || die "log append: could not write $LOG"
+}
+
 cmd_log() {
   local sub=${1:-}; [ $# -eq 0 ] || shift
   case "$sub" in
     append)
       [ $# -eq 1 ] || die 'usage: log append <json>|-'
-      local bad line rec
+      local rec
       # `-`: the record on stdin, for one too big to pass as an argument (128 KiB).
       if [ "$1" = - ]; then rec=$(cat); else rec=$1; fi
-      bad=$(printf '%s' "$rec" | jq -r "$LOG_RULES" 2>/dev/null) || die 'log append: not JSON'
-      [ -z "$bad" ] || die "log append: $bad"
-      line=$(printf '%s' "$rec" | jq -c --arg now "$(now)" '{at: $now} + .') || die 'log append: could not read the record'
-      mkdir -p "$STATE" || die "could not create $STATE"
-      # One write per record, so concurrent appends do not interleave inside a line.
-      printf '%s\n' "$line" >>"$LOG" || die "log append: could not write $LOG" ;;
+      log_append "$rec" ;;
     read)
       local entry='' kind=''
       while [ $# -gt 0 ]; do
@@ -218,12 +257,13 @@ cmd_state() {
 command -v jq >/dev/null 2>&1 || die 'jq is required'
 cmd=${1:-}; [ $# -eq 0 ] || shift
 case "$cmd" in
-  add|get|list|remove|state|log) ensure_inbox ;;
-  *) die 'usage: register.sh add|get|list|remove|state|log …' ;;
+  add|get|list|remove|finish|state|log) ensure_inbox ;;
+  *) die 'usage: register.sh add|get|list|remove|finish|state|log …' ;;
 esac
 case "$cmd" in
   add) cmd_add "$@" ;;
   remove) cmd_remove "$@" ;;
+  finish) cmd_finish "$@" ;;
   get) cmd_get "$@" ;;
   list) cmd_list "$@" ;;
   state) cmd_state "$@" ;;
