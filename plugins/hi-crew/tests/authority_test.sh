@@ -24,10 +24,24 @@ uc() { printf '%s' "$1" >"$HIGHNESS_CONFIG"; }
 spec() { (cd "${1:-$T}" && bash "$C" spec --key ABC-1 --title T --no-profile 2>&1); }
 
 # --- no list: highness's default, today's sentence exactly (two lines), merge from crew.merge
+# (highness-237 added the file-ticket rung at pick: filing a ticket for a problem found along the way.)
 OLD="- Ask when the decision is a person's: product, money, security, production, access or secrets, a
-  rule's intent, or anything that would undo what was agreed earlier on this ticket."
+  rule's intent, anything that would undo what was agreed earlier on this ticket, or filing a ticket
+  for a problem found outside this one."
 check 'no list: the ask sentence of old' "$(cd "$T" && bash "$A" ask)" "$OLD"
-check 'no list: not set' "$(cd "$T" && bash "$A" list | jq -c '[.set, (.rungs | length), .rungs[-1].id, .rungs[-1].degree]')" '[false,8,"merge","person"]'
+check 'no list: not set' "$(cd "$T" && bash "$A" list | jq -c '[.set, (.rungs | length), .rungs[-1].id, .rungs[-1].degree]')" '[false,9,"merge","person"]'
+check 'no list: file-ticket at pick' "$(cd "$T" && bash "$A" list | jq -r '.rungs[] | select(.id == "file-ticket") | .degree')" pick
+# Found along the way: unconditional, with or without a list; a list may move file-ticket.
+has 'no list: the spec carries Found along the way' "$(spec)" 'under a "Found along the way" heading'
+uc '{"authority":[{"id":"file-ticket","can":"file a ticket for a problem found along the way","degree":"alone"}]}'
+out=$(spec)
+has 'list: the spec still carries Found along the way' "$out" 'never fix it silently in this pull request'
+has 'list: file-ticket raised to alone' "$out" '- Yours to decide: file a ticket for a problem found along the way.'
+uc '{"authority":[{"id":"money","can":"money","degree":"pick"}]}'
+out=$(spec)
+has 'list without file-ticket: the fallback is in the spec' "$out" 'Where Asking does not name filing, propose it in your ask.'
+hasnt 'list without file-ticket: no default rung added' "$out" 'filing a ticket for a problem'
+rm -f "$HIGHNESS_CONFIG"
 uc '{"crew":{"merge":"on_green"}}'
 check 'no list: crew.merge on_green is the merge rung at alone' "$(cd "$T" && bash "$A" merge)" alone
 check 'no list, on_green: still only the old ask sentence' "$(cd "$T" && bash "$A" ask)" "$OLD"
