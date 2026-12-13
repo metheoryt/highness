@@ -525,7 +525,13 @@ against the enforcers (hi-guard, Claude Code permissions, the forge); it enforce
   found outside its ticket. The spec always has the worker list such a problem under "Found along
   the way" in its pull request and never fix it silently; the rung decides only whether it may also
   file one (`alone` in a context whose agents keep the tracker, `person` where only people file).
-  A list that names no filing makes the worker propose it in its ask. And `crew.merge` is the
+  A list that names no filing makes the worker propose it in its ask. Two more rungs at `pick`
+  come from the check every worker makes on a fresh ticket before its direction (is the need
+  real, is this the right change): `reframe-ticket`, building a different change than the ticket
+  asks when its need is real, and `drop-ticket`, not building a ticket whose need is not real. The
+  check is always made; the rungs decide only what the worker may do with a no (an owner's own
+  repos may set `reframe-ticket` to `veto`: build the better change and say so in the PR). A list
+  that names neither makes the worker ask, and it never closes or rewrites the ticket itself. And `crew.merge` is the
   merge rung's default (`never`: `person`; `on_green`: `alone`), honoured from any config file as before. It also decides the merge rung of
   a list that has none.
 - **Trust.** The list is read from the umbrella's team file, else from your own config (its top
