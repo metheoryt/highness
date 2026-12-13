@@ -45,6 +45,23 @@ echo '--- a goal gone from the register: its ticket sits under the inbox'
 rm "$HIGHNESS_STATE/register/zed.json"
 check 'gone goal' "$(groups)" 'alpha:driven: beta:goals: docs:goals: ops:goals:D-4 inbox:inbox:A-1,B-2 '
 
+echo '--- risen: what rose to the person, under its goal'
+check 'nothing risen yet' "$(bash "$C" groups | jq -c '.risen | length' | sort -u)" '0'
+risen() { HIGHNESS_NOW=$1 bash "$C" groups | jq -r '"\(.id):\(.risen | map(.id) | join(","))"' | tr '\n' ' '; }
+now=$(date -u +%s)
+at() { jq -nr --argjson s "$1" '$s | todate'; }
+# Two days and a bit on, nothing reported: every entry missed one due. A goal under the person
+# reaches it; a ticket under a goal, or in the inbox, sits one level up, below the person; one whose
+# goal is gone from the register has nowhere further up: the person, shown under the inbox.
+check 'one due missed: goals reach the person; a ticket whose goal is gone too, under the inbox' "$(risen "$(at $((now + 2 * 86400 + 60)))")" \
+  'alpha:alpha beta:beta docs:docs ops:ops inbox:B-2,inbox '
+check 'a risen ticket keeps its title and why' "$(HIGHNESS_NOW="$(at $((now + 2 * 86400 + 60)))" bash "$C" groups \
+  | jq -r '.risen[] | select(.id == "B-2") | "\(.title) \(.why | join(",")) \(has("at") or has("goal"))"')" 'two missed false'
+check 'two dues missed: D-4 rises past ops to the person, under ops' \
+  "$(risen "$(at $((now + 3 * 86400 + 60)))" | tr ' ' '\n' | grep '^ops:')" 'ops:D-4,ops'
+check 'and A-1, undecided in the inbox two dues, reaches the person under the inbox' \
+  "$(risen "$(at $((now + 3 * 86400 + 60)))" | tr ' ' '\n' | grep '^inbox:')" 'inbox:A-1,B-2,inbox'
+
 echo '--- each line is the goal: its fields, state and since'
 check 'fields' "$(bash "$C" groups | jq -r 'select(.id == "beta") | "\(.done_criterion) \(.state) \(.since != null)"')" 'b parked true'
 check 'usage' "$(bash "$C" groups extra >/dev/null 2>&1; echo $?)" 2
