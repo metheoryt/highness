@@ -3,10 +3,10 @@
 #
 # A real repo with a real bare origin, plus stubs for orca, gh, tmux, gortex (logged only, to
 # show it is never called) and the two worktree dispatchers. Every stub appends its argv to one
-# log, so a test can assert what was (and what was NOT) called. The orca stub is realistic on purpose: `worktree create` makes a
-# real git worktree and answers with a Windows UNC path, and `worktree list` is generated from
-# `git worktree list`. The UNC-to-POSIX conversion and the id-vs-path split are exercised, not
-# mocked.
+# log, so a test can assert what was (and what was NOT) called. The orca stub is realistic on
+# purpose: `worktree create` makes a real git worktree and answers with a Windows UNC path, and
+# `worktree list` is generated from `git worktree list`. The UNC-to-POSIX conversion and the
+# id-vs-path split are exercised, not mocked.
 WT="$HERE/../lib/wt.sh"
 STUB="$SANDBOX/stub"; FX="$SANDBOX/fx"; mkdir -p "$STUB" "$FX" "$FX/prs"
 export WT_TEST_LOG="$SANDBOX/argv.log" FX FX_ORCA_ROOT="$SANDBOX/orca-ws"

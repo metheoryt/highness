@@ -735,8 +735,8 @@ cmd_create() {
   "_create_$BACKEND" || return 1
   [ -n "$WT" ] && [ -d "$WT" ] || { say 'create: no workspace directory came back'; return 1; }
   if [ "$kind" != review ] || [ "$tests" = 1 ]; then _setup "$WT"; fi
-  # Setup can run for minutes (a repo's own setup script), and the tree can be removed meanwhile: a caller
-  # timed out and the work landed and was cleaned up. Then no record is written, and
+  # Setup can run for minutes (a repo's own setup script), and the tree can be removed
+  # meanwhile: a caller timed out and the work landed and was cleaned up. Then no record is written, and
   # what setup left behind in the dead path is cleared when it is only setup's own .claude/.
   if ! _is_wt "$WT" && ! _is_wt "$(cd "$WT" 2>/dev/null && pwd -P)"; then
     _create_leftover "$WT"
