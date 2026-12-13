@@ -23,6 +23,8 @@
 #                                     report says past_bar), goals (the other live goals), then
 #                                     inbox last; with the goal's fields, state, since and `tickets`
 #                                     (the open tickets it holds; one whose goal is gone: inbox)
+#                                     and `risen` (what rose to the person under it: hi's
+#                                     register.sh rises --at person, its lines without at, goal)
 #   crew.sh link <KEY> <goal>         the open ticket now serves <goal> (its entry's `parent`);
 #                                     `inbox` unlinks it. A `parent` in any record must be such a
 #                                     goal: not another ticket, not a goal done or dropped
@@ -523,12 +525,17 @@ cmd_goals() {
 # bar" is a fact a report brings: the goal's last `report` in the log says `past_bar: true`.
 # Nothing measures a bar yet, so until something files such reports no goal ranks there. A ticket
 # whose parent is no live goal (finished, or gone from the register) falls under the inbox.
+# `risen`: the entries that rose to the person (register.sh rises, hi/reference/register.md Rise)
+# whose goal is this one; one whose goal is not live, under the inbox, as tickets are.
 cmd_groups() {
   [ $# -eq 0 ] || die 'usage: groups'
   need_jq
-  local goals tickets g id past='[]'
+  local goals tickets risen g id past='[]'
   goals=$(cmd_goals) || exit $?
   tickets=$(cmd_list | jq -c '{key, parent: (.parent // "inbox")}') || exit 2
+  # What rose to the person (register.sh rises), shown at the top of its goal's group.
+  # An older hi without `rises` still gives the groups, with nothing risen, and says so.
+  risen=$(reg rises --at person 2>/dev/null) || { warn 'groups: no rises from hi'"'"'s register.sh (update the hi plugin): nothing shown as risen'; risen=''; }
   for id in $(printf '%s\n' "$goals" | jq -r 'select(has("bar") and .id != "inbox") | .id'); do
     g=$(reg log read --entry "$id" --kind report | tail -1)
     if [ -n "$g" ] && printf '%s' "$g" | jq -e '.past_bar == true' >/dev/null 2>&1; then
@@ -536,15 +543,18 @@ cmd_groups() {
     fi
   done
   jq -nc --argjson past "$past" \
-      --slurpfile goals <(printf '%s\n' "$goals") --slurpfile tickets <(printf '%s\n' "$tickets") '
+      --slurpfile goals <(printf '%s\n' "$goals") --slurpfile tickets <(printf '%s\n' "$tickets") \
+      --slurpfile risen <(printf '%s\n' "$risen") '
     ($goals | map(.id)) as $live
     | ($tickets | map(if (.parent as $p | $live | any(. == $p)) then . else .parent = "inbox" end)) as $t
+    | ($risen | map(if (.goal as $g | $live | any(. == $g)) then . else .goal = "inbox" end)) as $r
     | $goals[]
     | . + {group: (if .id == "inbox" then "inbox"
                    elif .state == "driven" then "driven"
                    elif (.id as $i | $past | any(. == $i)) then "past-bar"
                    else "goals" end)}
     | . + {tickets: [.id as $i | $t[] | select(.parent == $i) | .key]}
+    | . + {risen: [.id as $i | $r[] | select(.goal == $i) | del(.at, .goal)]}
     | [({driven: 0, "past-bar": 1, goals: 2, inbox: 3})[.group], .id, .]' \
     | jq -sc 'sort_by(.[0], .[1]) | .[] | .[2]'
 }

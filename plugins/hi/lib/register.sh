@@ -298,11 +298,62 @@ cmd_state() {
     "$DUES"'{id: $id} + . + ($e[0] | dues($m[$id]; $now))'
 }
 
+# rises [--at ID]: what has risen (reference/register.md, Rise), one JSON line per entry, by id.
+# Two facts rise: a missed report (`missed`, the dues view) and a small item still in the inbox,
+# undecided, past its due (`undecided`: whole dues past its state's since + due, the same
+# arithmetic). It climbs one level up its parent chain per due missed, the larger of the two, and
+# stops at the person. Computed at every read from the entries and the log; nothing is written,
+# so the watch can run it as often as it likes and stamp the time of its own check.
+cmd_rises() {
+  local at=''
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --at) [ $# -ge 2 ] || die 'usage: rises [--at ID]'; at=$2; shift 2 ;;
+      *) die 'usage: rises [--at ID]' ;;
+    esac
+  done
+  local m t dec='{}'; m=$(last_reports) || die "rises: could not read $LOG"; t=$(now_epoch) || exit 2
+  # The last decision with a state per entry: {id: at}, the time its undecided clock starts from.
+  if [ -f "$LOG" ]; then
+    dec=$(jq -cs 'reduce (.[] | select(.kind == "decision" and (.entry | type) == "string" and has("state")
+      and (.at | type) == "string")) as $d ({}; .[$d.entry] = $d.at)' "$LOG") || die "rises: could not read $LOG"
+  fi
+  set -- "$REG"/*.json
+  [ -f "$1" ] || return 0
+  jq -cs --arg at "$at" --argjson m "$m" --argjson dec "$dec" --argjson now "$t" "$DUES"'
+    (map({key: .id, value: .}) | from_entries) as $E
+    # climb($id; $n): the entry $n levels above $id; the person once the chain ends (a parent gone
+    # from the register counts as the end).
+    | def climb($id; $n): if $n <= 0 or $id == "person" then $id
+        else ($E[$id].parent // "person") as $p
+          | (if ($E[$p] | type) == "object" then climb($p; $n - 1) else "person" end) end;
+    # goal_of($id): the goal the entry is shown under: itself when a goal, else the nearest above.
+    def goal_of($id): if $id == "person" or ($E[$id] | type) != "object" then null
+        elif $E[$id].kind == "goal" then $id else goal_of($E[$id].parent // "person") end;
+    .[]
+    | . as $e
+    | dues($m[.id]; $now) as $d
+    | ((.due // "1d") | period) as $p
+    | (if .kind == "small-item" and .parent == "inbox" and $p != null then
+         ([(.created_at | if type == "string" then epoch else null end), ($dec[.id] // null | if type == "string" then epoch else null end)]
+           | map(select(. != null)) | if length == 0 then null else max end) as $s
+         | if $s == null then 0 elif $now > $s + $p then (($now - $s - $p) / $p | floor) else 0 end
+       else 0 end) as $u
+    | ($d.missed // 0) as $mi
+    | ([$mi, $u] | max) as $level
+    | select($level >= 1)
+    | climb(.id; $level) as $to
+    | select($at == "" or $to == $at)
+    | {id, kind, parent} + (if has("title") then {title} else {} end)
+      + {why: ([if $mi >= 1 then "missed" else empty end, if $u >= 1 then "undecided" else empty end]),
+         missed: $mi, undecided: $u, level: $level, at: $to, goal: goal_of(.id), owed_at: $d.owed_at}' "$@"
+}
+
 command -v jq >/dev/null 2>&1 || die 'jq is required'
 cmd=${1:-}; [ $# -eq 0 ] || shift
 case "$cmd" in
-  add|get|list|remove|finish|state|log) ensure_inbox ;;
-  *) die 'usage: register.sh add|get|list|remove|finish|state|log …' ;;
+  add|get|list|remove|finish|state|rises|log) ensure_inbox ;;
+  *) die 'usage: register.sh add|get|list|remove|finish|state|rises|log …' ;;
 esac
 case "$cmd" in
   add) cmd_add "$@" ;;
@@ -311,5 +362,6 @@ case "$cmd" in
   get) cmd_get "$@" ;;
   list) cmd_list "$@" ;;
   state) cmd_state "$@" ;;
+  rises) cmd_rises "$@" ;;
   log) cmd_log "$@" ;;
 esac
