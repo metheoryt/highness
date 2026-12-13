@@ -141,6 +141,30 @@ assert_eq 'an id used again starts with only its new fields' 'new null' "$(reg g
 printf '%s' '{"kind":"report","entry":"R-1","big":true}' | reg log append -
 assert_eq 'log append - reads the record from stdin' 'true' "$(reg log read --entry R-1 | jq -r .big)"
 
+echo '--- finish: the finishing decision with the facts, then the entry leaves'
+reg add F-1 '{"kind":"small-item","parent":"inbox","title":"fix it","pr":"https://forge/pr/1"}'
+reg add F-2 '{"kind":"small-item","parent":"F-1"}'
+n=$(reg log read | wc -l)
+refused 'finish: refused while another entry names it as parent' finish F-1 '{"state":"done"}'
+refused 'finish: a decision with no state' finish F-2 '{"result":"x"}'
+refused 'finish: kind is set by finish' finish F-2 '{"state":"done","kind":"report"}'
+refused 'finish: facts are set by finish' finish F-2 '{"state":"done","facts":{}}'
+refused 'finish: not an object' finish F-2 '[1]'
+refused 'finish: a state that is not a word' finish F-2 '{"state":"Done!"}'
+assert_eq 'a refused finish writes nothing' "$n" "$(reg log read | wc -l)"
+assert_eq 'and keeps the entries' 'F-1 F-2' "$(reg list --parent F-1 | jq -r .parent) $(reg get F-2 | jq -r .id)"
+reg finish F-2 '{"state":"dropped","reason":"folded into F-1"}'; assert_status 'finish a leaf' 0 $?
+printf '%s' '{"state":"done","result":"merged"}' | reg finish F-1 -; assert_status 'finish - reads the decision from stdin' 0 $?
+assert_eq 'the decision: kind, entry, state, its own fields, the entry as facts' 'decision F-1 done merged fix it https://forge/pr/1' \
+  "$(reg log read --entry F-1 | tail -1 | jq -r '[.kind, .entry, .state, .result, .facts.title, .facts.pr] | join(" ")')"
+assert_eq 'it carries a time' 'true' "$(reg log read --entry F-1 | tail -1 | jq 'has("at")')"
+reg get F-1 >/dev/null 2>&1; assert_status 'finished: get finds none' 1 $?
+reg finish F-1 '{"state":"done"}' 2>/dev/null; assert_status 'finish of none exits 1' 1 $?
+{ printf '{"kind":"goal","parent":"person","done_criterion":"x","plan":"'; head -c 200000 /dev/zero | tr '\0' a; printf '"}'; } \
+  | reg add F-3 -
+reg finish F-3 '{"state":"done"}'; assert_status 'finish an entry bigger than an argument' 0 $?
+assert_eq 'its facts whole' '200000' "$(reg log read --entry F-3 | tail -1 | jq '.facts.plan | length')"
+
 echo '--- usage'
 refused 'no subcommand' ''
 refused 'an unknown subcommand' frob

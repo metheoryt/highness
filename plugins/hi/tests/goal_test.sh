@@ -14,6 +14,8 @@ command -v jq >/dev/null || { skip 'no jq'; exit 0; }
 goal() { bash "$G" "$@"; }
 reg() { bash "$R" "$@"; }
 state() { reg state "$1" | jq -r .state; }
+# The state a goal finished in: it left the register, so its last decision in the log says it.
+finished() { reg log read --entry "$1" --kind decision | tail -1 | jq -r .state; }
 refused() { # <desc> <args…>: the call exits 2, says why on stderr, and appends nothing to the log
   local d=$1 err rc before after; shift
   before=$(reg log read | wc -l)
@@ -21,6 +23,16 @@ refused() { # <desc> <args…>: the call exits 2, says why on stderr, and append
   after=$(reg log read | wc -l)
   if [ "$rc" = 2 ] && [ -n "$err" ] && [ "$before" = "$after" ]; then _assert_ok "$d"
   else _assert_bad "$d — exit $rc, stderr [$err], log $before → $after"; fi
+}
+gone() { # <desc> <said> <args…>: a finished goal is no goal: exit 1, stderr says <said>, nothing appended
+  local d=$1 said=$2 err rc before after; shift 2
+  before=$(reg log read | wc -l)
+  err=$(bash "$G" "$@" 2>&1 >/dev/null); rc=$?
+  after=$(reg log read | wc -l)
+  case "$rc:$err" in
+    1:*"$said"*) [ "$before" = "$after" ] && _assert_ok "$d" || _assert_bad "$d — log $before → $after" ;;
+    *) _assert_bad "$d — exit $rc, stderr [$err]" ;;
+  esac
 }
 
 echo '--- open'
@@ -98,17 +110,26 @@ refused 'done needs a result' done G-1
 refused 'done with an empty result' done G-1 ''
 goal done G-1 'PR #300 merged; the agenda groups by goal'
 assert_status 'done with the result that confirms it' 0 $?
-assert_eq 'done' 'done' "$(state G-1)"
+assert_eq 'done' 'done' "$(finished G-1)"
 assert_eq 'the result rides on the decision' 'done PR #300 merged; the agenda groups by goal' \
   "$(reg log read --entry G-1 | tail -1 | jq -r '[.state, .result] | join(" ")')"
-refused 'done is final: no drive' drive G-1
-refused 'done is final: no park' park G-1
-refused 'done is final: no second done' done G-1 'again'
-refused 'done is final: no drop' drop G-1 'changed my mind'
+assert_eq 'and the goal as it was, as facts' 'G-1 goal the agenda groups by goal 2w Agenda' \
+  "$(reg log read --entry G-1 | tail -1 | jq -r '.facts | [.id, .kind, .done_criterion, .appetite, .title] | join(" ")')"
+assert_eq 'a done goal leaves the register' '1' "$(reg get G-1 >/dev/null 2>&1; echo $?)"
+gone 'done is final: no drive' 'G-1: it is done since' drive G-1
+gone 'done is final: no park' 'left the register' park G-1
+gone 'done is final: no second done' 'it is done' done G-1 'again'
+gone 'done is final: no drop' 'it is done' drop G-1 'changed my mind'
 refused 'a standing goal is never done' done S-1 'it held'
 goal open G-7 '{"done_criterion":"t"}'
 goal done G-7 'shipped'
-assert_eq 'an open goal can be done straight away' 'done' "$(state G-7)"
+assert_eq 'an open goal can be done straight away' 'done' "$(finished G-7)"
+goal open G-8 '{"done_criterion":"s"}'
+reg add I-8 '{"kind":"small-item","parent":"G-8"}'
+refused 'a goal that is the parent of another entry is not done' done G-8 'shipped'
+assert_eq 'and stays on the register, open' 'open' "$(reg get G-8 >/dev/null && state G-8)"
+refused 'nor dropped' drop G-8 'not needed'
+reg remove I-8
 
 echo '--- drop'
 refused 'drop needs a reason' drop G-2
@@ -116,23 +137,45 @@ refused 'drop with an empty reason' drop G-2 ''
 goal drop G-2 'superseded by G-3'
 assert_status 'drop with a reason' 0 $?
 assert_eq 'dropped, the reason in the log' 'dropped superseded by G-3' \
-  "$(state G-2) $(reg log read --entry G-2 | tail -1 | jq -r .reason)"
-refused 'dropped is final' drive G-2
+  "$(finished G-2) $(reg log read --entry G-2 | tail -1 | jq -r .reason)"
+assert_eq 'a dropped goal leaves the register, its facts in the log' '1 y' \
+  "$(reg get G-2 >/dev/null 2>&1; echo $?) $(reg log read --entry G-2 | tail -1 | jq -r .facts.done_criterion)"
+gone 'dropped is final' 'it is dropped since' drive G-2
 goal drop S-1 'no longer my duty'
-assert_eq 'drop closes a standing goal' 'closed' "$(state S-1)"
-refused 'closed is final' drop S-1 'again'
+assert_eq 'drop closes a standing goal' 'closed' "$(finished S-1)"
+assert_eq 'a closed goal leaves the register, its bar in the log' '1 replies within a day' \
+  "$(reg get S-1 >/dev/null 2>&1; echo $?) $(reg log read --entry S-1 | tail -1 | jq -r .facts.bar)"
+gone 'closed is final' 'it is closed since' drop S-1 'again'
+gone 'a goal that never was' 'no goal NOPE' drop NOPE 'x'
+assert_not_contains 'says nothing of a state it never had' "$(goal drop NOPE x 2>&1)" 'since'
 refused 'the inbox is never dropped' drop inbox 'tidy'
 refused 'drop a small item' drop I-1 'x'
 
 echo '--- list'
-assert_eq 'every goal, by id, with its state' 'G-1:done G-2:dropped G-3:parked G-4:parked G-5:parked G-6:open G-7:done S-1:closed inbox:open' \
+assert_eq 'every live goal, by id, with its state' 'G-3:parked G-4:parked G-5:parked G-6:open G-8:open inbox:open' \
   "$(goal list | jq -r '"\(.id):\(.state)"' | tr '\n' ' ' | sed 's/ $//')"
+assert_eq 'a finished state lists nothing' '' "$(goal list --state done)"
 goal drive G-6
 assert_eq '--state filters' 'G-6' "$(goal list --state driven | jq -r .id)"
 assert_eq 'since is the time of the last decision' "$(reg log read --entry G-6 | tail -1 | jq -r .at)" \
   "$(goal list --state driven | jq -r .since)"
 assert_eq 'list writes nothing to the entries' 'false' "$(reg get G-6 | jq 'has("state")')"
 refused 'list with a bad flag' list --kind goal
+
+echo '--- after a finish'
+goal drive G-3 2>/dev/null
+goal done G-3 'shipped'
+err=$(goal drive G-4 2>&1 >/dev/null)
+assert_eq 'a goal done while driven no longer counts as driven' '' "$err"
+err=$(goal drive G-5 2>&1 >/dev/null)
+assert_contains 'two live driven goals still warn on a third' "$err" 'driven: G-4 G-6'
+goal park G-5
+goal open G-1 '{"done_criterion":"the agenda groups by goal, again"}'
+assert_status 'a finished id opens again' 0 $?
+assert_eq 'as a new goal, open, with only its new fields' 'open false' \
+  "$(state G-1) $(reg get G-1 | jq 'has("title")')"
+assert_eq 'its history stays in the log' 'open driven parked driven parked done open' \
+  "$(reg log read --entry G-1 | jq -r .state | tr '\n' ' ' | sed 's/ $//')"
 
 echo '--- usage'
 refused 'no command' ''
