@@ -557,6 +557,8 @@ case "$out" in *'When your skills include `/hi-reflect:reflect`, run it on that 
 case "$out" in *'comments included'*'A comment from'*'binds like the description'*) ok 'ticket comments bind like the description' ;; *) no 'ticket comments bind like the description' ;; esac
 case "$out" in *'"Not covered" heading'*'`Refs #N`, never'*'`Closes #N`'*) ok 'unreproduced items: Not covered and Refs, not Closes' ;; *) no 'unreproduced items: Not covered and Refs, not Closes' ;; esac
 case "$out" in *'If you do work that belongs to another open ticket, comment on that ticket'*) ok 'out-of-band work recorded on its ticket' ;; *) no 'out-of-band work recorded on its ticket' ;; esac
+# The PR says how the change was checked beyond the test command, and what was not (highness#238).
+case "$out" in *'run once'*'what you changed the way it runs for real'*'no production effect'*'under a "Verified" heading'*'each thing you did not verify, why'*'QA'*'still tests'*) ok 'Verified: checked for real, and what was not' ;; *) no 'Verified: checked for real, and what was not' ;; esac
 # The coordinator recognizes an already-done report by the subject prefix the spec gives.
 for s in start agenda; do
   if grep -q '`already done:`' "$HERE/../skills/$s/SKILL.md"; then ok "$s skill reads the already-done subject"; else no "$s skill reads the already-done subject"; fi
