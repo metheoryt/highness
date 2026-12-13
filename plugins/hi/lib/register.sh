@@ -2,10 +2,11 @@
 # register.sh — the register (what is being done) and the log (what happened). The only reader
 # and writer of both; the schema is reference/register.md.
 #
-#   register.sh add [--replace] <id> <json>   create the entry, or merge these fields into it
-#                                          (--replace: the entry becomes these fields alone)
+#   register.sh add <id> <json>            create the entry, or merge these fields into it
 #   register.sh get <id>                   the entry as JSON; exit 1 when there is none
-#   register.sh list [--kind K] [--parent P] [--state S]   every entry, one JSON line each, by id
+#   register.sh list [--kind K] [--parent P]   every entry, one JSON line each, by id
+#   register.sh remove <id>                take a finished entry out of the register (its last
+#                                          facts are on the decision that finished it, in the log)
 #   register.sh state <id>                 {"id","state","since"}, computed from the entry and the log
 #   register.sh log append <json>          append one record (report | decision | feedback)
 #   register.sh log read [--entry ID] [--kind K]   the records, oldest first, one JSON line each
@@ -97,11 +98,7 @@ check_parent() {
 }
 
 cmd_add() {
-  # --replace: the entry becomes these fields alone, as if new (a ticket opened again under its
-  # old key starts clean); without it they merge into the entry.
-  local replace=''
-  [ "${1:-}" != --replace ] || { replace=1; shift; }
-  [ $# -eq 2 ] || die 'usage: add [--replace] <id> <json>|-'
+  [ $# -eq 2 ] || die 'usage: add <id> <json>|-'
   # `-`: the fields on stdin, for an object too big to pass as an argument (128 KiB).
   [ "$2" != - ] || set -- "$1" "$(cat)"
   local id=$1 f merged bad t
@@ -114,7 +111,7 @@ cmd_add() {
       else "" end' 2>/dev/null) || die 'add: the second argument must be JSON'
   [ -z "$bad" ] || die "add $id: $bad"
   t=$(now)
-  if [ -f "$f" ] && [ -z "$replace" ]; then
+  if [ -f "$f" ]; then
     merged=$(printf '%s' "$2" | jq -c --slurpfile e "$f" --arg now "$t" '$e[0] + . + {updated_at: $now}') || die "add: could not read $f"
   else
     merged=$(printf '%s' "$2" | jq -c --arg id "$id" --arg now "$t" '{id: $id, due: "1d", created_at: $now} + . + {updated_at: $now}')
@@ -132,27 +129,35 @@ cmd_get() {
 }
 
 cmd_list() {
-  local kind='' parent='' state='' states='{}' f
-  local usage='usage: list [--kind K] [--parent P] [--state S]'
+  local kind='' parent='' f
   while [ $# -gt 0 ]; do
     case "$1" in
-      --kind|--parent|--state) [ $# -ge 2 ] || die "$usage"
-        case "$1" in --kind) kind=$2 ;; --parent) parent=$2 ;; *) state=$2 ;; esac; shift 2 ;;
-      *) die "$usage" ;;
+      --kind|--parent) [ $# -ge 2 ] || die "usage: list [--kind K] [--parent P]"
+        if [ "$1" = --kind ]; then kind=$2; else parent=$2; fi; shift 2 ;;
+      *) die "usage: list [--kind K] [--parent P]" ;;
     esac
   done
-  # --state: every entry's state from one pass over the log (the rule of `state`), not one per entry.
-  if [ -n "$state" ] && [ -f "$LOG" ]; then
-    states=$(jq -cn 'reduce (inputs | select(.kind == "decision" and (.entry | type) == "string" and has("state")))
-      as $r ({}; .[$r.entry] = $r.state)' "$LOG") || die "list: could not read $LOG"
-  fi
   for f in "$REG"/*.json; do
     [ -f "$f" ] || continue
-    printf '%s' "$states" | jq -c --arg k "$kind" --arg p "$parent" --arg s "$state" --slurpfile st /dev/stdin \
-      'select(($k == "" or .kind == $k) and ($p == "" or .parent == $p)
-        and ($s == "" or ($st[0][.id] // "open") == $s))' "$f"
+    jq -c --arg k "$kind" --arg p "$parent" 'select(($k == "" or .kind == $k) and ($p == "" or .parent == $p))' "$f"
   done
   return 0
+}
+
+# remove <id>: a finished entry leaves the register; its history and its last facts stay in the
+# log, on the decision that finished it (the caller appends that first). Refused while another
+# entry names it as its parent: a child would point at nothing.
+cmd_remove() {
+  [ $# -eq 1 ] || die 'usage: remove <id>'
+  check_id "$1"
+  local f g kids=''; f=$(entry_file "$1")
+  [ -f "$f" ] || return 1
+  for g in "$REG"/*.json; do
+    [ -f "$g" ] || continue
+    [ "$(jq -r '.parent' "$g")" = "$1" ] && kids="$kids $(basename "$g" .json)"
+  done
+  [ -z "$kids" ] || die "remove $1: it is the parent of$kids"
+  rm -f "$f" || die "remove $1: could not delete $f"
 }
 
 # A record's state is a word; it rides only on a decision about an entry (a goal opened, driven,
@@ -213,11 +218,12 @@ cmd_state() {
 command -v jq >/dev/null 2>&1 || die 'jq is required'
 cmd=${1:-}; [ $# -eq 0 ] || shift
 case "$cmd" in
-  add|get|list|state|log) ensure_inbox ;;
-  *) die 'usage: register.sh add|get|list|state|log …' ;;
+  add|get|list|remove|state|log) ensure_inbox ;;
+  *) die 'usage: register.sh add|get|list|remove|state|log …' ;;
 esac
 case "$cmd" in
   add) cmd_add "$@" ;;
+  remove) cmd_remove "$@" ;;
   get) cmd_get "$@" ;;
   list) cmd_list "$@" ;;
   state) cmd_state "$@" ;;

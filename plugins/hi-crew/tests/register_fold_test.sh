@@ -37,6 +37,8 @@ check 'open facts: a small item in the inbox, its own created_at' \
   "$(bash "$C" get A-1 | jq -r '[.kind, .parent, .title, .created_at, (.pr // "-")] | join(" ")')" 'small-item inbox third 2026-03-01T00:00:00Z -'
 check "a worker's own kind is worker_kind" "$(bash "$C" get R-3 | jq -r '.kind + " " + .worker_kind')" 'small-item review'
 check 'a closed ticket is not open' "$(bash "$C" get B-2 >/dev/null 2>&1 && echo open || echo closed)" closed
+check 'a closed ticket has no entry: the register holds the open ones and the inbox' \
+  "$(LC_ALL=C ls "$T/state/register" | tr '\n' ' ')" 'A-1.json R-3.json inbox.json '
 check 'get --any: the closed facts' "$(bash "$C" get --any B-2 | jq -r .title)" bee
 check 'each closed copy is a close decision at its own time, oldest first' \
   "$(jq -r 'select(.crew == "closed") | "\(.entry) \(.at) \(.facts.title)"' "$T/state/log.jsonl" | tr '\n' ',')" \
@@ -55,6 +57,8 @@ echo '--- close, and a key opened again starts clean'
 bash "$C" record A-1 '{"pr":"https://f/pr/3","retro_at":"x"}'
 bash "$C" close A-1 2>/dev/null
 check 'closed: out of the list' "$(bash "$C" list | jq -r .key | tr '\n' ' ')" 'R-3 '
+check 'closed: its entry is gone' "$([ -e "$T/state/register/A-1.json" ] && echo kept || echo gone)" gone
+check 'closed: get --any reads the last facts' "$(bash "$C" get --any A-1 | jq -r .pr)" 'https://f/pr/3'
 check 'closed: its facts on the close decision' "$(jq -r 'select(.crew == "closed" and .entry == "A-1") | .facts.pr' "$T/state/log.jsonl" | tail -1)" 'https://f/pr/3'
 bash "$C" record A-1 '{"title":"fourth","dispatch":"ctx_a4"}'
 check 'opened again: only its new facts' "$(bash "$C" get A-1 | jq -r '[.title, .dispatch, (.pr // "-"), (.retro_at // "-")] | join(" ")')" 'fourth ctx_a4 - -'
@@ -71,6 +75,35 @@ echo '{"key":"C-4","at":"2026-04-01T00:00:00Z","question":"q4","took":"option","
 check 'its facts are read' "$(bash "$C" get C-4 | jq -r .title)" late
 check 'its choice is read' "$(bash "$C" choices C-4 | jq -r .picked)" B
 check 'two folds, two folders aside' "$(ls "$S/pre-register" | wc -l | tr -d ' ')" 2
+
+echo '--- a choice line with no ticket key stays aside, said once'
+echo '{"key":"bad key","question":"q5"}' >"$S/choices.jsonl"
+bash "$C" choices >/dev/null 2>"$T/err"
+case "$(cat "$T/err")" in *choices.refused.jsonl*) ok 'refused lines: said' ;; *) no "refused lines: said: $(cat "$T/err")" ;; esac
+check 'refused lines: kept beside the originals' "$(cat "$S"/pre-register/*/choices.refused.jsonl | jq -r .question)" q5
+check 'refused lines: not tried again' "$([ -f "$S/choices.jsonl" ] && echo again || echo no)" no
+
+echo '--- a fold that cannot finish stops the command, and the old files stay'
+echo '{"key":"D-5","title":"waits"}' >"$S/D-5.json"
+mkdir "$S/fold.lock"
+HI_FOLD_WAIT_TENTHS=3 bash "$C" list >/dev/null 2>"$T/err"
+check 'another fold holds the lock: list exits 2' "$?" 2
+check 'and the file stays for the next call' "$([ -f "$S/D-5.json" ] && echo kept)" kept
+rmdir "$S/fold.lock"
+echo 'not json' >"$S/closed/D-5.20260401T000000Z.json"
+bash "$C" list >/dev/null 2>&1
+check 'a closed copy that does not parse: list exits 2' "$?" 2
+check 'and nothing of it moved' "$(ls "$S/D-5.json" "$S/closed/D-5.20260401T000000Z.json" 2>/dev/null | wc -l | tr -d ' ')" 2
+check 'no lock left behind' "$([ -d "$S/fold.lock" ] && echo left || echo none)" none
+rm -f "$S/closed/D-5.20260401T000000Z.json"
+check 'fixed, the next call folds it' "$(bash "$C" get D-5 | jq -r .title)" waits
+
+echo '--- the plugin cache: the highest version of hi'
+M="$T/cache/mk"; mkdir -p "$M/hi-crew/abc123" "$M/hi/0.1.9/lib" "$M/hi/0.1.35/lib"
+cp -r "$HERE/../lib" "$M/hi-crew/abc123/lib"
+cp "$HERE/../../hi/lib/register.sh" "$M/hi/0.1.35/lib/register.sh"
+printf '#!/usr/bin/env bash\necho "old hi" >&2; exit 2\n' >"$M/hi/0.1.9/lib/register.sh"
+check 'cache layout: 0.1.35 over 0.1.9' "$(bash "$M/hi-crew/abc123/lib/crew.sh" get R-3 2>&1 | jq -r .key 2>/dev/null)" R-3
 
 echo '--- without hi, facts commands say what is missing'
 out=$(HI_REGISTER_SH=/nonexistent bash -c 'cp -r "$0" "$1"' "$HERE/../lib" "$T/lone-lib" 2>&1; bash "$T/lone-lib/crew.sh" list 2>&1); rc=$?

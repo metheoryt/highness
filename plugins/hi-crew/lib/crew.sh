@@ -482,30 +482,28 @@ FACT_RESERVED='[ (if has("kind") and .kind != "small-item"
     (if has("key") and .key != $key then "key \(.key | tojson) is not \($key)" else empty end),
     (["id", "state", "due"][] as $f | select(has($f)) | "\($f) is the register'"'"'s") ] | join(", ")'
 
-# ticket_state <KEY>: the ticket's computed state (open, closed); exit 1 when it has no entry.
-ticket_state() { reg state "$1" 2>/dev/null | jq -r '.state'; }
+# An open ticket is its entry in the register; a closed one is gone from it (reference/register.md,
+# "Finished entries leave the register"), its last facts on its `closed` decision in the log.
+CLOSED_FACTS='select(.crew == "closed" and (.facts | type) == "object") | .facts'
 
-# facts_put <KEY> <json> [<created_at>]: merge into the ticket's open entry, or start it: a new key,
-# or one closed before, which starts clean as a new ticket would (the closed facts stay in the
-# log, on the close decision) and gets an `open` decision so its state reads open again.
+# facts_put <KEY> <json>: merge into the ticket's open entry, or start it, a small item under the
+# inbox unless the fields name a parent. A key closed before starts with only its new fields, and an
+# `open` decision first, so its computed state is not the old `closed`.
 facts_put() {
-  local st
-  st=$(reg get "$1" >/dev/null 2>&1 && ticket_state "$1") || st=''
-  if [ -n "$st" ] && [ "$st" != closed ]; then
+  if reg get "$1" >/dev/null 2>&1; then
     printf '%s' "$2" | reg add "$1" - || die "record: could not write $1's facts to the register"
     return 0
   fi
-  local parent=inbox
-  [ -z "$st" ] || parent=$(reg get "$1" | jq -r '.parent // "inbox"')
-  jq -nc --slurpfile add <(printf '%s' "$2") --arg key "$1" --arg p "$parent" \
-      --arg now "${3:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" \
-      '{key: $key, kind: "small-item", parent: $p, created_at: $now} + $add[0]' \
-    | reg add ${st:+--replace} "$1" - || die "record: could not write $1's facts to the register"
-  [ -z "$st" ] || reg log append "$(jq -nc --arg k "$1" '{kind: "decision", crew: "open", entry: $k, state: "open"}')" \
-    || die "record: $1 was opened again, but its open decision could not be logged"
+  if [ -n "$(reg log read --entry "$1" --kind decision | jq -c "$CLOSED_FACTS" | head -1)" ]; then
+    reg log append "$(jq -nc --arg k "$1" '{kind: "decision", crew: "open", entry: $k, state: "open"}')" \
+      || die "record: $1 is opened again, but its open decision could not be logged; nothing written"
+  fi
+  jq -nc --slurpfile add <(printf '%s' "$2") --arg key "$1" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      '{key: $key, kind: "small-item", parent: "inbox", created_at: $now} + $add[0]' \
+    | reg add "$1" - || die "record: could not write $1's facts to the register"
 }
 
-# get <KEY>: the open ticket's facts; get --any <KEY>: open or closed (the last facts it had).
+# get <KEY>: the open ticket's facts; get --any <KEY>: open, else the last facts it had closed.
 cmd_get() {
   local any=''
   [ "${1:-}" != --any ] || { any=1; shift; }
@@ -513,17 +511,21 @@ cmd_get() {
   keyfile "$1" >/dev/null || exit 2
   need_jq
   fold_old
-  local t; t=$(reg get "$1" 2>/dev/null) || return 1
-  printf '%s' "$t" | jq -e 'has("key")' >/dev/null 2>&1 || return 1
-  [ -n "$any" ] || [ "$(ticket_state "$1")" != closed ] || return 1
+  local t
+  if t=$(reg get "$1" 2>/dev/null) && printf '%s' "$t" | jq -e 'has("key")' >/dev/null 2>&1; then
+    printf '%s\n' "$t"; return 0
+  fi
+  [ -n "$any" ] || return 1
+  t=$(reg log read --entry "$1" --kind decision | jq -c "$CLOSED_FACTS" | tail -1)
+  [ -n "$t" ] || return 1
   printf '%s\n' "$t"
 }
 
-# list: every open ticket's facts, one line each, by key. A ticket is an entry with a `key`.
+# list: every open ticket's facts, one line each, by key. A ticket is a small item with a `key`.
 cmd_list() {
   need_jq
   fold_old
-  reg list --state open | jq -c 'select(has("key"))'
+  reg list --kind small-item | jq -c 'select(has("key"))'
 }
 
 # facts_ever: every facts copy there is, open ones and each closed copy in the log (a key closed
@@ -548,7 +550,9 @@ fold_old() {
   for f in "$DIR"/*.json "$DIR"/closed/*.json "$DIR/choices.jsonl"; do [ -f "$f" ] && { any=1; break; }; done
   [ -n "$any" ] || return 0
   command -v jq >/dev/null 2>&1 && REGISTER_SH=${REGISTER_SH:-$(register_path)} || return 0
-  (fold_run) || warn "the facts or choices under $DIR were not all moved to the register; the next crew.sh call tries again"
+  # Half folded, the register would miss open tickets: a start could take one a worker holds. So
+  # the command stops here, and the next call tries again.
+  (fold_run) || die "the facts or choices hi-crew kept under $DIR were not all moved to the register (above: why); nothing done, the next crew.sh call tries again"
 }
 
 # A facts file's fields as an entry's: hi-crew's own `kind` (review, …) becomes worker_kind, and
@@ -561,13 +565,14 @@ fold_run() {
   until mkdir "$lock" 2>/dev/null; do
     # A lock older than ten minutes is a fold that died.
     [ -z "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ] || { rm -rf "$lock"; continue; }
-    n=$((n + 1)); [ "$n" -lt 100 ] || { warn "fold: $lock is held"; return 1; }
+    # A first fold of a long history takes seconds (150 closed tickets: about 10 s); wait two minutes.
+    n=$((n + 1)); [ "$n" -lt "${HI_FOLD_WAIT_TENTHS:-1200}" ] || { warn "fold: $lock is held by another fold"; return 1; }
     sleep 0.1
   done
   trap 'rmdir "$DIR/fold.lock" 2>/dev/null' EXIT
   aside="$DIR/pre-register/$(date -u +%Y%m%dT%H%M%SZ).$$"
-  # Closed copies first, oldest first, so a key closed twice ends with its last; each becomes the
-  # entry and a close decision at its own time.
+  # Closed copies first, oldest first: each becomes a close decision at its own time carrying its
+  # facts, as `close` writes one; a closed ticket has no entry.
   for f in "$DIR"/closed/*.json; do
     [ -f "$f" ] || continue
     b=${f##*/}; b=${b%.json}; printf '%s\t%s\t%s\n' "${b##*.}" "${b%.*}" "$f"
@@ -575,21 +580,19 @@ fold_run() {
     keyfile "$key" >/dev/null || return 1
     at=$(printf '%s' "$stamp" | sed -E 's/^([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})Z$/\1-\2-\3T\4:\5:\6Z/')
     case "$at" in [0-9][0-9][0-9][0-9]-*Z) ;; *) at=$(date -u +%Y-%m-%dT%H:%M:%SZ) ;; esac
-    st=$(reg get "$key" >/dev/null 2>&1 && echo y)
-    jq -c --arg key "$key" "$FOLD_FACTS"' | {kind: "small-item", parent: "inbox"} + .' "$f" \
-      | reg add ${st:+--replace} "$key" - || return 1
-    reg get "$key" | jq -c --arg k "$key" --arg at "$at" \
-      '{kind: "decision", crew: "closed", entry: $k, state: "closed", at: $at, facts: .}' | reg log append - || return 1
+    jq -c --arg key "$key" --arg k "$key" --arg at "$at" "$FOLD_FACTS"' | {id: $k, kind: "small-item", parent: "inbox"} + .
+      | {kind: "decision", crew: "closed", entry: $k, state: "closed", at: $at, facts: .}' "$f" \
+      | reg log append - || return 1
     mkdir -p "$aside/closed" && mv "$f" "$aside/closed/" || return 1
   done || return 1
-  # Open facts: merged into the entry as `record` would (one closed above starts clean, opened again).
+  # Open facts: into the entry as `record` would (one closed above starts anew, opened again).
   for f in "$DIR"/*.json; do
     [ -f "$f" ] || continue
     key=${f##*/}; key=${key%.json}
     keyfile "$key" >/dev/null || return 1
     t=$(jq -c --arg key "$key" "$FOLD_FACTS" "$f") || return 1
     # Into an open entry, an older copy's created_at does not replace the entry's own.
-    if reg get "$key" >/dev/null 2>&1 && [ "$(ticket_state "$key")" != closed ]; then
+    if reg get "$key" >/dev/null 2>&1; then
       t=$(printf '%s' "$t" | jq -c 'del(.created_at)')
     fi
     (facts_put "$key" "$t") || return 1
@@ -599,8 +602,17 @@ fold_run() {
   # a new file, folded on the next call; then each line becomes a choice record with its own time.
   if [ -f "$DIR/choices.jsonl" ]; then
     mkdir -p "$aside" && mv "$DIR/choices.jsonl" "$aside/" || return 1
-    jq -c 'select(type == "object" and (.key | type) == "string")' "$aside/choices.jsonl" | choices_append \
-      || warn "fold: some lines of $aside/choices.jsonl did not go to the log; they stay in that file"
+    # A line that could not be written goes back to crew/choices.jsonl, for the next call to try
+    # again; one the log can never take (no ticket key) stays aside, in choices.refused.jsonl.
+    jq -c 'if type == "object" and (.key | type) == "string" and (.key | test("^[A-Za-z0-9_-][A-Za-z0-9._-]*$"))
+        then . else {refused: .} end' "$aside/choices.jsonl" | while IFS= read -r t; do
+      case "$t" in '{"refused":'*) printf '%s\n' "$t" | jq -c .refused >>"$aside/choices.refused.jsonl"; continue ;; esac
+      printf '%s\n' "$t" | choices_append 2>/dev/null || printf '%s\n' "$t" >>"$DIR/choices.jsonl"
+    done
+    [ ! -f "$aside/choices.refused.jsonl" ] \
+      || warn "fold: choice lines with no ticket key were not moved to the log: $aside/choices.refused.jsonl"
+    [ ! -f "$DIR/choices.jsonl" ] \
+      || warn "fold: $(wc -l <"$DIR/choices.jsonl" | tr -d ' ') choice line(s) did not go to the log; they stay in $DIR/choices.jsonl"
   fi
   return 0
 }
@@ -612,6 +624,7 @@ cmd_close() {
   printf '%s' "$t" | jq -e '.retro_at' >/dev/null 2>&1 || printf 'crew: %s closed without a retro (lib/retro.sh, reference/retro.md)\n' "$1" >&2
   printf '%s' "$t" | jq -c --arg k "$1" '{kind: "decision", crew: "closed", entry: $k, state: "closed", facts: .}' \
     | reg log append - || exit 1
+  reg remove "$1" || die "close: $1's closed decision is logged, but its entry is still in the register; run close $1 again"
   # The watch's notes on it (last PR state, the dialog and tool call told), so a ticket opened
   # again under the same key starts from a first look. Named one by one: a glob on "<KEY>.*"
   # would also take a key that extends this one ("A-1" and "A-1.2").
