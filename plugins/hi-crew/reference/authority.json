@@ -5,5 +5,6 @@
   {"id": "production", "can": "production", "degree": "pick", "why": "a person answers for it", "held": null},
   {"id": "access", "can": "access or secrets", "degree": "pick", "why": "a person answers for it", "held": null},
   {"id": "rule-intent", "can": "a rule's intent", "degree": "pick", "why": "the people who set a rule know what it is for", "held": null},
-  {"id": "undo-agreed", "can": "anything that would undo what was agreed earlier on this ticket", "degree": "pick", "why": "an agreement is undone by the people who made it", "held": null}
+  {"id": "undo-agreed", "can": "anything that would undo what was agreed earlier on this ticket", "degree": "pick", "why": "an agreement is undone by the people who made it", "held": null},
+  {"id": "file-ticket", "can": "filing a ticket for a problem found outside this one", "degree": "pick", "why": "many teams keep their tracker's intake to people", "held": null}
 ]

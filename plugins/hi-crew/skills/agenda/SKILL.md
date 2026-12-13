@@ -28,7 +28,11 @@ this skill" printed above, two levels up.
    **The goals**: `bash "$C" groups` — the agenda's groups in the order shown, one JSON object per
    line: the live goal (`id`, `done_criterion` or `bar`, `state`), its `group` (`driven`,
    `past-bar`: a standing goal whose last report says it is past its bar, `goals`: the other live
-   goals, `inbox`, always last) and `tickets`, the keys of the open tickets it holds.
+   goals, `inbox`, always last), `tickets`, the keys of the open tickets it holds, and `risen`:
+   what rose to the person under that goal (hi's reference/register.md, Rise), one object each —
+   `id`, `kind`, `title` when it has one, `why` (`missed`: its report is owed since `owed_at`,
+   `missed` dues over; `undecided`: a small item in the inbox no one decided for `undecided` dues
+   past its due), `level`. Only facts rise; nothing else ranks an item there.
    **The team's sections**: `bash "$C" sections` — what the team set under `agenda.sections` in
    `.claude/highness.json` (its tracker and forge: the person's tickets, PRs, reviews waiting),
    one JSON object per line: `section`, `group` (`you` waits on the person, `others` waits on
@@ -145,6 +149,13 @@ under them are one closing line ("and 2 more goals with nothing waiting: …"). 
 has its heading, even when it is the only goal.
 
 Inside each goal, one short list, most urgent first, each item with its next step in words:
+
+0. **Risen** — first in its goal, before everything else: each entry in the group's `risen`, in
+   words from its facts ("AB-12 <title>: undecided in the inbox for 9 dues past its due;
+   no report for 9 dues") and the next step that settles it: a decision on a small item (link it
+   to a goal, close or drop it), a report or a decision on the rest (resume a worker that went
+   quiet, park or drop a goal). A risen ticket shows once, here, with its worker's and PR's items
+   under it. A goal with something risen shows even when nothing else waits under it.
 
 1. **Waiting on you** — (the held autostart's line, before the groups, as it came: its reason
    says what to fix: the budget, a coordinator session to open; for the budget, with the account

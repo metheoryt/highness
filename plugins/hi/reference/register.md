@@ -22,6 +22,7 @@ computed at every read and never stored.
 | `finish <id> <json>` | a finished entry leaves the register: its finishing decision, with the entry as `facts`, goes to the log, then the entry is deleted (below) | 0, 1 none, 2 refused |
 | `remove <id>` | takes an entry out of the register with no decision; refused while another entry names it as parent | 0, 1 none, 2 refused |
 | `state <id>` | `{"id","state","since","reported_at","owed_at","missed"}` (below) | 0, 1 none, 2 a bad `HIGHNESS_NOW` |
+| `rises [--at ID]` | what has risen, one JSON line per entry, by id; `--at` only what has reached ID (`person`: the agenda's) (below) | 0, 2 a bad `HIGHNESS_NOW` |
 | `log append <json>` | appends one record | 0, 2 refused |
 | `log read [--entry ID] [--kind K]` | the records, oldest first, one JSON line each | 0 |
 
@@ -95,3 +96,25 @@ them):
 
 Times are UTC (`2026-03-02T00:00:00Z`). A time that does not parse makes that entry's three fields `null`,
 and only that entry's. `HIGHNESS_NOW`, a UTC time, stands in for the clock (for tests).
+
+## Rise
+
+Two facts rise: a missed report, and a small item still undecided past its due. Each climbs one level up the
+parent chain per due missed, and at the top, the person, it is an agenda item (hi-crew's `crew.sh groups`
+shows it at the top of its goal's group). `rises` computes it at every read from the entries and the log;
+nothing is stored, so the watch can run it as often as it likes and stamp the time of its own check (hi-crew's
+`lib/rise-check.sh`: every look stamps it, the status line shows its age, red once stale). Overrun and
+a result that does not match its report rise too in the model; nothing measures them yet.
+
+| Field | Is |
+|---|---|
+| `missed` | the entry's `missed` (Dues). |
+| `undecided` | for a `small-item` whose parent is still `inbox` only (joined to a goal is decided): whole dues past its `since` + `due`, `since` being its last `decision` with a state, else its `created_at` (never before it). The same arithmetic as `missed`, but a report does not reset it: only a decision does. Else 0. |
+| `level` | the larger of the two; an entry rises when it is 1 or more. |
+| `why` | `missed`, `undecided` or both: the facts that rose. |
+| `at` | the entry `level` levels up its parent chain: `missed` 1 reaches its parent. The chain ends at `person`, and so does a rise: it never climbs past it. A parent gone from the register counts as the end. |
+| `goal` | the goal the agenda shows it under: the entry itself when it is a goal, else the nearest goal above it. |
+| `id`, `kind`, `parent`, `title`, `owed_at` | the entry's, `title` when it has one. |
+
+So a small item in the inbox reaches the person at level 2, a goal under the person at level 1, a ticket under a
+goal under the person at level 2. An entry whose times do not parse has `missed` 0 here, never a rise of its own.
