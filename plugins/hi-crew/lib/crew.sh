@@ -8,6 +8,10 @@
 # digest reads them, from these facts plus Orca and the forge. hi-crew's own files (specs, the
 # watch's notes, actions) stay in the state dir below. Before the register they were files
 # there too: each command first folds any left into the register (fold_old).
+# A ticket's dues (a `report` each `due`) are paid by the facts hi-crew sees, never by a step of
+# the worker's (ticket_report): relay (an ask answered), close, and the watch: the PR first seen,
+# pushed, CI failed, merged or closed (confirmed_by forge), and each worker_done of the ticket's
+# Dispatch, at its own time (its PR the result, confirmed_by forge when the PR's state reads).
 #
 #   crew.sh dir                       the state dir
 #   crew.sh record <KEY> <json>       merge a JSON object into <KEY>'s facts (creates them; a key
@@ -427,6 +431,17 @@ reg() {
     || die "the ticket facts live in hi's register: install the hi plugin beside hi-crew (no lib/register.sh found from $HERE)"
   bash "$REGISTER_SH" "$@"
 }
+# ticket_report <KEY> <json>: a `report` about the ticket's entry in the log, from a fact hi-crew
+# saw (reference/register.md, "Log record"): {kind: report, entry: KEY} + the fields given, which
+# name their source in `crew` (relay, close, watch, worker_done) and carry `confirmed_by` only with
+# a `result` a source the worker cannot write confirmed (forge, orca). It keeps a working ticket's
+# dues paid without a step of the worker's own. A report is a side record: one that cannot be
+# written is said on stderr and never fails the command that saw the fact.
+ticket_report() {
+  printf '%s' "$2" | jq -c --arg k "$1" '{kind: "report", entry: $k} + .' 2>/dev/null | reg log append - >/dev/null \
+    || warn "$1: could not write a report to the log: $2"
+  return 0
+}
 # WS_PATH: the facts' `workspace` as a path (jq), either form it is recorded in.
 . "$HERE/ws.sh"
 
@@ -711,6 +726,12 @@ cmd_close() {
   # finish would only answer with its usage line, so say what to do instead.
   reg list >/dev/null || exit 2 # finds register.sh in this shell
   grep -q 'cmd_finish' "$REGISTER_SH" || die "close: $REGISTER_SH has no finish: update the hi plugin"
+  # The last report before it leaves the register: closed, with the PR merged or closed as its
+  # result when the watch last read it so from the forge; else no result to confirm.
+  ticket_report "$1" "$(jq -cn --slurpfile n <(cat "$DIR/watch/$1.json" 2>/dev/null || echo null) --arg pr "$(printf '%s' "$t" | jq -r '.pr // ""')" '
+    ($n[0] // {} | if type == "object" then .state // "" else "" end) as $s
+    | {crew: "close", did: "closed"}
+      + (if $pr != "" and ($s == "merged" or $s == "closed") then {result: "PR \($s): \($pr)", confirmed_by: "forge"} else {} end)')"
   reg finish "$1" '{"crew":"closed","state":"closed"}' || exit 1
   # The watch's notes on it (last PR state, the dialog and tool call told), so a ticket opened
   # again under the same key starts from a first look. Named one by one: a glob on "<KEY>.*"
@@ -934,6 +955,11 @@ $body"
     die "relay: the reply was not sent (kept: crew.sh stranded shows it, to send by a new round)${aid:+; action $aid DID run, its outcome is in the kept reply}: $out"
   fi
   [ -z "$aid" ] || act_set "$(act_meta "$key" "$aid")" '{"delivered": true}'
+  # The ask answered, a report on the ticket's dues. Orca took the reply, but this session wrote
+  # it, so the report claims no confirmed result.
+  ticket_report "$key" "$(printf '%s' "$ask" | jq -c --arg aid "$aid" '{crew: "relay", ask: .id, dispatch: .dispatch,
+    did: ("the person'"'"'s answer was relayed to the worker: " + ((.body // .subject // "") | split("\n")[0]))}
+    + (if $aid != "" then {action: $aid} else {} end)')"
   if printf '%s\n' "$recs" | choices_append; then
     printf 'relayed %s %s → %s\n' "$key" \
       "$(printf '%s\n' "$recs" | jq -rs 'if .[0].question == null and .[0].took == null and length == 1 then "(no points)"
@@ -1658,6 +1684,27 @@ changes() { # <before> <after> <approval goes to: worker | coordinator>
         else empty end))'
 }
 
+# The reports a ticket's dues get from two PR states (reference/register.md, "Log record"), one
+# JSON object per line, each confirmed by the forge: the PR first seen (<before> null: its first
+# look), merged or closed; CI failed (the rule `changes` wakes the worker by: a failure new, or on
+# a new head); else a new head, a push, so a ticket being worked on does not fall behind its dues.
+forge_reports() { # <before | null> <after> <pr url>
+  jq -cn --slurpfile a <(printf '%s' "$1") --slurpfile b <(printf '%s' "$2") --arg pr "$3" '
+    $a[0] as $a | $b[0] as $b | ($b.head // "") as $h
+    | (if $h != "" then {head: $h} else {} end) as $head
+    | if $a == null then {crew: "watch", did: "the PR was first seen", result: "PR \($b.state // "seen"): \($pr)", confirmed_by: "forge"} + $head
+      else
+        (if ($b.state // "") != ($a.state // "") and (($b.state // "") | test("^(merged|closed)$"))
+           then {crew: "watch", did: "the PR was \($b.state)", result: "PR \($b.state): \($pr)", confirmed_by: "forge"}
+         else empty end),
+        (if ($b.ci // "") == "failure" and (($a.ci // "") != "failure" or ($h != "" and $h != ($a.head // "")))
+           then {crew: "watch", did: "CI ran on \($h[0:8])", result: "CI failed", confirmed_by: "forge"} + $head
+         elif $h != "" and ($a.head // "") != "" and $h != $a.head
+           then {crew: "watch", did: "pushed \($h[0:8])", result: "head \($h[0:8])", confirmed_by: "forge"} + $head
+         else empty end)
+      end'
+}
+
 # The coordinator root of a ticket's facts: its recorded `root`, else derived from the cwd.
 facts_root() { # <facts json>
   local root
@@ -1942,12 +1989,15 @@ sections_raw() {
 cmd_watch() {
   need_jq
   local w="$DIR/watch" lock="$DIR/watch/lock" t key pr run now snap what hit since tool kind tk hs ap to fp ip wp ws dlg told age bq held
+  local msgs d m mid st seen
   mkdir -p "$w"
   if ! mkdir "$lock" 2>/dev/null; then
     [ -n "$(find "$lock" -maxdepth 0 -mmin +30 2>/dev/null)" ] || return 0  # another watch runs
     rm -rf "$lock"; mkdir "$lock" || return 0
   fi
   trap "rmdir '$lock' 2>/dev/null" EXIT
+  # The open tickets' Runs' messages, read once per pass: the workers' worker_done below.
+  msgs=$(inbox 2>/dev/null) && printf '%s' "$msgs" | jq -e 'type == "array"' >/dev/null 2>&1 || msgs='[]'
   cmd_list | while IFS= read -r t; do
     key=$(printf '%s' "$t" | jq -r .key); pr=$(printf '%s' "$t" | jq -r '.pr // empty')
     run=$(printf '%s' "$t" | jq -r '.run // empty')
@@ -1984,6 +2034,23 @@ cmd_watch() {
           "has had one $tool call open for $(( ($(date +%s) - since) / 60 )) min — a hung command?"
       fi
     fi
+    # The worker's worker_done to its recorded Dispatch, each once (the log is the record: a report
+    # names its message): a report at the message's own time, task workers' included. Its result
+    # is the PR, confirmed by the forge when the PR's state reads now; with no PR, or none
+    # readable, it has no result.
+    d=$(printf '%s' "$t" | jq -r '.dispatch // empty')
+    m=''; [ -z "$d" ] || m=$(printf '%s' "$msgs" | jq -c --arg d "$d" '.[] | select(.type == "worker_done" and .dispatch == $d and (.id // "") != "")' 2>/dev/null)
+    [ -z "$m" ] || seen=$(reg log read --entry "$key" --kind report | jq -r '.message // empty' 2>/dev/null)
+    [ -z "$m" ] || printf '%s\n' "$m" | while IFS= read -r m; do
+        mid=$(printf '%s' "$m" | jq -r '.id')
+        printf '%s\n' "$seen" | grep -qxF -- "$mid" && continue
+        st=''; [ -z "$pr" ] || st=$(wait_state "$t" "$pr" </dev/null) || st=''
+        ticket_report "$key" "$(printf '%s' "$m" | jq -c --arg pr "$pr" --arg st "$st" '
+          {crew: "worker_done", message: .id, dispatch: .dispatch, did: (.subject // ""),
+           outcome: ((.payload // "{}" | fromjson? // {}) .outcome // "")}
+          + (if (.created_at | type) == "string" and .created_at != "" then {at: .created_at} else {} end)
+          + (if $st != "" then {result: $pr, pr_state: $st, confirmed_by: "forge"} else {} end)')"
+      done
     # A task worker (crew.sh dispatch: a review) owns no PR and has no ticket: nothing below is its.
     [ "$tk" = ticket ] || continue
     # The PRs the ticket waits on (`waits_on`, a list of PR urls): each one that merges or closes is
@@ -2050,8 +2117,12 @@ cmd_watch() {
         | while IFS="$(printf '\t')" read -r to what; do
         if [ "$to" = worker ]; then event "$key" "$run" "$pr" "$what" "$t"; else event "$key" "$run" "$pr" "$what"; fi
       done
+      forge_reports "$(printf '%s' "$held" | jq -c .before)" "$now" "$pr" | while IFS= read -r m; do
+        ticket_report "$key" "$m"
+      done
       printf '%s' "$held" | jq -c .note >"$snap"
     else
+      [ -f "$snap" ] || forge_reports null "$now" "$pr" | while IFS= read -r m; do ticket_report "$key" "$m"; done
       printf '%s' "$now" | jq -c --argjson fp "$fp" --argjson ip "$ip" --argjson t "${HI_NOW:-$(date +%s)}" \
         '. + {v: 2, fp: $fp, ip: $ip, bots_seen: {head, findings, bot_comments}, bots_at: $t}' >"$snap"
     fi
