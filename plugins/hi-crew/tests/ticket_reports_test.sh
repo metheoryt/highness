@@ -86,7 +86,8 @@ check 'close: the ticket left the register all the same' "$(bash "$R" get K-3 >/
 # --- worker_done: a report at the message's own time, the PR its result once the forge reads it
 echo '{"state":"open","ci":"pending","head":"dddddddddd"}' >"$ROOT/state-4.json"
 bash "$C" record K-4 "{\"pr\":\"https://forge/pr/4\",\"run\":\"run_1\",\"root\":\"$ROOT\",\"dispatch\":\"ctx_k4\"}"
-bash "$C" record K-5 "{\"run\":\"run_1\",\"root\":\"$ROOT\",\"dispatch\":\"ctx_k5\"}"
+# Created before its worker_done, so the dues below read the report, not the entry's start.
+bash "$C" record K-5 "{\"run\":\"run_1\",\"root\":\"$ROOT\",\"dispatch\":\"ctx_k5\",\"created_at\":\"2026-01-01T00:00:00Z\"}"
 inbox '{"id":"msg_d4","run_id":"run_1","type":"worker_done","thread_id":null,"created_at":"2026-01-02T09:30:00Z","subject":"PR ready","body":"x","payload":"{\"dispatchId\":\"ctx_k4\",\"outcome\":\"succeeded\"}"}' \
       '{"id":"msg_dx","run_id":"run_1","type":"worker_done","thread_id":null,"created_at":"2026-01-02T09:40:00Z","subject":"Not K-4","body":"x","payload":"{\"dispatchId\":\"ctx_other\",\"outcome\":\"succeeded\"}"}' \
       '{"id":"msg_d5","run_id":"run_1","type":"worker_done","thread_id":null,"created_at":"2026-01-02T10:00:00Z","subject":"Could not finish","body":"x","payload":"{\"dispatchId\":\"ctx_k5\",\"outcome\":\"failed\"}"}'
@@ -102,10 +103,10 @@ bash "$C" watch
 check 'worker_done: reported once, across passes' \
   "$(bash "$R" log read --kind report | jq -r 'select(.crew == "worker_done") | .message' | tr '\n' ' ')" 'msg_d4 msg_d5 '
 
-# --- the dues: a ticket with a fresh report owes nothing yet; one with none since its start does
-check 'dues: reported_at follows the latest report' \
-  "$(HIGHNESS_NOW=2026-01-02T12:00:00Z bash "$R" state K-5 | jq -r '.reported_at')" \
-  "$(bash "$R" get K-5 | jq -r '[.created_at, "2026-01-02T10:00:00Z"] | max')"
+# --- the dues: the worker_done paid them, at its own time
+check 'dues: reported_at is the worker_done'"'"'s time, nothing missed' \
+  "$(HIGHNESS_NOW=2026-01-02T12:00:00Z bash "$R" state K-5 | jq -r '"\(.reported_at) \(.owed_at) \(.missed)"')" \
+  '2026-01-02T10:00:00Z 2026-01-03T10:00:00Z 0'
 
 [ "$fail" -eq 0 ] && echo 'ticket_reports_test: all ok'
 exit "$fail"
