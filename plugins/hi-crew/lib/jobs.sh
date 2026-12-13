@@ -56,6 +56,11 @@
 # briefs, resumes, continuations) are not counted. With fewer than 100 prompts nothing is learned
 # and the default 1-6 is used. crew.queue.off_hours (same syntax as `when`) overrides it.
 #
+# The register: each job is a recurring-job entry in hi's register, its name the entry's id, added
+# when absent with a due from `every`; each finished run files one report about it through hi's
+# job.sh (exit status, start, duration, its log's tail on failure; 75 as skipped). No hi plugin:
+# none, and the queue runs as before (hi/reference/job.md).
+#
 # RUNS: $STATE/jobs/runs.tsv, one line per finished run: name, start, end (epoch), exit code, then
 # the 5-hour and 7-day used % before and after. A window that reset during the run reads "-" for
 # after. The deltas include the person's own use at the time, so they are an upper bound.
@@ -156,6 +161,46 @@ off_hours() {
     s = ""; for (h = 0; h < 24; h++) if (!on[h]) s = s (s == "" ? "" : ",") h; print (s == "" ? "-1" : s) }'
 }
 
+# ── the register ─────────────────────────────────────────────────────────────
+
+# Each job is a recurring-job entry in hi's register, its name the entry's id, and each finished run
+# files one report about it through hi's job.sh (hi/reference/job.md). job.sh: HI_JOB_SH, else
+# beside HI_REGISTER_SH, else the repo or marketplace layout (plugins/hi), else the plugin cache
+# (<marketplace>/hi/<version>), the highest version. None found: the queue runs as before.
+job_sh() {
+  local r
+  for r in "${HI_JOB_SH:-}" "${HI_REGISTER_SH:+$(dirname "${HI_REGISTER_SH:-.}")/job.sh}" "$HERE/../../hi/lib/job.sh"; do
+    [ -n "$r" ] && [ -f "$r" ] && { printf '%s\n' "$r"; return 0; }
+  done
+  r=$(for r in "$HERE"/../../../hi/*/lib/job.sh; do
+        [ -f "$r" ] || continue
+        printf '%s\t%s\n' "$(basename "$(dirname "$(dirname "$r")")")" "$r"
+      done | sort -t. -k1,1n -k2,2n -k3,3n | tail -1 | cut -f2)
+  [ -n "$r" ] && { printf '%s\n' "$r"; return 0; }
+  return 1
+}
+
+# due_of <seconds>: the entry's due for a job's interval — whole weeks, else whole days, else hours
+# rounded up (the register's due has no minutes: a job every 10 minutes owes a report an hour).
+due_of() {
+  if [ $(($1 % 604800)) = 0 ]; then echo "$(($1 / 604800))w"
+  elif [ $(($1 % 86400)) = 0 ]; then echo "$(($1 / 86400))d"
+  else echo "$(( ($1 + 3599) / 3600 ))h"; fi
+}
+
+# report_run <name> <start> <end> <rc> (after load): one report about the job's entry, adding the
+# entry when the register has none. Its exit status is the result; 75 is filed as skipped. job.sh's
+# warnings go to the job's log; nothing here changes the run's outcome.
+report_run() {
+  local js started skipped=''
+  js=$(job_sh) || return 0
+  started=$(jq -rn --argjson t "$2" '$t | todate' 2>/dev/null) || started=''
+  [ "$4" != "$TEMPFAIL" ] || skipped='not done: tries again at the next tick'
+  bash "$js" report "$1" --exit "$4" --started "$started" --duration $(($3 - $2)) \
+    --log "$J/$1.log" --due "$(due_of "$JEVERY")" --skipped "$skipped" >/dev/null 2>>"$J/$1.log"
+  return 0
+}
+
 # ── state ────────────────────────────────────────────────────────────────────
 
 st() { jq -r "$2 // empty" "$J/$1.json" 2>/dev/null; }
@@ -240,6 +285,7 @@ EOF
   # A window that reset during the run says nothing about the run: its after reads "-".
   [ "$ar5" = "$r5" ] || a5=-; [ "$ar7" = "$r7" ] || a7=-
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$start" "$end" "$rc" "$b5" "$a5" "$b7" "$a7" >>"$J/runs.tsv"
+  report_run "$name" "$start" "$end" "$rc"
   case "$rc" in
     0) st_set "$name" ".last_ok = $end | del(.pid, .failed_at, .rc)" ;;
     "$TEMPFAIL") st_set "$name" ".last_try = $end | del(.pid)" ;;

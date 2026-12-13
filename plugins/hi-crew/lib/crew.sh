@@ -32,6 +32,9 @@
 #   crew.sh link <KEY> <goal>         the open ticket now serves <goal> (its entry's `parent`);
 #                                     `inbox` unlinks it. A `parent` in any record must be such a
 #                                     goal: not another ticket, not a goal done or dropped
+#   crew.sh batch-report <did> [<skipped>]   the coordinator handled a batch: one report about
+#                                     its register entry `coordinator` (a recurring job, parent
+#                                     the person, due a day; added when absent)
 #   crew.sh close <KEY>               close <KEY> (the ticket is settled): a `closed` decision in the
 #                                     log carrying its facts; and drop the watch's notes on it
 #   crew.sh release <KEY>             remove <KEY>'s workspace, only once its PR shows merged (asked
@@ -259,6 +262,8 @@
 #                                     only the tracker moves it. No workspace, or no hi plugin: nothing
 #                                     Last it runs the queue of recurring background jobs
 #                                     (lib/jobs.sh tick; nothing when crew.jobs is unset).
+#                                     Each look ends with its report to hi's register, as the
+#                                     recurring job `hi-crew-watch` (hi/reference/job.md).
 #                                     Run by the Orca automation below, from its precheck, which then
 #                                     exits 1 so no agent ever starts
 #   crew.sh watch-install [<cron>]    create or update that automation (default every 10 minutes)
@@ -550,6 +555,20 @@ past_bar() {
   done
 }
 
+# watch_report <exit> <started epoch>: the watch is a recurring job (hi/reference/job.md): each look
+# files one report about its entry `hi-crew-watch` through hi's job.sh, beside register.sh, adding
+# the entry when absent (due an hour: the register's due has no minutes, the default look is every
+# 10). Run from the watch's exit trap; no hi plugin or a report that fails changes nothing.
+watch_report() {
+  local r js started
+  r=$(register_path) || return 0
+  js="$(dirname "$r")/job.sh"
+  [ -f "$js" ] || return 0
+  started=$(jq -rn --argjson t "$2" '$t | todate' 2>/dev/null) || started=''
+  bash "$js" report hi-crew-watch --exit "$1" --started "$started" --due 1h >/dev/null 2>&1
+  return 0
+}
+
 # The rise check, on every look of the watch: hi's register.sh rises (what rose to the person, at
 # read time; the agenda shows it), then its time stamped for the status line (lib/rise-check.sh;
 # stale after crew.rise_check.stale_min minutes, default 30: three looks of the default 10-minute
@@ -621,6 +640,21 @@ cmd_link() {
   was=$(cmd_get "$1" | jq -r '.parent // "inbox"') || die "link: no open facts for $1"
   cmd_record "$1" "$(jq -nc --arg g "$2" '{parent: $g}')"
   printf 'crew: %s serves %s (was %s)\n' "$1" "$2" "$was" >&2
+}
+
+# batch-report <did> [<skipped>]: the coordinator is a recurring job (hi/reference/job.md): its entry
+# `coordinator`, parent the person, owes a report a day, and each batch it handles files one. The
+# entry is added on the first report when absent. The report is the session's own word, so it
+# carries no confirmed_by.
+cmd_batch_report() {
+  [ $# -ge 1 ] && [ $# -le 2 ] && [ -n "$1" ] || die 'usage: batch-report <did> [<skipped>]'
+  need_jq
+  reg get coordinator >/dev/null 2>&1 \
+    || reg add coordinator '{"kind":"recurring-job","parent":"person","due":"1d","runs_by":"the hi-crew coordinator session, when Orca wakes it with a batch"}' \
+    || exit 2
+  jq -cn --arg did "$1" --arg sk "${2:-}" \
+    '{kind: "report", entry: "coordinator", did: $did} + (if $sk == "" then {} else {skipped: $sk} end)' \
+    | reg log append - || exit 2
 }
 
 # The fields of a ticket's entry the register owns (hi/reference/register.md): `kind` is the entry's
@@ -2045,7 +2079,8 @@ cmd_watch() {
     [ -n "$(find "$lock" -maxdepth 0 -mmin +30 2>/dev/null)" ] || return 0  # another watch runs
     rm -rf "$lock"; mkdir "$lock" || return 0
   fi
-  trap "rmdir '$lock' 2>/dev/null" EXIT
+  # On the way out, whatever ends the look: the lock goes, and the look's exit is its report.
+  trap "rc=\$?; rmdir '$lock' 2>/dev/null; watch_report \"\$rc\" $(date -u +%s)" EXIT
   # First, so no ticket's trouble below can keep it from running: the rise check and its stamp.
   rise_check
   # The open tickets' Runs' messages, read once per pass: the workers' worker_done below.
@@ -3615,6 +3650,7 @@ case "$sub" in
   goals) cmd_goals "$@" ;;
   groups) cmd_groups "$@" ;;
   link) cmd_link "$@" ;;
+  batch-report) cmd_batch_report "$@" ;;
   close) cmd_close "$@" ;;
   release) cmd_release "$@" ;;
   choice) cmd_choice "$@" ;;

@@ -76,10 +76,10 @@ cmd_status() {
   now
   age=$(( NOW - at )); [ "$age" -ge 0 ] || age=0
   if [ "$age" -le "$after" ]; then
-    printf '\033[2m👁%s\033[0m' "$(human "$age")"
+    printf '\033[2m👁 %s\033[0m' "$(human "$age")"
     return 0
   fi
-  printf '\033[0;31m👁%s\033[0m' "$(human "$age")"
+  printf '\033[0;31m👁 %s\033[0m' "$(human "$age")"
   m="$STAMP.told-$at"
   [ -e "$m" ] && return 0
   ( set -C; : >"$m" ) 2>/dev/null || return 0
