@@ -63,6 +63,7 @@ to it in highness#281 (until then `lib/goal.sh` keeps a finished goal with its c
 | `at` | UTC time; added when absent, kept when given (a migrated record keeps its own). |
 | `entry` | the id of the entry it is about. Optional; not checked against the register, since history may name an entry that is gone or not yet migrated. |
 | `state` | a lowercase word, only on a `decision` with an `entry`: the state the entry moves to. |
+| `past_bar` | a boolean, on a `report` about a standing goal: whether it is past its bar. The last report decides; hi-crew's agenda ranks a goal past its bar right after the driven ones. Nothing measures a bar yet, so nothing writes it. |
 | anything else | kept as given. |
 
 ## State

@@ -25,6 +25,10 @@ this skill" printed above, two levels up.
    Facts with a `worker_kind` (not a ticket: a worker `crew.sh dispatch` started, such as a deep review)
    have no PR of their own and no ticket: show them by their title and what they wait on, skip
    step 6 for them, and read their asks and reports as the file their `guide` names says.
+   **The goals**: `bash "$C" groups` — the agenda's groups in the order shown, one JSON object per
+   line: the live goal (`id`, `done_criterion` or `bar`, `state`), its `group` (`driven`,
+   `past-bar`: a standing goal whose last report says it is past its bar, `goals`: the other live
+   goals, `inbox`, always last) and `tickets`, the keys of the open tickets it holds.
    **The team's sections**: `bash "$C" sections` — what the team set under `agenda.sections` in
    `.claude/highness.json` (its tracker and forge: the person's tickets, PRs, reviews waiting),
    one JSON object per line: `section`, `group` (`you` waits on the person, `others` waits on
@@ -129,10 +133,22 @@ this skill" printed above, two levels up.
 
 ## 2. Show
 
-One short list, most urgent first, each item with its next step in words:
+**Grouped by goal**, in `groups` order: a heading per goal (its id, then its done criterion or
+bar, and its state when it is not `open`), and under it the list below, holding only that goal's
+items. An item belongs to the goal whose `tickets` has its key: a worker's asks, dialogs, reports
+and events, its PR, and a thread or section line that shows once under a worker. Everything with
+no ticket key — threads, the team's and the forge's sections, preferences, authority, agents on
+a dialog with no key — goes under the inbox, the last group, until those are linked to goals.
+A held autostart's line comes before the groups: it holds every goal's work. A driven goal, or
+one past its bar, shows even with nothing under it ("nothing waiting"); other goals with nothing
+under them are one closing line ("and 2 more goals with nothing waiting: …"). The inbox always
+has its heading, even when it is the only goal.
 
-1. **Waiting on you** — a held autostart's line as it came (its reason says what to fix: the
-   budget, a coordinator session to open; for the budget, with the account that has room, if any), open questions and gates (with the worker's proposals), workers on a
+Inside each goal, one short list, most urgent first, each item with its next step in words:
+
+1. **Waiting on you** — (the held autostart's line, before the groups, as it came: its reason
+   says what to fix: the budget, a coordinator session to open; for the budget, with the account
+   that has room, if any; a held autostart blocks every goal), open questions and gates (with the worker's proposals), workers on a
    dialog (since when, which tool, and the terminal to answer it in: the row's `terminal`, else
    its workspace; whatever Orca's approval mail said, it waits on the person), stopped workers, workers an Orca restart orphaned ("<KEY>
    <title>: an Orca restart left it no terminal — resume it?"), stranded answers ("resume it?"), people's new comments on a
