@@ -59,3 +59,5 @@ parent `person`. A refused call writes nothing and says why on stderr.
 `state <id>` is the `state` of the last `decision` about the entry that names one, `since` that record's `at`.
 With none, it is `open` since the entry's `created_at`. The words (a goal's `driven`, `parked`, `done`,
 `dropped`…) belong to the commands that write those decisions, not to this script.
+
+A goal's words and the commands that write them are `lib/goal.sh` (reference/goal.md).
