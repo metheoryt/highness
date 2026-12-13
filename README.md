@@ -197,6 +197,11 @@ bash lib/jobs.sh add weekly-digest '{"run": "bash ~/jobs/digest.sh", "every": "w
 bash lib/jobs.sh add memory-pass '{"run": "bash ~/jobs/memory.sh", "every": "daily", "size": "long", "priority": 5}'
 ```
 
+Each job is also a recurring job in hi's register, under its own name: every finished run files a
+report there with its exit status, so a job that stops running shows up as a missed report. The
+watch and the coordinator report the same way, as `hi-crew-watch` and `coordinator`. A systemd timer
+can report through an `ExecStopPost=` line (hi's `reference/job.md`).
+
 Each watch pass runs `jobs.sh tick`. On a box without the watch, one timer can run it instead. A
 tick:
 

@@ -262,6 +262,8 @@
 #                                     only the tracker moves it. No workspace, or no hi plugin: nothing
 #                                     Last it runs the queue of recurring background jobs
 #                                     (lib/jobs.sh tick; nothing when crew.jobs is unset).
+#                                     Each look ends with its report to hi's register, as the
+#                                     recurring job `hi-crew-watch` (hi/reference/job.md).
 #                                     Run by the Orca automation below, from its precheck, which then
 #                                     exits 1 so no agent ever starts
 #   crew.sh watch-install [<cron>]    create or update that automation (default every 10 minutes)
@@ -551,6 +553,20 @@ past_bar() {
       printf '%s\t%s\n' "$id" "$(printf '%s\n' "$1" | jq -r --arg id "$id" 'select(.id == $id) | (.title // .bar // "") | gsub("[\t\n]"; " ")')"
     fi
   done
+}
+
+# watch_report <exit> <started epoch>: the watch is a recurring job (hi/reference/job.md): each look
+# files one report about its entry `hi-crew-watch` through hi's job.sh, beside register.sh, adding
+# the entry when absent (due an hour: the register's due has no minutes, the default look is every
+# 10). Run from the watch's exit trap; no hi plugin or a report that fails changes nothing.
+watch_report() {
+  local r js started
+  r=$(register_path) || return 0
+  js="$(dirname "$r")/job.sh"
+  [ -f "$js" ] || return 0
+  started=$(jq -rn --argjson t "$2" '$t | todate' 2>/dev/null) || started=''
+  bash "$js" report hi-crew-watch --exit "$1" --started "$started" --due 1h >/dev/null 2>&1
+  return 0
 }
 
 # The rise check, on every look of the watch: hi's register.sh rises (what rose to the person, at
@@ -2063,7 +2079,8 @@ cmd_watch() {
     [ -n "$(find "$lock" -maxdepth 0 -mmin +30 2>/dev/null)" ] || return 0  # another watch runs
     rm -rf "$lock"; mkdir "$lock" || return 0
   fi
-  trap "rmdir '$lock' 2>/dev/null" EXIT
+  # On the way out, whatever ends the look: the lock goes, and the look's exit is its report.
+  trap "rc=\$?; rmdir '$lock' 2>/dev/null; watch_report \"\$rc\" $(date -u +%s)" EXIT
   # First, so no ticket's trouble below can keep it from running: the rise check and its stamp.
   rise_check
   # The open tickets' Runs' messages, read once per pass: the workers' worker_done below.

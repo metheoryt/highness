@@ -78,7 +78,57 @@ assert_status 'the command finishes and its status passes through' 0 "$rc"
 assert_eq 'the run is reported, the signal noted' "$((n + 1)) TERM" \
   "$(bash "$R" log read --entry nightly --kind report | wc -l | tr -d ' ') $(field nightly .signal)"
 
+echo '--- report: filed by the runner that holds the exit status'
+bash "$J" report nightly --exit 0 --started 2026-01-01T00:00:00Z 2>/dev/null
+assert_status 'exit 0' 0 $?
+assert_eq 'result, confirmed by exit, start, a duration' 'exit 0|exit|2026-01-01T00:00:00Z|true' \
+  "$(field nightly '[.result, .confirmed_by, .started_at, (.duration_s > 0 | tostring)] | join("|")')"
+printf 'old\nfailed here\n' >"$T/job.log"
+bash "$J" report nightly --exit 3 --log "$T/job.log" 2>/dev/null
+assert_status 'a failed job: report still exits 0' 0 $?
+assert_eq 'exit 3, the log tail' 'exit 3|old
+failed here' "$(field nightly '[.result, .stdout_tail] | join("|")')"
+bash "$J" report nightly --exit 0 --log "$T/job.log" 2>/dev/null
+assert_eq 'no tail on success' 'null' "$(field nightly .stdout_tail)"
+bash "$J" report nightly --exit 75 --skipped 'not done: try again' 2>/dev/null
+assert_eq 'skipped rides with the exit' 'exit 75|not done: try again' "$(field nightly '[.result, .skipped] | join("|")')"
+bash "$J" report nightly --did 'handled a batch' 2>/dev/null
+assert_eq 'no --exit: unconfirmed, did as given' 'handled a batch|none|none' \
+  "$(field nightly '[.did, (.result // "none"), (.confirmed_by // "none")] | join("|")')"
+bash "$J" report nightly --exit 0 --started 'not a time' 2>"$T/err"
+assert_eq 'a bad start: no duration, still filed' 'exit 0|null' "$(field nightly '[.result, (.duration_s | tostring)] | join("|")')"
+assert_contains 'and it warns' "$(cat "$T/err")" 'not a UTC time'
+
+echo '--- report takes systemd $EXIT_STATUS as it comes'
+bash "$J" report nightly --exit TERM --log "$T/job.log" 2>/dev/null
+assert_eq 'a signal name: killed, confirmed by exit, with the tail' 'killed by TERM|exit|TERM|null|true' \
+  "$(field nightly '[.result, .confirmed_by, .signal, (.exit | tostring), (.stdout_tail != null | tostring)] | join("|")')"
+bash "$J" report nightly --exit '' 2>"$T/err"
+assert_status 'empty (never started): exit 0' 0 $?
+assert_eq 'filed unconfirmed' 'none|none' "$(field nightly '[(.result // "none"), (.confirmed_by // "none")] | join("|")')"
+assert_contains 'and it warns' "$(cat "$T/err")" 'unconfirmed'
+
+echo '--- report --due adds a missing entry, never changes one'
+bash "$J" report backup --exit 0 --due 1d 2>"$T/err"
+assert_eq 'added: a recurring job under the person' 'recurring-job person 1d' \
+  "$(bash "$R" get backup | jq -r '[.kind, .parent, .due] | join(" ")')"
+assert_eq 'no warning' '' "$(cat "$T/err")"
+bash "$R" add backup '{"due":"2d"}'
+bash "$J" report backup --exit 0 --due 1d 2>/dev/null
+assert_eq 'the due a person set stays' 2d "$(bash "$R" get backup | jq -r .due)"
+bash "$J" run fresh --due 1h -- true 2>/dev/null
+assert_eq 'run --due adds it too' 'recurring-job 1h exit 0' \
+  "$(bash "$R" get fresh | jq -r '[.kind, .due] | join(" ")') $(field fresh .result)"
+HI_REGISTER_SH="$T/broken.sh" bash "$J" report nightly --exit 1 >/dev/null 2>&1
+assert_status 'a register that fails: report exits 0' 0 $?
+
 echo '--- bad usage runs nothing'
+for args in 'report' 'report nightly --exit' 'report nightly --exit x' 'report nightly --exit -1' \
+  'report nightly --due 10m' 'report nightly --what 1' 'report ../x --exit 0' 'run nightly --due 10m -- true'; do
+  # shellcheck disable=SC2086
+  bash "$J" $args >/dev/null 2>&1
+  assert_status "refused: job.sh $args" 2 $?
+done
 for args in 'run' 'run nightly' 'run nightly true' 'run nightly --' 'run ../x -- true' 'run person -- true' 'nope'; do
   # shellcheck disable=SC2086
   bash "$J" $args >/dev/null 2>&1

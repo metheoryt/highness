@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
-# job.sh — one run of a recurring job, reported to the register's log (reference/job.md).
+# job.sh — a recurring job's runs, reported to the register's log (reference/job.md).
 #
-#   job.sh run <id> -- <command> [args…]
+#   job.sh report <id> [--exit N] [--did TEXT] [--skipped TEXT] [--started UTC [--duration S]] [--log FILE] [--due P]
+#       one report about entry <id>, filed by whoever ran the job and holds its exit status (a job
+#       queue, a systemd ExecStopPost=, a watch's exit trap): with --exit, `result: exit N`
+#       confirmed by `exit`, and on a non-zero N the last lines of --log FILE; without it, an
+#       unconfirmed report. --started gives the run's start, and the duration is counted from it to
+#       now, or given in seconds with --duration (a runner that keeps its own clock).
+#       --due P adds the entry when the register has none (a recurring-job under the person, due P);
+#       an entry that exists is never changed. Exits 0 even when the report cannot be filed (it
+#       warns on stderr), so bookkeeping never fails a job; 2 for bad usage only.
+#   job.sh run <id> [--due P] -- <command> [args…]
+#       for a job no runner reports: runs the command as if job.sh were not there (its stdin,
+#       stdout and stderr are the job's own) and exits with its status, exactly; then reports it,
+#       with the start, the duration and on a failure each stream's last lines.
 #
-# Runs the command as if job.sh were not there: its stdin, stdout and stderr are the job's own, and
-# job.sh exits with the command's exit status, exactly (a job queue's "try again" code and systemd's
-# OnFailure keep working). When the command ends, one `report` about entry <id> goes to the log
-# through register.sh: the exit status as its result, confirmed by `exit`, the start time and the
-# duration, and on a failure the last lines of its output. Bookkeeping never breaks a job: a report
-# that cannot be filed, or an <id> with no entry in the register, only warns on stderr.
+# `run` and a signal: a TERM, INT or HUP sent to job.sh alone waits for the command to end and is
+# noted in the report; one sent to the whole group (systemd's stop, ^C) ends the command too, and
+# its exit is reported. A KILL leaves no report: the missed due is how that shows.
 #
-# A TERM, INT or HUP sent to job.sh alone waits for the command to end and is noted in the report;
-# one sent to the whole group (systemd's stop, ^C) ends the command too, and its exit is reported.
-# A KILL leaves no report: the missed due is how that shows.
-#
-# Exit: the command's status; 2 for bad usage, before anything runs.
 # HI_REGISTER_SH: the register.sh to report through (default: the one beside this script).
 set -u
 export LC_ALL=C
@@ -23,33 +27,54 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REGISTER_SH="${HI_REGISTER_SH:-$HERE/register.sh}"
 TAIL_LINES=20
 TAIL_BYTES=4000
+TOOK=''    # the run's duration in seconds, when --duration gives it
+KILLED=''  # set when --exit names the signal that killed the job
+USAGE='usage: job.sh report <id> [--exit N] [--did TEXT] [--skipped TEXT] [--started UTC [--duration S]] [--log FILE] [--due P]
+       job.sh run <id> [--due P] -- <command> [args…]'
 
 die() { printf 'job: %s\n' "$*" >&2; exit 2; }
 warn() { printf 'job: %s\n' "$*" >&2; }
 utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
-# tail_of <file>: its last lines, capped in bytes; nothing when the file is absent or empty.
-tail_of() { [ -s "$1" ] || return 0; tail -n "$TAIL_LINES" "$1" | tail -c "$TAIL_BYTES"; }
+check_id() {
+  case "$1" in
+    ''|*[!A-Za-z0-9._-]*|.*|person) die "bad id: '$1'" ;;
+  esac
+}
+check_due() { printf '%s' "$1" | grep -Eq '^[1-9][0-9]*[hdw]$' || die "bad due: '$1' (a period such as 1h, 1d, 1w)"; }
 
-# report <id> <rc> <started_at> <duration> <signal> <capture dir or empty>
-report() {
-  local id=$1 rc=$2 started=$3 took=$4 sig=$5 cap=$6 tout='' terr='' rec
+# tail_of <file>: its last lines, capped in bytes; nothing when the file is absent or empty.
+tail_of() { [ -n "$1" ] && [ -s "$1" ] || return 0; tail -n "$TAIL_LINES" "$1" | tail -c "$TAIL_BYTES"; }
+
+# file <id> <due> <exit> <did> <skipped> <started> <signal> <stdout tail> <stderr tail>: build the
+# report and append it. Every failure warns and returns 0.
+file() {
+  local id=$1 due=$2 rc=$3 did=$4 skipped=$5 started=$6 sig=$7 tout=$8 terr=$9 took=${TOOK:-} rec
   command -v jq >/dev/null 2>&1 || { warn "no jq: run of $id not reported"; return 0; }
   [ -f "$REGISTER_SH" ] || { warn "no register.sh at $REGISTER_SH: run of $id not reported"; return 0; }
-  # Two tails, not one: the two streams are copied by two processes, so one file would hold them
-  # in an order that is not the order they were written.
-  if [ "$rc" != 0 ] && [ -n "$cap" ]; then
-    tout=$(tail_of "$cap/out"); terr=$(tail_of "$cap/err")
+  if ! bash "$REGISTER_SH" get "$id" >/dev/null 2>&1; then
+    if [ -n "$due" ]; then
+      bash "$REGISTER_SH" add "$id" "{\"kind\":\"recurring-job\",\"parent\":\"person\",\"due\":\"$due\"}" >/dev/null \
+        || warn "could not add the entry '$id'"
+    else
+      warn "no entry '$id' in the register: the report is filed anyway"
+    fi
   fi
-  bash "$REGISTER_SH" get "$id" >/dev/null 2>&1 \
-    || warn "no entry '$id' in the register: the report is filed anyway"
-  rec=$(jq -cn --arg id "$id" --argjson rc "$rc" --arg started "$started" --argjson took "$took" \
-    --arg sig "$sig" --arg tout "$tout" --arg terr "$terr" '
-      {kind: "report", entry: $id, did: "ran for \($took)s", result: "exit \($rc)",
-       confirmed_by: "exit", exit: $rc, started_at: $started, duration_s: $took}
-      + (if $sig == "" then {} else {signal: $sig} end)
-      + (if $terr == "" then {} else {stderr_tail: $terr} end)
-      + (if $tout == "" then {} else {stdout_tail: $tout} end)') \
+  if [ -z "$took" ] && [ -n "$started" ]; then
+    took=$(jq -rn --arg s "$started" 'try (now - ($s | fromdateiso8601) | floor) catch ""')
+    [ -n "$took" ] || warn "--started '$started' is not a UTC time: no duration"
+  fi
+  rec=$(jq -cn --arg id "$id" --arg rc "$rc" --arg did "$did" --arg sk "$skipped" --arg started "$started" \
+    --arg took "$took" --arg sig "$sig" --arg killed "$KILLED" --arg tout "$tout" --arg terr "$terr" '
+      def opt($k; $v): if $v == "" then {} else {($k): $v} end;
+      {kind: "report", entry: $id}
+      + (if $did != "" then {did: $did} elif $took != "" then {did: "ran for \($took)s"} else {did: "ran"} end)
+      + opt("skipped"; $sk)
+      + (if $rc != "" then {result: "exit \($rc)", confirmed_by: "exit", exit: ($rc | tonumber)}
+         elif $killed != "" then {result: "killed by \($sig)", confirmed_by: "exit"} else {} end)
+      + opt("started_at"; $started)
+      + (if $took == "" then {} else {duration_s: ($took | tonumber)} end)
+      + opt("signal"; $sig) + opt("stderr_tail"; $terr) + opt("stdout_tail"; $tout)') \
     || { warn "could not build the report of $id"; return 0; }
   # Through stdin: a failure tail must never meet the argv limit.
   printf '%s' "$rec" | bash "$REGISTER_SH" log append - >/dev/null \
@@ -57,15 +82,48 @@ report() {
   return 0
 }
 
+cmd_report() {
+  [ $# -ge 1 ] || die "$USAGE"
+  local id=$1 rc='' sig='' did='' skipped='' started='' log='' due='' tail=''
+  shift
+  check_id "$id"
+  while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || die "$USAGE"
+    case "$1" in
+      # A number, or the signal that killed it as systemd's $EXIT_STATUS names it (TERM, KILL…);
+      # empty, as $EXIT_STATUS is for a unit that never started, files an unconfirmed report.
+      --exit) case "$2" in
+          '') warn "no exit status given: the report of $id is unconfirmed" ;;
+          *[!0-9]*) case "$2" in *[!A-Z0-9]*) die "bad exit status: '$2'" ;; esac
+            sig=${2#SIG}; KILLED=1 ;;
+          *) rc=$((10#$2)) ;;
+        esac ;;
+      --did) did=$2 ;;
+      --skipped) skipped=$2 ;;
+      --started) started=$2 ;;
+      --duration) case "$2" in ''|*[!0-9]*) die "bad duration: '$2'" ;; esac; TOOK=$((10#$2)) ;;
+      --log) log=$2 ;;
+      --due) check_due "$2"; due=$2 ;;
+      *) die "$USAGE" ;;
+    esac
+    shift 2
+  done
+  # Only a failure carries a tail, and only of a log the caller named.
+  if { [ -n "$rc" ] && [ "$rc" != 0 ]; } || [ -n "$KILLED" ]; then tail=$(tail_of "$log"); fi
+  file "$id" "$due" "$rc" "$did" "$skipped" "$started" "$sig" "$tail" ''
+  exit 0
+}
+
 cmd_run() {
-  [ $# -ge 3 ] && [ "$2" = -- ] || die 'usage: job.sh run <id> -- <command> [args…]'
-  local id=$1 cap='' started t0 rc sig=''
-  shift 2
-  case "$id" in
-    ''|*[!A-Za-z0-9._-]*|.*|person) die "bad id: '$id'" ;;
-  esac
+  [ $# -ge 1 ] || die "$USAGE"
+  local id=$1 due='' cap='' started rc sig=''
+  shift
+  check_id "$id"
+  if [ "${1:-}" = --due ]; then [ $# -ge 2 ] || die "$USAGE"; check_due "$2"; due=$2; shift 2; fi
+  [ "${1:-}" = -- ] && [ $# -ge 2 ] || die "$USAGE"
+  shift
   cap=$(mktemp -d "${TMPDIR:-/tmp}/hi-job.XXXXXX" 2>/dev/null) || cap=''
-  started=$(utc); t0=$(date -u +%s)
+  started=$(utc)
   # Caught, so job.sh outlives a signal meant for it alone and still reports; the command, in a
   # subshell, gets the default disposition back.
   trap 'sig=TERM' TERM; trap 'sig=INT' INT; trap 'sig=HUP' HUP
@@ -80,13 +138,20 @@ cmd_run() {
     "$@"; rc=$?
   fi
   trap - TERM INT HUP
-  report "$id" "$rc" "$started" "$(( $(date -u +%s) - t0 ))" "$sig" "$cap"
+  # Two tails, not one: the two streams are copied by two processes, so one file would hold them
+  # in an order that is not the order they were written.
+  if [ "$rc" != 0 ] && [ -n "$cap" ]; then
+    file "$id" "$due" "$rc" '' '' "$started" "$sig" "$(tail_of "$cap/out")" "$(tail_of "$cap/err")"
+  else
+    file "$id" "$due" "$rc" '' '' "$started" "$sig" '' ''
+  fi
   [ -z "$cap" ] || rm -rf "$cap"
   exit "$rc"
 }
 
 cmd=${1:-}; [ $# -eq 0 ] || shift
 case "$cmd" in
+  report) cmd_report "$@" ;;
   run) cmd_run "$@" ;;
-  *) die 'usage: job.sh run <id> -- <command> [args…]' ;;
+  *) die "$USAGE" ;;
 esac

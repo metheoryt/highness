@@ -84,6 +84,34 @@ has '... and waits its retry' "$(HI_NOW=2000003600 tick)" 'not due for 60 min'
 check '... then runs again' "$(line "$(HI_NOW=2000007200 tick)" f)" started
 check 'list shows a job and its state' "$(bash "$JS" list | cut -f1,2,5)" "$(printf 'f\twaiting, failed\tshort')"
 
+
+# --- each run reports to hi's register: the job is a recurring-job entry
+R="$HERE/../../hi/lib/register.sh"
+rep() { bash "$R" log read --entry "$1" --kind report | tail -1; }
+reset
+add r '{"run": "echo working; echo broke >&2; exit 3", "every": "10m"}'
+tick >/dev/null
+check 'the entry is added: a recurring job under the person, due rounded up to an hour' \
+  "$(bash "$R" get r | jq -r '[.kind, .parent, .due] | join(" ")')" 'recurring-job person 1h'
+check '... its report: the exit, confirmed by exit, its start, its duration' \
+  "$(rep r | jq -r '[.result, .confirmed_by, .started_at, (.duration_s | tostring)] | join("|")')" 'exit 3|exit|2033-05-18T03:33:20Z|0'
+has '... and the tail of its log' "$(rep r | jq -r .stdout_tail)" 'broke'
+reset
+add w '{"run": "exit 75", "every": "weekly"}'
+tick >/dev/null
+check 'exit 75: reported as skipped, the due from every' \
+  "$(rep w | jq -r .result)|$(rep w | jq -r .skipped)|$(bash "$R" get w | jq -r .due)" 'exit 75|not done: tries again at the next tick|1w'
+reset
+bash "$R" add d '{"kind":"recurring-job","parent":"person","due":"3d"}'
+add d '{"run": "true", "every": "daily"}'
+tick >/dev/null
+check 'an entry a person set is kept' "$(bash "$R" get d | jq -r .due)|$(rep d | jq -r .result)" '3d|exit 0'
+reset
+add n '{"run": "true"}'
+printf "#!/bin/sh\nexit 9\n" >"$T/broken.sh"
+HI_JOB_SH="$T/broken.sh" tick >/dev/null 2>&1
+check 'a job.sh that fails: the run is still recorded as done' "$(jq -r .last_ok "$T/state/jobs/n.json")" 2000000000
+
 # --- the job's environment
 reset
 add e '{"run": "printf \"%s|%s|%s\" \"$CLAUDE_CONFIG_DIR\" \"$HI_JOB\" \"$HI_HOLD_HOOK\" >'"$T"'/out/e"}'
