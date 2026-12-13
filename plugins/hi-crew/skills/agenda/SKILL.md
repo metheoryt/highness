@@ -151,7 +151,7 @@ has its heading, even when it is the only goal.
 Inside each goal, one short list, most urgent first, each item with its next step in words:
 
 0. **Risen** — first in its goal, before everything else: each entry in the group's `risen`, in
-   words from its facts ("qaz-code-60 <title>: undecided in the inbox for 9 dues past its due;
+   words from its facts ("AB-12 <title>: undecided in the inbox for 9 dues past its due;
    no report for 9 dues") and the next step that settles it: a decision on a small item (link it
    to a goal, close or drop it), a report or a decision on the rest (resume a worker that went
    quiet, park or drop a goal). A risen ticket shows once, here, with its worker's and PR's items
