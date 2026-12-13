@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # goal.sh — a goal's life on the register: opened, driven, parked, done or dropped, each by the
 # person's word. Writes only through register.sh (the entry with `add`, every transition as a
-# `decision` record in the log); a goal's state stays computed from the log. The words and the
-# rules are reference/goal.md.
+# `decision` record in the log); a goal's state stays computed from the log. A finished goal (done,
+# dropped, closed) leaves the register: its last facts ride on the decision that finished it. The
+# words and the rules are reference/goal.md.
 #
 #   goal.sh open <id> <json> [--drive]   a new goal: its fields (done_criterion and appetite, or bar
 #                                        and budget; parent defaults to person); --drive drives it
@@ -10,9 +11,10 @@
 #   goal.sh park <id>                    put aside where it stopped
 #   goal.sh done <id> <result>           a goal with an end, its done criterion confirmed by <result>
 #   goal.sh drop <id> <reason>           dropped (a standing goal: closed), the reason to the log
-#   goal.sh list [--state S]             every goal with its state and since, one JSON line each
+#   goal.sh list [--state S]             every live goal with its state and since, one JSON line each
 #
-# Exit: 0 done (a warning on stderr does not change it), 1 no such goal, 2 refused.
+# Exit: 0 done (a warning on stderr does not change it), 1 no such goal (a finished one included:
+# it left the register), 2 refused.
 set -uo pipefail
 export LC_ALL=C
 
@@ -21,10 +23,20 @@ die() { printf 'goal: %s\n' "$*" >&2; exit 2; }
 warn() { printf 'goal: warning: %s\n' "$*" >&2; }
 reg() { bash "$R" "$@"; }
 
-# The goal's entry, or exit 1 (no entry) / 2 (an entry that is not a goal).
+# The goal's entry, or exit 1 (no entry; a finished goal says so, from its last decision) / 2 (an
+# entry that is not a goal).
 goal_entry() {
-  local e
-  e=$(reg get "$1") || { printf 'goal: no goal %s\n' "$1" >&2; exit 1; }
+  local e last
+  e=$(reg get "$1") || {
+    last=$(reg log read --entry "$1" --kind decision | jq -c 'select(has("state"))' | tail -1)
+    case "$(printf '%s' "$last" | jq -r '.state // empty' 2>/dev/null)" in
+      done|dropped|closed)
+        printf 'goal: no goal %s: it is %s since %s and left the register (its last facts are in the log)\n' \
+          "$1" "$(printf '%s' "$last" | jq -r .state)" "$(printf '%s' "$last" | jq -r .at)" >&2 ;;
+      *) printf 'goal: no goal %s\n' "$1" >&2 ;;
+    esac
+    exit 1
+  }
   [ "$(printf '%s' "$e" | jq -r .kind)" = goal ] || die "$1 is a $(printf '%s' "$e" | jq -r .kind), not a goal"
   printf '%s\n' "$e"
 }
@@ -53,7 +65,22 @@ warn_if_third() {
   [ "$n" -lt 2 ] || warn "$1 is a third driven goal: he drives at most two (driven: $(printf '%s' "$others" | tr '\n' ' ' | sed 's/ $//')); park one"
 }
 
-# A transition goes from a live state (open, driven, parked); done, dropped and closed are final.
+# finish <id> <entry> <state> <json of more fields>: the finishing decision, carrying the entry as
+# its `facts`, then the entry leaves the register. Refused before anything is written while another
+# entry names the goal as its parent: register.sh would refuse the removal.
+finish() {
+  local kids
+  kids=$(reg list --parent "$1" | jq -r .id | tr '\n' ' ' | sed 's/ $//')
+  [ -z "$kids" ] || die "$1 is the parent of $kids: finish or move them first"
+  # Through stdin: the facts carry the goal's plan, which can outgrow an argument.
+  printf '%s' "$4" | jq -c --arg id "$1" --arg s "$3" --argjson f "$2" \
+    '{kind: "decision", entry: $id, state: $s} + . + {facts: $f}' | reg log append - || exit 2
+  reg remove "$1" \
+    || die "$1 is $3 in the log, but its entry is still in the register: run register.sh remove $1"
+}
+
+# A transition goes from a live state (open, driven, parked); done, dropped and closed are final
+# (a goal left over in the register in one of them, from before finished goals left it, included).
 require_live() {
   case "$2" in
     open|driven|parked) ;;
@@ -100,7 +127,7 @@ cmd_done() {
   e=$(goal_entry "$1") || exit $?
   printf '%s' "$e" | jq -e 'has("done_criterion")' >/dev/null || die "done $1: a standing goal has no done criterion; drop closes it"
   require_live "$1" "$(state_of "$1")"
-  decide "$1" done "$(jq -cn --arg r "$2" '{result: $r}')"
+  finish "$1" "$e" done "$(jq -cn --arg r "$2" '{result: $r}')"
 }
 
 cmd_drop() {
@@ -111,7 +138,7 @@ cmd_drop() {
   require_live "$1" "$(state_of "$1")"
   # A standing goal has no end to give up: it is closed (domain.md's word for it).
   printf '%s' "$e" | jq -e 'has("bar")' >/dev/null && to=closed
-  decide "$1" "$to" "$(jq -cn --arg r "$2" '{reason: $r}')"
+  finish "$1" "$e" "$to" "$(jq -cn --arg r "$2" '{reason: $r}')"
 }
 
 cmd_list() {

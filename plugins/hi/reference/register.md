@@ -31,13 +31,14 @@ parent `person`. A refused call writes nothing and says why on stderr.
 
 ## Finished entries leave the register
 
-The register holds what is still moving; the log is the history. When an entry is finished (a ticket
-closed, a small item done or dropped), the command that finishes it appends the finishing `decision` with
-the entry's last facts as `facts`, then calls `remove`. So the open set is the register itself, read with
-no pass over the log, and a finished entry's facts are read back from its last finishing decision. An id
-used again starts a new entry with only its new fields; its command appends a decision with state `open`
-first, since `state` reads the last decision about the id. hi-crew's tickets follow this rule; goals move
-to it in highness#281 (until then `lib/goal.sh` keeps a finished goal with its computed state).
+The register holds what is still moving; the log is the history. One rule for every kind: when an entry
+is finished (a goal done, dropped or closed, a ticket closed, a small item done or dropped), the command
+that finishes it appends the finishing `decision` with the entry's last facts as `facts`, then calls
+`remove`. It checks first that no entry names this one as parent, so a refused finish writes nothing. So
+the open set is the register itself, read with no pass over the log, and a finished entry's facts are read
+back from its last finishing decision. An id used again starts a new entry with only its new fields; its
+command appends a decision with state `open` first, since `state` reads the last decision about the id.
+`lib/goal.sh` and hi-crew's `crew.sh close` follow it.
 
 ## Entry
 
