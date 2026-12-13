@@ -116,6 +116,20 @@ check 'and never the bare one (another account)' "$(grep -c 'sk-bare' "$T/curl.s
 rm -f "$T/curl.stdin"; mkdir -p "$T/home/.claude"
 PATH="$T/bin:$PATH" HOME="$T/home" HI_BUDGET_KEYCHAIN=1 HI_BUDGET_RESPONSE='' bash "$B" check "$T/home/.claude" >/dev/null 2>&1
 has '~/.claude reads the bare entry first' "$(cat "$T/curl.stdin" 2>/dev/null)" 'Bearer sk-bare'
+# A .credentials.json left beside the Keychain holds a long-expired token: the Keychain wins there,
+# and the file is only the fallback when no entry has one.
+rm -f "$T/curl.stdin"
+echo '{"claudeAiOauth": {"accessToken": "sk-stale-file"}}' >"$T/acct/.credentials.json"
+PATH="$T/bin:$PATH" HI_BUDGET_KEYCHAIN=1 HI_BUDGET_RESPONSE='' bash "$B" check "$T/acct" >/dev/null 2>&1
+has 'on the Keychain, its entry beats a stale file' "$(cat "$T/curl.stdin" 2>/dev/null)" 'Bearer sk-own'
+check '…and the file is not read' "$(grep -c 'sk-stale-file' "$T/curl.stdin" 2>/dev/null)" 0
+rm -f "$T/curl.stdin"; mkdir -p "$T/nokc"
+echo '{"claudeAiOauth": {"accessToken": "sk-file-only"}}' >"$T/nokc/.credentials.json"
+PATH="$T/bin:$PATH" HI_BUDGET_KEYCHAIN=1 HI_BUDGET_RESPONSE='' bash "$B" check "$T/nokc" >/dev/null 2>&1
+has 'no Keychain entry: the file is the fallback' "$(cat "$T/curl.stdin" 2>/dev/null)" 'Bearer sk-file-only'
+rm -f "$T/acct/.credentials.json" "$T/curl.stdin"
+# The hold says why, so a hold that repeats every night can be told apart.
+has 'unknown usage carries its detail' "$(HI_BUDGET_RESPONSE=fail HI_BUDGET_REFRESH=0 bash "$B" check "$T/acct")" 'usage unknown on '"$T/acct"' (usage endpoint: fail; no probe ran); hold'
 
 # --- room: Orca's other accounts under their line (highness#106), read here from each one's cache
 usage() { # <dir> <5h %>
