@@ -168,6 +168,23 @@ Known gaps:
   It skips the start instead. Switching Orca's selected account would also move your own new
   sessions.
 
+### Is the watch alive?
+
+Every watch pass first runs the rise check (what rose to you, hi's
+`register.sh rises`) and stamps its time. One more line in your statusline command shows the stamp's
+age in every session, dim, or red once it is older than `crew.rise_check.stale_min` minutes (30:
+three passes of the default 10-minute watch; set it when your watch runs on another schedule):
+
+```sh
+rise=$(bash <marketplace clone>/plugins/hi-crew/lib/rise-check.sh status 2>/dev/null)  # e.g. 👁4m
+```
+
+It is one `bash` and starts nothing more on the steady path (bash 4.2 or later), prints nothing on a box where no
+watch ever ran, and its output carries real ANSI bytes, so print it with `%s`. Two facts also come
+as a desktop notification (`notify-send`, else `osascript`), each once per occurrence: the stamp
+gone stale (sent by the first status line that sees it, so only while a session is open), and a
+standing goal whose last report says `past_bar` (sent by the watch).
+
 ### Recurring background jobs
 
 Jobs that recur (a nightly memory pass, a weekly digest) share one queue, `lib/jobs.sh`, instead

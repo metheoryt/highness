@@ -102,7 +102,8 @@ and only that entry's. `HIGHNESS_NOW`, a UTC time, stands in for the clock (for 
 Two facts rise: a missed report, and a small item still undecided past its due. Each climbs one level up the
 parent chain per due missed, and at the top, the person, it is an agenda item (hi-crew's `crew.sh groups`
 shows it at the top of its goal's group). `rises` computes it at every read from the entries and the log;
-nothing is stored, so the watch can run it as often as it likes and stamp the time of its own check. Overrun and
+nothing is stored, so the watch can run it as often as it likes and stamp the time of its own check (hi-crew's
+`lib/rise-check.sh`: every look stamps it, the status line shows its age, red once stale). Overrun and
 a result that does not match its report rise too in the model; nothing measures them yet.
 
 | Field | Is |

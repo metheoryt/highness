@@ -220,7 +220,12 @@
 #                                     worker-start --worktree path:<path> --keep-open (a worker in
 #                                     an existing workspace otherwise closes when it reports).
 #                                     worker-start has no branch option
-#   crew.sh watch                    look at the PR of every open ticket and, when something changed
+#   crew.sh watch                    first the rise check (hi's register.sh rises), its time stamped
+#                                     for the status line (lib/rise-check.sh status: red past
+#                                     crew.rise_check.stale_min, default 30), and a desktop
+#                                     notification, once per occurrence, for a standing goal
+#                                     whose last report says past_bar. Then
+#                                     look at the PR of every open ticket and, when something changed
 #                                     since the last look, append it to the watch events and wake
 #                                     whoever handles it. The worker itself, by a round sent to its
 #                                     Dispatch: CI failed, new findings from review bots, a crew.bots
@@ -533,6 +538,46 @@ cmd_goals() {
   bash "$g" list | jq -c 'select(.state == "open" or .state == "driven" or .state == "parked")'
 }
 
+# past_bar <live goals, one JSON line each>: the standing goals past their bar, id<TAB>title, one
+# line each: a goal with a `bar` (the inbox aside) whose last `report` in the log says past_bar.
+past_bar() {
+  local id g
+  for id in $(printf '%s\n' "$1" | jq -r 'select(has("bar") and .id != "inbox") | .id'); do
+    g=$(reg log read --entry "$id" --kind report | tail -1)
+    if [ -n "$g" ] && printf '%s' "$g" | jq -e '.past_bar == true' >/dev/null 2>&1; then
+      printf '%s\t%s\n' "$id" "$(printf '%s\n' "$1" | jq -r --arg id "$id" 'select(.id == $id) | (.title // .bar // "") | gsub("[\t\n]"; " ")')"
+    fi
+  done
+}
+
+# The rise check, on every look of the watch: hi's register.sh rises (what rose to the person, at
+# read time; the agenda shows it), then its time stamped for the status line (lib/rise-check.sh;
+# stale after crew.rise_check.stale_min minutes, default 30: three looks of the default 10-minute
+# watch). A rise check that fails stamps nothing, so the status line turns red as for a dead watch.
+# Then a standing goal past its bar is told once, as a desktop notification, per occurrence: told
+# when its last report goes past, told again only after a report within its bar
+# (watch/past-bar.told holds the ids told).
+rise_check() {
+  local sm goals told="$DIR/watch/past-bar.told" past id title
+  ( reg rises --at person ) >/dev/null 2>&1 || return 0
+  sm=$(bash "$CONFIG" get '.crew.rise_check.stale_min' 2>/dev/null) || sm=''
+  case "$sm" in ''|*[!0-9]*) sm=30 ;; esac
+  [ "$sm" -gt 0 ] || sm=30
+  bash "$HERE/rise-check.sh" stamp $(( sm * 60 )) || :
+  goals=$( (cmd_goals) 2>/dev/null) || return 0
+  past=$( (past_bar "$goals") 2>/dev/null) || return 0
+  printf '%s\n' "$past" | while IFS="$(printf '\t')" read -r id title; do
+    [ -n "$id" ] || continue
+    grep -qxF -- "$id" "$told" 2>/dev/null && continue
+    printf '%s\n' "$id" >>"$told"
+    bash "$HERE/rise-check.sh" notify 'highness: a standing goal is past its bar' \
+      "$id${title:+: $title}" >/dev/null 2>&1 </dev/null || :
+  done
+  # Every goal past its bar is told by now, so the told list is exactly them: a goal back within
+  # its bar (or gone) leaves it and is told again the next time it goes past.
+  printf '%s\n' "$past" | cut -f1 | grep -v '^$' >"$told"
+}
+
 # groups: the agenda's goal groups in the order the agenda shows them (hi-crew:agenda, Show), one
 # JSON line each: the live goal (goals above) plus `group` and `tickets`, the keys of the open
 # tickets under it. Order: the driven goals; a standing goal past its bar; the other live goals
@@ -545,18 +590,13 @@ cmd_goals() {
 cmd_groups() {
   [ $# -eq 0 ] || die 'usage: groups'
   need_jq
-  local goals tickets risen g id past='[]'
+  local goals tickets risen past
   goals=$(cmd_goals) || exit $?
   tickets=$(cmd_list | jq -c '{key, parent: (.parent // "inbox")}') || exit 2
   # What rose to the person (register.sh rises), shown at the top of its goal's group.
   # An older hi without `rises` still gives the groups, with nothing risen, and says so.
   risen=$(reg rises --at person 2>/dev/null) || { warn 'groups: no rises from hi'"'"'s register.sh (update the hi plugin): nothing shown as risen'; risen=''; }
-  for id in $(printf '%s\n' "$goals" | jq -r 'select(has("bar") and .id != "inbox") | .id'); do
-    g=$(reg log read --entry "$id" --kind report | tail -1)
-    if [ -n "$g" ] && printf '%s' "$g" | jq -e '.past_bar == true' >/dev/null 2>&1; then
-      past=$(printf '%s' "$past" | jq -c --arg id "$id" '. + [$id]')
-    fi
-  done
+  past=$(past_bar "$goals" | jq -Rsc 'split("\n") | map(select(. != "") | split("\t")[0])')
   jq -nc --argjson past "$past" \
       --slurpfile goals <(printf '%s\n' "$goals") --slurpfile tickets <(printf '%s\n' "$tickets") \
       --slurpfile risen <(printf '%s\n' "$risen") '
@@ -2006,6 +2046,8 @@ cmd_watch() {
     rm -rf "$lock"; mkdir "$lock" || return 0
   fi
   trap "rmdir '$lock' 2>/dev/null" EXIT
+  # First, so no ticket's trouble below can keep it from running: the rise check and its stamp.
+  rise_check
   # The open tickets' Runs' messages, read once per pass: the workers' worker_done below.
   msgs=$(inbox 2>/dev/null) && printf '%s' "$msgs" | jq -e 'type == "array"' >/dev/null 2>&1 || msgs='[]'
   cmd_list | while IFS= read -r t; do
