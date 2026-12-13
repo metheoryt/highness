@@ -208,13 +208,13 @@ live 20 20
 # --- a held autostart: kept with its first time, shown after an hour, cleared by a pass that goes
 reset; cfg '{}'
 HI_BUDGET_RESPONSE=fail bash "$C" autostart >/dev/null
-check 'hold: the marker keeps the reason' "$(cut -f2 "$S/autostart/held")" "usage unknown on $T/acct; hold; nothing started"
+check 'hold: the marker keeps the reason' "$(cut -f2 "$S/autostart/held")" "usage unknown on $T/acct (usage endpoint: fail; no probe ran); hold; nothing started"
 since=$(cut -f1 "$S/autostart/held")
 check 'hold: under an hour, the agenda line is quiet' "$(bash "$C" held)" ''
 HI_NOW=$((since + 7300)) HI_BUDGET_RESPONSE=fail bash "$C" autostart >/dev/null
 check 'hold: a later pass keeps the first time' "$(cut -f1 "$S/autostart/held")" "$since"
 check 'hold: over an hour, the agenda line' "$(HI_NOW=$((since + 7300)) bash "$C" held)" \
-  "autostart held 2 h: usage unknown on $T/acct; hold; nothing started"
+  "autostart held 2 h: usage unknown on $T/acct (usage endpoint: fail; no probe ran); hold; nothing started"
 rm -f "$S/handles/run_aaa111"
 bash "$C" autostart >/dev/null
 has 'hold: no coordinator is a hold too' "$(cut -f2 "$S/autostart/held")" 'no coordinator to start under'

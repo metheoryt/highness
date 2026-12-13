@@ -113,8 +113,10 @@ cmd_check() {
       dead) printf 'account dead on %s (%s); hold\n' "$d" "$AH_DETAIL"; return 1 ;;
       limited) printf 'account limited on %s (%s); hold\n' "$d" "$AH_DETAIL"; return 1 ;;
     esac
-    if [ "$(cfg on_unknown)" = go ]; then printf 'usage unknown on %s; go (crew.budget.on_unknown)\n' "$d"; return 0; fi
-    printf 'usage unknown on %s; hold\n' "$d"; return 1
+    # The detail says why (no token, the endpoint's code, the probe's line): without it a hold
+    # that repeats every night cannot be told from the next one.
+    if [ "$(cfg on_unknown)" = go ]; then printf 'usage unknown on %s (%s); go (crew.budget.on_unknown)\n' "$d" "${AH_DETAIL:-no figures}"; return 0; fi
+    printf 'usage unknown on %s (%s); hold\n' "$d" "${AH_DETAIL:-no figures}"; return 1
   fi
   out=''; n=$(now)
   while IFS="$(printf '\t')" read -r w u l r; do

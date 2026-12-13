@@ -49,22 +49,25 @@ ah_services() { # <config dir>
   return 0
 }
 
-# The account's OAuth access token, or nothing. macOS keeps it in the login Keychain.
+# The account's OAuth access token, or nothing. macOS keeps it in the login Keychain, so there the
+# Keychain is read first: a .credentials.json beside it is not what Claude Code reads there, and
+# one left behind holds a token that expired long ago, which the endpoint answers 401 for every
+# night while a probe turn (reading the Keychain) succeeds. The file is the fallback, and the only
+# source elsewhere.
 ah_token() { # <config dir>
   local f="$1/.credentials.json" s t
-  if [ -f "$f" ]; then
-    jq -r '.claudeAiOauth.accessToken // empty' "$f" 2>/dev/null
-    return 0
-  fi
-  [ -n "${HI_BUDGET_KEYCHAIN:-}" ] || [ "$(uname -s)" = Darwin ] || return 0
-  command -v security >/dev/null 2>&1 || return 0
-  while IFS= read -r s; do
-    [ -n "$s" ] || continue
-    t=$(security find-generic-password -s "$s" -w 2>/dev/null | jq -r '.claudeAiOauth.accessToken // empty' 2>/dev/null)
-    [ -n "$t" ] && { printf '%s' "$t"; return 0; }
-  done <<EOF
+  if [ -n "${HI_BUDGET_KEYCHAIN:-}" ] || [ "$(uname -s)" = Darwin ]; then
+    if command -v security >/dev/null 2>&1; then
+      while IFS= read -r s; do
+        [ -n "$s" ] || continue
+        t=$(security find-generic-password -s "$s" -w 2>/dev/null | jq -r '.claudeAiOauth.accessToken // empty' 2>/dev/null)
+        [ -n "$t" ] && { printf '%s' "$t"; return 0; }
+      done <<EOF
 $(ah_services "$1")
 EOF
+    fi
+  fi
+  [ -f "$f" ] && jq -r '.claudeAiOauth.accessToken // empty' "$f" 2>/dev/null
   return 0
 }
 
