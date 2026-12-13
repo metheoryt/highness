@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # _wt_fixture.sh — shared fixtures for the wt_*_test.sh files. Source it after _sandbox.sh.
 #
-# A real repo with a real bare origin, plus stubs for orca, gh, tmux, gortex and the two
-# worktree dispatchers. Every stub appends its argv to one log, so a test can assert what was
-# (and what was NOT) called. The orca stub is realistic on purpose: `worktree create` makes a
+# A real repo with a real bare origin, plus stubs for orca, gh, tmux, gortex (logged only, to
+# show it is never called) and the two worktree dispatchers. Every stub appends its argv to one
+# log, so a test can assert what was (and what was NOT) called. The orca stub is realistic on purpose: `worktree create` makes a
 # real git worktree and answers with a Windows UNC path, and `worktree list` is generated from
 # `git worktree list`. The UNC-to-POSIX conversion and the id-vs-path split are exercised, not
 # mocked.
@@ -134,7 +134,7 @@ chmod +x "$STUB"/*
 # The Orca board's status set (board.sh), never this box's real Orca database.
 printf 'todo\tMains\nin-progress\tIn progress\nst-rev\tIn review\nst-qa\tQA\ncompleted\tDone\nst-rq\tReview queue\n' > "$FX/board.tsv"
 export HI_ORCA_BOARD="$FX/board.tsv"
-export HI_ORCA="$STUB/orca" HI_TMUX="$STUB/tmux" HI_GORTEX="$STUB/gortex" HI_CLAUDE=claude \
+export HI_ORCA="$STUB/orca" HI_TMUX="$STUB/tmux" HI_CLAUDE=claude \
        HI_WT_RM_WAIT=0 HI_WT_SETUP="$STUB/setup" HI_WT_TEARDOWN="$STUB/teardown" HI_WT_ROOT="$SANDBOX/wt" \
        HI_UUID=11111111-2222-3333-4444-555555555555 HI_SEND_READS=1 HI_MOTION_WAIT=0 HI_LAUNCH_READS=1 \
        PATH="$STUB:$PATH"

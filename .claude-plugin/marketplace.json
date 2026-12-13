@@ -10,7 +10,7 @@
     {
       "name": "hi",
       "source": "./plugins/hi",
-      "description": "Workspaces over Orca or git worktrees, set up per tree (gortex when installed), repo setup."
+      "description": "Workspaces over Orca or git worktrees, set up per tree, repo setup."
     },
     {
       "name": "hi-guard",

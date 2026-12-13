@@ -43,106 +43,13 @@ out=$(cd "$WORK" && bash "$RS" mode); assert_eq "mode: the repo file wins over t
 out=$(HIGHNESS_CONFIG="$SANDBOX/none.json" bash -c "cd '$MINE' && bash '$RS' mode")
 assert_eq "mode: HIGHNESS_CONFIG names the user file" "local" "$out"
 
-# --- status: gortex -----------------------------------------------------------
-FAKE="$SANDBOX/fakegortex"
-cat > "$FAKE" <<'SH'
-#!/usr/bin/env bash
-case "$1" in
-  daemon) exit "${FAKE_UP:-0}" ;;
-  repos)  [ -n "${FAKE_REPOS_FAIL:-}" ] && exit 1; printf '%s\n' "${FAKE_REPOS_JSON:-[]}" ;;
-esac
-SH
-chmod +x "$FAKE"
-st() { (cd "$1" && HI_GORTEX="${G:-$FAKE}" bash "$RS" status); }
 
-out=$(G="$SANDBOX/no-such-gortex" st "$MINE"); assert_eq "gortex: no binary → absent" "absent" "$(row "$out" gortex)"
-out=$(FAKE_UP=1 st "$MINE");                   assert_eq "gortex: daemon down → down" "down" "$(row "$out" gortex)"
-out=$(FAKE_REPOS_FAIL=1 st "$MINE");           assert_eq "gortex: repos --json fails → down" "down" "$(row "$out" gortex)"
-out=$(FAKE_REPOS_JSON='[{"path":"/elsewhere","indexed":true,"stale":false}]' st "$MINE")
-assert_eq "gortex: not listed → untracked" "untracked" "$(row "$out" gortex)"
-out=$(FAKE_REPOS_JSON="[{\"path\":\"$MINE\",\"indexed\":true,\"stale\":false}]" st "$MINE")
-assert_eq "gortex: listed → tracked" "tracked" "$(row "$out" gortex)"
-assert_eq "gortex: detail indexed" "indexed" "$(detail "$out" gortex)"
-out=$(FAKE_REPOS_JSON="[{\"path\":\"$MINE\",\"indexed\":true,\"stale\":true}]" st "$MINE")
-assert_eq "gortex: detail stale" "stale" "$(detail "$out" gortex)"
-assert_eq "status: first row is mode" "mode" "$(printf '%s\n' "$out" | head -1 | cut -f1)"
-
-# --- status: wiring -----------------------------------------------------------
-out=$(st "$MINE"); assert_eq "wiring: nothing anywhere → missing" "missing" "$(row "$out" wiring)"
-printf '{"mcpServers":{"gortex":{"command":"gortex"}}}\n' > "$CLAUDE_CONFIG_DIR/.claude.json"
-out=$(st "$MINE"); assert_eq "wiring: user config → machine" "machine" "$(row "$out" wiring)"
-out=$(env -u CLAUDE_CONFIG_DIR bash -c "cd '$MINE' && HI_GORTEX='$FAKE' bash '$RS' status")
-assert_eq "wiring: ~/.claude/.claude.json with the config dir unset is never read → missing" "missing" "$(row "$out" wiring)"
-printf '{"mcpServers":{"gortex":{"command":"gortex"}}}\n' > "$HOME/.claude.json"
-out=$(env -u CLAUDE_CONFIG_DIR bash -c "cd '$MINE' && HI_GORTEX='$FAKE' bash '$RS' status")
-assert_eq "wiring: ~/.claude.json with the config dir unset → machine" "machine" "$(row "$out" wiring)"
-rm -f "$HOME/.claude.json"
-printf '{"mcpServers":{"gortex":{"command":"gortex"}}}\n' > "$MINE/.mcp.json"
-out=$(st "$MINE"); assert_eq "wiring: repo .mcp.json → repo" "repo" "$(row "$out" wiring)"
-rm -f "$MINE/.mcp.json"
-
-# --- status: checker / ann ----------------------------------------------------
+# --- status: the rows ---------------------------------------------------------------
+st() { (cd "$1" && bash "$RS" status); }
 out=$(st "$MINE")
-assert_eq "checker: no Python → n/a" "n/a" "$(row "$out" checker)"
-assert_eq "ann: no Python → n/a"     "n/a" "$(row "$out" ann)"
-
-PY="$SANDBOX/py"; mkrepo "$PY" git@github.com:me/py.git
-pp() { printf '%s\n' "$1" > "$PY/pyproject.toml"; }
-pp '[project]
-dependencies = ["django-stubs[compatible-mypy]==6.0.3", "mypy-baseline==0.7.4"]'
-out=$(st "$PY")
-assert_eq "checker: names inside other deps do not count" "none" "$(row "$out" checker)"
-assert_eq "ann: no ruff → off" "off" "$(row "$out" ann)"
-assert_eq "ann: no ruff detail" "no ruff" "$(detail "$out" ann)"
-
-pp '[project]
-dependencies = ["mypy==1.20.2", "basedpyright==1.39.9"]
-[tool.ruff.lint]
-select = ["E", "ANN"]'
-out=$(st "$PY")
-assert_eq "checker: real deps → ok" "ok" "$(row "$out" checker)"
-assert_eq "checker: both listed, basedpyright is not pyright" "mypy,basedpyright" "$(detail "$out" checker)"
-assert_eq "ann: ANN selected → on" "on" "$(row "$out" ann)"
-
-pp '[tool.ty]
-[tool.ruff]
-select = ["E"]
-[tool.other]
-select = ["ANN"]'
-out=$(st "$PY")
-assert_eq "checker: [tool.ty] section → ty" "ty" "$(detail "$out" checker)"
-assert_eq "ann: ANN only in another tool's table → off" "off" "$(row "$out" ann)"
-
-pp '[tool.ruff]
-lint.select = [ "ALL" ]
-lint.ignore = [
-  "A004",
-  "ANN",
-  # a comment ]
-  "ARG001",
-]'
-out=$(st "$PY")
-assert_eq "ann: ALL selected but ANN ignored → off" "off" "$(row "$out" ann)"
-assert_eq "ann: ignored detail" "ANN ignored" "$(detail "$out" ann)"
-pp '[tool.ruff.lint]
-extend-select = ["ANN"]
-ignore = ["ANN401"]'
-out=$(st "$PY")
-assert_eq "ann: one ANN rule ignored, ANN extend-selected → on" "on" "$(row "$out" ann)"
-pp '[tool.ruff.lint]
-select = ["E"]
-ignore = ["E501"]
-[tool.ruff.lint.per-file-ignores]
-"x.py" = ["ANN"]'
-out=$(st "$PY")
-assert_eq "ann: ANN only in per-file-ignores, not selected → off" "off" "$(row "$out" ann)"
-
-rm -f "$PY/pyproject.toml"
-printf 'mypy==1.0\n' > "$PY/requirements.txt"
-printf 'select = ["ALL"]\n' > "$PY/ruff.toml"
-out=$(st "$PY")
-assert_eq "checker: requirements.txt counts" "mypy" "$(detail "$out" checker)"
-assert_eq "ann: ruff.toml ALL → on" "on" "$(row "$out" ann)"
+assert_eq "status: the rows, in order (no gortex, wiring or type rows: highness-303)" \
+  "mode launcher orca-yaml orca-setup orca-archive delegate board" \
+  "$(printf '%s\n' "$out" | cut -f1 | tr '\n' ' ' | sed 's/ $//')"
 
 # --- status: launcher -------------------------------------------------------------
 out=$(st "$MINE"); assert_eq "launcher: none yet → missing" "missing" "$(row "$out" launcher)"
@@ -175,7 +82,7 @@ cat > "$ODIR/wsl.json" <<'JSON'
 { "projectHostSetups": [ { "projectId": "github:me/other", "path": "/x",
   "hookSettings": { "scripts": { "setup": "x" } } } ] }
 JSON
-ost() { (cd "$MINE" && HI_GORTEX="$FAKE" HI_ORCA_DATA="$1" bash "$RS" status); }
+ost() { (cd "$MINE" && HI_ORCA_DATA="$1" bash "$RS" status); }
 out=$(ost "$ODIR/wsl.json
 $ODIR/win.json")
 assert_eq "orca: the install that knows the repo wins" "WIRED" "$(row "$out" orca-setup)"

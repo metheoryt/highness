@@ -44,7 +44,6 @@ NL='
 '
 BOARD_SH="$HERE/board.sh"
 UMBRELLA_SH="$HERE/umbrella.sh"
-GORTEX=${HI_GORTEX:-gortex}
 CLAUDE=${HI_CLAUDE:-claude}
 ORCA=''
 BACKEND=''
@@ -62,8 +61,8 @@ U
   _create_usage '       '
   cat >&2 <<'U'
        wt.sh dispatch <path> --brief <file> [--name N] [--resume ID] [--config-dir D] [--pretool CMD]
-                    (a live agent session there gets the brief; else a new terminal, which
-                    waits out gortex indexing itself; exit 3: that session is mid-turn;
+                    (a live agent session there gets the brief; else a new terminal;
+                    exit 3: that session is mid-turn;
                     exit 5: typed into it, but not seen taken — look before resending;
                     exit 6: the new session opened on a dialog, e.g. folder trust — answer it)
        wt.sh land [<path>] [--test CMD]   (merge origin/<trunk>, test, check, fast-forward and push
@@ -430,7 +429,7 @@ _carries_key() {
   return 1
 }
 
-# The worktree setup (worktree-setup.sh: gortex, local config links, the repo's committed
+# The worktree setup (worktree-setup.sh: local config links, the repo's committed
 # setup and its local delegate), the same on both backends. Never blocks creation.
 _setup() {
   local s="${HI_WT_SETUP:-$HERE/worktree-setup.sh}"
@@ -736,7 +735,7 @@ cmd_create() {
   "_create_$BACKEND" || return 1
   [ -n "$WT" ] && [ -d "$WT" ] || { say 'create: no workspace directory came back'; return 1; }
   if [ "$kind" != review ] || [ "$tests" = 1 ]; then _setup "$WT"; fi
-  # Setup can run for minutes (a gortex index), and the tree can be removed meanwhile: a caller
+  # Setup can run for minutes (a repo's own setup script), and the tree can be removed meanwhile: a caller
   # timed out and the work landed and was cleaned up. Then no record is written, and
   # what setup left behind in the dead path is cleared when it is only setup's own .claude/.
   if ! _is_wt "$WT" && ! _is_wt "$(cd "$WT" 2>/dev/null && pwd -P)"; then
@@ -762,26 +761,6 @@ cmd_create() {
     _board "$row" "$col" >/dev/null </dev/null || true
   fi
   printf '%s\n' "$row"
-}
-
-# The worktree setup (worktree-setup.sh) runs `gortex track` in the background and keeps
-# <git-dir>/gortex-track.pid while it indexes (a large repo: minutes). A session's gortex
-# coverage is fixed when it starts, so the session should start after the index. Dispatch
-# never waits for it itself (that held the caller's turn up to 20 minutes): while the
-# track runs, _track_wrap prints the await-track.sh prefix, and the new session's own
-# terminal waits, bounded by HI_TRACK_WAIT. A finished track that failed is said here.
-_track_wrap() {
-  local g pf lf pid rc max=${HI_TRACK_WAIT:-1200}
-  g=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 0
-  pf="$g/gortex-track.pid"; lf="$g/gortex-track.log"
-  if [ -f "$pf" ] && pid=$(cat "$pf" 2>/dev/null) && [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-    say "dispatch: gortex is still indexing $1 — the session starts when it is done (up to ${max}s, in its own terminal; log: $lf)"
-    printf 'bash %s %s %s ' "$(_q "$HERE/await-track.sh")" "$(_q "$g")" "$max"
-    return 0
-  fi
-  rc=$(sed -n 's/^exit \([0-9][0-9]*\)$/\1/p' "$lf" 2>/dev/null | tail -1)
-  [ -n "$rc" ] && [ "$rc" != 0 ] && say "dispatch: gortex track exited $rc — the session starts without its graph (log: $lf)"
-  return 0
 }
 
 # _live_agent <wt> <sel>: the handle of an idle agent terminal in that workspace (exit 0),
@@ -1274,7 +1253,7 @@ _uuid() {
 }
 
 cmd_dispatch() {
-  local before hs src above where sent sstate path="${1:-}" brief='' name='' resume='' cfg='' pretool='' env='' row wt sel kind key dst dirs rdirs d uuid line via=print handle='' wid='' js T rc tmp wrap state
+  local before hs src above where sent sstate path="${1:-}" brief='' name='' resume='' cfg='' pretool='' env='' row wt sel kind key dst dirs rdirs d uuid line via=print handle='' wid='' js T rc tmp state
   [ -n "$path" ] || { say 'dispatch: <path> is required'; return 2; }
   shift
   while [ $# -gt 0 ]; do
@@ -1394,9 +1373,8 @@ EOF
   # A new session is always an agent terminal, whatever the person's Chat/CLI setting
   # (`orca agent launch` would follow it): the next dispatch must be able to type into it,
   # and Orca's CLI cannot reach a chat — orchestration mail reaches only worker-start
-  # workers, which are supervised, not handed off — nor give one --session-id, --add-dir
-  # or the gortex wait. Measured on Orca 1.4.252 (highness#10).
-  wrap=$(_track_wrap "$wt")
+  # workers, which are supervised, not handed off — nor give one --session-id or --add-dir.
+  # Measured on Orca 1.4.252 (highness#10).
   # The worker's first Reads are the brief and the plugin's references (reference/*.md),
   # both outside its workspace: with blockReadsOutsideWorkingDirectories
   # each one is a permission prompt nobody watches. --add-dir takes several values, so
@@ -1421,11 +1399,11 @@ EOF
   _pretrust "$wt" "$cfg" "$kind"
   if [ -n "$resume" ]; then
     uuid=$(printf '%s' "$resume" | LC_ALL=C tr '[:upper:]' '[:lower:]')
-    line="$wrap$env$(_q "$CLAUDE") $dirs --resume $uuid${DISPATCH_FLAGS:+ $DISPATCH_FLAGS} $(_q "Read $dst and follow it.")"
+    line="$env$(_q "$CLAUDE") $dirs --resume $uuid${DISPATCH_FLAGS:+ $DISPATCH_FLAGS} $(_q "Read $dst and follow it.")"
   else
     uuid=$(_uuid)
     [ -n "$uuid" ] || { say 'dispatch: cannot make a session id (no HI_UUID, uuidgen or /proc uuid)'; return 1; }
-    line="$wrap$env$(_q "$CLAUDE") $dirs --session-id $uuid --name $(_q "$name")${DISPATCH_FLAGS:+ $DISPATCH_FLAGS} $(_q "Read $dst and follow it.")"
+    line="$env$(_q "$CLAUDE") $dirs --session-id $uuid --name $(_q "$name")${DISPATCH_FLAGS:+ $DISPATCH_FLAGS} $(_q "Read $dst and follow it.")"
   fi
 
   sent=$(date +%s)
@@ -1457,10 +1435,6 @@ EOF
   # MCP server's question) sits there until someone looks. A dialog the turn opens later (a
   # read outside the workspace) is past this watch, which ends at the first running turn.
   case "$via" in orca|tmux) ;; *) return 0 ;; esac
-  if [ -n "$wrap" ]; then
-    say "  it starts once gortex has indexed — look at that terminal then; dispatch cannot watch it for a dialog"
-    return 0
-  fi
   [ "$via" = tmux ] && handle=${wid:-$handle}
   _launch_watch "$via" "$handle" "$wt" "$uuid" "$sent" && return 0
   if [ "$_LAUNCH_TRUST" = imports ]; then
@@ -1829,7 +1803,6 @@ _do_remove() {
     rc=4
   fi
   [ "$kind" = review ] && git -C "$MAIN" update-ref -d "refs/hi-review/$key" >/dev/null 2>&1
-  command -v "$GORTEX" >/dev/null 2>&1 && "$GORTEX" untrack "$p" >/dev/null 2>&1
   # The record is per key: clear it only when it names this tree, or removing an old tree of a
   # ticket would blank the live one's record.
   [ "$(_rec_get "$kind" "$key" workspace 2>/dev/null)" = "$p" ] &&

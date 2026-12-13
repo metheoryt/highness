@@ -46,7 +46,7 @@ bash "$WT" remove-if-safe "$P" 2>"$SANDBOX/err"; rc=$?
 assert_status "safe: exit 0" 0 "$rc"
 assert_eq "safe: directory gone" no "$([ -e "$P" ] && echo yes || echo no)"
 assert_contains "safe: teardown ran inside the tree first" "$(logged)" "teardown $P"
-assert_contains "safe: gortex untrack, best-effort" "$(logged)" "gortex untrack $P"
+assert_not_contains "safe: no gortex call (highness-303)" "$(logged)" "gortex"
 assert_eq "safe: branch merged at its head is deleted" "" "$(git branch --list task/dev/AB-103-gone)"
 assert_contains "safe: announce names the way back" "$(cat "$SANDBOX/err")" "branch task/dev/AB-103-gone deleted, its work is merged (back: git branch task/dev/AB-103-gone"
 out=$(bash "$WT" rec get --ticket AB-103 workspace); rc=$?
