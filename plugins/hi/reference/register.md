@@ -16,11 +16,13 @@ computed at every read and never stored.
 
 | Command | Does | Exit |
 |---|---|---|
-| `add <id> <json>` | creates the entry, or merges these fields into it (shallow, like hi-crew's `record`) | 0, 2 refused |
+| `add [--replace] <id> <json>` | creates the entry, or merges these fields into it (shallow, like hi-crew's `record`); `--replace`: the entry becomes these fields alone, as if new | 0, 2 refused |
 | `get <id>` | the entry, one JSON line | 0, 1 none |
-| `list [--kind K] [--parent P]` | every entry, one JSON line each, by id | 0 |
+| `list [--kind K] [--parent P] [--state S]` | every entry, one JSON line each, by id; `--state`: only those in state S, computed in one pass over the log | 0 |
 | `state <id>` | `{"id","state","since"}` | 0, 1 none |
 | `log append <json>` | appends one record | 0, 2 refused |
+
+`-` in place of `<json>` reads it from stdin, for an object too big to be an argument (128 KiB).
 | `log read [--entry ID] [--kind K]` | the records, oldest first, one JSON line each | 0 |
 
 Every command first makes sure the **inbox** exists: the standing goal `inbox`, bar "settle small items",

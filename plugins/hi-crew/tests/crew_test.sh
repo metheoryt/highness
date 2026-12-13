@@ -164,7 +164,10 @@ export FAKE_SENT="$T/sent"; : >"$FAKE_SENT"
 bash "$C" record ABC-2 '{"dispatch":"ctx_b"}'
 bash "$C" record ABC-6 '{"run":"run_abc123","dispatch":"ctx_a"}'; bash "$C" close ABC-6
 check 'gaps: a reply sent without relay, keyed through closed facts' "$(bash "$C" choices --gaps)" "$(printf 'ABC-6\tmsg_q1\t2026-01-01T10:05:00Z\tAnswered one?')"
-lines() { wc -l <"$HIGHNESS_STATE/crew/choices.jsonl" | tr -d ' '; }
+# The choice lines as stored: decision records in the log, marked crew "choice", the register's
+# fields taken off. A line a fixture appends to the old crew/choices.jsonl is folded in first.
+stored() { bash "$C" choices >/dev/null; jq -c 'select(.crew == "choice") | del(.kind, .crew, .entry)' "$HIGHNESS_STATE/log.jsonl"; }
+lines() { stored | wc -l | tr -d ' '; }
 n0=$(lines)
 printf '{"points":[]}' >"$T/r-bad"
 if bash "$C" relay ABC-2 "$T/r-bad" 2>/dev/null; then no 'relay refuses a reply file with no body'; else ok 'relay refuses a reply file with no body'; fi
@@ -174,7 +177,7 @@ check 'relay: nothing sent or recorded on a refusal' "$(wc -c <"$FAKE_SENT" | tr
 case "$(FAKE_REPLY_FAIL=1 bash "$C" relay ABC-2 "$T/r-min" 2>&1; echo "exit $?")" in
   *'was not sent (kept'*'exit 2') ok 'relay fails when the reply fails' ;; *) no 'relay fails when the reply fails' ;; esac
 check 'relay: a failed send sends nothing, keeps the reply, records the choice undelivered' \
-  "$(wc -c <"$FAKE_SENT" | tr -d ' ') $(jq -r '[.ask, .dispatch, .body, .question] | join("|")' "$HIGHNESS_STATE/crew/unsent/ABC-2.jsonl") $(tail -1 "$HIGHNESS_STATE/crew/choices.jsonl" | jq -r .undelivered)" \
+  "$(wc -c <"$FAKE_SENT" | tr -d ' ') $(jq -r '[.ask, .dispatch, .body, .question] | join("|")' "$HIGHNESS_STATE/crew/unsent/ABC-2.jsonl") $(stored | tail -1 | jq -r .undelivered)" \
   "0 msg_q2|ctx_b|yes|Open one? true"
 n0=$(lines)
 jq -n '{body: "The person'"'"'s decisions:\n(1) A.\n(2) their own: C.",
@@ -190,7 +193,7 @@ check 'relay: a line carries the point, the ask and what was sent' \
 check 'relay: a point with no recommended records null, and as_recommended is null' \
   "$(bash "$C" choices ABC-2 | tail -2 | jq -r '[(.recommended | tostring), (.as_recommended | tostring)] | join("|")' | tr '\n' ' ')" 'null|null null|null '
 check 'relay: the stored line carries recommended, not the derived as_recommended' \
-  "$(tail -1 "$HIGHNESS_STATE/crew/choices.jsonl" | jq -r '[has("recommended"), has("as_recommended")] | map(tostring) | join(" ")')" 'true false'
+  "$(stored | tail -1 | jq -r '[has("recommended"), has("as_recommended")] | map(tostring) | join(" ")')" 'true false'
 jq -n '{body: "decisions", points: [
   {question: "r1", options: [{name: "A"}, {name: "B"}], recommended: "A", took: "option", picked: "a ", reply: "yes"},
   {question: "r2", options: [{name: "A"}, {name: "B"}], recommended: "A", took: "option", picked: "B", reply: "B"},
@@ -259,7 +262,7 @@ check 'relay: no points still leaves one line' "$(bash "$C" choices ABC-6 | jq -
 check 'gaps: a relayed answer is no gap' "$(bash "$C" choices --gaps)" ''
 
 # --- relay is idempotent per ask: one answer handed over twice is sent once; --again supersedes
-: >"$FAKE_SENT"; n0=$(lines); first=$(tail -1 "$HIGHNESS_STATE/crew/choices.jsonl" | jq -r .at)
+: >"$FAKE_SENT"; n0=$(lines); first=$(stored | tail -1 | jq -r .at)
 case "$(bash "$C" relay ABC-6 --id msg_q1 "$T/r-min" 2>&1; echo "exit $?")" in
   "already relayed $first (ABC-6 msg_q1)"*'exit 0') ok 'relay: a repeat says when it was relayed, exit 0' ;;
   *) no 'relay: a repeat says when it was relayed, exit 0' ;; esac
@@ -268,7 +271,7 @@ printf '{"body":"changed my mind: B","points":[{"question":"q","took":"option","
 check 'relay --again: sends, and says it supersedes' "$(bash "$C" relay ABC-6 --id msg_q1 --again "$T/r-again")" \
   "relayed ABC-6 B (again, supersedes $first) → ctx_a"
 check 'relay --again: one message sent, one new line naming the answer it supersedes' \
-  "$(wc -l <"$FAKE_SENT" | tr -d ' ') $(( $(lines) - n0 )) $(tail -1 "$HIGHNESS_STATE/crew/choices.jsonl" | jq -r '[.ask, .picked, .supersedes] | join("|")')" \
+  "$(wc -l <"$FAKE_SENT" | tr -d ' ') $(( $(lines) - n0 )) $(stored | tail -1 | jq -r '[.ask, .picked, .supersedes] | join("|")')" \
   "1 1 msg_q1|B|$first"
 # With no --id: an answered ask is no open one, so a repeat finds none; it is told as a repeat.
 bash "$C" record ABC-16 '{"run":"run_abc123","dispatch":"ctx_a"}'
@@ -301,7 +304,7 @@ check 'relay --action: ran once, in the workspace' "$(cat "$T/ran")" ran
 case "$(head -1 "$FAKE_SENT")" in "msg_q2|hi-crew ran action $aid once"*) ok 'relay --action: the worker hears the outcome first' ;; *) no 'relay --action: the worker hears the outcome first' ;; esac
 case "$(cat "$FAKE_SENT")" in *'step done'*'do not run it yourself'*yes) ok 'relay --action: output, then the person'"'"'s words' ;; *) no 'relay --action: output, then the person'"'"'s words' ;; esac
 check 'relay --action: applied and delivered' "$(bash "$C" action-show ABC-2 "$aid" | head -1) $(jq -r .delivered "$HIGHNESS_STATE/crew/actions/ABC-2/$aid.json")" "action $aid of ABC-2: applied true"
-check 'relay --action: the choice names the action' "$(tail -1 "$HIGHNESS_STATE/crew/choices.jsonl" | jq -r .action)" "$aid"
+check 'relay --action: the choice names the action' "$(stored | tail -1 | jq -r .action)" "$aid"
 : >"$FAKE_SENT"
 case "$(bash "$C" relay ABC-2 --id msg_q2 --action "$aid" --head "$(git -C "$W" rev-parse HEAD)" "$T/r-min" 2>&1; echo "exit $?")" in
   'already relayed '*'exit 0') ok 'relay --action: a repeated relay is told as relayed already' ;;
@@ -377,7 +380,7 @@ out=$(LC_ALL=C bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" --head "$
 check 'relay --action, output over the argv limit: relayed' "$rc $(printf '%s' "$out" | grep -c 'Argument list too long')" '0 0'
 check 'relay --action, output over the argv limit: the worker gets it whole' "$(awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }' "$FAKE_SENT")" "$big"
 check 'relay --action, output over the argv limit: recorded whole, delivered' \
-  "$(tail -1 "$HIGHNESS_STATE/crew/choices.jsonl" | jq -r "$longest(.sent)") $(jq -r '"\(.tail | length) \(.delivered)"' "$HIGHNESS_STATE/crew/actions/ABC-2/$a.json")" \
+  "$(stored | tail -1 | jq -r "$longest(.sent)") $(jq -r '"\(.tail | length) \(.delivered)"' "$HIGHNESS_STATE/crew/actions/ABC-2/$a.json")" \
   "$big $big true"
 a=$(bash "$C" action ABC-2 "$T/big.sh")
 out=$(LC_ALL=C FAKE_REPLY_FAIL=1 bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" --head "$(git -C "$W" rev-parse HEAD)" "$T/r-min" 2>&1)

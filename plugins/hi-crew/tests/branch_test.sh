@@ -141,7 +141,7 @@ jq -n --argjson now "$(date +%s)" 'def iso: todate | sub("Z$"; ".214621+00:00");
   {five_hour: {utilization: 20, resets_at: ($now + 14400 | iso)}, seven_day: {utilization: 20, resets_at: ($now + 518400 | iso)}}' >"$T/live.json"
 echo '{"key":"AB-7","title":"Fix the login","url":"https://t/AB-7","created":"2026-01-01","type":"fix"}' >"$T/cands"
 S="$T/state/crew"
-reset() { rm -rf "$S" "$T/starts" "$T/starts.create"; mkdir -p "$S/handles"; echo term_1 >"$S/handles/run_aaa111"; }
+reset() { rm -rf "$S" "$T/state/register" "$T/state/log.jsonl" "$T/starts" "$T/starts.create"; mkdir -p "$S/handles"; echo term_1 >"$S/handles/run_aaa111"; }
 jq -n --arg root "$T/root" --arg cmd "cat $T/cands" \
   '{crew: {owner: "sam", autostart: {enabled: true, root: $root, candidates: $cmd, max_active: 2}}}' >"$HIGHNESS_CONFIG"
 

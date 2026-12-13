@@ -76,7 +76,7 @@ cfg() { # <extra json merged into crew.autostart>
   jq -n --arg root "$T/root" --arg cmd "sh $T/cands.sh {{LABEL}}" --argjson x "$1" \
     '{crew: {autostart: ({enabled: true, root: $root, candidates: $cmd, max_active: 2} + $x)}}' >"$HIGHNESS_CONFIG"
 }
-reset() { rm -rf "$S" "$T/starts" "$T/starts.send" "$T/acct/highness-usage.json"; mkdir -p "$S/handles"; echo term_1 >"$S/handles/run_aaa111"; }
+reset() { rm -rf "$S" "$T/state/register" "$T/state/log.jsonl" "$T/starts" "$T/starts.send" "$T/acct/highness-usage.json"; mkdir -p "$S/handles"; echo term_1 >"$S/handles/run_aaa111"; }
 starts() { [ -f "$T/starts" ] && wc -l <"$T/starts" | tr -d ' ' || echo 0; }
 started_keys() { [ -f "$T/starts" ] && sed -n 's/.*--name \([^ ]*\) .*/\1/p' "$T/starts" | tr '\n' ' '; }
 

@@ -2,9 +2,10 @@
 # register.sh — the register (what is being done) and the log (what happened). The only reader
 # and writer of both; the schema is reference/register.md.
 #
-#   register.sh add <id> <json>            create the entry, or merge these fields into it
+#   register.sh add [--replace] <id> <json>   create the entry, or merge these fields into it
+#                                          (--replace: the entry becomes these fields alone)
 #   register.sh get <id>                   the entry as JSON; exit 1 when there is none
-#   register.sh list [--kind K] [--parent P]   every entry, one JSON line each, by id
+#   register.sh list [--kind K] [--parent P] [--state S]   every entry, one JSON line each, by id
 #   register.sh state <id>                 {"id","state","since"}, computed from the entry and the log
 #   register.sh log append <json>          append one record (report | decision | feedback)
 #   register.sh log read [--entry ID] [--kind K]   the records, oldest first, one JSON line each
@@ -96,7 +97,13 @@ check_parent() {
 }
 
 cmd_add() {
-  [ $# -eq 2 ] || die 'usage: add <id> <json>'
+  # --replace: the entry becomes these fields alone, as if new (a ticket opened again under its
+  # old key starts clean); without it they merge into the entry.
+  local replace=''
+  [ "${1:-}" != --replace ] || { replace=1; shift; }
+  [ $# -eq 2 ] || die 'usage: add [--replace] <id> <json>|-'
+  # `-`: the fields on stdin, for an object too big to pass as an argument (128 KiB).
+  [ "$2" != - ] || set -- "$1" "$(cat)"
   local id=$1 f merged bad t
   check_id "$id"
   f=$(entry_file "$id")
@@ -107,7 +114,7 @@ cmd_add() {
       else "" end' 2>/dev/null) || die 'add: the second argument must be JSON'
   [ -z "$bad" ] || die "add $id: $bad"
   t=$(now)
-  if [ -f "$f" ]; then
+  if [ -f "$f" ] && [ -z "$replace" ]; then
     merged=$(printf '%s' "$2" | jq -c --slurpfile e "$f" --arg now "$t" '$e[0] + . + {updated_at: $now}') || die "add: could not read $f"
   else
     merged=$(printf '%s' "$2" | jq -c --arg id "$id" --arg now "$t" '{id: $id, due: "1d", created_at: $now} + . + {updated_at: $now}')
@@ -125,17 +132,25 @@ cmd_get() {
 }
 
 cmd_list() {
-  local kind='' parent='' f
+  local kind='' parent='' state='' states='{}' f
+  local usage='usage: list [--kind K] [--parent P] [--state S]'
   while [ $# -gt 0 ]; do
     case "$1" in
-      --kind|--parent) [ $# -ge 2 ] || die "usage: list [--kind K] [--parent P]"
-        if [ "$1" = --kind ]; then kind=$2; else parent=$2; fi; shift 2 ;;
-      *) die "usage: list [--kind K] [--parent P]" ;;
+      --kind|--parent|--state) [ $# -ge 2 ] || die "$usage"
+        case "$1" in --kind) kind=$2 ;; --parent) parent=$2 ;; *) state=$2 ;; esac; shift 2 ;;
+      *) die "$usage" ;;
     esac
   done
+  # --state: every entry's state from one pass over the log (the rule of `state`), not one per entry.
+  if [ -n "$state" ] && [ -f "$LOG" ]; then
+    states=$(jq -cn 'reduce (inputs | select(.kind == "decision" and (.entry | type) == "string" and has("state")))
+      as $r ({}; .[$r.entry] = $r.state)' "$LOG") || die "list: could not read $LOG"
+  fi
   for f in "$REG"/*.json; do
     [ -f "$f" ] || continue
-    jq -c --arg k "$kind" --arg p "$parent" 'select(($k == "" or .kind == $k) and ($p == "" or .parent == $p))' "$f"
+    printf '%s' "$states" | jq -c --arg k "$kind" --arg p "$parent" --arg s "$state" --slurpfile st /dev/stdin \
+      'select(($k == "" or .kind == $k) and ($p == "" or .parent == $p)
+        and ($s == "" or ($st[0][.id] // "open") == $s))' "$f"
   done
   return 0
 }
@@ -157,11 +172,13 @@ cmd_log() {
   local sub=${1:-}; [ $# -eq 0 ] || shift
   case "$sub" in
     append)
-      [ $# -eq 1 ] || die 'usage: log append <json>'
-      local bad line
-      bad=$(printf '%s' "$1" | jq -r "$LOG_RULES" 2>/dev/null) || die 'log append: not JSON'
+      [ $# -eq 1 ] || die 'usage: log append <json>|-'
+      local bad line rec
+      # `-`: the record on stdin, for one too big to pass as an argument (128 KiB).
+      if [ "$1" = - ]; then rec=$(cat); else rec=$1; fi
+      bad=$(printf '%s' "$rec" | jq -r "$LOG_RULES" 2>/dev/null) || die 'log append: not JSON'
       [ -z "$bad" ] || die "log append: $bad"
-      line=$(printf '%s' "$1" | jq -c --arg now "$(now)" '{at: $now} + .') || die 'log append: could not read the record'
+      line=$(printf '%s' "$rec" | jq -c --arg now "$(now)" '{at: $now} + .') || die 'log append: could not read the record'
       mkdir -p "$STATE" || die "could not create $STATE"
       # One write per record, so concurrent appends do not interleave inside a line.
       printf '%s\n' "$line" >>"$LOG" || die "log append: could not write $LOG" ;;

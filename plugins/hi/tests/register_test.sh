@@ -126,6 +126,21 @@ assert_eq 'the entry file carries no state' 'false' "$(reg get G-1 | jq 'has("st
 reg state NONE >/dev/null 2>&1
 assert_status 'state of no entry exits 1' 1 $?
 
+echo '--- list --state, from one pass over the log'
+assert_eq 'list --state parked' 'G-1' "$(reg list --state parked | jq -r .id | tr '\n' ' ' | sed 's/ $//')"
+assert_eq 'list --state open: entries with no state decision' 'false false' \
+  "$(reg list --state open | jq -sc 'map(.id)' | jq -r '[index("G-1") != null, index("G-2") != null] | map(tostring) | join(" ")')"
+assert_eq 'list --state open: the inbox is open' 'inbox' "$(reg list --state open --kind goal | jq -r 'select(.id == "inbox") | .id')"
+
+echo '--- add --replace, and - for stdin'
+reg add R-1 '{"kind":"small-item","parent":"inbox","pr":"https://forge/pr/9","title":"old"}'
+printf '%s' '{"kind":"small-item","parent":"inbox","title":"new"}' | reg add --replace R-1 -
+assert_eq 'replace drops the fields not given' 'new null' "$(reg get R-1 | jq -r '[.title, .pr] | map(tostring) | join(" ")')"
+reg add --replace R-1 '{"title":"no kind"}' 2>/dev/null
+assert_status 'replace still checks the schema' 2 $?
+printf '%s' '{"kind":"report","entry":"R-1","big":true}' | reg log append -
+assert_eq 'log append - reads the record from stdin' 'true' "$(reg log read --entry R-1 | jq -r .big)"
+
 echo '--- usage'
 refused 'no subcommand' ''
 refused 'an unknown subcommand' frob

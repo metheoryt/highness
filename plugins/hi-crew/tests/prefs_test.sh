@@ -65,7 +65,7 @@ has 'no file: the ask still says leans on' "$spec" '`leans on:`'
 
 # --- propose from a fixture choices.jsonl
 cfg '{"preferences": ["'"$S"'/values.md", "'"$S"'/facets/tone.md"]}'
-cat >"$HIGHNESS_STATE/crew/choices.jsonl" <<'EOF'
+rm -f "$HIGHNESS_STATE/log.jsonl"; cat >"$HIGHNESS_STATE/crew/choices.jsonl" <<'EOF'
 {"key":"p-1","at":"2026-11-01T10:00:00Z","question":null,"ask_body":"\nWhere does the retry live?\nmore text","options":[{"name":"A new script","loses":"one more file","leans_on":"values.md › Small diffs"},{"name":"In crew.sh","loses":"a wide diff","leans_on":"no rule: size"}],"took":"option","picked":"A new script","reply":"yes, VERBATIM-REPLY-ONE"}
 {"key":"p-1","at":"2026-11-01T10:00:00Z","question":null,"took":null}
 {"key":"p-2","at":"2026-11-03T10:00:00Z","question":"Where does the cache go?","options":[{"name":"a new script","loses":"x","leans_on":"values.md › Small diffs"}],"took":"option","picked":"a new script","reply":"ok VERBATIM-REPLY-TWO"}
@@ -178,7 +178,7 @@ hasnt 'spec elsewhere does not' "$(bash "$C" spec --key k-1 --title T --root "$R
 
 # --- trade-offs, contested repeats, old records
 cfg '{"preferences": ["'"$S"'/values.md"]}'
-cat >"$HIGHNESS_STATE/crew/choices.jsonl" <<'EOF'
+rm -f "$HIGHNESS_STATE/log.jsonl"; cat >"$HIGHNESS_STATE/crew/choices.jsonl" <<'EOF'
 {"key":"t-1","at":"2026-12-01T10:00:00Z","question":"Ship now?","options":[{"name":"ship it now","loses":"a check","leans_on":"no rule: speed vs safety"},{"name":"wait a day","loses":"a day","leans_on":"values.md › Scope"}],"took":"option","picked":"ship it now"}
 {"key":"t-2","at":"2026-12-02T10:00:00Z","question":"Measure first?","options":[{"name":"skip the measure","loses":"certainty"},{"name":"measure it","loses":"an hour","leans_on":"No Rule: Safety vs. Speed"}],"took":"option","picked":"skip the measure"}
 {"key":"t-3","at":"2026-12-02T11:00:00Z","question":"Old one","options":[{"name":"keep","leans_on":"no rule"},{"name":"drop","leans_on":"no rule: size"},{"name":"other","leans_on":null}],"took":"option","picked":"keep"}
@@ -197,7 +197,7 @@ hasnt 'trade_off: the opposite side on another ticket is no repeat' "$rep" 'spee
 hasnt 'picked: a ticket that offered it and picked another is no repeat' "$rep" "$(printf 'picked\tkeep')"
 
 # --- pending, the agenda section, verdicts
-cat >"$HIGHNESS_STATE/crew/choices.jsonl" <<'EOF'
+rm -f "$HIGHNESS_STATE/log.jsonl"; cat >"$HIGHNESS_STATE/crew/choices.jsonl" <<'EOF'
 {"key":"t-1","at":"2026-12-01T10:00:00Z","question":"Ship now?","options":[{"name":"ship it now","leans_on":"no rule: speed vs safety"},{"name":"wait a day"}],"took":"option","picked":"ship it now","reply":"VERBATIM"}
 {"key":"t-2","at":"2026-12-02T10:00:00Z","question":"Measure first?","options":[{"name":"skip the measure"},{"name":"measure it","leans_on":"no rule: safety vs speed"}],"took":"option","picked":"skip the measure"}
 EOF
@@ -226,7 +226,7 @@ if bash "$P" draft-rule trade_off 'speed over safety' --root "$CX" >/dev/null 2>
 has 'draft-rule write: says there is nothing to promote' "$(cat "$T/err")" 'nothing to promote'
 if bash "$P" verdict 'bogus' no 2>/dev/null; then no 'verdict refuses an id that is not basis:value'; else ok 'verdict refuses an id that is not basis:value'; fi
 if bash "$P" verdict 'trade_off:speed over safety' maybe 2>/dev/null; then no 'verdict refuses maybe'; else ok 'verdict refuses maybe'; fi
-cp "$HIGHNESS_STATE/crew/choices.jsonl" "$T/choices.before"; cp "$S/values.md" "$T/values.before"
+cp "$S/values.md" "$T/values.before"
 bash "$P" verdict 'trade_off:speed over safety' no >/dev/null
 check 'a no: gone from pending' "$(bash "$P" --root "$CX" pending)" ''
 check 'a no: gone from the agenda section' "$(bash "$P" --root "$CX" pending --section)" ''
@@ -249,7 +249,7 @@ check 'section: a bad authority is an error line, not an empty section' "$(bash 
 
 # A side with "over" in it reverses whole; an answer replaced by relay --again no longer counts.
 cfg '{}'
-cat >"$HIGHNESS_STATE/crew/choices.jsonl" <<'EOF'
+rm -f "$HIGHNESS_STATE/log.jsonl"; cat >"$HIGHNESS_STATE/crew/choices.jsonl" <<'EOF'
 {"key":"v-1","at":"2026-12-01T10:00:00Z","options":[{"name":"switch on its own","leans_on":"no rule: hands-off vs control over spend"},{"name":"ask"}],"took":"option","picked":"switch on its own"}
 {"key":"v-2","at":"2026-12-02T10:00:00Z","options":[{"name":"switch alone","leans_on":"no rule: hands-off vs control over spend"},{"name":"ask him"}],"took":"option","picked":"switch alone"}
 {"key":"v-3","at":"2026-12-02T11:00:00Z","options":[{"name":"ask first","leans_on":"no rule: control over spend vs hands-off"},{"name":"go"}],"took":"option","picked":"ask first"}

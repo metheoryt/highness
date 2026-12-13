@@ -68,7 +68,8 @@ rm -rf "$T/state/held"
 # The workspace as Orca's worktree id "<repo id>::<path>" reads as the path (highness#187).
 jq -n --arg w "repo-1::$W" '{key: "K-1", workspace: $w, dispatch: "d-1", run: "run_1", autostart: true}' >"$T/state/crew/K-1.json"
 check 'an autostarted worker, workspace with the repo id: stopped' "$(hook | jq -r '.continue')" false
-rm -rf "$T/state/held"; rm -f "$T/state/crew/K-1.json"
+# The facts files above are the old layout: crew.sh folds each into the register on its next call.
+rm -rf "$T/state/held"; bash "$HERE/../lib/crew.sh" close K-1 2>/dev/null
 
 # --- a stale flag (the watch stopped writing it) lets the call run
 touch -t 200001010000 "$A/highness-hold"

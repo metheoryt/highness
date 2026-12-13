@@ -40,7 +40,7 @@ case "$1 $2" in
   "orchestration worker-start")
     printf '%s\n' "$*" >>"$FAKE_T/starts"
     while [ $# -gt 0 ]; do [ "$1" = --spec-file ] && cp "$2" "$FAKE_T/starts.spec"; shift; done
-    cat "$HIGHNESS_STATE/crew/review-o-r-7.json" >"$FAKE_T/starts.facts" 2>/dev/null
+    cat "$HIGHNESS_STATE/register/review-o-r-7.json" >"$FAKE_T/starts.facts" 2>/dev/null
     [ -z "${FAKE_FAIL:-}" ] || { echo '{"ok":false,"error":{"message":"no such terminal"}}'; exit 1; }
     echo '{"ok":true,"result":{"dispatchId":"ctx_rv","taskId":"task_rv","runId":"run_aaa111"}}' ;;
   *) echo '{"ok":false}'; exit 1 ;;
@@ -96,7 +96,8 @@ has 'under this session Run' "$st" '--run run_aaa111'
 has 'from the coordinator terminal' "$st" '--from term_coord'
 has 'the agent from config' "$st" '--agent claude'
 has 'the task title' "$st" '--task-title review-o-r-7: review #7'
-check 'facts recorded before the start: kind' "$(jq -r .kind "$T/starts.facts")" review
+check 'facts recorded before the start: worker_kind' "$(jq -r .worker_kind "$T/starts.facts")" review
+check 'facts: a small item in the inbox' "$(jq -r '.kind + " " + .parent' "$T/starts.facts")" 'small-item inbox'
 check 'facts: the guide' "$(jq -r .guide "$T/starts.facts")" "$(cd "$T" && pwd -P)/guide.md"
 check 'facts: the extra fields' "$(jq -r .review_pr "$T/starts.facts")" https://github.com/o/r/pull/7
 check 'facts: no pr' "$(jq -r '.pr // "none"' "$T/starts.facts")" none

@@ -105,7 +105,7 @@ git init -q -b feat/ab-1 "$T/ws" 2>/dev/null || { git init -q "$T/ws" && git -C 
 printf 'THE SPEC BODY\n' >"$S/specs/AB-1.md"
 echo term_coord >"$S/handles/run_aaa111"
 fresh() { # the facts of a worker lost on dispatch ctx_old
-  rm -f "$S/AB-1.json" "$FAKE_LOG" "$FAKE_LOG.spec"
+  rm -rf "$T/state/register" "$T/state/log.jsonl" "$FAKE_LOG" "$FAKE_LOG.spec"   # the facts live in the register
   mkdir -p "$S/unsent"   # a reply relay kept: Orca refused it, the worker was gone
   jq -nc '{key: "AB-1", at: "2026-01-01T00:45:00Z", ask: "q_kept", dispatch: "ctx_old", question: "Rename it?",
            body: "Yes, rename it"}' >"$S/unsent/AB-1.jsonl"
