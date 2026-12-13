@@ -57,6 +57,21 @@ the team process below moves them at merge.
 {{TAKE}}
   the person or the coordinator binds like the description: a scope note there ("leave the ticket
   open for what you cannot reproduce") is part of the task, not background.
+- Before your direction, check the ticket itself, as its owner would: what need is behind it, is
+  that need real today (reproduce it, or find it in the code), and is what the ticket asks the
+  right way to meet it, rather than another change, another ticket, or what the code already does.
+  A ticket an agent filed and no person has touched since gets no benefit of the doubt. Three
+  outcomes:
+  - **fits:** carry on; nothing to say.
+  - **reframe:** the need is real but a different change serves it better. Say in your direction
+    what the ticket asks, what you would build instead, and why.
+  - **should not exist:** the need is not real, or not worth the change (a need this ticket's work
+    already met is "Already done?" below). Build nothing yet; gather the evidence and propose
+    closing or rewriting the ticket. When you stop without building, open no pull request:
+    comment the evidence on the ticket and report `worker_done` with outcome `succeeded`, a
+    subject that starts `not built:`, and the evidence in the body.
+  Whether you may build the other change or stop, Asking below says; where it names neither, ask
+  before building. Never close or rewrite the ticket yourself: that stays with the person.
 - If the ticket leaves open something that changes what you build, ask before building (see
   Asking). Otherwise write your direction in three lines (what you will build, what you will not,
   what you assume) where the team process says plans go, or else in the draft pull request's
@@ -197,7 +212,8 @@ for a person.
 Report with `worker_done` once, as the task above says.
 {{/TASK}}
 {{#FRESH}}
-A ticket that was already done reports as "Already done?" says, with no PR.
+A ticket that was already done reports as "Already done?" says, with no PR; one you stopped
+because it should not exist, as the check of the ticket itself says, with no PR either.
 {{/FRESH}}
 {{#HANDOVER}}
 Report once the PR is merged or closed, or when nothing is left for you until a person acts (QA,
