@@ -516,8 +516,12 @@ against the enforcers (hi-guard, Claude Code permissions, the forge); it enforce
   outside blocks it inside a rung the list gives it. The merge rung sets the merge line, and whose
   an approval is in the watch (the worker's at `alone` or `veto`).
 - **No list: nothing changes.** highness's default (`hi-crew/reference/authority.json`) is the asks
-  the spec always listed, and `crew.merge` is the merge rung's default (`never`: `person`;
-  `on_green`: `alone`), honoured from any config file as before. It also decides the merge rung of
+  the spec always listed, plus `file-ticket` at `pick`: filing a ticket for a problem the worker
+  found outside its ticket. The spec always has the worker list such a problem under "Found along
+  the way" in its pull request and never fix it silently; the rung decides only whether it may also
+  file one (`alone` in a context whose agents keep the tracker, `person` where only people file).
+  A list that names no filing makes the worker propose it in its ask. And `crew.merge` is the
+  merge rung's default (`never`: `person`; `on_green`: `alone`), honoured from any config file as before. It also decides the merge rung of
   a list that has none.
 - **Trust.** The list is read from the umbrella's team file, else from your own config (its top
   level, or `repos.<owner>` for one context), else the default. A repo's own committed file may only

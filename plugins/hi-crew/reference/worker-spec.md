@@ -116,6 +116,12 @@ the team process below moves them at merge.
   `{{MARKER}}`, so people and tools can tell your words from theirs.
 - If you do work that belongs to another open ticket, comment on that ticket before you finish:
   what was done and the commit. Work nobody records on its ticket gets done twice.
+- A problem you find along the way that no ticket covers (a bug next to your change, a broken
+  script, a stale doc): never fix it silently in this pull request, and never drop it. List each
+  under a "Found along the way" heading in the pull request: what, where, and how you noticed it.
+  A fix your ticket's own change needs in order to work is in scope, not along the way. Whether
+  you also file a ticket for it, Asking below says; link a ticket you file from that heading.
+  Where Asking does not name filing, propose it in your ask.
 {{/TICKET}}
 {{#FRESH}}
 
