@@ -160,6 +160,10 @@ assert_eq 'the decision: kind, entry, state, its own fields, the entry as facts'
 assert_eq 'it carries a time' 'true' "$(reg log read --entry F-1 | tail -1 | jq 'has("at")')"
 reg get F-1 >/dev/null 2>&1; assert_status 'finished: get finds none' 1 $?
 reg finish F-1 '{"state":"done"}' 2>/dev/null; assert_status 'finish of none exits 1' 1 $?
+{ printf '{"kind":"goal","parent":"person","done_criterion":"x","plan":"'; head -c 200000 /dev/zero | tr '\0' a; printf '"}'; } \
+  | reg add F-3 -
+reg finish F-3 '{"state":"done"}'; assert_status 'finish an entry bigger than an argument' 0 $?
+assert_eq 'its facts whole' '200000' "$(reg log read --entry F-3 | tail -1 | jq '.facts.plan | length')"
 
 echo '--- usage'
 refused 'no subcommand' ''

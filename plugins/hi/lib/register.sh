@@ -176,7 +176,7 @@ cmd_remove() {
 cmd_finish() {
   [ $# -eq 2 ] || die 'usage: finish <id> <json>|-'
   check_id "$1"
-  local f kids rec e
+  local f kids rec
   f=$(entry_file "$1")
   [ -f "$f" ] || return 1
   if [ "$2" = - ]; then rec=$(cat); else rec=$2; fi
@@ -186,9 +186,9 @@ cmd_finish() {
     && die "finish $1: kind, entry and facts are set by finish"
   kids=$(children_of "$1")
   [ -z "$kids" ] || die "finish $1: it is the parent of$kids; finish or move them first"
-  e=$(jq -c . "$f") || die "finish $1: could not read $f"
-  rec=$(printf '%s' "$rec" | jq -c --arg id "$1" --argjson e "$e" '{kind: "decision", entry: $id} + . + {facts: $e}') \
-    || die "finish $1: could not build the record"
+  # The entry read from its file, never passed as an argument: a goal's plan can outgrow one.
+  rec=$(printf '%s' "$rec" | jq -c --arg id "$1" --slurpfile e "$f" '{kind: "decision", entry: $id} + . + {facts: $e[0]}') \
+    || die "finish $1: could not build the record from $f"
   log_append "$rec"
   rm -f "$f" || die "finish $1: its decision is logged, but $f could not be deleted; run remove $1"
 }
