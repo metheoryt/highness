@@ -26,6 +26,9 @@
 #   crew.sh link <KEY> <goal>         the open ticket now serves <goal> (its entry's `parent`);
 #                                     `inbox` unlinks it. A `parent` in any record must be such a
 #                                     goal: not another ticket, not a goal done or dropped
+#   crew.sh batch-report <did> [<skipped>]   the coordinator handled a batch: one report about
+#                                     its register entry `coordinator` (a recurring job, parent
+#                                     the person, due a day; added when absent)
 #   crew.sh close <KEY>               close <KEY> (the ticket is settled): a `closed` decision in the
 #                                     log carrying its facts; and drop the watch's notes on it
 #   crew.sh release <KEY>             remove <KEY>'s workspace, only once its PR shows merged (asked
@@ -556,6 +559,21 @@ cmd_link() {
   was=$(cmd_get "$1" | jq -r '.parent // "inbox"') || die "link: no open facts for $1"
   cmd_record "$1" "$(jq -nc --arg g "$2" '{parent: $g}')"
   printf 'crew: %s serves %s (was %s)\n' "$1" "$2" "$was" >&2
+}
+
+# batch-report <did> [<skipped>]: the coordinator is a recurring job (hi/reference/job.md): its entry
+# `coordinator`, parent the person, owes a report a day, and each batch it handles files one. The
+# entry is added on the first report when absent. The report is the session's own word, so it
+# carries no confirmed_by.
+cmd_batch_report() {
+  [ $# -ge 1 ] && [ $# -le 2 ] && [ -n "$1" ] || die 'usage: batch-report <did> [<skipped>]'
+  need_jq
+  reg get coordinator >/dev/null 2>&1 \
+    || reg add coordinator '{"kind":"recurring-job","parent":"person","due":"1d","runs_by":"the hi-crew coordinator session, when Orca wakes it with a batch"}' \
+    || exit 2
+  jq -cn --arg did "$1" --arg sk "${2:-}" \
+    '{kind: "report", entry: "coordinator", did: $did} + (if $sk == "" then {} else {skipped: $sk} end)' \
+    | reg log append - || exit 2
 }
 
 # The fields of a ticket's entry the register owns (hi/reference/register.md): `kind` is the entry's
@@ -3492,6 +3510,7 @@ case "$sub" in
   goals) cmd_goals "$@" ;;
   groups) cmd_groups "$@" ;;
   link) cmd_link "$@" ;;
+  batch-report) cmd_batch_report "$@" ;;
   close) cmd_close "$@" ;;
   release) cmd_release "$@" ;;
   choice) cmd_choice "$@" ;;
