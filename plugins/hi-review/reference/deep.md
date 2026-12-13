@@ -106,8 +106,9 @@ is the review workspace.
    `ME=$(gh api user --jq .login)`. Read in full, with the Read tool, one call per file:
    `$PLUGIN/reference/voice.md`, `$PLUGIN/reference/cards.md`, and `VOICE` unless it is `none`.
 2. **Intent and gather:** steps 3 and 4 of the skill, with `gh pr view <N> --repo <REPO>` for the
-   PR's body and closing issues. The graph: this workspace's own gortex view when it is indexed,
-   else none (`graph: unavailable` is the reviewer's to say).
+   PR's body and closing issues. The graph: this workspace's own gortex view when the session's
+   gortex tools happen to cover it (highness never indexes a workspace), else none
+   (`graph: unavailable` is the reviewer's to say).
 3. **Slices.** `bash "$R" slices "$BASE_SHA" "$HEAD_SHA"`. One slice → one reviewer, as step 5 of
    the skill. Several → one `hi-review:reviewer` subagent per slice with `PHASE=review`, all
    launched in one message (at most six at a time; more go in waves of six), each given step 5's

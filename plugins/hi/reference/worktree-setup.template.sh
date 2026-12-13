@@ -3,7 +3,7 @@
 #
 # Scaffolded by /hi:repo-setup. The hi plugin's worktree-setup (`highness worktree-setup`,
 # run by `wt.sh create` and by a repo's orca.yaml) runs it inside every fresh worktree, after
-# it gortex-tracks the worktree and links .claude/settings.local.json from the main checkout.
+# it links .claude/settings.local.json from the main checkout.
 # It lives at .orca/worktree-setup.sh (committed) or at <git-common-dir>/hi/worktree-setup.sh
 # (local: never committed, shared by every worktree, run after the repo's committed delegate).
 #

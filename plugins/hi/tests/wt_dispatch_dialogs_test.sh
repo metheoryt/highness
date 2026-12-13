@@ -218,15 +218,6 @@ assert_status "tmux turn running: exit 0" 0 "$?"
 rm -f "$FX/tmux-pane"
 bash "$WT" dispatch "$P" --brief "$SANDBOX/brief.md" >/dev/null 2>&1
 assert_status "tmux nothing on screen: exit 0" 0 "$?"
-# a session that waits for gortex first is not watched: it has not started yet
-G=$(git -C "$P" rev-parse --absolute-git-dir)
-printf '%s\n%s\n' "$RULE" "$TRUST" > "$FX/tmux-pane"
-sleep 5 & sp=$!; echo "$sp" > "$G/gortex-track.pid"; reset_log
-bash "$WT" dispatch "$P" --brief "$SANDBOX/brief.md" >/dev/null 2>"$SANDBOX/err"
-assert_status "gortex wait: exit 0" 0 "$?"
-assert_not_contains "gortex wait: not watched" "$(logged)" "capture-pane"
-assert_contains "gortex wait: said" "$(cat "$SANDBOX/err")" "cannot watch it for a dialog"
-kill "$sp" 2>/dev/null; wait "$sp" 2>/dev/null; rm -f "$G/gortex-track.pid" "$FX/tmux-pane"
 # Orca: the new terminal's rendered screen
 orca_on
 row=$(bash "$WT" create --kind work --key orc --name orc --base main --branch work/orc 2>/dev/null)

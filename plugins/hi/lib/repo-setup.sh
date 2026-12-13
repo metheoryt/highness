@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# repo-setup.sh — what one repo needs for hi workspaces: gortex, the Python type view, the
-# Orca worktree hooks and the repo's worktree delegate. Everything except scaffold-delegate
-# is read-only.
+# repo-setup.sh — what one repo needs for hi workspaces: the highness launcher, the Orca
+# worktree hooks, the repo's worktree delegate and the Orca board columns. Everything except
+# scaffold-delegate is read-only.
 #
 # Usage:
 #   repo-setup.sh mode                local | commit
@@ -17,12 +17,10 @@
 # `local` never writes a file the repo tracks. Unset or an unknown value → local, the side
 # that writes less.
 #
-# Exit 2 on usage, 3 outside a git work tree. HI_GORTEX names the gortex binary (default
-# gortex). HI_ORCA_DATA (newline-separated paths, may be empty) replaces the Orca data-file
-# search.
+# Exit 2 on usage, 3 outside a git work tree. HI_ORCA_DATA (newline-separated paths, may be
+# empty) replaces the Orca data-file search.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-GORTEX=${HI_GORTEX:-gortex}
 
 _repo() {
   TOP=$(git rev-parse --show-toplevel 2>/dev/null) || { echo 'repo-setup: not inside a git work tree' >&2; return 3; }
@@ -44,83 +42,6 @@ _mode() {
 }
 
 _row() { printf '%s\t%s\t%s\n' "$1" "$2" "$3"; }
-
-row_gortex() {
-  command -v "$GORTEX" >/dev/null 2>&1 || { _row gortex absent 'no gortex binary (a machine-level install)'; return; }
-  "$GORTEX" daemon status >/dev/null 2>&1 || { _row gortex down 'daemon not running'; return; }
-  local raw st
-  raw=$("$GORTEX" repos --json 2>/dev/null) || { _row gortex down 'gortex repos --json failed'; return; }
-  st=$(printf '%s' "$raw" | jq -r --arg p "$TOP" '[.[]? | select(.path == $p)][0] // empty
-        | if .stale then "stale" elif .indexed then "indexed" else "indexing" end' 2>/dev/null)
-  if [ -n "$st" ]; then _row gortex tracked "$st"; else _row gortex untracked "$TOP"; fi
-}
-
-row_wiring() {
-  local f
-  if [ -f "$TOP/.mcp.json" ] && jq -e '.mcpServers.gortex' "$TOP/.mcp.json" >/dev/null 2>&1; then
-    _row wiring repo .mcp.json; return
-  fi
-  # The one user config Claude Code reads: $CLAUDE_CONFIG_DIR/.claude.json when that is set,
-  # else ~/.claude.json. A ~/.claude/.claude.json with CLAUDE_CONFIG_DIR unset is never read,
-  # so counting it reported "machine" for a repo whose sessions got no gortex tools.
-  f=${CLAUDE_CONFIG_DIR:+$CLAUDE_CONFIG_DIR/.claude.json}; f=${f:-$HOME/.claude.json}
-  if [ -f "$f" ] && jq -e '.mcpServers.gortex' "$f" >/dev/null 2>&1; then _row wiring machine "$f"; return; fi
-  _row wiring missing 'no gortex MCP server in the repo or the user config'
-}
-
-_is_python() { [ -f "$TOP/pyproject.toml" ] || [ -f "$TOP/setup.py" ] || ls "$TOP"/requirements*.txt >/dev/null 2>&1; }
-_pp() { cat "$TOP/pyproject.toml" 2>/dev/null; }
-# A [tool.<name>] or [tool.<name>.<sub>] table header.
-_has_section() { grep -Eq "^\[tool\.$1[].]" <<<"$(_pp)"; }
-# A dependency named exactly <name>: quoted in pyproject, a line start in requirements*.txt
-# (prefixed with a quote here so one pattern serves both). "django-stubs[compatible-mypy]"
-# and "mypy-baseline" do not match mypy. The class keeps `[` LAST: a leading `[=` opens a
-# POSIX equivalence class and grep aborts with exit 2, which -q reads as "no match".
-# Here-strings, not pipes, feed grep -q here: under pipefail a missing requirements file
-# (cat exits 1) or grep -q closing the pipe early fails the pipeline even on a match.
-_has_dep() {
-  local txt
-  txt=$(_pp; cat "$TOP"/requirements*.txt 2>/dev/null | sed 's/^/"/')
-  grep -Eq "[\"']$1([]=<>~!; \"'[]|\$)" <<<"$txt"
-}
-
-row_checker() {
-  _is_python || { _row checker n/a 'not a Python repo'; return; }
-  local found=''
-  { _has_section ty || [ -f "$TOP/ty.toml" ] || _has_dep ty; } && found="$found,ty"
-  { _has_section mypy || [ -f "$TOP/mypy.ini" ] || [ -f "$TOP/.mypy.ini" ] || _has_dep mypy; } && found="$found,mypy"
-  { _has_section pyright || [ -f "$TOP/pyrightconfig.json" ] || _has_dep pyright; } && found="$found,pyright"
-  { _has_section basedpyright || _has_dep basedpyright; } && found="$found,basedpyright"
-  if [ -n "$found" ]; then _row checker ok "${found#,}"; else _row checker none 'no type checker configured'; fi
-}
-
-row_ann() {
-  _is_python || { _row ann n/a 'not a Python repo'; return; }
-  local cfg
-  if   [ -f "$TOP/ruff.toml" ];  then cfg=$(cat "$TOP/ruff.toml")
-  elif [ -f "$TOP/.ruff.toml" ]; then cfg=$(cat "$TOP/.ruff.toml")
-  elif _has_section ruff; then cfg=$(_pp | awk '/^\[tool\.ruff[].]/{f=1; print; next} /^\[/{f=0} f')
-  else _row ann off 'no ruff'; return; fi
-  local sel ign
-  sel=$(_ruff_array "$cfg" select); ign=$(_ruff_array "$cfg" ignore)
-  if ! grep -Eq "[\"'](ANN|ALL)[\"']" <<<"$sel"; then _row ann off 'ruff without ANN'
-  elif grep -Eq "[\"']ANN[\"']" <<<"$ign"; then _row ann off 'ANN ignored'
-  else _row ann on ruff; fi
-}
-
-# _ruff_array <ruff-config-text> select|ignore: the contents of every select / extend-select
-# (or ignore / extend-ignore) array, bare or lint.-prefixed, in the top-level or lint table.
-# Sub-tables such as per-file-ignores do not count. Arrays may span lines; # comments go.
-_ruff_array() {
-  awk -v want="$2" '
-    { line = $0; sub(/#.*/, "", line) }
-    cap { buf = buf line; if (line ~ /\]/) cap = 0; next }
-    /^[ \t]*\[/ { h = line; gsub(/[ \t]/, "", h)
-                  ok = (h == "[tool.ruff]" || h == "[tool.ruff.lint]" || h == "[lint]"); seen = 1; next }
-    (ok || !seen) && line ~ ("^[ \t]*(lint[.])?(extend-)?" want "[ \t]*=") {
-      sub(/^[^=]*=/, "", line); buf = buf line; if (line !~ /\]/) cap = 1 }
-    END { print buf }' <<<"$1"
-}
 
 # The Orca hooks. Orca runs a worktree's setup and archive scripts from two sources: the repo's
 # committed orca.yaml (`scripts.setup`, `scripts.archive`; each person approves its commands
@@ -440,7 +361,7 @@ case "$1" in
   mode) printf '%s\n' "$MODE" ;;
   status)
     _row mode "$MODE" "$MODE_WHY"
-    row_gortex; row_wiring; row_checker; row_ann; row_launcher; row_yaml; rows_orca; row_delegate; row_board ;;
+    row_launcher; row_yaml; rows_orca; row_delegate; row_board ;;
   guard)             shift; cmd_guard "$@" ;;
   delegate-path)     cmd_delegate_path ;;
   scaffold-delegate) cmd_scaffold ;;

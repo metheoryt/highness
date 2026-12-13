@@ -125,7 +125,6 @@ the options "Remove the <n> safe ones" (recommended, only the 🗑 rows), "Let m
   this turn, or by a caller's `remove-if-landed` (a ticket workspace whose work merged; never
   work/scratch).
 - `wt.sh` refuses to remove the workspace this session stands in; say so, offer the main checkout.
-- `wt.sh create` runs the worktree setup (`highness worktree-setup`: gortex tracking when gortex is
-  installed, local config links, the repo's own setup script) on both backends; a fresh tree is
-  ready when `create` returns, though gortex may still index it in the background.
+- `wt.sh create` runs the worktree setup (`highness worktree-setup`: local config links, the repo's
+  own setup script) on both backends; a fresh tree is ready when `create` returns.
 - Nothing here edits files in a workspace.
