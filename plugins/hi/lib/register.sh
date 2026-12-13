@@ -4,12 +4,13 @@
 #
 #   register.sh add <id> <json>            create the entry, or merge these fields into it
 #   register.sh get <id>                   the entry as JSON; exit 1 when there is none
-#   register.sh list [--kind K] [--parent P]   every entry, one JSON line each, by id
+#   register.sh list [--kind K] [--parent P]   every entry, one JSON line each, by id, with its dues
 #   register.sh finish <id> <json>         a finished entry leaves the register: its finishing
 #                                          decision (<json>: state and more) with the entry as
 #                                          facts goes to the log, then the entry is removed
 #   register.sh remove <id>                take an entry out whose finishing decision is logged
-#   register.sh state <id>                 {"id","state","since"}, computed from the entry and the log
+#   register.sh state <id>                 {"id","state","since","reported_at","owed_at","missed"},
+#                                          computed from the entry and the log
 #   register.sh log append <json>          append one record (report | decision | feedback)
 #   register.sh log read [--entry ID] [--kind K]   the records, oldest first, one JSON line each
 #
@@ -30,7 +31,33 @@ REG="$STATE/register"
 LOG="$STATE/log.jsonl"
 
 die() { printf 'register: %s\n' "$*" >&2; exit 2; }
-now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+# HIGHNESS_NOW (a UTC time) stands in for the clock, so a test of the dues arithmetic is exact.
+now() { if [ -n "${HIGHNESS_NOW:-}" ]; then printf '%s\n' "$HIGHNESS_NOW"; else date -u +%Y-%m-%dT%H:%M:%SZ; fi; }
+
+# The dues view: jq defs shared by `state` and `list`. A time that does not parse gives null, for
+# that entry or record only. `dues($last; $now)` reads an entry and adds reported_at (the later of
+# its created_at and $last, the epoch of its latest report, so a reused id does not inherit the
+# reports of the entry it replaces), owed_at (reported_at + due) and missed (whole dues past
+# owed_at: 0 until one full due after it).
+DUES='
+  def epoch: try (sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch null;
+  def period: try ((.[:-1] | tonumber) * {"h": 3600, "d": 86400, "w": 604800}[.[-1:]]) catch null;
+  def last_reports: reduce (.[] | select(.kind == "report" and (.entry | type) == "string")
+      | {e: .entry, t: (.at | if type == "string" then epoch else null end)} | select(.t != null)) as $r
+    ({}; .[$r.e] = ([.[$r.e] // $r.t, $r.t] | max));
+  def dues($last; $now):
+    ((.created_at | if type == "string" then epoch else null end) as $c
+      | if $c == null then null elif $last == null then $c else ([$c, $last] | max) end) as $r
+    | ((.due // "1d") | period) as $d
+    | if $r == null or $d == null then {reported_at: null, owed_at: null, missed: null}
+      else ($r + $d) as $o
+        | {reported_at: ($r | todate), owed_at: ($o | todate),
+           missed: (if $now > $o then (($now - $o) / $d | floor) else 0 end)} end;'
+
+# The epoch of each entry's latest report, as one JSON object {id: epoch}: one pass over the log.
+last_reports() {
+  if [ -f "$LOG" ]; then jq -cs "$DUES last_reports" "$LOG"; else printf '{}'; fi
+}
 
 # An id becomes a file name: letters, digits, dash, underscore, dot, no leading dot (the rule of
 # hi-crew's ticket keys, so a key is an id unchanged). `person` is the top of every parent chain,
@@ -109,6 +136,8 @@ cmd_add() {
   # The object goes to jq through a pipe, never as an argument (128 KiB argv limit).
   bad=$(printf '%s' "$2" | jq -r --arg id "$id" 'if type != "object" then "the second argument must be a JSON object"
       elif has("state") then "state is computed from the log, never written"
+      elif has("reported_at") or has("owed_at") or has("missed")
+        then "reported_at, owed_at and missed are computed from the log, never written"
       elif has("id") and .id != $id then "its id is \(.id | tojson), not \($id)"
       else "" end' 2>/dev/null) || die 'add: the second argument must be JSON'
   [ -z "$bad" ] || die "add $id: $bad"
@@ -139,12 +168,18 @@ cmd_list() {
       *) die "usage: list [--kind K] [--parent P]" ;;
     esac
   done
+  # The log is read once for every entry; each entry gets its dues added (DUES).
+  local last t; last=$(last_reports) || die "list: could not read $LOG"; t=$(now_epoch) || exit 2
   for f in "$REG"/*.json; do
     [ -f "$f" ] || continue
-    jq -c --arg k "$kind" --arg p "$parent" 'select(($k == "" or .kind == $k) and ($p == "" or .parent == $p))' "$f"
+    jq -c --arg k "$kind" --arg p "$parent" --argjson m "$last" --argjson now "$t" "$DUES"'
+      select(($k == "" or .kind == $k) and ($p == "" or .parent == $p)) | . + dues($m[.id]; $now)' "$f"
   done
   return 0
 }
+
+# The clock (or HIGHNESS_NOW) as epoch seconds.
+now_epoch() { jq -n --arg t "$(now)" "$DUES"'$t | epoch // error("bad time")' 2>/dev/null || die "not a UTC time: $(now)"; }
 
 # The entries that name <id> as their parent, each after a space (empty when none).
 children_of() {
@@ -204,6 +239,13 @@ LOG_RULES='
   elif has("state") and (.kind != "decision" or (has("entry") | not)) then "a state rides only on a decision about an entry"
   elif has("state") and ((.state | type) != "string" or (.state | test("^[a-z][a-z-]*$") | not)) then "state must be a lowercase word"
   elif has("at") and (.at | type) != "string" then "at must be a UTC time"
+  elif .kind != "report" and (has("did") or has("skipped") or has("confirmed_by"))
+    then "did, skipped and confirmed_by ride only on a report"
+  elif .kind == "report" and ([("did", "skipped", "result") as $f | select(has($f) and (.[$f] | type) != "string")] | length) > 0
+    then "on a report, did, skipped and result are text"
+  elif has("confirmed_by") and ((.confirmed_by | type) != "string" or (.confirmed_by | test("^[a-z][a-z-]*$") | not))
+    then "confirmed_by must be a lowercase word: the source that confirmed the result (exit, forge, orca, tracker…)"
+  elif has("confirmed_by") and (has("result") | not) then "confirmed_by confirms a result: the report has none"
   else "" end'
 
 # log_append <record>: checks it against LOG_RULES, stamps `at` when absent, appends it.
@@ -251,7 +293,9 @@ cmd_state() {
   [ -f "$LOG" ] && last=$(jq -c --arg id "$1" 'select(.kind == "decision" and .entry == $id and has("state"))
     | {state, since: .at}' "$LOG" | tail -1)
   [ -n "$last" ] || last=$(jq -c '{state: "open", since: .created_at}' "$f")
-  printf '%s' "$last" | jq -c --arg id "$1" '{id: $id} + .'
+  local m t; m=$(last_reports) || die "state: could not read $LOG"; t=$(now_epoch) || exit 2
+  printf '%s' "$last" | jq -c --arg id "$1" --slurpfile e "$f" --argjson m "$m" --argjson now "$t" \
+    "$DUES"'{id: $id} + . + ($e[0] | dues($m[$id]; $now))'
 }
 
 command -v jq >/dev/null 2>&1 || die 'jq is required'
