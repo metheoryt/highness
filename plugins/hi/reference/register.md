@@ -19,12 +19,25 @@ computed at every read and never stored.
 | `add <id> <json>` | creates the entry, or merges these fields into it (shallow, like hi-crew's `record`) | 0, 2 refused |
 | `get <id>` | the entry, one JSON line | 0, 1 none |
 | `list [--kind K] [--parent P]` | every entry, one JSON line each, by id | 0 |
+| `remove <id>` | takes a finished entry out of the register; refused while another entry names it as parent | 0, 1 none, 2 refused |
 | `state <id>` | `{"id","state","since"}` | 0, 1 none |
 | `log append <json>` | appends one record | 0, 2 refused |
 | `log read [--entry ID] [--kind K]` | the records, oldest first, one JSON line each | 0 |
 
+`-` in place of `<json>` reads it from stdin, for an object too big to be an argument (128 KiB).
+
 Every command first makes sure the **inbox** exists: the standing goal `inbox`, bar "settle small items",
 parent `person`. A refused call writes nothing and says why on stderr.
+
+## Finished entries leave the register
+
+The register holds what is still moving; the log is the history. When an entry is finished (a ticket
+closed, a small item done or dropped), the command that finishes it appends the finishing `decision` with
+the entry's last facts as `facts`, then calls `remove`. So the open set is the register itself, read with
+no pass over the log, and a finished entry's facts are read back from its last finishing decision. An id
+used again starts a new entry with only its new fields; its command appends a decision with state `open`
+first, since `state` reads the last decision about the id. hi-crew's tickets follow this rule; goals move
+to it in highness#281 (until then `lib/goal.sh` keeps a finished goal with its computed state).
 
 ## Entry
 

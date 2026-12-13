@@ -66,12 +66,11 @@ cmd_mark() {
 
 # key_for <project dir>: the hi-crew key autostarted into it, else exit 1.
 key_for() {
-  local f
+  local k
   command -v jq >/dev/null 2>&1 || return 1
-  for f in $(grep -lF "$1\"" "$CREW"/*.json 2>/dev/null); do
-    jq -re --arg p "$1" 'select(.autostart == true and ('"$WS_PATH"') == $p) | .key' "$f" 2>/dev/null && return 0
-  done
-  return 1
+  k=$(bash "$HERE/crew.sh" list 2>/dev/null \
+    | jq -r --arg p "$1" 'select(.autostart == true and ('"$WS_PATH"') == $p) | .key' 2>/dev/null | head -1)
+  [ -n "$k" ] && printf '%s\n' "$k"
 }
 
 cmd_hook() {

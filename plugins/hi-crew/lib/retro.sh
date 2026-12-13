@@ -67,9 +67,7 @@ q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
 # The ticket's facts, open or the latest closed copy.
 facts() { # <KEY>
-  bash "$CREW" get "$1" 2>/dev/null && return 0
-  local f; f=$(ls -1 "$DIR/closed/$1".*.json 2>/dev/null | tail -1)
-  [ -n "$f" ] && cat "$f"
+  bash "$CREW" get --any "$1" 2>/dev/null
 }
 fact() { printf '%s' "$1" | jq -r --arg k "$2" '.[$k] // empty | if type == "string" then . else tojson end'; }
 

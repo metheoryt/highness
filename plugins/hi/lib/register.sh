@@ -5,6 +5,8 @@
 #   register.sh add <id> <json>            create the entry, or merge these fields into it
 #   register.sh get <id>                   the entry as JSON; exit 1 when there is none
 #   register.sh list [--kind K] [--parent P]   every entry, one JSON line each, by id
+#   register.sh remove <id>                take a finished entry out of the register (its last
+#                                          facts are on the decision that finished it, in the log)
 #   register.sh state <id>                 {"id","state","since"}, computed from the entry and the log
 #   register.sh log append <json>          append one record (report | decision | feedback)
 #   register.sh log read [--entry ID] [--kind K]   the records, oldest first, one JSON line each
@@ -96,7 +98,9 @@ check_parent() {
 }
 
 cmd_add() {
-  [ $# -eq 2 ] || die 'usage: add <id> <json>'
+  [ $# -eq 2 ] || die 'usage: add <id> <json>|-'
+  # `-`: the fields on stdin, for an object too big to pass as an argument (128 KiB).
+  [ "$2" != - ] || set -- "$1" "$(cat)"
   local id=$1 f merged bad t
   check_id "$id"
   f=$(entry_file "$id")
@@ -140,6 +144,22 @@ cmd_list() {
   return 0
 }
 
+# remove <id>: a finished entry leaves the register; its history and its last facts stay in the
+# log, on the decision that finished it (the caller appends that first). Refused while another
+# entry names it as its parent: a child would point at nothing.
+cmd_remove() {
+  [ $# -eq 1 ] || die 'usage: remove <id>'
+  check_id "$1"
+  local f g kids=''; f=$(entry_file "$1")
+  [ -f "$f" ] || return 1
+  for g in "$REG"/*.json; do
+    [ -f "$g" ] || continue
+    [ "$(jq -r '.parent' "$g")" = "$1" ] && kids="$kids $(basename "$g" .json)"
+  done
+  [ -z "$kids" ] || die "remove $1: it is the parent of$kids"
+  rm -f "$f" || die "remove $1: could not delete $f"
+}
+
 # A record's state is a word; it rides only on a decision about an entry (a goal opened, driven,
 # parked, done or dropped is his word).
 LOG_RULES='
@@ -157,11 +177,13 @@ cmd_log() {
   local sub=${1:-}; [ $# -eq 0 ] || shift
   case "$sub" in
     append)
-      [ $# -eq 1 ] || die 'usage: log append <json>'
-      local bad line
-      bad=$(printf '%s' "$1" | jq -r "$LOG_RULES" 2>/dev/null) || die 'log append: not JSON'
+      [ $# -eq 1 ] || die 'usage: log append <json>|-'
+      local bad line rec
+      # `-`: the record on stdin, for one too big to pass as an argument (128 KiB).
+      if [ "$1" = - ]; then rec=$(cat); else rec=$1; fi
+      bad=$(printf '%s' "$rec" | jq -r "$LOG_RULES" 2>/dev/null) || die 'log append: not JSON'
       [ -z "$bad" ] || die "log append: $bad"
-      line=$(printf '%s' "$1" | jq -c --arg now "$(now)" '{at: $now} + .') || die 'log append: could not read the record'
+      line=$(printf '%s' "$rec" | jq -c --arg now "$(now)" '{at: $now} + .') || die 'log append: could not read the record'
       mkdir -p "$STATE" || die "could not create $STATE"
       # One write per record, so concurrent appends do not interleave inside a line.
       printf '%s\n' "$line" >>"$LOG" || die "log append: could not write $LOG" ;;
@@ -196,11 +218,12 @@ cmd_state() {
 command -v jq >/dev/null 2>&1 || die 'jq is required'
 cmd=${1:-}; [ $# -eq 0 ] || shift
 case "$cmd" in
-  add|get|list|state|log) ensure_inbox ;;
-  *) die 'usage: register.sh add|get|list|state|log …' ;;
+  add|get|list|remove|state|log) ensure_inbox ;;
+  *) die 'usage: register.sh add|get|list|remove|state|log …' ;;
 esac
 case "$cmd" in
   add) cmd_add "$@" ;;
+  remove) cmd_remove "$@" ;;
   get) cmd_get "$@" ;;
   list) cmd_list "$@" ;;
   state) cmd_state "$@" ;;

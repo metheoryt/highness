@@ -1,21 +1,28 @@
 #!/usr/bin/env bash
 # crew.sh — hi-crew's facts about the ticket workers it started, and what they wait on.
 #
-# Facts, not status: one JSON file per ticket under the state dir, written when a worker starts
-# and as things become known (PR url, ...). Status ("waiting on you", "ready to merge") is derived
-# when the digest reads them, from these facts plus Orca and the forge.
+# Facts, not status: a ticket's facts are its entry in hi's register (hi/lib/register.sh, the only
+# reader and writer; hi/reference/register.md), written when a worker starts and as things become
+# known (PR url, ...): a small item keyed by the ticket key, parent the goal it serves (`parent`
+# in a record) or the inbox. Status ("waiting on you", "ready to merge") is derived when the
+# digest reads them, from these facts plus Orca and the forge. hi-crew's own files (specs, the
+# watch's notes, actions) stay in the state dir below. Before the register they were files
+# there too: each command first folds any left into the register (fold_old).
 #
 #   crew.sh dir                       the state dir
-#   crew.sh record <KEY> <json>       merge a JSON object into <KEY>'s facts (creates them)
-#   crew.sh get <KEY>                 <KEY>'s facts; exit 1 when there are none
+#   crew.sh record <KEY> <json>       merge a JSON object into <KEY>'s facts (creates them; a key
+#                                     closed before starts clean). `kind` is the entry's
+#                                     (small-item); a worker's own kind is worker_kind
+#   crew.sh get [--any] <KEY>         <KEY>'s open facts; exit 1 when there are none. --any: open
+#                                     or closed, the last facts it had
 #   crew.sh list                      one JSON object per line, every open ticket
-#   crew.sh close <KEY>               move <KEY>'s facts to closed/ (the ticket is settled) and
-#                                     drop the watch's notes on it
+#   crew.sh close <KEY>               close <KEY> (the ticket is settled): a `closed` decision in the
+#                                     log carrying its facts; and drop the watch's notes on it
 #   crew.sh release <KEY>             remove <KEY>'s workspace, only once its PR shows merged (asked
 #                                     now; open and closed facts alike): through hi's wt.sh
 #                                     remove-if-safe, which refuses a dirty or unpushed tree or a
 #                                     busy agent. Not merged, no PR, or unreadable: refused, exit 3
-#   crew.sh choice <KEY> <json>       append one answered ask to choices.jsonl: the options with
+#   crew.sh choice <KEY> <json>       append one answered ask to the log: the options with
 #                                     their loses:/leans on: lines, what the person took ("option",
 #                                     "own" or "reframed"), their reply verbatim. Kept across close,
 #                                     so a person's choices can be read back over many tickets
@@ -73,8 +80,8 @@
 #                                     a worker for a task that is not a ticket (another plugin's:
 #                                     hi-review's deep review), under this session's Run, in the
 #                                     workspace P (kept open: the person can open it and take
-#                                     over). Its spec is `spec --task-file F`; its facts carry kind
-#                                     K, guide G (the file telling a coordinator how to handle this
+#                                     over). Its spec is `spec --task-file F`; its facts carry
+#                                     worker_kind K, guide G (the file telling a coordinator how to handle this
 #                                     worker's asks and reports) and the --facts object, never a
 #                                     `pr`: the watch follows only its dialogs and hung calls.
 #                                     Refuses open facts with a dispatch, and no Run (cmd_dispatch)
@@ -83,7 +90,8 @@
 #   crew.sh choices --gaps            answers to hi-crew asks with no choice line (sent without
 #                                     relay), TSV: key, ask id, answered at, the ask's first line
 #
-# A choice line (choices.jsonl; stable, read back over many tickets, e.g. to learn a person's
+# A choice line (a `decision` record in the log, crew "choice", entry the ticket; before the
+# register, a line of crew/choices.jsonl; stable, read back over many tickets, e.g. to learn a person's
 # preferences): key, at, question, options [{name, loses, leans_on}], took (option | own |
 # reframed | null), picked, reply (the person's words, verbatim), recommended (the option name
 # the asker recommended, null when the ask made no recommendation; absent on lines written
@@ -389,6 +397,26 @@ DIR="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/crew"
 # through it, so its rules hold here too (a hand move on the board wins; nothing unsafe is removed).
 WT_SH="${HI_WT_SH:-$HERE/../../hi/lib/wt.sh}"
 ORCA_SH="${HI_ORCA_SH:-$HERE/../../hi/lib/orca.sh}"
+# hi's register.sh is the only reader and writer of the register and the log, where the facts and
+# choices live (hi/reference/register.md): HI_REGISTER_SH, else the repo or marketplace layout
+# (plugins/hi), else the plugin cache (<marketplace>/hi/<version>), the highest version.
+register_path() {
+  local r
+  for r in "${HI_REGISTER_SH:-}" "$HERE/../../hi/lib/register.sh"; do
+    [ -n "$r" ] && [ -f "$r" ] && { printf '%s\n' "$r"; return 0; }
+  done
+  r=$(for r in "$HERE"/../../../hi/*/lib/register.sh; do
+        [ -f "$r" ] || continue
+        printf '%s\t%s\n' "$(basename "$(dirname "$(dirname "$r")")")" "$r"
+      done | sort -t. -k1,1n -k2,2n -k3,3n | tail -1 | cut -f2)
+  [ -n "$r" ] && { printf '%s\n' "$r"; return 0; }
+  return 1
+}
+reg() {
+  [ -n "${REGISTER_SH:-}" ] || REGISTER_SH=$(register_path) \
+    || die "the ticket facts live in hi's register: install the hi plugin beside hi-crew (no lib/register.sh found from $HERE)"
+  bash "$REGISTER_SH" "$@"
+}
 # WS_PATH: the facts' `workspace` as a path (jq), either form it is recorded in.
 . "$HERE/ws.sh"
 
@@ -429,8 +457,7 @@ orca_terminal() { "$(orca_cmd)" terminal "$@" --json 2>/dev/null </dev/null | un
 cmd_record() {
   [ $# -eq 2 ] || die 'usage: record <KEY> <json>'
   need_jq
-  local f tmp now
-  f=$(keyfile "$1") || exit 2
+  keyfile "$1" >/dev/null || exit 2
   printf '%s' "$2" | jq -e 'type == "object"' >/dev/null 2>&1 || die 'record: the second argument must be a JSON object'
   # A dispatch or task that is not Orca's id is a failed send or worker-start read as success
   # (`jq -r .result.dispatchId` prints "null"): refused, so it never replaces the real one (highness#200).
@@ -441,41 +468,163 @@ cmd_record() {
       (if has("task") and ((.task | type) != "string" or (.task | test("^task_.") | not))
        then "task \(.task | tojson) is not a task_ id" else empty end)] | join(", ")')
   [ -z "$bad" ] || die "record: $bad, so $1's facts are unchanged; did the orchestration send or worker-start fail? Check its .ok first (consumer_fenced: this session coordinates another Run; orchestration run-use --id <run>, then send again)"
-  mkdir -p "$DIR"
-  now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  tmp="$f.tmp.$$"
-  # The object goes to jq through a pipe (as every value of unbounded size in this file does),
-  # never as an argument: one argument over 128 KiB fails with "Argument list too long".
-  if [ -f "$f" ]; then
-    jq --slurpfile add <(printf '%s' "$2") --arg now "$now" '. + $add[0] + {updated_at: $now}' "$f" >"$tmp"
-  else
-    jq -n --slurpfile add <(printf '%s' "$2") --arg key "$1" --arg now "$now" '{key: $key, created_at: $now} + $add[0] + {updated_at: $now}' >"$tmp"
-  fi && mv "$tmp" "$f" || { rm -f "$tmp"; die "record: could not write $f"; }
+  bad=$(printf '%s' "$2" | jq -r --arg key "$1" "$FACT_RESERVED")
+  [ -z "$bad" ] || die "record: $bad; $1's facts are unchanged"
+  fold_old
+  facts_put "$1" "$2"
 }
 
+# The fields of a ticket's entry the register owns (hi/reference/register.md): `kind` is the entry's
+# kind, small-item for every ticket; a worker's own kind (review, …) is `worker_kind`. `parent` is
+# the goal the ticket serves, inbox by default; `key` is the ticket key, the entry's id.
+FACT_RESERVED='[ (if has("kind") and .kind != "small-item"
+      then "kind \(.kind | tojson) is the register entry'"'"'s kind (small-item for a ticket); a worker'"'"'s own kind is worker_kind" else empty end),
+    (if has("key") and .key != $key then "key \(.key | tojson) is not \($key)" else empty end),
+    (["id", "state", "due"][] as $f | select(has($f)) | "\($f) is the register'"'"'s") ] | join(", ")'
+
+# An open ticket is its entry in the register; a closed one is gone from it (reference/register.md,
+# "Finished entries leave the register"), its last facts on its `closed` decision in the log.
+CLOSED_FACTS='select(.crew == "closed" and (.facts | type) == "object") | .facts'
+
+# facts_put <KEY> <json>: merge into the ticket's open entry, or start it, a small item under the
+# inbox unless the fields name a parent. A key closed before starts with only its new fields, and an
+# `open` decision first, so its computed state is not the old `closed`.
+facts_put() {
+  if reg get "$1" >/dev/null 2>&1; then
+    printf '%s' "$2" | reg add "$1" - || die "record: could not write $1's facts to the register"
+    return 0
+  fi
+  if [ -n "$(reg log read --entry "$1" --kind decision | jq -c "$CLOSED_FACTS" | head -1)" ]; then
+    reg log append "$(jq -nc --arg k "$1" '{kind: "decision", crew: "open", entry: $k, state: "open"}')" \
+      || die "record: $1 is opened again, but its open decision could not be logged; nothing written"
+  fi
+  jq -nc --slurpfile add <(printf '%s' "$2") --arg key "$1" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      '{key: $key, kind: "small-item", parent: "inbox", created_at: $now} + $add[0]' \
+    | reg add "$1" - || die "record: could not write $1's facts to the register"
+}
+
+# get <KEY>: the open ticket's facts; get --any <KEY>: open, else the last facts it had closed.
 cmd_get() {
-  [ $# -eq 1 ] || die 'usage: get <KEY>'
-  local f; f=$(keyfile "$1") || exit 2
-  [ -f "$f" ] || return 1
-  cat "$f"
+  local any=''
+  [ "${1:-}" != --any ] || { any=1; shift; }
+  [ $# -eq 1 ] || die 'usage: get [--any] <KEY>'
+  keyfile "$1" >/dev/null || exit 2
+  need_jq
+  fold_old
+  local t
+  if t=$(reg get "$1" 2>/dev/null) && printf '%s' "$t" | jq -e 'has("key")' >/dev/null 2>&1; then
+    printf '%s\n' "$t"; return 0
+  fi
+  [ -n "$any" ] || return 1
+  t=$(reg log read --entry "$1" --kind decision | jq -c "$CLOSED_FACTS" | tail -1)
+  [ -n "$t" ] || return 1
+  printf '%s\n' "$t"
 }
 
+# list: every open ticket's facts, one line each, by key. A ticket is a small item with a `key`.
 cmd_list() {
   need_jq
-  local f
-  for f in "$DIR"/*.json; do
-    [ -f "$f" ] && jq -c . "$f"
+  fold_old
+  reg list --kind small-item | jq -c 'select(has("key"))'
+}
+
+# facts_ever: every facts copy there is, open ones and each closed copy in the log (a key closed
+# twice has two), one line each.
+facts_ever() {
+  reg list | jq -c 'select(has("key"))'
+  reg log read --kind decision | jq -c 'select(.crew == "closed" and (.facts | type) == "object") | .facts'
+}
+
+# fold_old: what hi-crew kept before the register — crew/<KEY>.json (open), crew/closed/<KEY>.<UTC
+# stamp>.json (each closed copy) and crew/choices.jsonl — is folded into the register and the log
+# with its own times, each original then moved aside under crew/pre-register/<stamp>.<pid>/ (the
+# undo: move them back; the later cleanup deletes them). It runs before every command that reads
+# or writes facts or choices, so the first such command on a box migrates it, and a file an older
+# hi-crew still writes there (another Claude profile's plugin copy) is read on the next call: the
+# old paths stay readable. Nothing to fold costs three globs. One fold at a time (a mkdir lock);
+# one that fails leaves the rest where it was, says so, and the next call tries again.
+fold_old() {
+  [ -z "${FOLDED:-}" ] || return 0
+  FOLDED=1
+  local f any=''
+  for f in "$DIR"/*.json "$DIR"/closed/*.json "$DIR/choices.jsonl"; do [ -f "$f" ] && { any=1; break; }; done
+  [ -n "$any" ] || return 0
+  command -v jq >/dev/null 2>&1 && REGISTER_SH=${REGISTER_SH:-$(register_path)} || return 0
+  # Half folded, the register would miss open tickets: a start could take one a worker holds. So
+  # the command stops here, and the next call tries again.
+  (fold_run) || die "the facts or choices hi-crew kept under $DIR were not all moved to the register (above: why); nothing done, the next crew.sh call tries again"
+}
+
+# A facts file's fields as an entry's: hi-crew's own `kind` (review, …) becomes worker_kind, and
+# the fields the register owns are dropped.
+FOLD_FACTS='(if has("kind") and .kind != "small-item" then .worker_kind = .kind | del(.kind) else . end)
+  | del(.id, .state, .due) | .key = $key'
+
+fold_run() {
+  local lock="$DIR/fold.lock" n=0 aside f b key stamp at t st
+  until mkdir "$lock" 2>/dev/null; do
+    # A lock older than ten minutes is a fold that died.
+    [ -z "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ] || { rm -rf "$lock"; continue; }
+    # A first fold of a long history takes seconds (150 closed tickets: about 10 s); wait two minutes.
+    n=$((n + 1)); [ "$n" -lt "${HI_FOLD_WAIT_TENTHS:-1200}" ] || { warn "fold: $lock is held by another fold"; return 1; }
+    sleep 0.1
   done
+  trap 'rmdir "$DIR/fold.lock" 2>/dev/null' EXIT
+  aside="$DIR/pre-register/$(date -u +%Y%m%dT%H%M%SZ).$$"
+  # Closed copies first, oldest first: each becomes a close decision at its own time carrying its
+  # facts, as `close` writes one; a closed ticket has no entry.
+  for f in "$DIR"/closed/*.json; do
+    [ -f "$f" ] || continue
+    b=${f##*/}; b=${b%.json}; printf '%s\t%s\t%s\n' "${b##*.}" "${b%.*}" "$f"
+  done | sort | while IFS="$(printf '\t')" read -r stamp key f; do
+    keyfile "$key" >/dev/null || return 1
+    at=$(printf '%s' "$stamp" | sed -E 's/^([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})Z$/\1-\2-\3T\4:\5:\6Z/')
+    case "$at" in [0-9][0-9][0-9][0-9]-*Z) ;; *) at=$(date -u +%Y-%m-%dT%H:%M:%SZ) ;; esac
+    jq -c --arg key "$key" --arg k "$key" --arg at "$at" "$FOLD_FACTS"' | {id: $k, kind: "small-item", parent: "inbox"} + .
+      | {kind: "decision", crew: "closed", entry: $k, state: "closed", at: $at, facts: .}' "$f" \
+      | reg log append - || return 1
+    mkdir -p "$aside/closed" && mv "$f" "$aside/closed/" || return 1
+  done || return 1
+  # Open facts: into the entry as `record` would (one closed above starts anew, opened again).
+  for f in "$DIR"/*.json; do
+    [ -f "$f" ] || continue
+    key=${f##*/}; key=${key%.json}
+    keyfile "$key" >/dev/null || return 1
+    t=$(jq -c --arg key "$key" "$FOLD_FACTS" "$f") || return 1
+    # Into an open entry, an older copy's created_at does not replace the entry's own.
+    if reg get "$key" >/dev/null 2>&1; then
+      t=$(printf '%s' "$t" | jq -c 'del(.created_at)')
+    fi
+    (facts_put "$key" "$t") || return 1
+    mkdir -p "$aside" && mv "$f" "$aside/" || return 1
+  done
+  # Choices: the file is moved aside first, so a line an older hi-crew appends meanwhile lands in
+  # a new file, folded on the next call; then each line becomes a choice record with its own time.
+  if [ -f "$DIR/choices.jsonl" ]; then
+    mkdir -p "$aside" && mv "$DIR/choices.jsonl" "$aside/" || return 1
+    # A line that could not be written goes back to crew/choices.jsonl, for the next call to try
+    # again; one the log can never take (no ticket key) stays aside, in choices.refused.jsonl.
+    jq -c 'if type == "object" and (.key | type) == "string" and (.key | test("^[A-Za-z0-9_-][A-Za-z0-9._-]*$"))
+        then . else {refused: .} end' "$aside/choices.jsonl" | while IFS= read -r t; do
+      case "$t" in '{"refused":'*) printf '%s\n' "$t" | jq -c .refused >>"$aside/choices.refused.jsonl"; continue ;; esac
+      printf '%s\n' "$t" | choices_append 2>/dev/null || printf '%s\n' "$t" >>"$DIR/choices.jsonl"
+    done
+    [ ! -f "$aside/choices.refused.jsonl" ] \
+      || warn "fold: choice lines with no ticket key were not moved to the log: $aside/choices.refused.jsonl"
+    [ ! -f "$DIR/choices.jsonl" ] \
+      || warn "fold: $(wc -l <"$DIR/choices.jsonl" | tr -d ' ') choice line(s) did not go to the log; they stay in $DIR/choices.jsonl"
+  fi
   return 0
 }
 
 cmd_close() {
   [ $# -eq 1 ] || die 'usage: close <KEY>'
-  local f; f=$(keyfile "$1") || exit 2
-  [ -f "$f" ] || die "no open facts for $1"
-  jq -e '.retro_at' "$f" >/dev/null 2>&1 || printf 'crew: %s closed without a retro (lib/retro.sh, reference/retro.md)\n' "$1" >&2
-  mkdir -p "$DIR/closed"
-  mv "$f" "$DIR/closed/$1.$(date -u +%Y%m%dT%H%M%SZ).json" || exit 1
+  local t
+  t=$(cmd_get "$1") || die "no open facts for $1"
+  printf '%s' "$t" | jq -e '.retro_at' >/dev/null 2>&1 || printf 'crew: %s closed without a retro (lib/retro.sh, reference/retro.md)\n' "$1" >&2
+  printf '%s' "$t" | jq -c --arg k "$1" '{kind: "decision", crew: "closed", entry: $k, state: "closed", facts: .}' \
+    | reg log append - || exit 1
+  reg remove "$1" || die "close: $1's closed decision is logged, but its entry is still in the register; run close $1 again"
   # The watch's notes on it (last PR state, the dialog and tool call told), so a ticket opened
   # again under the same key starts from a first look. Named one by one: a glob on "<KEY>.*"
   # would also take a key that extends this one ("A-1" and "A-1.2").
@@ -483,16 +632,8 @@ cmd_close() {
     "$DIR/watch/$1.linked" "$DIR/watch/$1.board"
 }
 
-# The facts of <KEY>: open, else the newest closed copy. Exit 1 when there are none.
-facts_any() { # <KEY>
-  local f c
-  f=$(keyfile "$1") || exit 2
-  [ -f "$f" ] && { cat "$f"; return 0; }
-  # closed/<KEY>.<UTC stamp>.json: the stamp starts with a digit, so "A-1" does not take "A-1.2".
-  c=$(ls "$DIR/closed/$1".[0-9]*.json 2>/dev/null | sort | tail -1)
-  [ -n "$c" ] && [ -f "$c" ] || return 1
-  cat "$c"
-}
+# The facts of <KEY>: open, else the last it had when closed. Exit 1 when there are none.
+facts_any() { cmd_get --any "$1"; }
 
 # release <KEY>: remove the ticket's workspace, only once its PR shows merged. The state is asked
 # now (wait_state), not taken from the watch's last look; anything but merged refuses (exit 3),
@@ -514,7 +655,7 @@ cmd_release() {
   [ "$st" = merged ] || { printf 'crew: %s: %s is %s, not merged: its workspace stays\n' "$1" "$pr" "$st" >&2; return 3; }
   [ -f "$WT_SH" ] || die "release needs hi's wt.sh (the hi plugin), not found at $WT_SH"
   bash "$WT_SH" --repo "$ws" remove-if-safe "$ws" </dev/null; rc=$?
-  [ "$rc" -eq 0 ] && [ -f "$(keyfile "$1")" ] && (cmd_record "$1" "$(jq -cn --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{released_at: $at}')")
+  [ "$rc" -eq 0 ] && cmd_get "$1" >/dev/null 2>&1 && (cmd_record "$1" "$(jq -cn --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{released_at: $at}')")
   return "$rc"
 }
 
@@ -532,9 +673,32 @@ cmd_choice() {
   need_jq
   keyfile "$1" >/dev/null || exit 2
   printf '%s' "$2" | jq -e 'type == "object"' >/dev/null 2>&1 || die 'choice: the second argument must be a JSON object'
-  mkdir -p "$DIR"
+  fold_old
   jq -nc --slurpfile add <(printf '%s' "$2") --arg key "$1" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-    '{key: $key, at: $now} + $add[0]' >>"$DIR/choices.jsonl" || die "choice: could not write $DIR/choices.jsonl"
+    '{key: $key, at: $now} + $add[0]' | choices_append || die "choice: could not write it to the log"
+}
+
+# A choice is a `decision` record in the log, marked crew "choice", about the ticket's entry; it
+# never carries a state (a ticket's state is its own decisions'). The line's own fields are kept
+# as they are, `key` included, so `choices` reads them back unchanged.
+CHOICE_RECORD='del(.state) + {kind: "decision", crew: "choice", entry: .key}'
+CHOICE_LINE='select(.crew == "choice") | del(.kind, .crew, .entry)'
+
+# choices_append: the choice lines on stdin (one JSON object each, with key and at), each appended
+# to the log. Exit 1 when one could not be.
+choices_append() {
+  local line rc=0
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    printf '%s' "$line" | jq -c "$CHOICE_RECORD" | reg log append - || rc=1
+  done
+  return "$rc"
+}
+
+# choice_lines [<KEY>]: the stored choice lines, oldest first, as they were written.
+choice_lines() {
+  if [ -n "${1:-}" ]; then reg log read --entry "$1" --kind decision; else reg log read --kind decision; fi \
+    | jq -c "$CHOICE_LINE"
 }
 
 # relayed_last <KEY> <jq filter> <value>: the filter's output ($v is <value>) for the last of
@@ -542,9 +706,8 @@ cmd_choice() {
 # refused the reply) is no answer the worker got; one recorded by hand with `choice` after relay
 # said "sent but not recorded" carries the ask id and counts.
 relayed_last() {
-  [ -f "$DIR/choices.jsonl" ] || return 0
-  jq -r --arg key "$1" --arg v "$3" "select(.key == \$key and (.ask // \"\") != \"\" and (.undelivered | not)) | $2" \
-    "$DIR/choices.jsonl" 2>/dev/null | tail -1
+  choice_lines "$1" | jq -r --arg key "$1" --arg v "$3" "select(.key == \$key and (.ask // \"\") != \"\" and (.undelivered | not)) | $2" \
+    2>/dev/null | tail -1
 }
 
 # bare_no_rule: a leans_on that says `no rule` without the trade-off it decides, in the form
@@ -562,7 +725,7 @@ BARE_NO_RULE='def bare_no_rule: (. // "") | tostring
 #                "took":"option"|"own"|"reframed", "picked":…, "reply":"<their words, verbatim>"}],
 #    "reply": "<the person's words, verbatim, when one reply answers several points>"}
 # Everything is checked before the reply goes out, so a refusal sends nothing. Each point becomes
-# one choices.jsonl line, with the ask's id, Run, Dispatch, time and verbatim text added, and
+# one choice line, with the ask's id, Run, Dispatch, time and verbatim text added, and
 # recommended null when the point leaves it out; an empty "points" still writes one line (took
 # null), so a relayed reply never shows as a gap.
 # One reply for several points ("yes, send it" closing five): "points" lists every point the ask
@@ -642,7 +805,7 @@ cmd_relay() {
     printf 'already relayed %s (%s %s); nothing sent. --again sends a second answer\n' "$prev" "$key" "$id"
     return 0
   fi
-  mkdir -p "$DIR" && [ -w "$DIR" ] || die "relay: cannot write $DIR"
+  mkdir -p "$DIR" && [ -w "$DIR" ] && [ -w "${DIR%/*}" ] || die "relay: cannot write $DIR"
   body=$(printf '%s' "$reply" | jq -r .body)
   if [ -n "$aid" ]; then
     out=$(act_meta "$key" "$aid")
@@ -679,20 +842,20 @@ $body"
       --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '$a[0] as $a | {key: $key, at: $now, ask: $a.id, dispatch: $a.dispatch,
         question: (($a.body // $a.subject // "") | split("\n")[0]), body: $body, error: $err}
         + (if $aid != "" then {action: $aid} else {} end)')"
-    printf '%s\n' "$recs" | jq -c '. + {undelivered: true}' >>"$DIR/choices.jsonl"
+    printf '%s\n' "$recs" | jq -c '. + {undelivered: true}' | choices_append
     [ -z "$aid" ] || act_set "$(act_meta "$key" "$aid")" '{"delivered": false}'
     die "relay: the reply was not sent (kept: crew.sh stranded shows it, to send by a new round)${aid:+; action $aid DID run, its outcome is in the kept reply}: $out"
   fi
   [ -z "$aid" ] || act_set "$(act_meta "$key" "$aid")" '{"delivered": true}'
-  if printf '%s\n' "$recs" >>"$DIR/choices.jsonl"; then
+  if printf '%s\n' "$recs" | choices_append; then
     printf 'relayed %s %s → %s\n' "$key" \
       "$(printf '%s\n' "$recs" | jq -rs 'if .[0].question == null and .[0].took == null and length == 1 then "(no points)"
         else map(.picked // .took // "?" | tostring) | join(", ") end')$([ -z "$prev" ] || printf ' (again, supersedes %s)' "$prev")" \
       "$(printf '%s' "$ask" | jq -r '.dispatch // "?"')"
     return 0
   fi
-  printf 'crew: relay: the reply WAS sent, but %s/choices.jsonl could not be written; record each line with crew.sh choice %s <line>:\n%s\n' \
-    "$DIR" "$key" "$recs" >&2
+  printf 'crew: relay: the reply WAS sent, but its choices could not all be written to the log; record each line missing from crew.sh choices %s with crew.sh choice %s <line>:\n%s\n' \
+    "$key" "$key" "$recs" >&2
   exit 2
 }
 
@@ -702,9 +865,10 @@ $body"
 choice_gaps() {
   local keys m seen
   [ -s "$DIR/run" ] || return 0
-  seen=$(jq -sc 'map(.ask // empty)' "$DIR/choices.jsonl" 2>/dev/null) || seen='[]'
+  fold_old
+  seen=$(choice_lines | jq -sc 'map(.ask // empty)' 2>/dev/null) || seen='[]'
   [ -n "$seen" ] || seen='[]'
-  keys=$(cat "$DIR"/*.json "$DIR"/closed/*.json 2>/dev/null | jq -sc 'map(select(.dispatch) | {(.dispatch): .key}) | add // {}')
+  keys=$(facts_ever | jq -sc 'map(select(.dispatch) | {(.dispatch): .key}) | add // {}')
   # Every Run hi-crew made, not only the open tickets' ones: a closed ticket's gap still counts.
   m=$(inbox "$(jq -Rsc 'split("\n") | map(select(. != ""))' "$DIR/run")") || return 1
   # Both lists grow with every ask ever answered: through pipes, never as arguments.
@@ -722,9 +886,9 @@ cmd_choices() {
   if [ "${1:-}" = --gaps ]; then [ $# -eq 1 ] || die 'usage: choices --gaps'; need_jq; choice_gaps; return; fi
   [ $# -le 1 ] || die 'usage: choices [<KEY>] | choices --gaps'
   need_jq
-  [ -f "$DIR/choices.jsonl" ] || return 0
   [ $# -eq 0 ] || keyfile "$1" >/dev/null || exit 2
-  jq -c --arg key "${1:-}" "select(\$key == \"\" or .key == \$key) | $CHOICE_AS_RECOMMENDED" "$DIR/choices.jsonl"
+  fold_old
+  choice_lines "${1:-}" | jq -c "$CHOICE_AS_RECOMMENDED"
 }
 
 # as_recommended, derived when read (see the choice line above). Names compare trimmed and
@@ -1031,15 +1195,12 @@ cmd_reentry() {
   cwd=$(printf '%s' "$in" | jq -r '.cwd // empty' 2>/dev/null)
   [ -n "$cwd" ] || cwd=$PWD
   real=$(cd "$cwd" 2>/dev/null && pwd -P) || real=$cwd
-  for f in "$DIR"/*.json; do
-    [ -f "$f" ] || continue
-    row=$(jq -r --arg a "$cwd" --arg b "$real" '
+  # The open tickets, in a subshell: a list that cannot be read (no hi plugin) is silence.
+  row=$( (cmd_list) 2>/dev/null | jq -r --arg a "$cwd" --arg b "$real" '
       ('"$WS_PATH"') as $w | select($w != "")
       | select([$a, $b] | any(. == $w or startswith($w + "/")))
       | (if (.resumed_spec // "") != "" and .resumed_for == .dispatch then .resumed_spec else (.spec // "") end) as $s
-      | [.key, (.title // ""), $s, (.kind // "ticket"), (.pr // "")] | @tsv' "$f" 2>/dev/null) || continue
-    [ -n "$row" ] && break
-  done
+      | [.key, (.title // ""), $s, (.worker_kind // "ticket"), (.pr // "")] | @tsv' 2>/dev/null | head -1)
   [ -n "$row" ] || return 0
   IFS="$(printf '\t')" read -r key title spec kind pr <<EOF
 $row
@@ -1703,7 +1864,7 @@ cmd_watch() {
   cmd_list | while IFS= read -r t; do
     key=$(printf '%s' "$t" | jq -r .key); pr=$(printf '%s' "$t" | jq -r '.pr // empty')
     run=$(printf '%s' "$t" | jq -r '.run // empty')
-    tk=$(printf '%s' "$t" | jq -r '.kind // "ticket"')
+    tk=$(printf '%s' "$t" | jq -r '.worker_kind // "ticket"')
     # A dialog is told when it opens, and again every HI_PROMPT_STUCK minutes while it stays open:
     # the worker waits on a person until its own hooks say the dialog is gone, whatever Orca's
     # approval mail said ("Worker approval closed" came while the dialog was still on the screen,
@@ -3222,7 +3383,7 @@ cmd_dispatch() {
   [ -z "$guide" ] || guide=$(cd "$(dirname "$guide")" && printf '%s/%s' "$(pwd -P)" "$(basename "$guide")")
   (cmd_record "$key" "$(jq -nc --slurpfile x <(printf '%s' "$extra") --arg k "$kind" --arg t "$title" --arg w "$ws" \
       --arg g "$guide" --arg root "$root" --arg s "$DIR/specs/$key.md" --arg run "$run" --arg a "$agent" --arg m "$model" '
-      $x[0] + {kind: $k, title: $t, repo: "path:\($w)", workspace: $w, root: $root, spec: $s, run: $run, agent: $a, model: $m}
+      $x[0] + {worker_kind: $k, title: $t, repo: "path:\($w)", workspace: $w, root: $root, spec: $s, run: $run, agent: $a, model: $m}
       + (if $g == "" then {} else {guide: $g} end)')") || { rm -f "$sf"; die 'dispatch: could not record the facts; nothing started'; }
   start_worker dispatch "$key" "$key: $title" "$ws" "$root" "$run" "$handle" "$agent" "$model" "$sf"
 }

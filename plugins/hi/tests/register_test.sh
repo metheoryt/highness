@@ -126,6 +126,21 @@ assert_eq 'the entry file carries no state' 'false' "$(reg get G-1 | jq 'has("st
 reg state NONE >/dev/null 2>&1
 assert_status 'state of no entry exits 1' 1 $?
 
+echo '--- remove: a finished entry leaves the register'
+printf '%s' '{"kind":"small-item","parent":"inbox","pr":"https://forge/pr/9","title":"old"}' | reg add R-1 -
+assert_eq 'add - reads the fields from stdin' 'old' "$(reg get R-1 | jq -r .title)"
+reg add R-2 '{"kind":"small-item","parent":"R-1"}'
+refused 'remove: refused while another entry names it as parent' remove R-1
+assert_eq 'a refused remove keeps the entry' 'old' "$(reg get R-1 | jq -r .title)"
+reg remove R-2; assert_status 'remove a leaf' 0 $?
+reg remove R-1; assert_status 'then its parent' 0 $?
+reg get R-1 >/dev/null 2>&1; assert_status 'removed: get finds none' 1 $?
+reg remove R-1 2>/dev/null; assert_status 'remove of none exits 1' 1 $?
+reg add R-1 '{"kind":"small-item","parent":"inbox","title":"new"}'
+assert_eq 'an id used again starts with only its new fields' 'new null' "$(reg get R-1 | jq -r '[.title, .pr] | map(tostring) | join(" ")')"
+printf '%s' '{"kind":"report","entry":"R-1","big":true}' | reg log append -
+assert_eq 'log append - reads the record from stdin' 'true' "$(reg log read --entry R-1 | jq -r .big)"
+
 echo '--- usage'
 refused 'no subcommand' ''
 refused 'an unknown subcommand' frob

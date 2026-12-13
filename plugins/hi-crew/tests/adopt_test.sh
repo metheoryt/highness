@@ -68,7 +68,7 @@ case "$1 $2" in
   "orchestration worker-start")
     printf '%s\n' "$*" >>"$FAKE_T/starts"
     while [ $# -gt 0 ]; do [ "$1" = --spec-file ] && cp "$2" "$FAKE_T/starts.spec"; shift; done
-    cat "$HIGHNESS_STATE/crew/AB-7.json" >"$FAKE_T/starts.facts" 2>/dev/null
+    cat "$HIGHNESS_STATE/register/AB-7.json" >"$FAKE_T/starts.facts" 2>/dev/null
     [ -z "${FAKE_FAIL:-}" ] || { echo '{"ok":false,"error":{"message":"no such terminal"}}'; exit 1; }
     echo '{"ok":true,"result":{"dispatchId":"ctx_new","taskId":"task_new","runId":"run_aaa111"}}' ;;
   *) echo '{"ok":false}'; exit 1 ;;
@@ -95,7 +95,7 @@ worktrees() { # <extra rows json, comma-led>
   printf '{"ok":true,"result":{"worktrees":[{"repoId":"repo1","projectId":"github:own/repo","path":"%s","branch":"refs/heads/main","isMainWorktree":true,"isArchived":false}%s]}}\n' \
     "$T/clone" "${1:-}" >"$T/worktrees"
 }
-reset() { rm -f "$S/AB-7.json" "$T/starts" "$T/starts.spec" "$T/starts.facts" "$T/creates"; }
+reset() { rm -rf "$T/state/register" "$T/state/log.jsonl" "$T/starts" "$T/starts.spec" "$T/starts.facts" "$T/creates"; }
 
 # --- spec --handover on its own: where it stands, and no fresh-ticket steps
 printf 'Merge path: the PR targets release, not main.\n' >"$T/brief"
