@@ -120,7 +120,7 @@ reg log append '{"kind":"decision","entry":"G-1","state":"driven","at":"2026-02-
 reg log append '{"kind":"report","entry":"G-1","did":"step 1"}'
 reg log append '{"kind":"decision","entry":"G-1","state":"parked","at":"2026-02-02T00:00:00Z"}'
 reg log append '{"kind":"decision","entry":"G-2","state":"closed","at":"2026-02-03T00:00:00Z"}'
-assert_eq 'state: the last decision naming one' '{"id":"G-1","state":"parked","since":"2026-02-02T00:00:00Z"}' "$(reg state G-1)"
+assert_eq 'state: the last decision naming one' '{"id":"G-1","state":"parked","since":"2026-02-02T00:00:00Z"}' "$(reg state G-1 | jq -c '{id, state, since}')"
 assert_eq 'another entry is not mixed in' 'closed' "$(reg state G-2 | jq -r .state)"
 assert_eq 'the entry file carries no state' 'false' "$(reg get G-1 | jq 'has("state")')"
 reg state NONE >/dev/null 2>&1
@@ -164,6 +164,66 @@ reg finish F-1 '{"state":"done"}' 2>/dev/null; assert_status 'finish of none exi
   | reg add F-3 -
 reg finish F-3 '{"state":"done"}'; assert_status 'finish an entry bigger than an argument' 0 $?
 assert_eq 'its facts whole' '200000' "$(reg log read --entry F-3 | tail -1 | jq '.facts.plan | length')"
+
+echo '--- dues: reported_at, owed_at, missed, computed at read'
+dues() { HIGHNESS_NOW=$1 reg state "$2" | jq -r '[.reported_at, .owed_at, .missed] | map(tostring) | join(" ")'; }
+reg add D-1 '{"kind":"small-item","parent":"inbox","created_at":"2026-03-01T00:00:00Z"}'
+assert_eq 'no report: reported at creation, owed a due later, none missed before it' \
+  '2026-03-01T00:00:00Z 2026-03-02T00:00:00Z 0' "$(dues 2026-03-01T12:00:00Z D-1)"
+assert_eq 'at owed_at: none missed' '0' "$(dues 2026-03-02T00:00:00Z D-1 | cut -d' ' -f3)"
+assert_eq 'a second past owed_at: still none (missed counts whole dues)' '0' "$(dues 2026-03-02T00:00:01Z D-1 | cut -d' ' -f3)"
+assert_eq 'one whole due past owed_at: one missed' '1' "$(dues 2026-03-03T00:00:00Z D-1 | cut -d' ' -f3)"
+assert_eq 'several dues missed, the part due not counted' '4' "$(dues 2026-03-06T23:00:00Z D-1 | cut -d' ' -f3)"
+reg log append '{"kind":"report","entry":"D-1","at":"2026-03-05T06:00:00Z","did":"step 1"}'
+assert_eq 'one report: reported at it, owed a due later' \
+  '2026-03-05T06:00:00Z 2026-03-06T06:00:00Z 0' "$(dues 2026-03-06T05:00:00Z D-1)"
+reg log append '{"kind":"report","entry":"D-1","at":"2026-03-04T00:00:00Z","did":"migrated"}'
+reg log append '{"kind":"report","entry":"D-2","at":"2026-03-09T00:00:00Z"}'
+reg log append '{"kind":"decision","entry":"D-1","state":"driven","at":"2026-03-09T00:00:00Z"}'
+assert_eq 'the latest report counts, not the last line; other entries and decisions do not' \
+  '2026-03-05T06:00:00Z' "$(dues 2026-03-06T05:00:00Z D-1 | cut -d' ' -f1)"
+reg log append '{"kind":"report","entry":"D-1","at":"2026-03-07T00:00:00Z","result":"half done"}'
+assert_eq 'a report with an unconfirmed result is filed: it counts' '2026-03-07T00:00:00Z' \
+  "$(dues 2026-03-07T01:00:00Z D-1 | cut -d' ' -f1)"
+reg add D-h '{"kind":"small-item","parent":"inbox","due":"6h","created_at":"2026-03-01T00:00:00Z"}'
+assert_eq 'due in hours' '2026-03-01T06:00:00Z 2' "$(dues 2026-03-01T19:00:00Z D-h | cut -d' ' -f2,3)"
+reg add D-d '{"kind":"small-item","parent":"inbox","due":"3d","created_at":"2026-03-01T00:00:00Z"}'
+assert_eq 'due in days' '2026-03-04T00:00:00Z 1' "$(dues 2026-03-09T00:00:00Z D-d | cut -d' ' -f2,3)"
+reg add D-w '{"kind":"small-item","parent":"inbox","due":"2w","created_at":"2026-03-01T00:00:00Z"}'
+assert_eq 'due in weeks' '2026-03-15T00:00:00Z 3' "$(dues 2026-04-26T00:00:00Z D-w | cut -d' ' -f2,3)"
+reg log append '{"kind":"report","entry":"D-r","at":"2026-03-10T00:00:00Z"}'
+reg add D-r '{"kind":"small-item","parent":"inbox","created_at":"2026-03-20T00:00:00Z"}'
+assert_eq 'a reused id: a report from before its creation does not count' '2026-03-20T00:00:00Z' \
+  "$(dues 2026-03-20T01:00:00Z D-r | cut -d' ' -f1)"
+reg add D-x '{"kind":"small-item","parent":"inbox","created_at":"not a time"}'
+assert_eq 'an entry whose time does not parse: null dues' 'null null null' "$(dues 2026-03-20T01:00:00Z D-x)"
+assert_eq 'and the others still list' '2026-03-07T00:00:00Z' \
+  "$(HIGHNESS_NOW=2026-03-07T01:00:00Z reg list | jq -r 'select(.id == "D-1") | .reported_at')"
+assert_eq 'list: every entry carries its dues' 'true' \
+  "$(reg list | jq -s 'all(has("reported_at") and has("owed_at") and has("missed"))')"
+assert_eq 'list and state agree' "$(HIGHNESS_NOW=2026-03-09T00:00:00Z reg state D-d | jq -c '{reported_at, owed_at, missed}')" \
+  "$(HIGHNESS_NOW=2026-03-09T00:00:00Z reg list --kind small-item | jq -c 'select(.id == "D-d") | {reported_at, owed_at, missed}')"
+assert_eq 'get is the stored entry: no dues' 'false' "$(reg get D-1 | jq 'has("reported_at") or has("owed_at") or has("missed")')"
+refused 'add refuses reported_at: it is computed' add D-1 '{"reported_at":"2026-03-01T00:00:00Z"}'
+refused 'add refuses owed_at' add D-1 '{"owed_at":"2026-03-01T00:00:00Z"}'
+refused 'add refuses missed' add D-1 '{"missed":0}'
+HIGHNESS_NOW=yesterday reg state D-1 >/dev/null 2>&1; assert_status 'a clock that is no UTC time is refused' 2 $?
+
+echo '--- report fields: did, skipped, result, confirmed_by'
+reg log append '{"kind":"report","entry":"D-1","did":"merged #12","skipped":"docs","result":"PR merged","confirmed_by":"forge"}'
+assert_status 'a report with a confirmed result' 0 $?
+assert_eq 'the fields are kept as given' 'merged #12|docs|PR merged|forge' \
+  "$(reg log read --entry D-1 --kind report | tail -1 | jq -r '[.did, .skipped, .result, .confirmed_by] | join("|")')"
+reg log append '{"kind":"report","entry":"D-1","result":"done, I think"}'
+assert_status 'a result with no confirmed_by is filed, unconfirmed' 0 $?
+reg log append '{"kind":"decision","entry":"D-1","state":"done","result":"merged"}'
+assert_status 'a decision may still carry a result' 0 $?
+refused 'confirmed_by with no result' log append '{"kind":"report","entry":"D-1","confirmed_by":"exit"}'
+refused 'confirmed_by that is no lowercase word' log append '{"kind":"report","result":"ok","confirmed_by":"The Forge"}'
+refused 'confirmed_by on a decision' log append '{"kind":"decision","result":"ok","confirmed_by":"forge"}'
+refused 'did on feedback' log append '{"kind":"feedback","did":"x"}'
+refused 'did that is not text' log append '{"kind":"report","did":["a","b"]}'
+refused 'a result on a report that is not text' log append '{"kind":"report","result":{"ok":true}}'
 
 echo '--- usage'
 refused 'no subcommand' ''

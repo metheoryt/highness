@@ -18,10 +18,10 @@ computed at every read and never stored.
 |---|---|---|
 | `add <id> <json>` | creates the entry, or merges these fields into it (shallow, like hi-crew's `record`) | 0, 2 refused |
 | `get <id>` | the entry, one JSON line | 0, 1 none |
-| `list [--kind K] [--parent P]` | every entry, one JSON line each, by id | 0 |
+| `list [--kind K] [--parent P]` | every entry, one JSON line each, by id, with its dues added (below) | 0 |
 | `finish <id> <json>` | a finished entry leaves the register: its finishing decision, with the entry as `facts`, goes to the log, then the entry is deleted (below) | 0, 1 none, 2 refused |
 | `remove <id>` | takes an entry out of the register with no decision; refused while another entry names it as parent | 0, 1 none, 2 refused |
-| `state <id>` | `{"id","state","since"}` | 0, 1 none |
+| `state <id>` | `{"id","state","since","reported_at","owed_at","missed"}` (below) | 0, 1 none, 2 a bad `HIGHNESS_NOW` |
 | `log append <json>` | appends one record | 0, 2 refused |
 | `log read [--entry ID] [--kind K]` | the records, oldest first, one JSON line each | 0 |
 
@@ -57,7 +57,7 @@ command appends a decision with state `open` first, since `state` reads the last
 | `created_at`, `updated_at` | UTC times, set by `add`. |
 | anything else | kept as given (hi-crew's ticket facts: `title`, `pr`, `workspace`, `dispatch`…). |
 
-`state` is refused: it is never written.
+`state`, `reported_at`, `owed_at` and `missed` are refused: they are computed, never written.
 
 ## Log record
 
@@ -67,6 +67,9 @@ command appends a decision with state `open` first, since `state` reads the last
 | `at` | UTC time; added when absent, kept when given (a migrated record keeps its own). |
 | `entry` | the id of the entry it is about. Optional; not checked against the register, since history may name an entry that is gone or not yet migrated. |
 | `state` | a lowercase word, only on a `decision` with an `entry`: the state the entry moves to. |
+| `did`, `skipped` | text, on a `report` only: what the moving part did, and what it skipped. |
+| `result` | text: the outcome a report claims (a `decision` may carry one too, as `finish` does). |
+| `confirmed_by` | a lowercase word, on a `report` with a `result` only: the source the agent cannot write that confirmed it — `exit` (a job's exit status), `forge` (the PR merged, CI on a protected branch), `orca`, `tracker` (the ticket's state), more as they come. A report without it is filed, and counts for its dues, but its result is **unconfirmed**: an unconfirmed "done" is not done. |
 | `past_bar` | a boolean, on a `report` about a standing goal: whether it is past its bar. The last report decides; hi-crew's agenda ranks a goal past its bar right after the driven ones. Nothing measures a bar yet, so nothing writes it. |
 | anything else | kept as given. |
 
@@ -77,3 +80,18 @@ With none, it is `open` since the entry's `created_at`. The words (a goal's `dri
 `dropped`…) belong to the commands that write those decisions, not to this script.
 
 A goal's words and the commands that write them are `lib/goal.sh` (reference/goal.md).
+
+## Dues
+
+Every entry owes its parent a report each `due`. `state` and `list` add three fields, computed at every read
+from the entry and the log, never stored (`get` and a `finish` decision's `facts` are the stored entry, without
+them):
+
+| Field | Is |
+|---|---|
+| `reported_at` | the `at` of the latest `report` about the entry, else its `created_at`; never before `created_at`, so an id used again does not inherit the reports of the entry it replaces. The latest by time, not the last line: a migrated record keeps its own older `at`. A report counts whether its result is confirmed or not. |
+| `owed_at` | `reported_at` + `due` (`h` 3600 s, `d` 86400 s, `w` 604800 s). |
+| `missed` | whole dues past `owed_at`: `floor((now − owed_at) / due)`, 0 before it. So it stays 0 until one full due after `owed_at`; a report late by less than a due shows only as `owed_at` behind now. |
+
+Times are UTC (`2026-03-02T00:00:00Z`). A time that does not parse makes that entry's three fields `null`,
+and only that entry's. `HIGHNESS_NOW`, a UTC time, stands in for the clock (for tests).
