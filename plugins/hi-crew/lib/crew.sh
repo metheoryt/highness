@@ -573,10 +573,9 @@ rise_check() {
     bash "$HERE/rise-check.sh" notify 'highness: a standing goal is past its bar' \
       "$id${title:+: $title}" >/dev/null 2>&1 </dev/null || :
   done
-  # A goal back within its bar (or gone) is told again the next time it goes past.
-  [ -f "$told" ] || return 0
-  printf '%s\n' "$past" | cut -f1 | grep -vx '' | grep -xF -f - "$told" >"$told.tmp" 2>/dev/null
-  mv -f "$told.tmp" "$told"
+  # Every goal past its bar is told by now, so the told list is exactly them: a goal back within
+  # its bar (or gone) leaves it and is told again the next time it goes past.
+  printf '%s\n' "$past" | cut -f1 | grep -v '^$' >"$told"
 }
 
 # groups: the agenda's goal groups in the order the agenda shows them (hi-crew:agenda, Show), one

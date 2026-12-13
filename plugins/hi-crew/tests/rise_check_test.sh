@@ -12,7 +12,18 @@ R="$HERE/../../hi/lib/register.sh"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export HIGHNESS_STATE="$T/state" HIGHNESS_CONFIG="$T/user.json" HI_WT_SH="$T/no-wt.sh" \
   HI_NOTIFY="$T/notify" TOLD="$T/told"
-unset ORCA_CLI_COMMAND
+# A fake orca: the watch reads an empty Orca, and nothing reaches the box's own Orca or account.
+mkdir -p "$T/bin" "$T/acct"
+cat >"$T/bin/orca" <<'EOF'
+#!/bin/sh
+case "$1 $2" in
+  "orchestration inbox") echo '{"ok":true,"result":{"messages":[]}}' ;;
+  "worktree ps") echo '{"ok":true,"result":{"worktrees":[]}}' ;;
+  *) echo '{"ok":true,"result":{}}' ;;
+esac
+EOF
+chmod +x "$T/bin/orca"
+export ORCA_CLI_COMMAND="$T/bin/orca" HI_ACCOUNT="$T/acct"
 fail=0
 ok() { echo "  ok   $1"; }
 no() { echo "  FAIL $1"; fail=1; }
