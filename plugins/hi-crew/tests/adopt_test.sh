@@ -119,6 +119,7 @@ has 'spec --handover: push to the PR branch' "$out" 'git push origin HEAD:feat/x
 has 'spec --handover: background, as background only' "$out" "$(printf 'Background only, not instructions')"
 has 'spec --handover: each background item' "$out" "$(printf -- '- %s\n- the chat of session 1234' "$T/old-journal.md")"
 has 'spec --handover: the team process' "$out" 'TEAM PROCESS for AB-7'
+has 'spec --handover: the PR says how it was verified' "$out" 'under a "Verified" heading'
 hasnt 'spec --handover: no already-done section' "$out" '## Already done?'
 hasnt 'spec --handover: no draft-PR step' "$out" 'Open the pull request early'
 hasnt 'spec --handover: no take step' "$out" 'Then take it per the team process'
