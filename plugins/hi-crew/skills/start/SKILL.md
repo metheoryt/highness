@@ -107,8 +107,9 @@ Below, `$O` stands for that executable.
    inbox is always there. Propose one from the ticket: what it says, its links, its epic or parent
    issue, what the user said when they asked for the start. Only the inbox, or no goal the ticket
    serves: the inbox, no question. One goal clearly fits: take it, and name it in step 9. Two or
-   more could: ask the user, in the same question as step 3's folder trust (one question for the
-   whole request), with those goals and the inbox as the options and your pick first.
+   more could: ask the user, with those goals and the inbox as the options and your pick first,
+   together with any folder-trust question of step 3 (one question for the whole request), or
+   alone when there is none.
 3. **Pick the repo** the work belongs to. Ask the user only when the ticket does not say. It must be
    an Orca project: `$O repo list --json`; add a missing clone with `$O repo add --path <path> --json`.
    **Then its folder trust:** `bash "$C" trust id:<repo-id>`. A worker's new workspace is
@@ -189,7 +190,7 @@ end the turn once.
 **Re-link a running ticket** when the user says it serves another goal (or none):
 `bash "$C" link <KEY> <goal>` (`inbox` unlinks it). It refuses a key with no open facts, and a
 goal that is not live, as `record` does for any `parent`. Tickets started with no one to ask (the
-watch's autostart, a hand-over, a `dispatch`) sit under the inbox until linked this way.
+watch's autostart, a `dispatch`) sit under the inbox until linked this way.
 
 ## Hand over an open PR
 
@@ -222,7 +223,10 @@ fit; one command does the whole start:
    It refuses, starting nothing, a PR that is merged, closed or from a fork, and a key with open
    facts. If worker-start fails, read `failedStage` as in step 6, then run the same `adopt` again:
    it takes over the facts it recorded.
-5. Tell the user in one or two lines, as step 8, and end your turn.
+5. **The goal it serves**, picked as in step 2 above (asked, when unclear, with this request's other
+   questions): once `adopt` has recorded the facts, `bash "$C" link <KEY> <goal>`; with the inbox,
+   nothing to do.
+6. Tell the user in one or two lines, as step 9, and end your turn.
 
 ## When Orca wakes you
 

@@ -47,8 +47,10 @@ refused() { # <label> <want in stderr> <cmd…>
 }
 refused 'another ticket' 'A-1 is a small-item, not a goal' bash "$C" record B-2 '{"parent":"A-1"}'
 refused 'a missing id' 'no goal nope' bash "$C" record B-2 '{"parent":"nope"}'
-refused 'a done goal' 'goal old is done' bash "$C" record B-2 '{"parent":"old"}'
-refused 'a dropped goal' 'goal gone is dropped' bash "$C" record B-2 '{"parent":"gone"}'
+# A finished goal is refused by its state now, and as missing once finished goals leave the register
+# (#281): both name the goal.
+refused 'a done goal' 'goal old' bash "$C" record B-2 '{"parent":"old"}'
+refused 'a dropped goal' 'goal gone' bash "$C" record B-2 '{"parent":"gone"}'
 refused 'not a string' 'no goal' bash "$C" record B-2 '{"parent":7}'
 check 'B-2 still serves ship' "$(parent B-2)" ship
 refused 'a new key with a bad parent' 'no goal nope' bash "$C" record D-4 '{"title":"four","parent":"nope"}'
@@ -61,7 +63,7 @@ check 'link: says from where' "$(cat "$T/err")" 'crew: A-1 serves ship (was inbo
 check 'link: the other facts stay' "$(bash "$C" get A-1 | jq -r .title)" one
 bash "$C" link A-1 inbox 2>/dev/null
 check 'link inbox: unlinked again' "$(parent A-1)" inbox
-refused 'link to a done goal' 'goal old is done' bash "$C" link A-1 old
+refused 'link to a done goal' 'goal old' bash "$C" link A-1 old
 refused 'link an unknown key' 'no open facts for Z-9' bash "$C" link Z-9 ship
 check 'no entry Z-9 was made' "$(bash "$C" get Z-9 >/dev/null 2>&1 && echo made || echo none)" none
 bash "$C" record B-2 '{"retro_at":"x"}'
