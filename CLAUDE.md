@@ -19,5 +19,6 @@ Public Claude Code plugin marketplace: `hi` (workspaces, design rounds and `/hi:
 - Run `bash tests/run.sh </dev/null` before landing on `main`. A pull request lands by squash merge
   (`gh pr merge --squash`) once that suite is green: a hi-crew worker merges its own (`crew.merge:
   on_green`). A direct push to `main`, rare, lands by fast-forward.
-- Bump `version` in `plugins/hi/.claude-plugin/plugin.json` with every change to `hi`: `main` reaches installs as soon as it moves (teams follow it unpinned), and `claude plugin update` skips a plugin whose version did not change. `hi-docs`, `hi-guard`, `hi-crew`, `hi-threads` and `hi-review` declare no version, so they update by commit.
+- One version for the whole marketplace: every `plugins/*/.claude-plugin/plugin.json` carries the same `version` (`tests/versions_test.sh`). Bump it in all of them with every change to any plugin: `main` reaches installs as soon as it moves (teams follow it unpinned), and `claude plugin update` skips a plugin whose version did not change. The cache keeps each plugin under that version (`cache/highness/<plugin>/<version>`), which is how a script finds its sibling at the same version (`shared/hi-lib.sh`).
+- The state dir (`~/.local/state/highness`) is shared by every copy of highness on the box, one per Claude config dir. A change of its shape bumps `HI_STATE_FORMAT` in `shared/hi-lib.sh`; an older copy then refuses instead of misreading it.
 - No `Co-Authored-By` trailer on commits. English everywhere.
