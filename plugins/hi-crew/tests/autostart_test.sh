@@ -21,6 +21,7 @@ ok() { echo "  ok   $1"; }
 no() { echo "  FAIL $1"; fail=1; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else no "$1: got [$2] want [$3]"; fi; }
 has() { case "$2" in *"$3"*) ok "$1" ;; *) no "$1: [$3] not in [$2]" ;; esac; }
+hasnt() { case "$2" in *"$3"*) no "$1: [$3] in [$2]" ;; *) ok "$1" ;; esac; }
 
 command -v jq >/dev/null || { echo '  skip: no jq'; exit 0; }
 
@@ -308,7 +309,8 @@ printf '%s\n' "$*" >>"$GH_LOG"
 labels=$(cat "$GH_LABELS")
 case "$1 $2" in
   "issue list") printf '[{"number":8,"title":"Eight","url":"https://github.com/acme/widgets/issues/8","state":"OPEN","labels":%s,"createdAt":"2026-01-01T00:00:00Z"}]\n' "$labels" ;;
-  "issue view") printf '{"number":8,"title":"Eight","url":"https://github.com/acme/widgets/issues/8","state":"OPEN","labels":%s}\n' "$labels" ;;
+  "issue view") printf '{"number":8,"title":"Eight","url":"https://github.com/acme/widgets/issues/8","state":"OPEN","labels":%s,"assignees":%s}\n' "$labels" "${GH_ASSIGNEES:-[]}" ;;
+  "api user") echo me ;;
   "issue edit") case "$*" in
       *"--add-label in-progress"*) echo '[{"name":"auto"},{"name":"in-progress"}]' >"$GH_LABELS" ;;
       *"--remove-label in-progress"*) echo '[{"name":"auto"}]' >"$GH_LABELS" ;;
@@ -361,6 +363,38 @@ check 'taken elsewhere: exit 2' "$rc" 2
 has 'taken elsewhere: says why' "$out" 'no longer ready (role active)'
 check 'taken elsewhere: nothing moved or commented' "$(grep -c 'issue edit\|issue comment' "$T/ghlog")" 0
 
+# a manual start (no --exclusive) on the person's own ticket in progress takes it (highness#323)
+treset; tcfg '{}'
+bash "$C" record widgets-8 '{"dispatch":"ctx_m","run":"run_aaa111","root":"'"$T/root"'","workspace":"'"$T/ws/w9"'"}'
+echo '[{"name":"in-progress"}]' >"$T/labels"
+out=$(GH_ASSIGNEES='[{"login":"me"}]' trun take widgets-8 2>&1); rc=$?
+check 'own, in progress: taken' "$rc" 0
+check 'own, in progress: the lock comment' "$(cat "$T/ghlog.comment")" \
+  '(agent) hi-crew took this ticket for workspace w9, dispatch ctx_m.'
+check 'own, in progress: its worker runs' "$([ -f "$T/starts.stop" ] && echo stopped || echo running)" running
+# ... and one in progress under someone else is refused, nothing moved or commented
+treset; tcfg '{}'
+bash "$C" record widgets-8 '{"dispatch":"ctx_m","run":"run_aaa111","root":"'"$T/root"'","workspace":"'"$T/ws/w9"'"}'
+echo '[{"name":"in-progress"}]' >"$T/labels"
+out=$(GH_ASSIGNEES='[{"login":"bob"}]' trun take widgets-8 2>&1); rc=$?
+check 'theirs, in progress: exit 2' "$rc" 2
+has 'theirs, in progress: says whose' "$out" 'in progress under bob'
+hasnt 'theirs, in progress: no autostart wording' "$out" 'candidates'
+check 'theirs, in progress: nothing moved or commented' "$(grep -c 'issue edit\|issue comment' "$T/ghlog")" 0
+# take --check: the same answer before any worker starts, with no facts
+treset; tcfg '{}'
+echo '[{"name":"in-progress"}]' >"$T/labels"
+out=$(cd "$T/root" && GH_ASSIGNEES='[{"login":"bob"}]' trun take --check widgets-8 2>&1); rc=$?
+check 'check, theirs: exit 2' "$rc" 2
+has 'check, theirs: says whose' "$out" 'in progress under bob'
+check 'check, theirs: nothing moved or commented' "$(cat "$T/ghlog" 2>/dev/null | grep -c 'issue edit\|issue comment')" 0
+(cd "$T/root" && GH_ASSIGNEES='[{"login":"me"}]' trun take --check widgets-8 >/dev/null 2>&1)
+check 'check, own: exit 0' "$?" 0
+echo '[{"name":"auto"}]' >"$T/labels"
+(cd "$T/root" && GH_ASSIGNEES='[{"login":"bob"}]' trun take --check widgets-8 >/dev/null 2>&1)
+check 'check, assigned but not started: exit 0' "$?" 0
+check 'check, no tracker: exit 0' "$(trun take --check X-1 "$T/clone" >/dev/null 2>&1; echo $?)" 0
+
 # a stop Orca cannot confirm keeps the facts open
 treset; tcfg '{}'
 out=$(GH_COMMENT_FAIL=1 FAKE_STOP_FAIL=1 trun autostart 2>&1)
@@ -374,6 +408,23 @@ check 'custom take: run with the placeholders' "$(cat "$T/took")" \
   "widgets-8|ctx_new1|$T/ws/w1|(agent) hi-crew took this ticket for workspace w1, dispatch ctx_new1."
 check 'custom take: the tracker is not moved' "$(grep -c 'issue edit' "$T/ghlog")" 0
 check 'custom take: recorded' "$(bash "$C" get widgets-8 | jq -r '.taken_by')" custom
+# {{MODE}} tells the command an autostart (the ticket must still be ready) from a person's start
+treset; tcfg '{"take": "printf \"%s\\n\" {{MODE}} >'"$T"'/took"}'
+trun autostart >/dev/null
+check 'custom take: autostart is exclusive' "$(cat "$T/took")" exclusive
+treset; tcfg '{"take": "printf \"%s\\n\" {{MODE}} >'"$T"'/took"}'
+bash "$C" record widgets-8 '{"dispatch":"ctx_m","run":"run_aaa111","root":"'"$T/root"'","workspace":"'"$T/ws/w9"'"}'
+echo '[{"name":"in-progress"}]' >"$T/labels"
+GH_ASSIGNEES='[{"login":"me"}]' trun take widgets-8 >/dev/null
+check 'custom take: a manual start, own ticket in progress: manual' "$(cat "$T/took")" manual
+# with a tracker at the root, a manual start on someone else's ticket is refused before the command
+treset; tcfg '{"take": "printf \"%s\\n\" {{MODE}} >'"$T"'/took"}'
+bash "$C" record widgets-8 '{"dispatch":"ctx_m","run":"run_aaa111","root":"'"$T/root"'","workspace":"'"$T/ws/w9"'"}'
+echo '[{"name":"in-progress"}]' >"$T/labels"
+out=$(GH_ASSIGNEES='[{"login":"bob"}]' trun take widgets-8 2>&1); rc=$?
+check 'custom take, theirs: exit 2' "$rc" 2
+has 'custom take, theirs: says whose' "$out" 'in progress under bob'
+check 'custom take, theirs: the command is not run' "$([ -f "$T/took" ] && echo ran || echo no)" no
 # Another coordinator root (a manual start there): the command is not its own, and no tracker there.
 mkdir -p "$T/other/.claude"; git -C "$T/other" init -q
 echo '{"crew": {"process": "Other process."}}' >"$T/other/.claude/highness.json"

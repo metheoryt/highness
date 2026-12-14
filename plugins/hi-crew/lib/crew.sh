@@ -281,7 +281,10 @@
 #                                     confirmed, and the coordinator told (see "take" below).
 #                                     Autostart runs it with --exclusive; /hi-crew:start after
 #                                     its record step. `take --configured [<root>]`: exit 0 when
-#                                     a take would run, which is when the spec says "taken"
+#                                     a take would run, which is when the spec says "taken".
+#                                     `take --check <KEY> [<root>]`, before a manual start: exit
+#                                     2, saying whose, when the tracker has it in progress under
+#                                     someone else; else 0 (no tracker: nothing to check)
 #   crew.sh usage [<config dir>]      the plan usage autostart checks, TSV: window, used percent;
 #                                     nothing when unknown
 #   crew.sh account                   the config dir autostart checks the budget of: Orca's active
@@ -2908,9 +2911,12 @@ as_start() { # <candidate json> <root> <run> <handle> <dry>
 # coordinator takes it right after a successful worker-start, before the worker reads anything:
 # autostart does it itself, /hi-crew:start runs `take` after recording the facts.
 #   crew.autostart.take    the person's own file only (it runs shell): a command run at the root,
-#                          with {{KEY}}, {{WORKSPACE}} (the path), {{DISPATCH}}, {{ROOT}} and
-#                          {{MARKER}} (the lock comment's text) shell-quoted, {{TRACKER}} the
-#                          tracker adapter. It applies to crew.autostart.root's tickets only;
+#                          with {{KEY}}, {{WORKSPACE}} (the path), {{DISPATCH}}, {{ROOT}},
+#                          {{MARKER}} (the lock comment's text) and {{MODE}} shell-quoted,
+#                          {{TRACKER}} the tracker adapter. {{MODE}} is "exclusive" for autostart
+#                          (the ticket must still be ready: refuse one someone took meanwhile)
+#                          and "manual" for a person's /hi-crew:start (their own ticket already
+#                          in progress is fine to lock). It applies to crew.autostart.root's tickets only;
 #                          any other root, or unset: with tracker.kind at the root, the default
 #                          below; else no take, and the worker takes the ticket per the team
 #                          process as before. false or "off": no take, tracker or not
@@ -2919,7 +2925,11 @@ as_start() { # <candidate json> <root> <run> <handle> <dry>
 # fixed prefix a team's own "take a ticket" step can check as the lock. The workspace is named by
 # its directory's name, never its path (a comment may be public). With --exclusive (autostart),
 # a ticket no longer in role todo fails the take: someone else took it after the candidates were
-# read. A comment that fails after the move moves the ticket back to the role it had.
+# read. Without it (a person's start) a ticket past todo is taken when it is theirs or no one's,
+# and refused when the tracker has it under someone else (highness#323): with a tracker at the
+# root this holds for the person's command too, checked before it runs. `take --check` asks the
+# same before the worker starts. A comment that fails after the move moves the ticket back to the
+# role it had.
 # A failed take stops the worker (worker-stop); once the stop is confirmed its facts are closed,
 # so its slot frees and it is not resumed without its lock; an unconfirmed stop keeps the facts.
 # Either way the coordinator hears of it as a watch event, which the pulse shows. A worker that
@@ -2944,6 +2954,25 @@ take_how() { # <root> → "default", or "custom" and the command on the next lin
   esac
 }
 
+# take_held <ticket JSON from the tracker's read>: why a person's start must not take it, which is
+# when it is past todo and assigned to someone else (or to someone the tracker cannot tell from
+# the person); exit 1 when it may be taken.
+take_held() {
+  printf '%s' "$1" | jq -re 'select(.role != "todo" and .assignee != null and .mine != true)
+    | "it is \(if .role == "active" then "in progress" else (.role // "taken" | gsub("_"; " ")) end) under \(.assignee)"
+      + (if .mine == null then " (the tracker did not say whether that is you)" else ", not you" end)' 2>/dev/null
+}
+
+# take_check <KEY> <root>: exit 2 with the reason on stdout when the tracker at the root has the
+# ticket under someone else; 0 when it does not, or there is no tracker or no answer to check.
+take_check() {
+  local cur why
+  (cd "$2" 2>/dev/null && bash "$CONFIG" get '.tracker.kind' >/dev/null 2>&1) || return 0
+  cur=$(sh -c "$(tracker_cmd "$2") read $(q "$1")" 2>/dev/null) || return 0
+  why=$(take_held "$cur") || return 0
+  printf '%s\n' "$why"; return 2
+}
+
 # take <KEY> [--exclusive]: exit 0 taken (or taken before: its facts' `taken`), 1 no take is
 # configured (nothing done), 2 the take failed (the worker stopped, see above).
 # take --configured [<root>]: exit 0 when a take would run for tickets of that root.
@@ -2951,14 +2980,19 @@ cmd_take() {
   need_jq
   local key='' excl='' facts root ws d run url how cmd marker text tr role cur err='' rc ran
   if [ "${1:-}" = --configured ]; then take_how "${2:-$(cmd_root)}" >/dev/null; return; fi
+  if [ "${1:-}" = --check ]; then
+    [ -n "${2:-}" ] || die 'usage: take --check <KEY> [<root>]'
+    err=$(take_check "$2" "${3:-$(cmd_root)}") && return 0
+    printf 'crew: %s: someone else holds it: %s\n' "$2" "$err"; return 2
+  fi
   while [ $# -gt 0 ]; do
     case "$1" in
       --exclusive) excl=1; shift ;;
       -*) die "take: unknown argument '$1'" ;;
-      *) [ -z "$key" ] || die 'usage: take <KEY> [--exclusive] | take --configured [<root>]'; key=$1; shift ;;
+      *) [ -z "$key" ] || die 'usage: take <KEY> [--exclusive] | take --configured [<root>] | take --check <KEY> [<root>]'; key=$1; shift ;;
     esac
   done
-  [ -n "$key" ] || die 'usage: take <KEY> [--exclusive] | take --configured [<root>]'
+  [ -n "$key" ] || die 'usage: take <KEY> [--exclusive] | take --configured [<root>] | take --check <KEY> [<root>]'
   facts=$(cmd_get "$key") || die "take: no open facts for $key: record them first"
   ran=$(printf '%s' "$facts" | jq -r '.taken // empty')
   [ -z "$ran" ] || { printf 'crew: %s was taken at %s\n' "$key" "$ran"; return 0; }
@@ -2976,6 +3010,8 @@ cmd_take() {
       role=$(printf '%s' "$cur" | jq -r '.role // empty' 2>/dev/null)
       if [ -n "$excl" ] && [ "$role" != todo ]; then
         err="it is no longer ready (role ${role:-unknown}): someone may have taken it"
+      elif [ -z "$excl" ] && err=$(take_held "$cur"); then
+        :
       elif ! cur=$(sh -c "$tr move $(q "$key") active" 2>&1); then
         err="the move to active failed: $(printf '%s\n' "$cur" | tail -1 | sed 's/^tracker: //')"
       elif ! cur=$(printf '%s\n' "$text" | sh -c "$tr comment $(q "$key")" 2>&1); then
@@ -2986,15 +3022,19 @@ cmd_take() {
         fi
       fi
     fi
+  elif [ -z "$excl" ] && ! err=$(take_check "$key" "$root"); then
+    :
   else
+    err=''
     cmd=$(printf '%s\n' "$how" | sed 1d)
-    cmd=$(KEY=$(q "$key") WORKSPACE=$(q "$ws") DISPATCH=$(q "$d") ROOT=$(q "$root") MARKER=$(q "$text") TRACKER=$tr awk '
+    cmd=$(KEY=$(q "$key") WORKSPACE=$(q "$ws") DISPATCH=$(q "$d") ROOT=$(q "$root") MARKER=$(q "$text") TRACKER=$tr \
+      MODE=$(q "$([ -n "$excl" ] && echo exclusive || echo manual)") awk '
       function rep(s, ph, val,   out, i) {
         out = ""
         while ((i = index(s, ph)) > 0) { out = out substr(s, 1, i - 1) val; s = substr(s, i + length(ph)) }
         return out s
       }
-      { s = $0; n = split("KEY WORKSPACE DISPATCH ROOT MARKER TRACKER", ph, " ")
+      { s = $0; n = split("KEY WORKSPACE DISPATCH ROOT MARKER TRACKER MODE", ph, " ")
         for (i = 1; i <= n; i++) s = rep(s, "{{" ph[i] "}}", ENVIRON[ph[i]])
         print s }' <<<"$cmd")
     cur=$(cd "$root" && sh -c "$cmd" 2>&1); rc=$?
