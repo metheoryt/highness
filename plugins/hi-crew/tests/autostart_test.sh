@@ -146,7 +146,7 @@ reset; cfg '{}'
 out=$(FAKE_BOUND='' bash "$C" autostart)
 has 'coordinator not bound in Orca: one skip line' "$out" 'skip	-	no coordinator to start under (Orca has no live coordinator bound'
 check 'coordinator not bound: nothing starts, no ticket spends its try' "$(starts) $(ls "$S/autostart/tried" 2>/dev/null | wc -l | tr -d ' ')" '0 0'
-has 'coordinator not bound: the pass holds, so the agenda shows it' "$(cut -f2 "$S/autostart/held")" 'no coordinator to start under'
+has 'coordinator not bound: the pass holds, so the pulse shows it' "$(cut -f2 "$S/autostart/held")" 'no coordinator to start under'
 FAKE_BOUND='' bash "$C" autostart >/dev/null
 check 'it comes back: the tickets start' "$(bash "$C" autostart >/dev/null; started_keys)" 'AB-1 AB-2 '
 reset; cfg '{}'
@@ -210,10 +210,10 @@ reset; cfg '{}'
 HI_BUDGET_RESPONSE=fail bash "$C" autostart >/dev/null
 check 'hold: the marker keeps the reason' "$(cut -f2 "$S/autostart/held")" "usage unknown on $T/acct (usage endpoint: fail; no probe ran); hold; nothing started"
 since=$(cut -f1 "$S/autostart/held")
-check 'hold: under an hour, the agenda line is quiet' "$(bash "$C" held)" ''
+check 'hold: under an hour, the pulse line is quiet' "$(bash "$C" held)" ''
 HI_NOW=$((since + 7300)) HI_BUDGET_RESPONSE=fail bash "$C" autostart >/dev/null
 check 'hold: a later pass keeps the first time' "$(cut -f1 "$S/autostart/held")" "$since"
-check 'hold: over an hour, the agenda line' "$(HI_NOW=$((since + 7300)) bash "$C" held)" \
+check 'hold: over an hour, the pulse line' "$(HI_NOW=$((since + 7300)) bash "$C" held)" \
   "autostart held 2 h: usage unknown on $T/acct (usage endpoint: fail; no probe ran); hold; nothing started"
 rm -f "$S/handles/run_aaa111"
 bash "$C" autostart >/dev/null
@@ -347,7 +347,7 @@ has 'comment fails: moved back to the role it had' "$out" 'moved back to todo'
 has 'comment fails: the move is undone' "$(tail -1 "$T/ghlog")" 'issue edit 8 -R acme/widgets --remove-label in-progress'
 has 'comment fails: its worker is stopped' "$(cat "$T/starts.stop")" 'worker-stop --dispatch ctx_new1'
 check 'comment fails: its facts are closed' "$(bash "$C" get widgets-8 >/dev/null 2>&1 && echo open || echo closed)" closed
-has 'comment fails: a watch event for the agenda' "$(cut -f2,5 "$S/watch/events")" 'widgets-8	could not take the ticket'
+has 'comment fails: a watch event for the pulse' "$(cut -f2,5 "$S/watch/events")" 'widgets-8	could not take the ticket'
 has 'comment fails: the coordinator hears of it' "$(cat "$T/starts.send")" 'could not take the ticket'
 trun autostart >/dev/null 2>&1
 check 'comment fails: not retried' "$(starts)" 1

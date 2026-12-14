@@ -231,7 +231,7 @@ rows_account_switch() {
   case "$m" in
     keep) _row machine account-switch ok 'Never restart: an account switch leaves every session in place; /hi:account moves them, keeping each worker'"'"'s Dispatch' ;;
     restart) _row machine account-switch restarts 'Always restart: every account switch restarts the Claude sessions in new panes, and each hi-crew worker loses its Dispatch' ;;
-    ask) _row machine account-switch restarts 'Ask: a switch from the status bar asks (untick the workers), but one from the CLI, /hi:account or the agenda restarts every session and each hi-crew worker loses its Dispatch' ;;
+    ask) _row machine account-switch restarts 'Ask: a switch from the status bar asks (untick the workers), but one from the CLI, /hi:account or the pulse restarts every session and each hi-crew worker loses its Dispatch' ;;
   esac
 }
 
@@ -312,7 +312,7 @@ rows_person() {
   elif bash "$HERE/config.sh" has --user .session.language >/dev/null 2>&1; then
     _row person session.language default 'null: skills answer a wordless call in English, on purpose'
   else
-    _row person session.language unset 'a wordless skill call (a bare /hi-crew:agenda) is answered in English'
+    _row person session.language unset 'a wordless skill call (a bare /hi-crew:pulse) is answered in English'
   fi
 
   [ -n "${TOP:-}" ] || return 0

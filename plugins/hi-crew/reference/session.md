@@ -11,7 +11,7 @@ The chat follows the user, not the skill.
    who writes Russian gets Russian, whatever language the skill text is in.
 2. **The first message of a session is the skill call itself.** Any word of another language in
    its arguments (`/hi-crew:start KEY что там`) sets that language.
-3. **No words of the user's yet** (`/hi-crew:agenda`, `/hi-crew:start KEY` as the first message;
+3. **No words of the user's yet** (`/hi-crew:pulse`, `/hi-crew:start KEY` as the first message;
    a ticket key, PR number, path or flag is not a word): `session.language` from the user's own
    config, when it is set — a language name such as `Russian`:
    `bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get --user .session.language`.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The agenda's goal groups (crew.sh groups): the driven goals first, then a standing goal past its bar
+# The pulse's goal groups (crew.sh groups): the driven goals first, then a standing goal past its bar
 # (its last report says past_bar), then the other live goals, the inbox last; by id inside a group.
 # Each carries the open tickets it holds; a ticket whose goal is gone from the register sits under the inbox.
 set -uo pipefail

@@ -421,7 +421,7 @@ echo '{"data":{"viewer":{"login":"me"},"search":{"nodes":[]}}}'
 EOF
 chmod +x "$T/forgebin/gh"; OLDPATH=$PATH; export PATH="$T/forgebin:$PATH"
 S="$T/secrepo"; mkdir -p "$S/.claude"; git -C "$S" init -q
-check 'sections: nothing without agenda.sections' "$(cd "$S" && bash "$C" sections)" ''
+check 'sections: nothing without pulse.sections' "$(cd "$S" && bash "$C" sections)" ''
 cat >"$S/.claude/highness.json" <<'JSON'
 {"crew": {"marker": "(bot)"},
  "agenda": {"sections": [
@@ -433,6 +433,11 @@ JSON
 out=$(cd "$S" && bash "$C" sections)
 check 'sections: each object tagged with its section, placeholders filled' "$(printf '%s\n' "$out" | jq -r 'select(.section == "Tickets") | (.group // "-") + " " + .title' | tr '\n' '|')" "you T-1|- $(cd "$S" && git rev-parse --show-toplevel) (bot)|"
 check 'sections: a failing source shows as an error' "$(printf '%s\n' "$out" | jq -r 'select(.section == "Broken") | .error')" 'exit 3: nope'
+# The file above uses `agenda.sections`, the old name, and is read as is; `pulse.sections` wins
+# when both are set, even from another source (the person's own file).
+jq -n '{pulse: {sections: [{name: "New", command: "echo '"'"'{\"title\":\"N\"}'"'"'"}]}}' >"$HIGHNESS_CONFIG"
+check 'sections: pulse.sections wins over agenda.sections' "$(cd "$S" && bash "$C" sections | jq -r 'select(.section == "New" or .section == "Tickets") | .section' | sort -u | tr '\n' ' ')" 'New '
+rm -f "$HIGHNESS_CONFIG"
 check 'sections: a quiet source gives nothing' "$(printf '%s\n' "$out" | jq -r 'select(.section == "Quiet")' )" ''
 # The forge sections come last, and skip the PRs a worker owns.
 jq -n '{data: {viewer: {login: "me"}, search: {nodes: [
@@ -469,12 +474,12 @@ rm -rf "$HIGHNESS_STATE/threads"
 
 # New or changed since the last read: marked against what `sections --ack` last took as read.
 cat >"$S/.claude/highness.json" <<'JSON'
-{"agenda": {"sections": [
+{"pulse": {"sections": [
   {"name": "Tickets", "command": "printf '{\"group\":\"you\",\"title\":\"T-1\",\"url\":\"u1\",\"next\":\"%s\"}\\n' \"${MK_NEXT:-start}\"; printf '{\"title\":\"T-0\",\"url\":\"u0\"}\\n'; [ -z \"${MK_NEW:-}\" ] || printf '{\"title\":\"T-2\",\"url\":\"u2\"}\\n'"},
   {"name": "Flaky", "command": "[ -z \"${MK_FAIL:-}\" ] || exit 4; printf '{\"title\":\"F-1\",\"url\":\"f1\"}\\n'"}
  ]}}
 JSON
-rm -rf "$HIGHNESS_STATE/crew/agenda"
+rm -rf "$HIGHNESS_STATE/crew/pulse"
 marks() { (cd "$S" && env "$@" bash "$C" sections) | jq -r 'select(.section != "my PRs") | "\(.title // .section):\(.mark // .error // "-")"' | tr '\n' ' '; }
 check 'marks: the first read marks nothing' "$(marks MK_NEW=)" 'T-1:- T-0:- F-1:- '
 bash "$C" sections --ack
@@ -485,8 +490,12 @@ bash "$C" sections --ack
 check 'marks: acked, nothing' "$(marks MK_NEW=1 MK_NEXT=review)" 'T-1:- T-0:- T-2:- F-1:- '
 marks MK_NEW=1 MK_NEXT=review MK_FAIL=1 >/dev/null; bash "$C" sections --ack
 check 'marks: a section that failed keeps its last read' "$(marks MK_NEW=1 MK_NEXT=review)" 'T-1:- T-0:- T-2:- F-1:- '
-check 'marks: --ack with nothing read is a no-op' "$(rm -f "$HIGHNESS_STATE/crew/agenda/sections.read"; bash "$C" sections --ack; echo "rc=$?")" 'rc=0'
-rm -rf "$HIGHNESS_STATE/crew/agenda"
+check 'marks: --ack with nothing read is a no-op' "$(rm -f "$HIGHNESS_STATE/crew/pulse/sections.read"; bash "$C" sections --ack; echo "rc=$?")" 'rc=0'
+# The marks a box kept under agenda/, before the rename, carry over: nothing comes back new.
+mv "$HIGHNESS_STATE/crew/pulse" "$HIGHNESS_STATE/crew/agenda"
+check 'marks: the old agenda/ state carries over' "$(marks MK_NEW=1 MK_NEXT=review)" 'T-1:- T-0:- T-2:- F-1:- '
+check 'marks: and is moved, not copied' "$([ -d "$HIGHNESS_STATE/crew/agenda" ] && echo left || echo moved)" 'moved'
+rm -rf "$HIGHNESS_STATE/crew/pulse"
 export PATH=$OLDPATH
 
 # --- spec (the fake orca: spec asks this session's Run for a pinned root, and must not reach a real one)
@@ -561,19 +570,19 @@ case "$out" in *'If you do work that belongs to another open ticket, comment on 
 # The PR says how the change was checked beyond the test command, and what was not (highness#238).
 case "$out" in *'run once'*'what you changed the way it runs for real'*'no production effect'*'under a "Verified" heading'*'each thing you did not verify, why'*'QA'*'still tests'*) ok 'Verified: checked for real, and what was not' ;; *) no 'Verified: checked for real, and what was not' ;; esac
 # The coordinator recognizes an already-done report by the subject prefix the spec gives.
-for s in start agenda; do
+for s in start pulse; do
   if grep -q '`already done:`' "$HERE/../skills/$s/SKILL.md"; then ok "$s skill reads the already-done subject"; else no "$s skill reads the already-done subject"; fi
 done
 # A thread's decisions go to its own session first; the resume line only when that failed.
-case "$(cat "$HERE/../skills/agenda/SKILL.md")" in *'threads-read.sh" relay'*'`queued`'*'never send it again'*'`sent`'*'`started`'*'`manual`'*) ok 'agenda: relay to the thread, then a new terminal, then the resume line' ;; *) no 'agenda: relay to the thread, then a new terminal, then the resume line' ;; esac
-case "$(cat "$HERE/../skills/agenda/SKILL.md")" in *'`busy`'*'do not wait'*) ok 'agenda: a busy thread session is said, not waited out' ;; *) no 'agenda: a busy thread session is said, not waited out' ;; esac
+case "$(cat "$HERE/../skills/pulse/SKILL.md")" in *'threads-read.sh" relay'*'`queued`'*'never send it again'*'`sent`'*'`started`'*'`manual`'*) ok 'pulse: relay to the thread, then a new terminal, then the resume line' ;; *) no 'pulse: relay to the thread, then a new terminal, then the resume line' ;; esac
+case "$(cat "$HERE/../skills/pulse/SKILL.md")" in *'`busy`'*'do not wait'*) ok 'pulse: a busy thread session is said, not waited out' ;; *) no 'pulse: a busy thread session is said, not waited out' ;; esac
 # A held autostart is read in step 1, before the "nothing on the person" stop: a hold starts no
-# ticket, so the agenda of a box whose autostart is stuck has none (highness#59).
-case "$(sed -n '/^## 1\. Gather/,/^2\. /p' "$HERE/../skills/agenda/SKILL.md")" in
-  *'bash "$C" held'*'no held autostart: say there is'*) ok 'agenda: a held autostart is read before the empty stop' ;;
-  *) no 'agenda: a held autostart is read before the empty stop' ;;
+# ticket, so the pulse of a box whose autostart is stuck has none (highness#59).
+case "$(sed -n '/^## 1\. Gather/,/^2\. /p' "$HERE/../skills/pulse/SKILL.md")" in
+  *'bash "$C" held'*'no held autostart: say there is'*) ok 'pulse: a held autostart is read before the empty stop' ;;
+  *) no 'pulse: a held autostart is read before the empty stop' ;;
 esac
-if grep -q 'a held autostart' "$HERE/../skills/agenda/SKILL.md"; then ok 'agenda: the held line is shown'; else no 'agenda: the held line is shown'; fi
+if grep -q 'a held autostart' "$HERE/../skills/pulse/SKILL.md"; then ok 'pulse: the held line is shown'; else no 'pulse: the held line is shown'; fi
 # hi-reflect, when installed, checks every design the person proposes; its verdict is a question, never a stop (highness#182).
 case "$(cat "$HERE/../skills/start/SKILL.md")" in *'`/hi-reflect:reflect` is among your skills, run it on every such design'*'not only when they ask'*'put'*'the verdict to them as a question'*'carry on with what they asked'*) ok 'coordinator: a proposed design goes through hi-reflect when installed' ;; *) no 'coordinator: a proposed design goes through hi-reflect when installed' ;; esac
 if grep -q 'If this session does work that belongs to an open ticket' "$HERE/../skills/start/SKILL.md"; then ok 'coordinator: out-of-band work rule'; else no 'coordinator: out-of-band work rule'; fi

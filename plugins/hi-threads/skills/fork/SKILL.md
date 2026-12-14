@@ -42,4 +42,4 @@ that tells it to stay on the side topic. One line comes back:
 - `manual <line>`: no Orca here; give the person the line to run in a new terminal.
 
 Nothing comes back into this session from the fork. Its thread is kept by the journal like any
-other: `/hi-threads:where` and the agenda show where it stands and how it ended.
+other: `/hi-threads:where` and the pulse show where it stands and how it ended.

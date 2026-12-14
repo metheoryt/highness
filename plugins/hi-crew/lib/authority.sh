@@ -14,7 +14,7 @@
 #                                             cwd): allowed or blocked, both mismatch directions,
 #                                             `unchecked` for a rung with no probe. Exit 1 when a
 #                                             rung mismatches. --json: one object per rung.
-#                                             --section: the agenda's lines (mismatches and failed
+#                                             --section: the pulse's lines (mismatches and failed
 #                                             probes), nothing when no list is set
 #   authority.sh [--root R] conflicts         denial lines (denials.jsonl) on stdin; prints each
 #                                             one that hit inside a rung the list gives the agent

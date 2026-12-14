@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# forge.sh: the agenda's built-in forge sections from a fake gh — each PR's next step, the review
-# requests split by who was asked, the dedupe against what the agenda already shows, config.
+# forge.sh: the pulse's built-in forge sections from a fake gh — each PR's next step, the review
+# requests split by who was asked, the dedupe against what the pulse already shows, config.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 F="$HERE/../lib/forge.sh"
@@ -80,7 +80,7 @@ next_of() { printf '%s\n' "$1" | jq -r --arg n "$2" 'select(.title | startswith(
       \"reviewThreads\":{\"nodes\":[
         {\"isResolved\":false,\"comments\":{\"totalCount\":1,\"nodes\":[{\"author\":{\"login\":\"coderabbitai\",\"__typename\":\"Bot\"},\"createdAt\":\"2026-01-03T00:00:00Z\"}]}},
         {\"isResolved\":false,\"comments\":{\"totalCount\":3,\"nodes\":[{\"author\":{\"login\":\"coderabbitai\",\"__typename\":\"Bot\"},\"createdAt\":\"2026-01-03T00:00:00Z\"}]}}]}}"
-  # 11: already on the agenda (a worker's PR).
+  # 11: already in the pulse (a worker's PR).
   pr '{"number":11,"url":"https://github.com/o/r/pull/11/"}'
 } | answer >"$T/fx/mine.json"
 printf '{"crew":{"bots":["ci-helper"]}}' >"$HIGHNESS_CONFIG"
@@ -99,7 +99,7 @@ check 'mine: conflicts' "$(next_of "$out" 8)" 'you | merge conflicts with main: 
 check 'mine: a person'"'"'s comment after mine' "$(next_of "$out" 9)" 'you | 1 unanswered review comment'
 check 'mine: an answered changes request is re-requested' "$(next_of "$out" 10)" 'you | re-request a review from @rev: their changes are answered'
 check 'mine: an unanswered bot finding counts, a bot'"'"'s reply does not' "$(next_of "$out" 14)" 'you | 1 unanswered review comment'
-check 'mine: a PR the agenda shows is left out' "$(next_of "$out" 11)" ''
+check 'mine: a PR the pulse shows is left out' "$(next_of "$out" 11)" ''
 check 'mine: section and fields' "$(printf '%s\n' "$out" | head -1 | jq -r '[.section, .url, .since] | join("|")')" 'my PRs|https://github.com/o/r/pull/1|2026-01-05T00:00:00Z'
 
 # Bot-only activity after my last word in another repo: a gatekeeper app assigning reviewers, then
@@ -124,13 +124,15 @@ check 'bots: an owner overlay, and only for its own repos' "$(n15 "$(run)")" 'ot
 pr '{"number":12,"reviewDecision":"REVIEW_REQUIRED","commits":{"nodes":[{"commit":{"committedDate":"2026-01-01T00:00:00Z","statusCheckRollup":{"contexts":{"nodes":[
     {"__typename":"StatusContext","context":"gate/reviews","state":"PENDING"},
     {"__typename":"StatusContext","context":"ai/review","state":"ERROR"}]}}}}]}}' | answer >"$T/fx/mine.json"
-printf '{"agenda":{"forge":{"query":"org:o","review_checks":"^(gate|ai)/"}}}' >"$HIGHNESS_CONFIG"; : >"$T/fx/log"
+printf '{"pulse":{"forge":{"query":"org:o","review_checks":"^(gate|ai)/"}}}' >"$HIGHNESS_CONFIG"; : >"$T/fx/log"
 out=$(run)
 check 'config: review checks are waited on, never CI failing' "$(next_of "$out" 12)" 'others | waiting on the review check gate/reviews, ai/review'
 check 'config: query is added to every search' "$(grep -c 'org:o$' "$T/fx/log")" 2
 printf '{"agenda":{"forge":{"review_labels":["needs-review"]}}}' >"$HIGHNESS_CONFIG"
 pr '{"number":13,"reviewDecision":"REVIEW_REQUIRED"}' | answer >"$T/fx/mine.json"
-check 'config: a ready PR without the review label is told to add it' "$(next_of "$(run)" 13)" 'you | add the label needs-review: it summons the reviewers'
+check 'config: a ready PR without the review label is told to add it (agenda.forge, the old name)' "$(next_of "$(run)" 13)" 'you | add the label needs-review: it summons the reviewers'
+printf '{"agenda":{"forge":{"review_labels":["old"]}},"pulse":{"forge":{"review_labels":["needs-review"]}}}' >"$HIGHNESS_CONFIG"
+check 'config: pulse.forge wins over agenda.forge' "$(next_of "$(run)" 13)" 'you | add the label needs-review: it summons the reviewers'
 
 # ---- review requests
 rm -f "$T/fx/mine.json"
@@ -146,7 +148,7 @@ rm -f "$T/fx/mine.json"
 } | answer >"$T/fx/reviews.json"
 pr '{"number":26,"createdAt":"2026-01-01T00:00:00Z","author":{"login":"bob"}}' | jq -c '.url = "https://github.com/o/r/pull/26"' >"$T/n26"
 { cat "$T/n26"; pr '{"number":21,"author":{"login":"ann"}}'; } | answer >"$T/fx/extra.json"
-printf '{"agenda":{"forge":{"reviews":[{"name":"labelled","query":"label:needs-review"}]}}}' >"$HIGHNESS_CONFIG"
+printf '{"pulse":{"forge":{"reviews":[{"name":"labelled","query":"label:needs-review"}]}}}' >"$HIGHNESS_CONFIG"
 out=$(run '{"url":"https://github.com/o/r/pull/25"}')
 line() { printf '%s\n' "$out" | jq -r --arg n "$1" 'select(.title | startswith("o/r#" + $n + " ")) | [.section, .group, .next] | join(" | ")'; }
 check 'reviews: asked of me' "$(line 21)" 'reviews asked of me | you | review it'
@@ -155,13 +157,17 @@ check 'reviews: the team is named' "$(printf '%s\n' "$out" | jq -r 'select(.titl
 check 'reviews: my pending draft review is mine' "$(line 23)" 'reviews asked of my team | you | your draft review (2 comments) is not submitted: finish and submit it'
 check 'reviews: re-requested after my changes request, the delta' "$(line 24)" 'reviews asked of me | you | you asked for changes on 2026-01-02: review what changed since'
 check 'reviews: the delta link' "$(printf '%s\n' "$out" | jq -r 'select(.title | startswith("o/r#24 ")) | .url')" 'https://github.com/o/r/pull/1/files/aaa..bbb'
-check 'reviews: a PR the agenda shows is left out' "$(line 25)" ''
+check 'reviews: a PR the pulse shows is left out' "$(line 25)" ''
 check 'reviews: an extra queue' "$(line 26)" 'labelled | others | review it'
 check 'reviews: an extra queue skips what the requests list' "$(printf '%s\n' "$out" | grep -c '"section":"labelled"')" 1
 
 # ---- off, failing, no gh
+printf '{"pulse":{"forge":false}}' >"$HIGHNESS_CONFIG"
+check 'off: pulse.forge false' "$(run)" ''
 printf '{"agenda":{"forge":false}}' >"$HIGHNESS_CONFIG"
-check 'off: agenda.forge false' "$(run)" ''
+check 'off: agenda.forge false, the old name' "$(run)" ''
+printf '{"agenda":{"forge":{"query":"org:o"}},"pulse":{"forge":false}}' >"$HIGHNESS_CONFIG"
+check 'off: pulse.forge false wins over an agenda.forge object' "$(run)" ''
 printf '{}' >"$HIGHNESS_CONFIG"
 out=$(FAKE_FAIL=1 run); rc=$?
 check 'failing: one error line per search, exit 0' "$(printf '%s\n' "$out" | jq -r '.section + ": " + .error' | tr '\n' '|')|$rc" 'my PRs: gh: HTTP 401: Bad credentials|reviews asked of me: gh: HTTP 401: Bad credentials||0'

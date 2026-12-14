@@ -127,7 +127,7 @@ branch that calls `herdr agent start` and `agent prompt`, beside Orca and tmux.
 
 - Orca's editor, diff and review UI, and running the coordinator from inside the IDE.
 - The board, with person-defined columns like "Needs me".
-- Typed orchestration messages and the Run inbox that `crew.sh asks/reports`, the agenda and the
+- Typed orchestration messages and the Run inbox that `crew.sh asks/reports`, the pulse and the
   start skill are built on.
 - Scheduled automations. The watch would move to cron or a systemd timer per machine.
 
@@ -166,7 +166,7 @@ runtime runs the workers.
 
 Dispatch and the watch on herdr-core, Orca kept for interactive work. Today this means two
 runtimes: a third dispatch branch in `wt.sh`, a status source that core lacks for Claude (see
-above), an agenda and watch that read both Orca orchestration and `hc` notes, and a separate
+above), a pulse and watch that read both Orca orchestration and `hc` notes, and a separate
 scheduler. hi-crew has no headless workers today. The cost is real and there is no user for it
 yet.
 

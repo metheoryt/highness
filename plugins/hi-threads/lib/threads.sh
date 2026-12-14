@@ -34,7 +34,7 @@
 #   threads.sh backfill [--days N]      replay the history of each not backfilled yet
 #   threads.sh digest <transcript> [<from>]   the cut-down text from byte <from>
 #   threads.sh list [--all | --project <dir>] [--json]   ranked threads (default: the cwd's project)
-#   threads.sh agenda                   the threads as hi-crew agenda section lines (JSON), after a
+#   threads.sh pulse                    the threads as hi-crew pulse section lines (JSON), after a
 #                                       live check
 #   threads.sh check [--all | --project <dir>] [--ttl S] [--wait]
 #                                       close the threads whose PRs merged and tickets closed
@@ -49,7 +49,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHUNK_MAX=${HI_THREADS_CHUNK_MAX:-60000}
-. "$HERE/threads-read.sh"   # th_project, _repo, th_list, th_check, th_agenda, th_relay, _lock
+. "$HERE/threads-read.sh"   # th_project, _repo, th_list, th_check, th_pulse, th_relay, _lock
 
 _cfg() { bash "$HERE/config.sh" get "$1" 2>/dev/null; }
 # A setting of the machine's one journal, not of the repo a session happens to run in.
@@ -447,7 +447,7 @@ th_backfill() { # [--days N]
 # of its own in the journal under the new session id, with `parent` the thread this session was
 # on, so the Stop hook updates that thread instead of making a second one; a session met for the
 # first time is read from its last turn (th_process), so the copied history is not journaled
-# again. Nothing goes back into this session: where and the agenda show how the fork ended.
+# again. Nothing goes back into this session: where and the pulse show how the fork ended.
 # This session: HI_THREADS_SESSION, else CLAUDE_CODE_SESSION_ID. Its permission mode, model and
 # effort go to the fork: from HI_THREADS_ARGV (one argument per line), else the argv of
 # CLAUDE_PID. HI_ORCA: the orca binary (default: orca on PATH). One line on stdout:
@@ -525,7 +525,7 @@ th_hook_start() {
     + (if (.next // "") != "" then " — next: \(.next)" else "" end)' | cut -c1-300)
   [ -n "$top" ] || return 0
   n=$(th_list --json 2>/dev/null | wc -l | tr -d ' ')
-  jq -n -c --arg m "Open work threads in this project, from all sessions on this machine (top 5 of $n, most urgent first; /hi-crew:agenda shows them with tickets and PRs, /hi-threads:where only the threads):
+  jq -n -c --arg m "Open work threads in this project, from all sessions on this machine (top 5 of $n, most urgent first; /hi-crew:pulse shows them with tickets and PRs, /hi-threads:where only the threads):
 $top" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $m}}'
 }
 
@@ -539,7 +539,7 @@ case "$cmd" in
   backfill) th_backfill "$@" ;;
   digest) th_digest "$@" ;;
   list) th_list "$@" ;;
-  agenda) th_agenda ;;
+  pulse) th_pulse ;;
   check) th_check "$@" ;;
   sweep) th_sweep ;;
   log-in) _log_in ;;

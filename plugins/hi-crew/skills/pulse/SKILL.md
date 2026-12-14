@@ -1,9 +1,9 @@
 ---
-name: agenda
-description: Where the person's work stands and what waits on them, in one list, most urgent first — the threads they left unfinished in any session on this machine (from the hi-threads journal), the hi-crew ticket workers' open questions, people's new comments on their PRs, PRs ready to merge, and the team's own sections (their tickets, their PRs, reviews waiting on them) — then propose where to start and work through it, resuming a thread or relaying answers to the workers. The way to start the day or a new session. Use when the user asks "where was I", "where did we stop", "what's on me", "what's left", "agenda", "what are the agents waiting on", «на чём остановились», «что у меня», «с чего начать», «что висит», or opens a new session and wants to pick up their work or the workers started from another one.
+name: pulse
+description: Where the person's work stands and what waits on them, in one list, most urgent first — the threads they left unfinished in any session on this machine (from the hi-threads journal), the hi-crew ticket workers' open questions, people's new comments on their PRs, PRs ready to merge, and the team's own sections (their tickets, their PRs, reviews waiting on them) — then propose where to start and work through it, resuming a thread or relaying answers to the workers. The way to start the day or a new session. Use when the user asks "where was I", "where did we stop", "what's on me", "what's left", "pulse", "what are the agents waiting on", «на чём остановились», «что у меня», «с чего начать», «что висит», «пульс», or opens a new session and wants to pick up their work or the workers started from another one.
 ---
 
-# hi-crew:agenda
+# hi-crew:pulse
 
 **Session rules** (`${CLAUDE_PLUGIN_ROOT}/reference/session.md`, read before the first reply): chat
 in the user's language (no words of theirs yet: `session.language` in their config), Read one file
@@ -25,7 +25,7 @@ this skill" printed above, two levels up.
    Facts with a `worker_kind` (not a ticket: a worker `crew.sh dispatch` started, such as a deep review)
    have no PR of their own and no ticket: show them by their title and what they wait on, skip
    step 6 for them, and read their asks and reports as the file their `guide` names says.
-   **The goals**: `bash "$C" groups` — the agenda's groups in the order shown, one JSON object per
+   **The goals**: `bash "$C" groups` — the pulse's groups in the order shown, one JSON object per
    line: the live goal (`id`, `done_criterion` or `bar`, `state`), its `group` (`driven`,
    `past-bar`: a standing goal whose last report says it is past its bar, `goals`: the other live
    goals, `inbox`, always last), `tickets`, the keys of the open tickets it holds, and `risen`:
@@ -33,7 +33,7 @@ this skill" printed above, two levels up.
    `id`, `kind`, `title` when it has one, `why` (`missed`: its report is owed since `owed_at`,
    `missed` dues over; `undecided`: a small item in the inbox no one decided for `undecided` dues
    past its due), `level`. Only facts rise; nothing else ranks an item there.
-   **The team's sections**: `bash "$C" sections` — what the team set under `agenda.sections` in
+   **The team's sections**: `bash "$C" sections` — what the team set under `pulse.sections` in
    `.claude/highness.json` (its tracker and forge: the person's tickets, PRs, reviews waiting),
    one JSON object per line: `section`, `group` (`you` waits on the person, `others` waits on
    someone else, `sprint` not started but in the current sprint, `later` not started yet, the
@@ -66,7 +66,7 @@ this skill" printed above, two levels up.
    live), with the thread's open items under it.
    **What moved since the last read**: an item with `mark` `new` (not there last time) or
    `changed` (its next step, group or state moved) is what moved since the person last read the
-   agenda; no `mark` is as they last saw it. The first read marks nothing.
+   pulse; no `mark` is as they last saw it. The first read marks nothing.
    **A held autostart**: `bash "$C" held` — one line, "autostart held <N> h: <reason>", when
    autostart has started nothing for over an hour because every pass stopped short (the budget,
    no coordinator, no root); nothing otherwise. A hold starts no worker and makes no event, so this
@@ -180,7 +180,7 @@ Within each section, the items with a `mark` come first, each tagged with one wo
 the backlog, 3 new"). No other words go to the marks.
 
 Then `bash "$C" events --ack` and `bash "$C" sections --ack`: the person has read both. The next
-agenda marks what moved since this one. Then propose where to start, and go one topic at a time.
+pulse marks what moved since this one. Then propose where to start, and go one topic at a time.
 
 ## 3. Work through it
 

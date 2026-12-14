@@ -42,7 +42,7 @@ file a repo tracks is a printed proposal, as in `/hi:repo-setup`'s `local` mode.
   The person's step in the Orca window: Settings → Accounts → "When you switch accounts while
   Claude is running in terminals" → **Never restart**. Then `/hi:account` moves the sessions in
   their own panes. Keeping "Ask" is their call, but say what it costs: a switch from the CLI,
-  `/hi:account` or the agenda is then refused, and in the status bar's dialog they untick every
+  `/hi:account` or the pulse is then refused, and in the status bar's dialog they untick every
   worker. Never write Orca's database. `unknown`: the setting could not be read; say so only.
 - `launcher`: as in `/hi:repo-setup` (`missing` / `stale` are rewritten at the next session start
   with hi enabled; `foreign` is the person's own file).
@@ -50,7 +50,7 @@ file a repo tracks is a printed proposal, as in `/hi:repo-setup`'s `local` mode.
   detail names it and why). A worker there runs without that plugin's skills and hooks: without
   `hi-crew` its permission-dialog marker and the watch's dialog wake-ups are dead; without
   `hi-guard`, no `sudo` and deny-pattern guard; without `hi-threads`, no journal of work threads
-  and no threads section in `/hi-crew:agenda`. `hi` and `hi-crew` are needed; `hi-guard` and
+  and no threads section in `/hi-crew:pulse`. `hi` and `hi-crew` are needed; `hi-guard` and
   `hi-threads` are recommended; `hi-review` and `hi-docs` are optional (offer, do not push). The
   fix, on a yes:
 
@@ -153,7 +153,7 @@ as the whole new JSON before it happens, and keep every key it already has.
   detail names the bad key (in the repo's file or the person's). `error`: the tracker did not
   answer (network, a VPN); say so, nothing to fix here.
 - `session.language unset`: no language for a skill call with no words of the person's yet (a
-  bare `/hi-crew:agenda`): those answer in English. Offer to set it to the language the person
+  bare `/hi-crew:pulse`): those answer in English. Offer to set it to the language the person
   writes in this session, as an English name (`"session": {"language": "Russian"}`), shown as the
   whole new file. On a bare `/hi:setup` with no words of theirs, ask which language instead of
   guessing. It is read from the top level of the person's file only (never the repo's file or a
