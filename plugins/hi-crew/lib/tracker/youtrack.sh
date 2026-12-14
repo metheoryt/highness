@@ -81,9 +81,17 @@ t_read() {
   yt_key "$1"; load_auth
   http GET "api/issues/$1" '' -G --data-urlencode "fields=$ISSUE_FIELDS,description,comments(text,created,author(login,fullName))"
   check
-  printf '%s' "$RESP" | yt_norm | jq -c --slurpfile raw <(printf '%s' "$RESP") '$raw[0] as $raw |
+  local issue=$RESP me='null'
+  # mine: the assignee is the credential's own user, by login; null when users/me does not answer.
+  if [ "$(printf '%s' "$issue" | jq -r '[.customFields[]? | select(.name == "Assignee") | .value | select(. != null)] | length > 0')" = true ]; then
+    http GET 'api/users/me?fields=login'
+    case "$CODE" in 2*) me=$(printf '%s' "$RESP" | jq -c '.login // null') ;; esac
+  fi
+  printf '%s' "$issue" | yt_norm | jq -c --slurpfile raw <(printf '%s' "$issue") --argjson me "$me" '$raw[0] as $raw |
     def ms2iso: if type == "number" then (. / 1000 | floor | todate) else . end;
-    . + {assignee: ([$raw.customFields[]? | select(.name == "Assignee") | .value.fullName // .value.login][0] // null),
+    ([$raw.customFields[]? | select(.name == "Assignee") | .value | select(. != null)][0] // null) as $a |
+    . + {assignee: ($a.fullName // $a.login // null),
+         mine: (if $a == null then false elif $me == null then null else ($a.login == $me) end),
          description: ($raw.description // ""),
          comments: [($raw.comments // [])[]
                     | {author: (.author.fullName // .author.login // ""), created: (.created | ms2iso), body: (.text // "")}]}'
