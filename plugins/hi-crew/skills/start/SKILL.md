@@ -336,7 +336,7 @@ workspace.
 ## A design the person proposes
 
 When the person proposes in this chat how something should be built (a mechanism, a plan, a
-ticket's approach) and `/hi-reflect:reflect` is among your skills, run it on every such design
+ticket's approach) and `/hi:reflect` is among your skills, run it on every such design
 before you file it or put it in a spec, not only when they ask: their need as the problem, their
 design as the proposal. It only advises. `keep`: say so in one line. `simplify` or `replace`: put
 the verdict to them as a question in the same reply, and carry on with what they asked; on a

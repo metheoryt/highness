@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# hi:design: frontmatter that lets the model start it unasked, a round decided by a principle and
+# not by a count, reflect used only when it is among the skills, no spec file. bash 3.2 compatible.
+set -uo pipefail
+PLUGIN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+S="$PLUGIN/skills/design/SKILL.md"
+rc=0
+ok()   { echo "  ok   $1"; }
+fail() { echo "  FAIL $1"; rc=1; }
+fm() { awk 'NR==1 { if ($0 != "---") exit; next } /^---$/ { exit } { print }' "$1"; }
+has() { if grep -qF -- "$2" "$S"; then ok "$1"; else fail "$1 (missing: $2)"; fi; }
+
+fm "$S" | grep -q '^name: design$' && ok 'frontmatter name' || fail 'frontmatter name is not design'
+fm "$S" | grep -q '^description: .*Use on your own, unasked' && ok 'description starts it unasked' \
+  || fail 'description does not tell the model to start it unasked'
+if fm "$S" | grep -q 'disable-model-invocation'; then fail 'model invocation disabled'; else ok 'model may invoke it'; fi
+
+# What enters a round is a principle: no target count the model would pad to or cut to.
+has 'no target count' 'There is no target count'
+if grep -qE '[0-9]+ *[–-] *[0-9]+ proposals|at most [0-9]+ (proposals|decisions)' "$S"; then
+  fail 'a round size is prescribed'
+else
+  ok 'no round size prescribed'
+fi
+has 'nothing dropped silently' 'Nothing is dropped silently'
+has 'own calls listed' 'Decided myself'
+
+has 'reflect only when present' 'When `/hi:reflect` is among this session'"'"'s skills'
+has 'a verdict becomes proposal 1' 'becomes proposal 1'
+has 'reply table' '| `3b` |'
+has 'no spec file' 'No spec or plan file'
+exit $rc

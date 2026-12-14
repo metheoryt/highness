@@ -1,6 +1,6 @@
 ---
 name: research
-description: Research a question outside the codebase — how others solve a problem, what studies, tools and their docs say — with every finding sourced, and keep it in the team's research store in the repo (one file per question with dated sections, and an index) so the next asker, any agent or teammate, reuses it instead of searching again; a fresh answer is served from the store with no web call, a stale one gets only what is newer. Use when the user or an agent asks "research X", "how do others do X", "what does the literature say", «поищи, как это делают другие», «исследуй вопрос», before a design or plan that rests on outside practice, or when another skill (hi-reflect's outside view) asks for research. Args: the question.
+description: Research a question outside the codebase — how others solve a problem, what studies, tools and their docs say — with every finding sourced, and keep it in the team's research store in the repo (one file per question with dated sections, and an index) so the next asker, any agent or teammate, reuses it instead of searching again; a fresh answer is served from the store with no web call, a stale one gets only what is newer. Use when the user or an agent asks "research X", "how do others do X", "what does the literature say", «поищи, как это делают другие», «исследуй вопрос», before a design or plan that rests on outside practice, or when another skill (hi:reflect's outside view) asks for research. Args: the question.
 ---
 
 # /hi-docs:research

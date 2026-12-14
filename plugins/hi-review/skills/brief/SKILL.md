@@ -86,8 +86,8 @@ keeps for them, and `# source: personal`, their own notes); both are theirs.
    read only the hunks an item needs yourself (`git diff "$BASE" "$HEAD" -- <path>`). Their
    `FINDINGS` and `UNANCHORED` lines are step 5's candidates. A slice that failed twice is named in
    the brief as `not read: <paths>`.
-4. **A second design**, only when `/hi-reflect:reflect` is among this session's skills (the
-   `hi-reflect` plugin is installed) and the PR makes a design choice (more than a small fix):
+4. **A second design**, only when `/hi:reflect` is among this session's skills (the
+   `hi` plugin is installed) and the PR makes a design choice (more than a small fix):
    run it with the Skill tool. Its `PROBLEM` is the need from the tickets the PR names (1 above),
    never the PR's own description of its approach; no ticket that states the need → skip this.
    Its `PROPOSAL` is the PR's approach, from the body and the diff. Its `CWD` is the checkout,

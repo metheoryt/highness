@@ -1,6 +1,6 @@
 # Directions — data for another attempt
 
-`/hi-reflect:reflect` pastes this whole file into the design prompt of every attempt after the
+`/hi:reflect` pastes this whole file into the design prompt of every attempt after the
 first. The designer picks one direction from the person's reason, or takes the one they named, and
 names it in its reply. A direction is a way of thinking, not a mode: the skill and the designer run
 the same way whichever is picked. To add one, add a `## name` heading and a short paragraph; nothing

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hi-reflect lib/model.sh: the designer's model follows the person's override, else the account's
+# hi:reflect lib/model.sh: the designer's model follows the person's override, else the account's
 # plan (fable only on a plan that includes it), and any doubt gives the session's model (no output).
 # bash 3.2 compatible.
 set -uo pipefail
