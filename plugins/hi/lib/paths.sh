@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # paths.sh — one form for a path before two of them are compared (highness#331).
 #
-# Edit shared/paths.sh, then copy it into plugins/hi/lib and plugins/hi-crew/lib
+# Edit lib/paths.sh, then run tests/sync-lib.sh, which copies lib/ into every plugin
 # (tests/config_copies_test.sh checks the copies).
 #
 #   . paths.sh               then: hi_path <path> prints its one form

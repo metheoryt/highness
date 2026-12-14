@@ -152,7 +152,7 @@
 #                                     --task-file: a task worker's spec (dispatch): the caller's
 #                                     task text, then the rules on asking and actions, with no
 #                                     ticket steps and no team process.
-#                                     Otherwise the worker spec for a ticket, from reference/worker-spec.md and
+#                                     Otherwise the worker spec for a ticket, from lib/worker-spec.md and
 #                                     the config keys crew.process and crew.marker, read at R (default:
 #                                     `crew.sh root`). No crew.process and no team file at R is
 #                                     refused (exit 2: R is most likely the wrong directory), unless
@@ -423,22 +423,23 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG="$HERE/config.sh"
-TEMPLATE="$HERE/../reference/worker-spec.md"
+TEMPLATE="$HERE/worker-spec.md"
 DIR="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/crew"
-. "$HERE/hi-lib.sh"   # hi_lib: hi's scripts for this copy; hi_state_format
-# hi's wt.sh (the hi plugin, found by hi_lib): the board column and a workspace's removal go
-# through it, so its rules hold here too (a hand move on the board wins; nothing unsafe is removed).
-WT_SH="${HI_WT_SH:-$(hi_lib wt.sh)}"
-ORCA_SH="${HI_ORCA_SH:-$(hi_lib orca.sh)}"
-# hi's register.sh is the only reader and writer of the register and the log, where the facts and
-# choices live (hi/reference/register.md): HI_REGISTER_SH, else hi_lib's.
+. "$HERE/hi-lib.sh"   # hi_state_format
+# wt.sh: the board column and a workspace's removal go through it, so its rules hold here too (a
+# hand move on the board wins; nothing unsafe is removed).
+WT_SH="${HI_WT_SH:-$HERE/wt.sh}"
+ORCA_SH="${HI_ORCA_SH:-$HERE/orca.sh}"
+# register.sh is the only reader and writer of the register and the log, where the facts and
+# choices live (hi/reference/register.md): HI_REGISTER_SH, else the one beside this script.
 register_path() {
   [ -n "${HI_REGISTER_SH:-}" ] && [ -f "$HI_REGISTER_SH" ] && { printf '%s\n' "$HI_REGISTER_SH"; return 0; }
-  hi_lib register.sh
+  [ -f "$HERE/register.sh" ] && { printf '%s\n' "$HERE/register.sh"; return 0; }
+  return 1
 }
 reg() {
   [ -n "${REGISTER_SH:-}" ] || REGISTER_SH=$(register_path) \
-    || die "the ticket facts live in hi's register: install the hi plugin beside hi-crew (no lib/register.sh found from $HERE)"
+    || die "the ticket facts live in hi's register: no lib/register.sh beside $HERE"
   bash "$REGISTER_SH" "$@"
 }
 # ticket_report <KEY> <json>: a `report` about the ticket's entry in the log, from a fact hi-crew
@@ -862,7 +863,7 @@ cmd_release() {
   [ -n "$pr" ] || { printf 'crew: %s has no PR recorded: its workspace stays (removed only once its PR merged)\n' "$1" >&2; return 3; }
   st=$(wait_state "$t" "$pr" </dev/null) || { printf 'crew: %s: cannot read the state of %s: its workspace stays\n' "$1" "$pr" >&2; return 3; }
   [ "$st" = merged ] || { printf 'crew: %s: %s is %s, not merged: its workspace stays\n' "$1" "$pr" "$st" >&2; return 3; }
-  [ -f "$WT_SH" ] || die "release needs hi's wt.sh (the hi plugin), not found at $WT_SH"
+  [ -f "$WT_SH" ] || die "release needs wt.sh, not found at $WT_SH"
   bash "$WT_SH" --repo "$ws" remove-if-safe "$ws" </dev/null; rc=$?
   [ "$rc" -eq 0 ] && cmd_get "$1" >/dev/null 2>&1 && (cmd_record "$1" "$(jq -cn --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{released_at: $at}')")
   return "$rc"
@@ -2428,8 +2429,10 @@ stable_self() {
   local s="$HERE/crew.sh" p
   case "$HERE" in
     */plugins/cache/*/lib)
-      local base=${HERE%%/plugins/cache/*} rest=${HERE#*/plugins/cache/} m
-      m="$base/plugins/marketplaces/${rest%%/*}/plugins/hi-crew/lib/crew.sh"
+      # <marketplace>/<this plugin>/<version>/lib: the same plugin's copy in the marketplace clone.
+      local base=${HERE%%/plugins/cache/*} rest=${HERE#*/plugins/cache/} m pl
+      pl=${rest#*/}; pl=${pl%%/*}
+      m="$base/plugins/marketplaces/${rest%%/*}/plugins/$pl/lib/crew.sh"
       [ -f "$m" ] && s=$m ;;
   esac
   p=$(phys "$s") && s=$p
@@ -2765,7 +2768,7 @@ cmd_trust() {
   done
   [ -n "$repo" ] || die 'usage: trust <repo> [--grant] [--config-dir D]'
   need_jq
-  [ -f "$WT_SH" ] || { warn "trust: hi's wt.sh not found at $WT_SH — folder trust not checked"; exit 3; }
+  [ -f "$WT_SH" ] || { warn "trust: wt.sh not found at $WT_SH — folder trust not checked"; exit 3; }
   dir=$(repo_dir "$repo") || dir=''
   [ -n "$dir" ] || { warn "trust: no directory for repo '$repo' — folder trust not checked"; exit 3; }
   if [ -z "$dset" ]; then

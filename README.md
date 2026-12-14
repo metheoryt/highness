@@ -530,7 +530,7 @@ against the enforcers (hi-guard, Claude Code permissions, the forge); it enforce
   decide" line, and with a list the spec tells the worker to ask as a conflict when something
   outside blocks it inside a rung the list gives it. The merge rung sets the merge line, and whose
   an approval is in the watch (the worker's at `alone` or `veto`).
-- **No list: nothing changes.** highness's default (`hi-crew/reference/authority.json`) is the asks
+- **No list: nothing changes.** highness's default (`lib/authority.json`) is the asks
   the spec always listed, plus `file-ticket` at `pick`: filing a ticket for a problem the worker
   found outside its ticket. The spec always has the worker list such a problem under "Found along
   the way" in its pull request and never fix it silently; the rung decides only whether it may also

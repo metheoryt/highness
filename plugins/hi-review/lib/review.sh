@@ -38,7 +38,7 @@
 #                                              a file is never split)
 #   review.sh key <owner/repo> <n>             the hi-crew key of the review: review-<owner>-<repo>-<n>
 #   review.sh task --pr-url U --key K --base SHA --head SHA --workspace P [--voice F]
-#                                              the review worker's task (reference/deep-task.md)
+#                                              the review worker's task (lib/deep-task.md)
 #   review.sh submit <owner/repo> <n> <payload> --head SHA --login L [--sha256 S] [--seen-pending F]
 #                                              post, as the action the person said yes to, only
 #                                              what they saw: exit 4 when the PR's head moved, the
@@ -359,7 +359,7 @@ cmd_key() {
   printf 'review-%s-%s\n' "$(printf '%s' "$or" | tr '[:upper:]' '[:lower:]' | sed 's#/#-#; s/[^a-z0-9._-]/-/g')" "$n"
 }
 
-# task: the deep review worker's task (crew.sh dispatch --task-file), from reference/deep-task.md
+# task: the deep review worker's task (crew.sh dispatch --task-file), from lib/deep-task.md
 # with its placeholders filled. Every path is absolute: the worker runs in the review workspace,
 # where this plugin may not be loaded.
 cmd_task() {
@@ -380,7 +380,7 @@ cmd_task() {
   case "$pr" in https://github.com/*/*/pull/[0-9]*) ;; *) say "task: --pr-url must be a github.com pull request url (got [$pr])"; return 2 ;; esac
   n=${pr##*/pull/}; n=${n%%[!0-9]*}
   or=$(printf '%s\n' "$pr" | sed -n 's#^https://github\.com/\([^/]*\)/\([^/]*\)/pull/.*#\1/\2#p')
-  [ -f "$HERE/../reference/deep-task.md" ] || { say "task: missing $HERE/../reference/deep-task.md"; return 3; }
+  [ -f "$HERE/deep-task.md" ] || { say "task: missing $HERE/deep-task.md"; return 3; }
   PLUGIN="$(cd "$HERE/.." && pwd -P)" PR=$pr N=$n REPO=$or KEY=$key BASE=$base HEAD=$head WS=$ws \
   VOICE=${voice:-none} awk '
     function rep(s, ph, val,   out, i) {
@@ -394,7 +394,7 @@ cmd_task() {
       s = rep(s, "{{KEY}}", ENVIRON["KEY"]); s = rep(s, "{{BASE}}", ENVIRON["BASE"])
       s = rep(s, "{{HEAD}}", ENVIRON["HEAD"]); s = rep(s, "{{WS}}", ENVIRON["WS"])
       s = rep(s, "{{VOICE}}", ENVIRON["VOICE"])
-      print s }' "$HERE/../reference/deep-task.md"
+      print s }' "$HERE/deep-task.md"
 }
 
 # submit: the post of a deep review, as the action the person says yes to. It posts only what the

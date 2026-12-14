@@ -31,7 +31,7 @@
 #      pattern or a file name, not an access.
 #   3. guard.checks, when rules 1 and 2 allow (below).
 #
-# Configuration: lib/config.sh (a copy of shared/config.sh), read in the hook's .cwd: the user
+# Configuration: lib/config.sh (a copy of the top-level lib/config.sh), read in the hook's .cwd: the user
 # file ${HIGHNESS_CONFIG:-~/.config/highness/config.json} and the repo's .claude/highness.json,
 # arrays concatenated. All keys are optional; with none set, only rule 1 applies.
 # The user file's `repos` overlays (`repos.<owner/repo>`, `repos.<owner>`, keys lowercase, matched

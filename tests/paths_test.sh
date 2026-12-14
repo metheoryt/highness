@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# shared/paths.sh: one form for a path — symlinks resolved (macOS /var is /private/var), a space
+# lib/paths.sh: one form for a path — symlinks resolved (macOS /var is /private/var), a space
 # kept whole, Git Bash /c/… made C:/… by cygpath (a stub here plays Git Bash's) (highness#331).
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-P="$ROOT/shared/paths.sh"
+P="$ROOT/lib/paths.sh"
 T=$(mktemp -d "${TMPDIR:-/tmp}/paths test.XXXXXX"); trap 'rm -rf "$T"' EXIT
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "  ok   $1"; else echo "  FAIL $1: got [$2] want [$3]"; fail=1; fi; }

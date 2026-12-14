@@ -118,14 +118,13 @@ act_moved() { # <workspace> <from> <to>
   fi
 }
 
-# The hi-guard hook script installed beside this plugin: the repo or marketplace layout
-# (plugins/hi-guard), else the plugin cache (<marketplace>/hi-guard/<version>). None: empty.
+# hi-guard's hook script, the copy beside this one, when the person runs hi-guard: enabled, or
+# unknown (`claude` missing or failing), where the probe errs on the side of the guard. Disabled
+# or not installed: none (exit 1), since its rules are not theirs.
 act_guard_path() {
-  local g
-  for g in "$HERE/../../hi-guard/lib/guard.sh" "$HERE"/../../../hi-guard/*/lib/guard.sh; do
-    [ -f "$g" ] && { printf '%s\n' "$g"; return 0; }
-  done
-  return 1
+  (. "$HERE/hi-lib.sh" && hi_plugin_enabled hi-guard); [ $? -eq 1 ] && return 1
+  [ -f "$HERE/guard.sh" ] || return 1
+  printf '%s\n' "$HERE/guard.sh"
 }
 
 # A run inside crew.sh is a subprocess: no PreToolUse hook sees its commands. So the script is

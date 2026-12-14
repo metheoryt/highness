@@ -6,7 +6,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/_assert.sh"
 . "$HERE/_sandbox.sh"
 M="$HERE/../lib/meet.sh"
-P="$(cd "$HERE/../../hi-crew/lib" && pwd -P)/prefs.sh"
+P="$(cd "$HERE/../lib" && pwd -P)/prefs.sh"
 command -v jq >/dev/null || { echo '  skip: no jq'; exit 0; }
 export HIGHNESS_CONFIG="$SANDBOX/user.json"
 echo '{}' >"$HIGHNESS_CONFIG"
@@ -220,8 +220,8 @@ assert_not_contains "rule: no home path" "$body" "$HOME"
 assert_eq "rule: no team file → target: none" 'target: none' "$(bash "$M" rule "$DR" 1 --root "$SANDBOX" | head -1)"
 bash "$M" rule "$DR" 7 --root "$R" >/dev/null 2>&1; assert_status "rule: an unknown candidate" 2 $?
 
-# --- prefs: hi-crew's writer, found beside this hi
-assert_eq "prefs: the hi-crew beside this hi" "$P" "$(bash "$M" prefs)"
+# --- prefs: the writer, beside meet.sh in this plugin
+assert_eq "prefs: the one beside meet.sh" "$P" "$(bash "$M" prefs)"
 
 # --- discovery: ~/.claude and every Claude profile home Orca uses, each projects dir once
 unset HI_MEET_DIRS

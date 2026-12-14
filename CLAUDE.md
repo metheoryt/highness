@@ -11,8 +11,14 @@ Public Claude Code plugin marketplace: `hi` (workspaces, design rounds and `/hi:
   each person's file for a repo that cannot carry one. Credentials stay in the person's own file
   (`trackers.<host>`), never in a repo. Test for new code: would another team or a personal repo
   use it unchanged? Then it belongs here; if it names a team, its tracker or its rules, it does not.
-- Each plugin is self-contained (installed on its own); `lib/config.sh` in each is a copy of
-  `shared/config.sh` — edit the shared one and copy it (`tests/config_copies_test.sh`).
+- Each plugin is self-contained (installed on its own), and a script reaches only files inside its
+  own plugin root: Claude Code installs each plugin alone (`cache/<marketplace>/<plugin>/<version>/`)
+  and gives no way to find another. So every script, and every file a script reads, lives in one
+  tree, the top-level `lib/`, and `bash tests/sync-lib.sh` copies it whole into every
+  `plugins/<p>/lib/`. Edit `lib/`, never a copy, then sync (`tests/config_copies_test.sh` checks
+  the copies; `tests/conventions_test.sh` fails a path that climbs out of a plugin root). Whether
+  another plugin is enabled (its hooks, its consent) is `hi_plugin_enabled` in `lib/hi-lib.sh`: a
+  yes or no, never a path to its files.
 - bash 3.2 is the floor; BSD awk/sed (macOS) must work. On Linux, check the floor with
   `bash tests/build-bash32.sh <dir>` (a static bash 3.2.57; needs docker) and
   `bash tests/run.sh --bash <dir>/bash </dev/null`.
@@ -22,6 +28,6 @@ Public Claude Code plugin marketplace: `hi` (workspaces, design rounds and `/hi:
 - Run `bash tests/run.sh </dev/null` before landing on `main`. A pull request lands by squash merge
   (`gh pr merge --squash`) once that suite is green: a hi-crew worker merges its own (`crew.merge:
   on_green`). A direct push to `main`, rare, lands by fast-forward.
-- One version for the whole marketplace: every `plugins/*/.claude-plugin/plugin.json` carries the same `version` (`tests/versions_test.sh`). Bump it in all of them with every change to any plugin: `main` reaches installs as soon as it moves (teams follow it unpinned), and `claude plugin update` skips a plugin whose version did not change. The cache keeps each plugin under that version (`cache/highness/<plugin>/<version>`), which is how a script finds its sibling at the same version (`shared/hi-lib.sh`).
-- The state dir (`~/.local/state/highness`) is shared by every copy of highness on the box: a session keeps the version it started with, and a project-scope pin stays behind a marketplace update. A change of its shape bumps `HI_STATE_FORMAT` in `shared/hi-lib.sh`; an older copy then refuses instead of misreading it.
+- One version for the whole marketplace: every `plugins/*/.claude-plugin/plugin.json` carries the same `version` (`tests/versions_test.sh`). Bump it in all of them with every change to any plugin: `main` reaches installs as soon as it moves (teams follow it unpinned), and `claude plugin update` skips a plugin whose version did not change. The cache keeps each plugin under that version (`cache/highness/<plugin>/<version>`); since every plugin carries all of `lib/`, a script always runs with its peers at its own version.
+- The state dir (`~/.local/state/highness`) is shared by every copy of highness on the box: a session keeps the version it started with, and a project-scope pin stays behind a marketplace update. A change of its shape bumps `HI_STATE_FORMAT` in `lib/hi-lib.sh`; an older copy then refuses instead of misreading it.
 - No `Co-Authored-By` trailer on commits. English everywhere.

@@ -3,7 +3,7 @@
 #
 # Each plugin ships its own byte-identical copy at plugins/<name>/lib/config.sh (a plugin is
 # installed on its own, so it cannot reach a sibling's files); tests/config_copies_test.sh keeps
-# the copies equal to shared/config.sh, the one to edit.
+# the copies equal to lib/config.sh, the one to edit (tests/sync-lib.sh copies it).
 #
 # Two JSON files, both optional:
 #   user   ${HIGHNESS_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/highness/config.json}

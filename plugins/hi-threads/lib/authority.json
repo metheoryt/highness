@@ -1,0 +1,12 @@
+[
+  {"id": "product", "can": "product", "degree": "pick", "why": "what is built for whom is a person's call", "held": null},
+  {"id": "money", "can": "money", "degree": "pick", "why": "spending is a person's call", "held": null},
+  {"id": "security", "can": "security", "degree": "pick", "why": "a person answers for it", "held": null},
+  {"id": "production", "can": "production", "degree": "pick", "why": "a person answers for it", "held": null},
+  {"id": "access", "can": "access or secrets", "degree": "pick", "why": "a person answers for it", "held": null},
+  {"id": "rule-intent", "can": "a rule's intent", "degree": "pick", "why": "the people who set a rule know what it is for", "held": null},
+  {"id": "undo-agreed", "can": "anything that would undo what was agreed earlier on this ticket", "degree": "pick", "why": "an agreement is undone by the people who made it", "held": null},
+  {"id": "file-ticket", "can": "filing a ticket for a problem found outside this one", "degree": "pick", "why": "many teams keep their tracker's intake to people", "held": null},
+  {"id": "reframe-ticket", "can": "building a different change than the ticket asks to meet its real need", "degree": "pick", "why": "what is built for a ticket is the call of whoever filed it", "held": null},
+  {"id": "drop-ticket", "can": "not building a ticket whose need is not real or not worth the change", "degree": "pick", "why": "whoever filed a ticket decides whether it stands", "held": null}
+]

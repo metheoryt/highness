@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # session-state.sh — what each Claude Code session is doing, from its own hook events.
 #
-# Edit shared/session-state.sh, then copy it into plugins/hi/lib and plugins/hi-crew/lib
+# Edit lib/session-state.sh, then run tests/sync-lib.sh, which copies lib/ into every plugin
 # (tests/config_copies_test.sh checks the copies). hi-crew registers the hooks; hi only reads.
 #
 # One line per session in ${HIGHNESS_STATE:-${XDG_STATE_HOME:-~/.local/state}/highness}/sessions/
