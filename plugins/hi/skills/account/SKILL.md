@@ -42,7 +42,7 @@ stayed on the old account), so run step 2 after any switch.
    person each account's state; never propose a `dead` one. An account whose usage endpoint gives
    no figures costs one tiny `claude -p` to find out (`claude auth status` cannot tell: it says
    logged in for a past-due account). On their yes:
-   `bash "$L/account.sh" select <id|email>`. It selects only when the setting is Never restart;
+   `bash "$L/account.sh" select <id|email>` (the system sign-in by `system` or its email). It selects only when the setting is Never restart;
    otherwise it exits 4, selects nothing, and says why. Then give the person the choice: set Never
    restart in Orca's Settings → Accounts and you run `select` again, or they switch in the status
    bar and untick every worker in the dialog. Never write Orca's settings yourself. It also
