@@ -15,7 +15,9 @@ fb="$(mktemp -d)"; calls="$(mktemp)"; export GORTEX_CALLS="$calls"
 printf '#!/usr/bin/env bash\necho "$*" >> "$GORTEX_CALLS"\n' > "$fb/gortex"; chmod +x "$fb/gortex"
 run() { ( cd "$1" && PATH="$fb:$PATH" bash "$2" ); }
 
-# --- Fixture: a main repo + one linked worktree. Echoes "<main> <wt>".
+# --- Fixture: a main repo + one linked worktree. Echoes the one dir that holds them, as
+# <base>/main and <base>/wt-feature: two paths in one string got split at a space in TMPDIR
+# and sent a test's writes into the repo (highness#343).
 mk_repo_with_worktree() {
   local base main wt
   # `pwd -P`: on macOS /var is a symlink to /private/var, and the scripts report git's
@@ -26,13 +28,13 @@ mk_repo_with_worktree() {
   ( cd "$main" && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init )
   wt="$base/wt-feature"
   ( cd "$main" && git worktree add -q "$wt" -b feature >/dev/null 2>&1 )
-  printf '%s\t%s' "$main" "$wt"
+  printf '%s' "$base"
 }
 
 # ============ SETUP ============
 
 # Case 1: no gortex call from either script, in a worktree or the main checkout.
-IFS=$'\t' read -r main wt <<<"$(mk_repo_with_worktree)"
+b="$(mk_repo_with_worktree)"; main="$b/main" wt="$b/wt-feature"
 run "$wt" "$setup" >/dev/null 2>&1; run "$main" "$setup" >/dev/null 2>&1; run "$wt" "$teardown" >/dev/null 2>&1
 check "neither script calls gortex" '[ ! -s "$calls" ]'
 check "setup leaves no gortex files in the git dir" '! ls "$(cd "$wt" && git rev-parse --absolute-git-dir)" | grep -q gortex'
@@ -85,7 +87,7 @@ empty="$(mktemp -d)"
 # .env from its setup script; through a symlink that write would land in the MAIN checkout's
 # .env and every worktree would share one namespace. Both halves: no link in the worktree, and
 # main's .env untouched.
-IFS=$'\t' read -r main wt <<<"$(mk_repo_with_worktree)"
+b="$(mk_repo_with_worktree)"; main="$b/main" wt="$b/wt-feature"
 printf 'SECRET=1\n' > "$main/.env"
 ( cd "$wt" && PATH="$fb:$PATH" bash "$setup" >/dev/null 2>&1 )
 check "setup does not link .env into the worktree" '[ ! -L "$wt/.env" ] && [ ! -e "$wt/.env" ]'
@@ -107,7 +109,7 @@ mkdir -p "$main/.claude"; printf '{"x":1}\n' > "$main/.claude/settings.local.jso
 check "setup symlinks nested .claude/settings.local.json" '[ -L "$wt/.claude/settings.local.json" ]'
 
 # Case 14: a pre-existing dest file is NOT clobbered.
-read -r main2 wt2 <<<"$(mk_repo_with_worktree)"
+b="$(mk_repo_with_worktree)"; main2="$b/main" wt2="$b/wt-feature"
 mkdir -p "$main2/.claude" "$wt2/.claude"
 printf 'MAIN=1\n' > "$main2/.claude/settings.local.json"
 printf 'LOCAL=1\n' > "$wt2/.claude/settings.local.json"
@@ -122,13 +124,13 @@ check "setup re-run is idempotent (exit 0, link intact)" \
 
 # Case 16: link step is skipped in the main checkout (the linkable file stays a real
 # file, not a symlink into itself).
-read -r main3 wt3 <<<"$(mk_repo_with_worktree)"
+b="$(mk_repo_with_worktree)"; main3="$b/main" wt3="$b/wt-feature"
 mkdir -p "$main3/.claude"; printf 'X=1\n' > "$main3/.claude/settings.local.json"
 ( cd "$main3" && PATH="$fb:$PATH" bash "$setup" >/dev/null 2>&1 )
 check "link step skipped in main checkout (file not a symlink)" '[ ! -L "$main3/.claude/settings.local.json" ]'
 
 # Case 17: only the listed config is linked: nothing else under .claude/ appears.
-read -r main4 wt4 <<<"$(mk_repo_with_worktree)"
+b="$(mk_repo_with_worktree)"; main4="$b/main" wt4="$b/wt-feature"
 mkdir -p "$main4/.claude/memory"; printf 'P=1\n' > "$main4/.claude/memory/project.md"
 ( cd "$wt4" && PATH="$fb:$PATH" bash "$setup" >/dev/null 2>&1 )
 check "setup links nothing else under .claude (no .claude/memory)" \
@@ -138,7 +140,7 @@ check "setup links nothing else under .claude (no .claude/memory)" \
 # ============ TEARDOWN ============
 
 # Case 18: teardown runs the repo's committed teardown, first candidate only, from the root.
-IFS=$'\t' read -r main wt <<<"$(mk_repo_with_worktree)"
+b="$(mk_repo_with_worktree)"; main="$b/main" wt="$b/wt-feature"
 order="$(mktemp)"; rm -f "$order"
 mkdir -p "$wt/.orca" "$wt/docker"
 printf '#!/usr/bin/env bash\npwd -P >> "%s"\n' "$order" > "$wt/.orca/worktree-teardown.sh"
