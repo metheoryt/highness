@@ -948,7 +948,8 @@ EOF
 # Extra `claude` flags for a dispatched session.
 DISPATCH_FLAGS=''
 
-# The hi plugin root this wt.sh runs from (physical): its reference/*.md, which a dispatched
+# The plugin root this wt.sh runs from (physical; every plugin carries wt.sh, so hi-crew's when
+# its hold resumes a worker, hi-threads' on a relay): its reference/*.md, which a dispatched
 # worker may be told to read, live under it. HI_PLUGIN_DIR overrides it.
 _plugin_dir() {
   [ -n "${HI_PLUGIN_DIR:-}" ] && { printf '%s' "$HI_PLUGIN_DIR"; return; }

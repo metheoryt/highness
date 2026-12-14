@@ -2429,10 +2429,10 @@ stable_self() {
   local s="$HERE/crew.sh" p
   case "$HERE" in
     */plugins/cache/*/lib)
-      # <marketplace>/<this plugin>/<version>/lib: the same plugin's copy in the marketplace clone.
-      local base=${HERE%%/plugins/cache/*} rest=${HERE#*/plugins/cache/} m pl
-      pl=${rest#*/}; pl=${pl%%/*}
-      m="$base/plugins/marketplaces/${rest%%/*}/plugins/$pl/lib/crew.sh"
+      # Always hi-crew's copy in the clone (the whole repo, byte-identical to this one), whichever
+      # plugin's copy runs here: the watch has one precheck, and two names would flip it.
+      local base=${HERE%%/plugins/cache/*} rest=${HERE#*/plugins/cache/} m
+      m="$base/plugins/marketplaces/${rest%%/*}/plugins/hi-crew/lib/crew.sh"
       [ -f "$m" ] && s=$m ;;
   esac
   p=$(phys "$s") && s=$p

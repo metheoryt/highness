@@ -133,7 +133,8 @@ act_guard_path() {
 # hi-guard's denial log: no agent met this decision, and a deny is recorded on the action.
 act_guard() { # <script> <workspace>; prints the reason and exit 1 on a deny
   local g out
-  g=${HI_GUARD:-$(act_guard_path)} || return 0
+  # Asked in the workspace: hi-guard may be enabled for that project only.
+  g=${HI_GUARD:-$(cd "$2" 2>/dev/null && act_guard_path)} || return 0
   [ -n "$g" ] && [ -f "$g" ] || return 0
   out=$(jq -n --rawfile c "$1" --arg cwd "$2" '{tool_name: "Bash", tool_input: {command: ($c | sub("\n+$"; ""))}, cwd: $cwd}' \
     | (cd "$2" && HI_GUARD_PROBE=1 bash "$g" pretool) 2>/dev/null) || return 0
