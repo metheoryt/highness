@@ -14,6 +14,9 @@
 #                      highest version there. Not found: exit 1, printing the repo-layout path,
 #                      so a caller's "not found at <path>" still reads. A caller's own override
 #                      (HI_WT_SH and the like) is the caller's to check first.
+#   hi_lib <plugin> <file>
+#                      the same for another highness plugin's lib/<file> (hi's meet.sh finds
+#                      hi-crew's prefs.sh with `hi_lib hi-crew prefs.sh`).
 #   hi_state_format    the state dir's format against HI_STATE_FORMAT, the one this copy knows. A
 #                      state at a higher format was written by a newer copy: say to restart the
 #                      session (and, for a project pin, how to update the pin), and exit 1, so
@@ -34,12 +37,13 @@ _hl_field() {
 }
 
 hi_lib() {
-  local f=$1 v r best=''
-  for r in "$HL_HERE/../../hi/lib/$f" "$HL_HERE/../../../hi/$(_hl_field version)/lib/$f"; do
-    case "$r" in */hi//lib/*) continue ;; esac
+  local p=hi f=$1 v r best=''
+  [ $# -ge 2 ] && { p=$1; f=$2; }
+  for r in "$HL_HERE/../../$p/lib/$f" "$HL_HERE/../../../$p/$(_hl_field version)/lib/$f"; do
+    case "$r" in */"$p"//lib/*) continue ;; esac
     [ -f "$r" ] && { printf '%s/%s\n' "$(cd "$(dirname "$r")" && pwd)" "$f"; return 0; }
   done
-  best=$(for r in "$HL_HERE"/../../../hi/*/lib/"$f"; do
+  best=$(for r in "$HL_HERE"/../../../"$p"/*/lib/"$f"; do
            [ -f "$r" ] || continue
            v=$(basename "$(dirname "$(dirname "$r")")")
            # A version folder, never a commit sha (no `case` here: bash 3.2 misparses one in $()).
@@ -47,7 +51,7 @@ hi_lib() {
            printf '%s\t%s\n' "$v" "$r"
          done | sort -t. -k1,1n -k2,2n -k3,3n | tail -1 | cut -f2)
   [ -n "$best" ] && { printf '%s/%s\n' "$(cd "$(dirname "$best")" && pwd)" "$f"; return 0; }
-  printf '%s\n' "$HL_HERE/../../hi/lib/$f"
+  printf '%s\n' "$HL_HERE/../../$p/lib/$f"
   return 1
 }
 

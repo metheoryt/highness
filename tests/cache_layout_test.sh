@@ -74,4 +74,31 @@ out=$(HI_SESSIONS_DIRS='' bash "$M/hi-threads/$V/lib/threads-read.sh" relay "$T/
 check 'relay: hi found in the cache (sent, exit 0)' "$(printf '%s' "$out" | cut -f1)|$rc" 'sent|0'
 check 'relay: hi at the same version ran' "$(ran)" "$V "
 
+# --- hi's meet.sh prefs finds hi-crew's prefs.sh in the cache (highness#336): hi-crew at hi's own
+# version first, else the highest; never `claude plugin list` while hi-crew sits in the cache.
+for v in 0.0.9 99.0.0; do mkdir -p "$M/hi-crew/$v/lib"; : >"$M/hi-crew/$v/lib/prefs.sh"; done
+mkdir -p "$M/hi/$SHA"; cp -R "$ROOT/plugins/hi/." "$M/hi/$SHA/"
+jq 'del(.version)' "$ROOT/plugins/hi/.claude-plugin/plugin.json" >"$M/hi/$SHA/.claude-plugin/plugin.json"
+# PATH without claude: the tools meet.sh runs, and a `claude` that logs if it is ever called.
+mkdir -p "$T/bin"
+for c in bash sh jq sed sort tail cut tr basename dirname head cat mkdir; do
+  ln -s "$(command -v "$c")" "$T/bin/$c"
+done
+NOCLAUDE="$T/bin"
+unset HI_PREFS HI_CLAUDE
+prefs() { PATH="$NOCLAUDE" bash "$1/lib/meet.sh" prefs 2>"$T/err"; }
+PH=$(cd "$M" && pwd -P)
+check 'meet prefs: no claude on PATH' "$(PATH="$NOCLAUDE" command -v claude || echo none)" none
+check 'meet prefs: hi-crew at hi'"'"'s version' "$(prefs "$M/hi/$V")" "$PH/hi-crew/$V/lib/prefs.sh"
+check 'meet prefs: from hi under a sha, the highest hi-crew' "$(prefs "$M/hi/$SHA")" "$PH/hi-crew/99.0.0/lib/prefs.sh"
+check 'meet prefs: HI_PREFS still wins over the cache' "$(HI_PREFS="$M/hi-crew/0.0.9/lib/prefs.sh" prefs "$M/hi/$V")" "$PH/hi-crew/0.0.9/lib/prefs.sh"
+check 'hi_lib <plugin> <file>: hi-crew at the same version' "$(. "$M/hi/$V/lib/hi-lib.sh"; hi_lib hi-crew prefs.sh)" "$M/hi-crew/$V/lib/prefs.sh"
+check 'hi_lib <plugin> <file>: a plugin not there is not found' "$(. "$M/hi/$V/lib/hi-lib.sh"; hi_lib hi-nope prefs.sh >/dev/null; echo "rc=$?")" 'rc=1'
+# No hi-crew in the cache: meet.sh still falls back to `claude plugin list` (HI_CLAUDE).
+rm -rf "$M/hi-crew"
+printf '#!/bin/sh\nprintf "[{\\"id\\":\\"hi-crew@x\\",\\"installPath\\":\\"%s\\"}]\\n"\n' "$ROOT/plugins/hi-crew" >"$T/fake-claude"
+chmod +x "$T/fake-claude"
+check 'meet prefs: no hi-crew in the cache, claude plugin list' \
+  "$(HI_CLAUDE="$T/fake-claude" PATH="$NOCLAUDE" bash "$M/hi/$V/lib/meet.sh" prefs 2>&1)" "$ROOT/plugins/hi-crew/lib/prefs.sh"
+
 exit $fail
