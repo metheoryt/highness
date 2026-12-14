@@ -193,7 +193,7 @@ cmd_pass() {
   local d f
   {
     for d in "$@"; do printf '%s\n' "$(dir_of "$d")"; done
-    for f in $(find "$STATE/accounts" -type f -mmin -60 2>/dev/null); do head -1 "$f"; done
+    find "$STATE/accounts" -type f -mmin -60 2>/dev/null | while IFS= read -r f; do head -1 "$f"; done
     cmd_held | cut -f3
   } | awk 'NF && !seen[$0]++' | while IFS= read -r d; do cmd_mark "$d" >/dev/null || :; done
   cmd_resume

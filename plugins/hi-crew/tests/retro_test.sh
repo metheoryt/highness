@@ -192,7 +192,7 @@ has 'comment: an unresolvable repo is named' "$(cd "$T" && bash "$R" comment pro
 # session, oldest first by first entry (the first one was touched last), a usage-limit stop is a
 # signal, the gap until the restart a stall, and the denials of every session kept.
 WS2="$T/ws2"; mkdir -p "$WS2"
-SLUG=$(printf '%s' "$WS2" | sed 's|[/.]|-|g')
+SLUG=$(printf '%s' "$WS2" | sed 's|[^A-Za-z0-9]|-|g')
 mkdir -p "$T/cfgA/projects/$SLUG" "$T/cfgB/projects/$SLUG"
 cat >"$T/cfgA/projects/$SLUG/s-first.jsonl" <<'EOF'
 {"type":"user","timestamp":"2026-02-01T09:00:00.000Z","message":{"content":"go"}}
@@ -208,7 +208,9 @@ touch "$T/cfgA/projects/$SLUG/s-first.jsonl" "$T/cfgB/projects/$SLUG/s-first.jso
 printf '%s\n' '{"session":"s-first","cwd":"/x","by":"hi-guard","decision":"deny"}' '{"session":"s-restart","cwd":"/y","by":"claude-code","decision":"deny"}' \
   '{"session":"s-other","cwd":"/z","by":"x","decision":"deny"}' >"$T/den.jsonl"
 bash "$C" record proj-10 "{\"title\":\"Ten\",\"repo\":\"team/proj\",\"workspace\":\"$WS2\",\"root\":\"$ROOT\"}"
-out=$(HI_RETRO_CONFIG_DIRS="$T/cfgA $T/cfgB" HI_RETRO_DENIALS="$T/den.jsonl" bash "$R" gather proj-10)
+NL='
+'
+out=$(HI_RETRO_CONFIG_DIRS="$T/cfgA$NL$T/cfgB" HI_RETRO_DENIALS="$T/den.jsonl" bash "$R" gather proj-10)
 has 'both transcripts, oldest first' "$out" $'1\t'"$T/cfgA/projects/$SLUG/s-first.jsonl"$'\n2\t'"$T/cfgB/projects/$SLUG/s-restart.jsonl"
 check 'one per session across config dirs' "$(printf '%s\n' "$out" | grep -c 's-first.jsonl')" 1
 has 'the usage-limit stop is a signal' "$out" $'1\tlimit\t2026-02-01T09:30:00.000Z\t\t\tYou\'ve hit your 5-hour limit'
@@ -221,7 +223,7 @@ case "$out" in *s-other*) no 'denials of other sessions dropped (restart)' ;; *)
 # --- a workspace recorded as Orca's worktree id "<repo id>::<path>" (highness#187) reads as the
 # path: the transcript in the config dir, the one a session line names, a denial by its cwd.
 WS3="$T/ws3"; mkdir -p "$WS3/sub"
-SLUG3=$(printf '%s' "$WS3" | sed 's|[/.]|-|g')
+SLUG3=$(printf '%s' "$WS3" | sed 's|[^A-Za-z0-9]|-|g')
 mkdir -p "$T/cfgC/projects/$SLUG3" "$T/elsewhere" "$HIGHNESS_STATE/sessions"
 echo '{"type":"user","timestamp":"2026-03-01T09:00:00.000Z","message":{"content":"go"}}' >"$T/cfgC/projects/$SLUG3/s-pre.jsonl"
 echo '{"type":"user","timestamp":"2026-03-01T10:00:00.000Z","message":{"content":"go"}}' >"$T/elsewhere/s-line.jsonl"
@@ -245,7 +247,7 @@ case "$2" in *again*) echo "dup TEAM-1" ;; *) echo "noise"; echo "TEAM-2" ;; esa
 EOF
 chmod +x "$T/sink"
 mkdir -p "$ROOT/.claude"
-printf '%s\n' "{\"crew\":{\"retro_sink\":\"$T/sink {{KIND}} {{TITLE}} {{BODY_FILE}} {{TICKET}} {{ROOT}}\"}}" >"$ROOT/.claude/highness.json"
+printf '%s\n' "{\"crew\":{\"retro_sink\":\"'$T/sink' {{KIND}} {{TITLE}} {{BODY_FILE}} {{TICKET}} {{ROOT}}\"}}" >"$ROOT/.claude/highness.json"
 git -C "$ROOT" add .claude/highness.json >/dev/null 2>&1
 export SINK_LOG="$T/sink.log"; : >"$SINK_LOG"; : >"$GH_LOG"
 cat >"$T/s.json" <<EOF
@@ -268,7 +270,7 @@ cat "$2" >>"$POST_LOG"
 echo "posted"
 EOF
 chmod +x "$T/poster"
-printf '%s\n' "{\"crew\":{\"retro_comment\":\"$T/poster {{TICKET}} {{BODY_FILE}} {{ROOT}}\"},\"tracker\":{\"kind\":\"youtrack\"}}" >"$ROOT/.claude/highness.json"
+printf '%s\n' "{\"crew\":{\"retro_comment\":\"'$T/poster' {{TICKET}} {{BODY_FILE}} {{ROOT}}\"},\"tracker\":{\"kind\":\"youtrack\"}}" >"$ROOT/.claude/highness.json"
 export POST_LOG="$T/post.log"; : >"$POST_LOG"; : >"$GH_LOG"
 bash "$C" record proj-8 '{"retro_at": null}'
 bash "$R" comment proj-8 || no 'comment command posts'

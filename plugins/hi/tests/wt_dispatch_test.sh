@@ -21,7 +21,7 @@ B="$R/.git/hi/briefs/AB-101-retry-lock-ordering.md"
 export HI_PLUGIN_DIR=/opt/hi
 # Neither the plugin root nor the main checkout may be edited (highness#14): --settings denies it.
 RP=$(cd "$R" && pwd -P)
-AD="--add-dir $R/.git/hi/briefs --add-dir /opt/hi --settings '{\"permissions\":{\"deny\":[\"Edit(//opt/hi/**)\",\"Edit(/$RP/**)\"]}}'"
+AD="--add-dir $(shq "$R/.git/hi/briefs") --add-dir /opt/hi --settings '{\"permissions\":{\"deny\":[\"Edit(//opt/hi/**)\",\"Edit(/$RP/**)\"]}}'"
 
 # tmux: session hi created when absent, one detached window named after the work
 echo 1 > "$FX/tmux-has.rc"; reset_log
@@ -44,7 +44,7 @@ export HI_TMUX=none; export HI_UUID=AAAAAAAA-2222-3333-4444-555555555555
 out=$(bash "$WT" dispatch "$P" --brief "$SANDBOX/brief.md" 2>/dev/null)
 assert_eq "print: first line" "aaaaaaaa-2222-3333-4444-555555555555	print	" "$(printf '%s\n' "$out" | sed -n 1p)"
 assert_eq "print: second line is the command" \
-  "cd $P && claude $AD --session-id aaaaaaaa-2222-3333-4444-555555555555 --name 'AB-101 · Retry lock ordering' 'Read $B and follow it.'" \
+  "cd $(shq "$P") && claude $AD --session-id aaaaaaaa-2222-3333-4444-555555555555 --name 'AB-101 · Retry lock ordering' 'Read $B and follow it.'" \
   "$(printf '%s\n' "$out" | sed -n 2p)"
 assert_eq "print: session recorded (uuid lowercased)" aaaaaaaa-2222-3333-4444-555555555555 \
   "$(bash "$WT" rec get --ticket AB-101 session)"
@@ -59,7 +59,7 @@ assert_contains "quoting: apostrophe" "$(printf '%s\n' "$out" | sed -n 2p)" "--n
 CD="$SANDBOX/other acct"; mkdir -p "$CD"
 out=$(HI_TMUX=none bash "$WT" dispatch "$P" --brief "$SANDBOX/brief.md" --config-dir "$CD" 2>"$SANDBOX/err")
 assert_eq "config-dir: the line starts with env" \
-  "cd $P && env CLAUDE_CONFIG_DIR='$CD' claude $AD --session-id $U --name 'AB-101 · Retry lock ordering' 'Read $B and follow it.'" \
+  "cd $(shq "$P") && env CLAUDE_CONFIG_DIR='$CD' claude $AD --session-id $U --name 'AB-101 · Retry lock ordering' 'Read $B and follow it.'" \
   "$(printf '%s\n' "$out" | sed -n 2p)"
 assert_eq "config-dir: recorded" "$CD" "$(bash "$WT" rec get --ticket AB-101 config_dir)"
 assert_contains "config-dir: the resume line names it" "$(cat "$SANDBOX/err")" "CLAUDE_CONFIG_DIR='$CD' claude --resume $U"

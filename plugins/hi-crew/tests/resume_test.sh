@@ -98,7 +98,7 @@ chmod +x "$T/bin/fakeorca"
 export ORCA_CLI_COMMAND="$T/bin/fakeorca" FAKE_LOG="$T/starts" FAKE_WS="$T/ws"
 
 # The PR state comes from crew.pr_state: it prints what $T/prstate holds.
-jq -n --arg c "cat $T/prstate" '{crew: {pr_state: $c}}' >"$T/user.json"
+jq -n --arg c "cat '$T/prstate'" '{crew: {pr_state: $c}}' >"$T/user.json"
 echo '{"state":"open"}' >"$T/prstate"
 
 git init -q -b feat/ab-1 "$T/ws" 2>/dev/null || { git init -q "$T/ws" && git -C "$T/ws" checkout -q -b feat/ab-1; }

@@ -68,7 +68,7 @@ git -C "$R" checkout -q main
 out=$(bash "$WT" land "$P" 2>&1); rc=$?
 assert_status   "no test command: exit 3" 3 "$rc"
 assert_contains "no test command: names the key" "$out" "land.test"
-mkdir -p "$P/.claude"; printf '{"land":{"test":"echo cfg >> %s"}}\n' "$RUNS" > "$P/.claude/highness.json"
+mkdir -p "$P/.claude"; printf '{"land":{"test":"echo cfg >> \\"%s\\""}}\n' "$RUNS" > "$P/.claude/highness.json"
 (cd "$P" && git add .claude/highness.json && git commit -q -m cfg)
 : > "$RUNS"
 out=$(bash "$WT" land "$P" 2>/dev/null); rc=$?

@@ -163,7 +163,7 @@ HIGHNESS_CONFIG=$CFG
 # other segment, and its own $(…), stays checked.
 allows "exempt: a quoted heredoc naming sudo"          "$(printf "note.sh add <<'EOF'\nsudo apt install x\nEOF")"
 allows "exempt: its heredoc is data, piped on too"     "$(printf "note.sh add <<'EOF' | cat\nsudo x\nEOF")"
-allows "exempt: by path, through bash"                 "$(printf "bash %s add <<'EOF'\nsudo x\nEOF" "$NOTE")"
+allows "exempt: by path, through bash"                 "$(printf "bash \"%s\" add <<'EOF'\nsudo x\nEOF" "$NOTE")"
 allows "exempt: through sh"                            "$(printf "sh note.sh add <<'EOF'\nsudo x\nEOF")"
 denies "exempt: not through zsh"                       "$(printf "zsh note.sh add <<'EOF'\nsudo x\nEOF")"
 allows "exempt: its words naming a deny pattern"       "note.sh add 'kubectl --context prod-cluster'"

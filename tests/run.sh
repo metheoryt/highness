@@ -8,6 +8,7 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+if [ "${1:-}" = --plain ]; then export HI_RUN_PATHS=plain; shift; fi
 if [ $# -gt 0 ]; then
   rc=0; done_with=''
   while [ $# -gt 0 ]; do
@@ -26,7 +27,18 @@ if [ $# -gt 0 ]; then
   exit "$rc"
 fi
 
+# Path shapes the team meets on macOS and Windows and a plain Linux run never does (highness#331):
+# HOME holds a space ("Application Support") and TMPDIR sits behind a symlink, as macOS's /var is
+# one for /private/var; its name holds a space too, so a test's own temp HOME gets one. --plain,
+# or HI_RUN_PATHS=plain, runs with the caller's HOME and TMPDIR instead.
+if [ "${HI_RUN_PATHS:-}" != plain ] && [ "${HI_RUN_PATHS:-}" != set ]; then
+  base=$(mktemp -d "${TMPDIR:-/tmp}/hi-run.XXXXXX") && base=$(cd "$base" && pwd -P) || exit 1
+  trap 'rm -rf "$base"' EXIT
+  mkdir -p "$base/home dir" "$base/tmp real" && ln -s "$base/tmp real" "$base/tmp link" || exit 1
+  export HOME="$base/home dir" TMPDIR="$base/tmp link" HI_RUN_PATHS=set
+fi
 printf 'bash %s (%s)\n' "$BASH_VERSION" "$(command -v bash)"
+[ "${HI_RUN_PATHS:-}" = set ] && printf 'HOME=%s TMPDIR=%s\n' "$HOME" "$TMPDIR"
 fail=0; n=0; failed=''
 for t in "$ROOT"/tests/*_test.sh "$ROOT"/plugins/*/tests/*_test.sh; do
   [ -e "$t" ] || continue

@@ -74,7 +74,7 @@ cat >"$CANDS" <<'EOF'
 EOF
 
 cfg() { # <extra json merged into crew.autostart>
-  jq -n --arg root "$T/root" --arg cmd "sh $T/cands.sh {{LABEL}}" --argjson x "$1" \
+  jq -n --arg root "$T/root" --arg cmd "sh '$T/cands.sh' {{LABEL}}" --argjson x "$1" \
     '{crew: {autostart: ({enabled: true, root: $root, candidates: $cmd, max_active: 2} + $x)}}' >"$HIGHNESS_CONFIG"
 }
 reset() { rm -rf "$S" "$T/state/register" "$T/state/log.jsonl" "$T/starts" "$T/starts.send" "$T/acct/highness-usage.json"; mkdir -p "$S/handles"; echo term_1 >"$S/handles/run_aaa111"; }
@@ -402,7 +402,7 @@ check 'stop unconfirmed: the facts stay open' "$(bash "$C" get widgets-8 >/dev/n
 has 'stop unconfirmed: the event says so' "$(cat "$S/watch/events")" 'stopping its worker was not confirmed'
 
 # the person's own take command, its placeholders shell-quoted; a failing one fails the take
-treset; tcfg '{"take": "printf \"%s|%s|%s|%s\\n\" {{KEY}} {{DISPATCH}} {{WORKSPACE}} {{MARKER}} >'"$T"'/took"}'
+treset; tcfg '{"take": "printf \"%s|%s|%s|%s\\n\" {{KEY}} {{DISPATCH}} {{WORKSPACE}} {{MARKER}} >\"'"$T"'/took\""}'
 trun autostart >/dev/null
 check 'custom take: run with the placeholders' "$(cat "$T/took")" \
   "widgets-8|ctx_new1|$T/ws/w1|(agent) hi-crew took this ticket for workspace w1, dispatch ctx_new1."
@@ -410,12 +410,12 @@ check 'custom take: the tracker is not moved' "$(grep -c 'issue edit' "$T/ghlog"
 check 'custom take: recorded' "$(bash "$C" get widgets-8 | jq -r '.taken_by')" custom
 # with a tracker at the root, a manual start on someone else's ticket is refused before the command;
 # the person's own still goes to the command, which decides (it is never bypassed)
-treset; tcfg '{"take": "printf \"%s\\n\" {{KEY}} >'"$T"'/took"}'
+treset; tcfg '{"take": "printf \"%s\\n\" {{KEY}} >\"'"$T"'/took\""}'
 bash "$C" record widgets-8 '{"dispatch":"ctx_m","run":"run_aaa111","root":"'"$T/root"'","workspace":"'"$T/ws/w9"'"}'
 echo '[{"name":"in-progress"}]' >"$T/labels"
 GH_ASSIGNEES='[{"login":"me"}]' trun take widgets-8 >/dev/null
 check 'custom take, own ticket in progress: the command runs' "$(cat "$T/took" 2>/dev/null)" widgets-8
-treset; tcfg '{"take": "printf \"%s\\n\" {{KEY}} >'"$T"'/took"}'
+treset; tcfg '{"take": "printf \"%s\\n\" {{KEY}} >\"'"$T"'/took\""}'
 bash "$C" record widgets-8 '{"dispatch":"ctx_m","run":"run_aaa111","root":"'"$T/root"'","workspace":"'"$T/ws/w9"'"}'
 echo '[{"name":"in-progress"}]' >"$T/labels"
 out=$(GH_ASSIGNEES='[{"login":"bob"}]' trun take widgets-8 2>&1); rc=$?

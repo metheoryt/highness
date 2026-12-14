@@ -26,13 +26,13 @@ mk_repo_with_worktree() {
   ( cd "$main" && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init )
   wt="$base/wt-feature"
   ( cd "$main" && git worktree add -q "$wt" -b feature >/dev/null 2>&1 )
-  printf '%s %s' "$main" "$wt"
+  printf '%s\t%s' "$main" "$wt"
 }
 
 # ============ SETUP ============
 
 # Case 1: no gortex call from either script, in a worktree or the main checkout.
-read -r main wt <<<"$(mk_repo_with_worktree)"
+IFS=$'\t' read -r main wt <<<"$(mk_repo_with_worktree)"
 run "$wt" "$setup" >/dev/null 2>&1; run "$main" "$setup" >/dev/null 2>&1; run "$wt" "$teardown" >/dev/null 2>&1
 check "neither script calls gortex" '[ ! -s "$calls" ]'
 check "setup leaves no gortex files in the git dir" '! ls "$(cd "$wt" && git rev-parse --absolute-git-dir)" | grep -q gortex'
@@ -85,7 +85,7 @@ empty="$(mktemp -d)"
 # .env from its setup script; through a symlink that write would land in the MAIN checkout's
 # .env and every worktree would share one namespace. Both halves: no link in the worktree, and
 # main's .env untouched.
-read -r main wt <<<"$(mk_repo_with_worktree)"
+IFS=$'\t' read -r main wt <<<"$(mk_repo_with_worktree)"
 printf 'SECRET=1\n' > "$main/.env"
 ( cd "$wt" && PATH="$fb:$PATH" bash "$setup" >/dev/null 2>&1 )
 check "setup does not link .env into the worktree" '[ ! -L "$wt/.env" ] && [ ! -e "$wt/.env" ]'
@@ -138,7 +138,7 @@ check "setup links nothing else under .claude (no .claude/memory)" \
 # ============ TEARDOWN ============
 
 # Case 18: teardown runs the repo's committed teardown, first candidate only, from the root.
-read -r main wt <<<"$(mk_repo_with_worktree)"
+IFS=$'\t' read -r main wt <<<"$(mk_repo_with_worktree)"
 order="$(mktemp)"; rm -f "$order"
 mkdir -p "$wt/.orca" "$wt/docker"
 printf '#!/usr/bin/env bash\npwd -P >> "%s"\n' "$order" > "$wt/.orca/worktree-teardown.sh"

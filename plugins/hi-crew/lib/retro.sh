@@ -84,13 +84,15 @@ gh_slug() { # <dir>
 # /dir is that clone's origin; id:… and name:… are asked of Orca. The prefixes are matched before
 # */*: path:/a/b has a slash too. Nothing (exit 1) for a value naming no GitHub repo.
 repo_slug() { # <value>
-  local v=$1 p
+  local v=$1 p o
   case "$v" in
     '') return 1 ;;
     path:*) gh_slug "${v#path:}" ;;
     /*) gh_slug "$v" ;;
     id:*|name:*)
-      p=$($(bash "$CREW" orca) repo show --repo "$v" --json 2>/dev/null \
+      # One executable, quoted: its path may hold a space (Windows' Program Files).
+      o=$(bash "$CREW" orca) && [ -n "$o" ] || return 1
+      p=$("$o" repo show --repo "$v" --json 2>/dev/null \
         | jq -r '.result.repo | (.gitRemoteIdentity.canonicalKey // "" | select(startswith("github.com/")) | ltrimstr("github.com/")), .path // empty' 2>/dev/null)
       case "$p" in
         '') return 1 ;;
@@ -121,8 +123,12 @@ transcripts() { # <facts json>
         [ -f "$f" ] || continue
         awk -F'\t' -v ws="$ws" '($8 == ws || index($8, ws "/") == 1) && $9 != "-" && $9 != "" { print $9 }' "$f"
       done
-      slug=$(printf '%s' "$ws" | sed 's|[/.]|-|g')
-      for d in ${HI_RETRO_CONFIG_DIRS:-"${CLAUDE_CONFIG_DIR:-}" "$HOME/.claude" "${XDG_CONFIG_HOME:-$HOME/.config}"/orca/claude-profiles/*/home}; do
+      # Claude Code's project directory: every character but a letter or a digit becomes `-`
+      # (a space too: a workspace under "Application Support" or a spaced HOME).
+      slug=$(printf '%s' "$ws" | sed 's|[^A-Za-z0-9]|-|g')
+      # HI_RETRO_CONFIG_DIRS (tests): one directory per line, since a path may hold a space.
+      d=${HI_RETRO_CONFIG_DIRS:-$(printf '%s\n' "${CLAUDE_CONFIG_DIR:-}" "$HOME/.claude" "${XDG_CONFIG_HOME:-$HOME/.config}"/orca/claude-profiles/*/home)}
+      printf '%s\n' "$d" | while IFS= read -r d; do
         [ -n "$d" ] && [ -d "$d/projects/$slug" ] || continue
         for t in "$d/projects/$slug"/*.jsonl; do [ -f "$t" ] && printf '%s\n' "$t"; done
       done

@@ -39,6 +39,10 @@
 set -uo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ORCA_SH="$HERE/orca.sh"
+# hi_path: one spelling of a path (symlinks resolved; C:/… on Git Bash, where `pwd` says /c/…
+# and git and Orca say C:/…, highness#326). MAIN, every row's path and Orca's own are in it, so
+# an equality between two of them holds whoever spelled the path.
+. "$HERE/paths.sh"
 SS_SH="$HERE/session-state.sh"
 NL='
 '
@@ -93,11 +97,14 @@ _repo() {
   common=$(cd "$top" && git rev-parse --git-common-dir 2>/dev/null) || return 1
   [ -n "$common" ] || return 1
   case "$common" in /*) ;; *) common="$top/$common" ;; esac
-  COMMON=$(cd "$common" 2>/dev/null && pwd -P) || return 1
+  [ -d "$common" ] && COMMON=$(hi_path "$common") || return 1
   first=$(git -C "$top" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
   [ -n "$first" ] || return 1
-  MAIN=$(cd "$first" 2>/dev/null && pwd -P) || return 1
+  [ -d "$first" ] && MAIN=$(hi_path "$first") || return 1
   [ -n "$MAIN" ] || return 1
+  # MAINP: the shell's own spelling (`pwd -P`, /c/… on Git Bash), for what Claude Code reads:
+  # its folder-trust keys and deny rules take the path as a session there spells it.
+  MAINP=$(cd "$MAIN" 2>/dev/null && pwd -P) || MAINP=$MAIN
   STORE="$COMMON/hi"
   LEGACY="$COMMON/us"
   REPO=${MAIN##*/}
@@ -270,8 +277,21 @@ _git_rows() {
     /^worktree / { out(); n++; p = substr($0, 10); h = ""; b = ""; next }
     /^HEAD /     { h = substr($0, 6); next }
     /^branch /   { b = substr($0, 8); sub(/^refs\/heads\//, "", b); next }
-    END          { out() }'
+    END          { out() }' | _norm1
 }
+
+# _norm1: the first tab-separated column of each line on stdin, as hi_path spells it.
+_norm1() {
+  local p rest t=$'\t'
+  while IFS= read -r p; do
+    case "$p" in *"$t"*) rest=${p#*"$t"}; p=${p%%"$t"*} ;; *) rest='' ;; esac
+    [ -n "$p" ] && [ -e "$p" ] && p=$(hi_path "$p")
+    if [ -n "$rest" ]; then printf '%s\t%s\n' "$p" "$rest"; else printf '%s\n' "$p"; fi
+  done
+}
+
+# _siblings: Orca's rows for this repo (path<TAB>branch<TAB>id), the path in hi_path's spelling.
+_siblings() { bash "$ORCA_SH" siblings "$REPO_SEL" 2>/dev/null | _norm1; }
 
 # workspace-path<TAB>kind<TAB>key for every record that names a workspace.
 _rec_index() {
@@ -287,7 +307,7 @@ _rec_index() {
     esac
     ws=$(awk 'index($0, "workspace: ") == 1 { v = substr($0, 12) } END { print v }' "$f")
     [ -n "$ws" ] && printf '%s\t%s\t%s\n' "$ws" "$kind" "$key"
-  done <<EOF
+  done <<EOF | _norm1   # a record written before hi_path (Git Bash's /c/…) still meets its row
 $(_rec_files)
 EOF
   return 0
@@ -360,7 +380,7 @@ _rows() {
   idx=$(_rec_index)
   omap=''
   if [ "$BACKEND" = orca ]; then
-    omap=$(bash "$ORCA_SH" siblings "$REPO_SEL" 2>/dev/null | cut -f1,3)
+    omap=$(_siblings | cut -f1,3)
   fi
   _git_rows | while IFS= read -r line; do
     p=$(_col "$line" 1); h=$(_col "$line" 2); b=$(_col "$line" 3)
@@ -393,8 +413,9 @@ _find() {
   [ -n "$v" ] || { say "find: $by needs a value"; return 2; }
   case "$by" in
     --branch) v=${v#refs/heads/} ;;
-    --path)   phys=$(cd "$v" 2>/dev/null && pwd -P) || phys='' ;;
-    --ticket|--review|--work) ws=$(_rec_get "${by#--}" "$v" workspace 2>/dev/null) || ws='' ;;
+    --path)   phys=''; [ -d "$v" ] && phys=$(hi_path "$v") ;;
+    --ticket|--review|--work) ws=$(_rec_get "${by#--}" "$v" workspace 2>/dev/null) || ws=''
+      [ -n "$ws" ] && [ -d "$ws" ] && ws=$(hi_path "$ws") ;;
     *) say "find: unknown flag $by"; return 2 ;;
   esac
   # By key, the workspace the record names wins over another tree of the same key.
@@ -537,7 +558,7 @@ _create_orca() {
     fi
     # List before any retry: the create may have landed before the runtime dropped, and a
     # blind retry makes a second tree.
-    line=$(bash "$ORCA_SH" siblings "$REPO_SEL" 2>/dev/null |
+    line=$(_siblings |
            awk -F'\t' -v s="/$slug" 'substr($1, length($1) - length(s) + 1) == s { print; exit }')
     WT=$(_col "$line" 1); SEL=$(_col "$line" 3)
     if [ -z "$WT" ] || [ ! -d "$WT" ]; then
@@ -686,10 +707,10 @@ cmd_create() {
       adopt=$branch; branch=''
     fi
   fi
-  if [ "$(cd "$parent" 2>/dev/null && pwd -P)" = "$MAIN" ]; then
+  if [ -d "$parent" ] && [ "$(hi_path "$parent")" = "$MAIN" ]; then
     parent=$MAIN
     if [ "$BACKEND" = orca ]; then
-      psel=$(bash "$ORCA_SH" siblings "$REPO_SEL" 2>/dev/null | awk -F'\t' -v p="$MAIN" '$1 == p { print $3; exit }')
+      psel=$(_siblings | awk -F'\t' -v p="$MAIN" '$1 == p { print $3; exit }')
     fi
   else
     prow=$(_find --path "$parent") || { say "create: --parent $parent is not a workspace of this repo"; return 2; }
@@ -734,6 +755,7 @@ cmd_create() {
 
   "_create_$BACKEND" || return 1
   [ -n "$WT" ] && [ -d "$WT" ] || { say 'create: no workspace directory came back'; return 1; }
+  WT=$(hi_path "$WT")   # the record holds the spelling every row is compared in
   if [ "$kind" != review ] || [ "$tests" = 1 ]; then _setup "$WT"; fi
   # Setup can run for minutes (a repo's own setup script), and the tree can be removed
   # meanwhile: a caller timed out and the work landed and was cleaned up. Then no record is written, and
@@ -1012,7 +1034,7 @@ _claude_json() {
 # imports is copied — the branch can import files the person never approved.
 # Otherwise the session asks, and dispatch reports the dialog. The write is _config_write's.
 _pretrust() {
-  local w f c keys k tw='' imp=null ans srcs
+  local w f c keys k tw='' imp=null ans srcs MAIN=$MAINP
   w=$(cd "$1" 2>/dev/null && pwd -P) || return 0
   f=$(_claude_json "$2")
   [ -f "$f" ] || { say "dispatch: no Claude Code config at $f — the session may stop on the folder-trust dialog"; return 0; }
@@ -1111,7 +1133,7 @@ _config_write() {
 # - granted (exit 0): --grant recorded the main checkout as trusted in D's config.
 # Exit 1 also when D has no config file yet, or the write failed (said on stderr, nothing printed).
 cmd_trust() {
-  local d='' grant='' f m c src='' tree
+  local d='' grant='' f m c src='' tree MAIN=$MAINP
   while [ $# -gt 0 ]; do
     case "$1" in
       --config-dir) d=${2:-}; shift 2 ;;
@@ -1430,7 +1452,7 @@ EOF
   fi
   printf '%s\t%s\t%s\n' "$uuid" "$via" "$handle"
   [ "$via" = print ] && printf 'cd %s && %s\n' "$(_q "$wt")" "$line"
-  say "dispatched \"$name\" ($via) — resume: cd $wt && ${cfg:+CLAUDE_CONFIG_DIR=$(_q "$cfg") }claude --resume $uuid"
+  say "dispatched \"$name\" ($via) — resume: cd $(_q "$wt") && ${cfg:+CLAUDE_CONFIG_DIR=$(_q "$cfg") }claude --resume $uuid"
   # A started terminal is not a working session: one that opens on a dialog (folder trust, an
   # MCP server's question) sits there until someone looks. A dialog the turn opens later (a
   # read outside the workspace) is past this watch, which ends at the first running turn.
@@ -1755,7 +1777,12 @@ _close_terms() {
 # grep reads to the end (no -q): under pipefail, `grep -q` quitting at its match kills git with
 # SIGPIPE once the list outgrows a pipe write, and a live tree then reads as gone (highness#70:
 # create called a fresh tree "removed while setup ran" in a repo with 43 worktrees).
-_is_wt() { git -C "$MAIN" worktree list --porcelain 2>/dev/null | grep -Fx "worktree $1" >/dev/null; }
+# Git's own spelling or hi_path's: a row's path is the second, and may be gone by now.
+_is_wt() {
+  local l
+  l=$(git -C "$MAIN" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
+  printf '%s\n' "$l" | grep -Fx -- "$1" >/dev/null || printf '%s\n' "$l" | _norm1 | grep -Fx -- "$1" >/dev/null
+}
 
 # _gone <path> <secs>: prune until <path> is neither a directory nor a worktree, or <secs> pass.
 _gone() {
@@ -1799,7 +1826,7 @@ _do_remove() {
       return 1
     fi
     n=$(find "$p" -type f 2>/dev/null | wc -l | tr -d ' ')
-    say "LEAKED the directory $p ($n files): git no longer knows it, but files remain — usually root-owned files a container wrote. Clear it by hand: sudo rm -rf $p"
+    say "LEAKED the directory $p ($n files): git no longer knows it, but files remain — usually root-owned files a container wrote. Clear it by hand: sudo rm -rf $(_q "$p")"
     rc=4
   fi
   [ "$kind" = review ] && git -C "$MAIN" update-ref -d "refs/hi-review/$key" >/dev/null 2>&1
@@ -2080,7 +2107,7 @@ cmd_board() {
     rows=$(_rows) || return 1
     while IFS="$(printf '\t')" read -r p col; do
       [ -n "$p" ] && [ -n "$col" ] || continue
-      phys=$(cd "$p" 2>/dev/null && pwd -P) || phys=''
+      phys=''; [ -d "$p" ] && phys=$(hi_path "$p")
       row=$(printf '%s\n' "$rows" | awk -F'\t' -v v="$p" -v phys="$phys" '$1 == v || (phys != "" && $1 == phys) { print; exit }')
       if [ -z "$row" ]; then say "board: no workspace at $p"; rc=1; continue; fi
       _board "$row" "$col" || rc=1

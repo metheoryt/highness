@@ -20,11 +20,17 @@ printf 'orca %s\n' "$*" >> "$WT_TEST_LOG"
 unc() { printf '%s%s' '\\wsl.localhost\d' "$(printf '%s' "$1" | tr '/' '\\')"; }
 case "$1 $2" in
   'status --json') cat "$FX/status.json" 2>/dev/null || exit 1 ;;
-  'repo list') jq -n --arg p "$FX_REPO" '{ok:true,result:{repos:[{id:"R",path:$p}]}}' ;;
+  'repo list')
+    p=$FX_REPO
+    [ -n "${FX_ORCA_FROM:-}" ] && case "$p" in "$FX_ORCA_FROM"/*) p="$FX_ORCA_TO/${p#"$FX_ORCA_FROM"/}" ;; esac
+    jq -n --arg p "$p" '{ok:true,result:{repos:[{id:"R",path:$p}]}}' ;;
   'worktree list')
     git -C "$FX_REPO" worktree list --porcelain | awk '/^worktree /{print substr($0,10)}' |
       while IFS= read -r p; do
         [ -n "${FX_ORCA_ONLY:-}" ] && [ "$p" != "$FX_ORCA_ONLY" ] && [ "$p" != "$FX_REPO" ] && continue
+        # FX_ORCA_FROM/FX_ORCA_TO: Orca spells the path with another prefix (Windows' C:/… for
+        # Git Bash's /c/…, highness#326).
+        [ -n "${FX_ORCA_FROM:-}" ] && case "$p" in "$FX_ORCA_FROM"/*) p="$FX_ORCA_TO/${p#"$FX_ORCA_FROM"/}" ;; esac
         jq -n --arg u "$(unc "$p")" '{path:$u, id:("R::"+$u), branch:""}'
       done | jq -s '{ok:true,result:{worktrees:.}}' ;;
   'worktree create')

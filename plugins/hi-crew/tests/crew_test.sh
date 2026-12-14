@@ -1279,7 +1279,11 @@ out=$(FAKE_AUTOS="$(autos "sh -lic 'bash \"$PSELF\" watch'")" ssv "$T/profile-a/
 check 'watch via a linked profile, precheck names the checkout → ok' "$(r "$out" watch)" ok
 out=$(FAKE_AUTOS="$(autos "sh -lic 'bash \"$T/profile-a/skills/hi-crew/lib/crew.sh\" watch'")" ssv "$PLUG")
 check 'watch from the checkout, precheck names a linked profile → ok' "$(r "$out" watch)" ok
-out=$(FAKE_AUTOS="$(autos "bash $T/profile-b/skills/hi-crew/lib/crew.sh watch")" ssv "$T/profile-a/skills/hi-crew")
+# An unquoted path parses only without a space, and the suite's TMPDIR has one (tests/run.sh):
+# the second profile is reached through a link in /tmp.
+NS=$(mktemp -d /tmp/hi-nospace.XXXXXX); ln -s "$T/profile-b" "$NS/profile-b"
+out=$(FAKE_AUTOS="$(autos "bash $NS/profile-b/skills/hi-crew/lib/crew.sh watch")" ssv "$T/profile-a/skills/hi-crew")
+rm -rf "$NS"
 check 'watch: unquoted precheck path via another profile → ok' "$(r "$out" watch)" ok
 cp "$PLUG/lib/crew.sh" "$T/copy/lib/crew.sh"
 out=$(FAKE_AUTOS="$(autos "sh -lic 'bash \"$T/copy/lib/crew.sh\" watch'")" ssv "$T/profile-a/skills/hi-crew")
