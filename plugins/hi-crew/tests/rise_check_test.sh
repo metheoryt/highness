@@ -64,6 +64,24 @@ check 'one marker left' "$(ls "$T/state/crew" | grep -c told)" 1
 printf 'junk\n' >"$T/state/crew/rise-check"
 check 'an unreadable stamp: nothing' "$(status 2000500100)" ''
 
+echo '--- the slots: busy/max, +jobs, gone once stale (highness#311)'
+rm -rf "$T/state" "$TOLD"
+check 'no slots stamp: nothing' "$(status 2000000000)" ''
+HI_NOW=2000000000 bash "$RC" slots 1800 2 3 0
+check 'slots alone, no rise stamp' "$(status 2000000060)" "${DIM}⚙ 2/3${OFF}"
+HI_NOW=2000000000 bash "$RC" stamp 1800
+check 'after the age, dim' "$(status 2000000240)" "${DIM}👁 4m ⚙ 2/3${OFF}"
+HI_NOW=2000000000 bash "$RC" slots 1800 1 3 1
+check 'a job running: +1' "$(status 2000000240)" "${DIM}👁 4m ⚙ 1/3+1${OFF}"
+HI_NOW=2000000100 bash "$RC" stamp 1800
+check 'a stale slots stamp is not shown, a fresh age is' "$(status 2000001850)" "${DIM}👁 29m${OFF}"
+HI_NOW=2000000000 bash "$RC" stamp 600; HI_NOW=2000000000 bash "$RC" slots 1800 3 3 0
+check 'a stale age, fresh slots: red age, dim slots' "$(status 2000000700)" "${RED}👁 11m${OFF}${DIM} ⚙ 3/3${OFF}"
+printf '2000000000\n1800\n2 x 0\n' >"$T/state/crew/slots"
+check 'a broken slots stamp: not shown' "$(status 2000000100)" "${DIM}👁 1m${OFF}"
+check 'slots takes numbers only' "$(bash "$RC" slots 1800 a 3 0 2>/dev/null; echo $?)" 2
+rm -rf "$T/state" "$TOLD"
+
 echo '--- the watch stamps every look'
 rm -rf "$T/state" "$TOLD"
 HI_NOW=2000000000 bash "$C" watch
@@ -77,6 +95,22 @@ echo '{}' >"$HIGHNESS_CONFIG"
 printf '#!/bin/sh\nexit 2\n' >"$T/broken.sh"
 HI_REGISTER_SH="$T/broken.sh" HI_NOW=2000001200 bash "$C" watch
 check 'a rise check that fails stamps nothing' "$(head -1 "$T/state/crew/rise-check")" 2000000600
+check 'nor the slots: without the register nothing is counted' "$(head -1 "$T/state/crew/slots")" 2000000600
+check 'a look stamps the slots: none busy, max 3, no job' \
+  "$(sed -n 3p "$T/state/crew/slots" 2>/dev/null)" '0 3 0'
+# A ticket whose worker works holds a slot; one whose PR merged does not; a job whose pid lives runs.
+bash "$C" record T-1 '{"title":"one","dispatch":"ctx_d1"}' >/dev/null
+bash "$C" record T-2 '{"title":"two","dispatch":"ctx_d2","pr":"https://example.invalid/pr/2"}' >/dev/null
+mkdir -p "$T/state/crew/watch" "$T/state/jobs"
+echo '{"state":"merged"}' >"$T/state/crew/watch/T-2.json"
+echo '{"crew":{"autostart":{"max_active":4},"jobs":{"nightly":{"run":"true","every":"daily"}}}}' >"$HIGHNESS_CONFIG"
+sleep 60 & spid=$!
+echo "{\"started\":2000001000,\"pid\":$spid}" >"$T/state/jobs/nightly.json"
+HI_NOW=2000001300 bash "$C" watch
+kill "$spid" 2>/dev/null
+check 'one busy of 4, one job running' "$(sed -n 3p "$T/state/crew/slots" 2>/dev/null)" '1 4 1'
+bash "$C" close T-1 >/dev/null 2>&1; bash "$C" close T-2 >/dev/null 2>&1
+echo '{}' >"$HIGHNESS_CONFIG"
 
 echo '--- a standing goal past its bar: told once per occurrence'
 bash "$G" open ops '{"title":"keep CI green","bar":"green","budget":"1h/w"}'
