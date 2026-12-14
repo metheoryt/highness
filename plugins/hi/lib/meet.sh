@@ -48,7 +48,7 @@
 #
 # Cache: ${HIGHNESS_STATE:-${XDG_STATE_HOME:-~/.local/state}/highness}/meet, mode 0700.
 # Seams: HI_MEET_DIRS (newline-separated config dirs, replacing the discovery), HI_PREFS (the
-# prefs.sh to use), HI_CLAUDE (the claude binary).
+# prefs.sh to use).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -410,17 +410,13 @@ cmd_rule() {
 
 cmd_clean() { rm -rf "$DIR"; }
 
-# hi-crew's prefs.sh, the one writer of preference lines: HI_PREFS, a hi-crew beside this hi (a
-# checkout, a skills-dir link), else the hi-crew `claude plugin list` reports enabled.
+# prefs.sh, the one writer of preference lines: HI_PREFS, else the one beside this script.
 cmd_prefs() {
   local p
-  for p in "${HI_PREFS:-}" "$HERE/../../hi-crew/lib/prefs.sh"; do
+  for p in "${HI_PREFS:-}" "$HERE/prefs.sh"; do
     [ -n "$p" ] && [ -f "$p" ] && { (cd "$(dirname "$p")" && printf '%s/prefs.sh\n' "$(pwd -P)"); return 0; }
   done
-  p=$("${HI_CLAUDE:-claude}" plugin list --json 2>/dev/null \
-      | jq -r '[.[]? | select((.id // "") | startswith("hi-crew@")) | select(.enabled != false) | .installPath // empty] | first // empty' 2>/dev/null)
-  [ -n "$p" ] && [ -f "$p/lib/prefs.sh" ] && { printf '%s/lib/prefs.sh\n' "$p"; return 0; }
-  die 'no hi-crew here: its prefs.sh writes the lines (install hi-crew@highness)'
+  die "no prefs.sh beside $HERE"
 }
 
 case "${1:-}" in

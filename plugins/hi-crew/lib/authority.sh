@@ -34,7 +34,7 @@
 # Where it is read from, at the root (the cwd, or --root):
 #   - the base: the umbrella's team file (`config.sh trusted`), else the person's own config (its
 #     top level or a `repos.<owner>` overlay: a list per context), else highness's default
-#     (reference/authority.json: the asks the worker spec always listed);
+#     (lib/authority.json: the asks the worker spec always listed);
 #   - the merge rung, when the base has none: derived from crew.merge (never: person; on_green:
 #     alone), read from any source, as it always was;
 #   - a clone's own file (a team file that is not an umbrella's) may only narrow: a rung of the
@@ -45,7 +45,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG="$HERE/config.sh"
-DEFAULT="$HERE/../reference/authority.json"
+DEFAULT="$HERE/authority.json"
 WIDTH=100
 
 die() { printf 'authority: %s\n' "$*" >&2; exit 2; }

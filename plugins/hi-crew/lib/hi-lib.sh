@@ -1,19 +1,13 @@
 # hi-lib.sh — what lets several copies of highness share one box. Sourced, never run.
 #
-# Edit shared/hi-lib.sh, then copy it into plugins/hi/lib, plugins/hi-crew/lib and
-# plugins/hi-threads/lib (tests/config_copies_test.sh checks the copies).
+# Every plugin carries the whole of lib/ (tests/sync-lib.sh), so a script reaches its peers as
+# $HERE/<file>, at its own version, in every layout; nothing here locates another plugin.
 #
 # A box can run several copies of highness at once, all sharing one state dir: a session keeps
 # the version it started with until it restarts, however long it lives (across an account switch
 # too), and a project-scope pin (a repo that enables the plugin in its .claude/settings.json) stays
-# at its version when the marketplace updates. Two things keep them from tripping on each other:
+# at its version when the marketplace updates. So:
 #
-#   hi_lib <file>      the path of hi's lib/<file> for this copy: the repo or marketplace layout
-#                      (plugins/hi beside this plugin), else the plugin cache
-#                      (cache/<marketplace>/hi/<version>) at this plugin's own version, else the
-#                      highest version there. Not found: exit 1, printing the repo-layout path,
-#                      so a caller's "not found at <path>" still reads. A caller's own override
-#                      (HI_WT_SH and the like) is the caller's to check first.
 #   hi_state_format    the state dir's format against HI_STATE_FORMAT, the one this copy knows. A
 #                      state at a higher format was written by a newer copy: say to restart the
 #                      session (and, for a project pin, how to update the pin), and exit 1, so
@@ -21,6 +15,12 @@
 #                      rather than misread it (an older copy once reported "no open facts" for
 #                      tickets a newer one had moved into the register). Absent or lower: this
 #                      copy's format is written there.
+#   hi_plugin_enabled <plugin>
+#                      whether the person has that highness plugin enabled, for what needs more
+#                      than its scripts (its hooks, its consent: hi-guard's probe, hi-review deep
+#                      needing hi-crew's hooks). Exit 0 enabled, 1 not installed or disabled, 2
+#                      unknown (no `claude`, or `claude plugin list --json` failed). HI_CLAUDE: the
+#                      claude binary. A yes or no only: never a path to that plugin's files.
 #
 # Bump HI_STATE_FORMAT with any change to the state's shape, together with what moves the old
 # shape to the new one. bash 3.2, BSD tools.
@@ -33,22 +33,13 @@ _hl_field() {
   sed -n "s/^[[:space:]]*\"$1\":[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$HL_HERE/../.claude-plugin/plugin.json" 2>/dev/null | head -1
 }
 
-hi_lib() {
-  local f=$1 v r best=''
-  for r in "$HL_HERE/../../hi/lib/$f" "$HL_HERE/../../../hi/$(_hl_field version)/lib/$f"; do
-    case "$r" in */hi//lib/*) continue ;; esac
-    [ -f "$r" ] && { printf '%s/%s\n' "$(cd "$(dirname "$r")" && pwd)" "$f"; return 0; }
-  done
-  best=$(for r in "$HL_HERE"/../../../hi/*/lib/"$f"; do
-           [ -f "$r" ] || continue
-           v=$(basename "$(dirname "$(dirname "$r")")")
-           # A version folder, never a commit sha (no `case` here: bash 3.2 misparses one in $()).
-           [ -n "$v" ] && [ -z "$(printf '%s' "$v" | tr -d '0-9.')" ] || continue
-           printf '%s\t%s\n' "$v" "$r"
-         done | sort -t. -k1,1n -k2,2n -k3,3n | tail -1 | cut -f2)
-  [ -n "$best" ] && { printf '%s/%s\n' "$(cd "$(dirname "$best")" && pwd)" "$f"; return 0; }
-  printf '%s\n' "$HL_HERE/../../hi/lib/$f"
-  return 1
+hi_plugin_enabled() {
+  local out
+  command -v jq >/dev/null 2>&1 || return 2
+  out=$("${HI_CLAUDE:-claude}" plugin list --json 2>/dev/null) || return 2
+  out=$(printf '%s' "$out" | jq -r --arg p "$1@" \
+    'if type == "array" then any(.[]; ((.id // "") | startswith($p)) and .enabled != false) else "?" end' 2>/dev/null)
+  case "$out" in true) return 0 ;; false) return 1 ;; *) return 2 ;; esac
 }
 
 # _hl_pin: when this copy runs from a project or local pin (installed_plugins.json beside the cache

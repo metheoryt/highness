@@ -98,16 +98,16 @@ check 'no lock left behind' "$([ -d "$S/fold.lock" ] && echo left || echo none)"
 rm -f "$S/closed/D-5.20260401T000000Z.json"
 check 'fixed, the next call folds it' "$(bash "$C" get D-5 | jq -r .title)" waits
 
-echo '--- the plugin cache: the highest version of hi'
-M="$T/cache/mk"; mkdir -p "$M/hi-crew/abc123" "$M/hi/0.1.9/lib" "$M/hi/0.1.35/lib"
+echo '--- the plugin cache: hi-crew alone, its own register.sh (no hi beside it)'
+M="$T/cache/mk"; mkdir -p "$M/hi-crew/abc123" "$M/hi/0.1.9/lib"
 cp -r "$HERE/../lib" "$M/hi-crew/abc123/lib"
-cp "$HERE/../../hi/lib/register.sh" "$HERE/../../hi/lib/hi-lib.sh" "$M/hi/0.1.35/lib/"
 printf '#!/usr/bin/env bash\necho "old hi" >&2; exit 2\n' >"$M/hi/0.1.9/lib/register.sh"
-check 'cache layout: 0.1.35 over 0.1.9' "$(bash "$M/hi-crew/abc123/lib/crew.sh" get R-3 2>&1 | jq -r .key 2>/dev/null)" R-3
+check 'cache layout: its own register.sh, never a sibling' "$(bash "$M/hi-crew/abc123/lib/crew.sh" get R-3 2>&1 | jq -r .key 2>/dev/null)" R-3
 
-echo '--- without hi, facts commands say what is missing'
-out=$(HI_REGISTER_SH=/nonexistent bash -c 'cp -r "$0" "$1"' "$HERE/../lib" "$T/lone-lib" 2>&1; bash "$T/lone-lib/crew.sh" list 2>&1); rc=$?
+echo '--- no register.sh beside crew.sh: facts commands say what is missing'
+cp -r "$HERE/../lib" "$T/lone-lib"; rm -f "$T/lone-lib/register.sh"
+out=$(bash "$T/lone-lib/crew.sh" list 2>&1); rc=$?
 check 'no register.sh: exit 2' "$rc" 2
-case "$out" in *'install the hi plugin'*) ok 'no register.sh: says to install hi' ;; *) no "no register.sh: says to install hi: $out" ;; esac
+case "$out" in *'no lib/register.sh beside'*) ok 'no register.sh: says where it looked' ;; *) no "no register.sh: says where it looked: $out" ;; esac
 
 exit $fail

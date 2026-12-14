@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# shared/config.sh: repo file over user overlays over the user top level; --user reads the top level only.
+# lib/config.sh: repo file over user overlays over the user top level; --user reads the top level only.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-C="$ROOT/shared/config.sh"
+C="$ROOT/lib/config.sh"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 command -v jq >/dev/null || { echo '  skip: no jq'; exit 0; }
 fail=0

@@ -20,8 +20,8 @@ what is review-specific. Below, `$PLUGIN` is the hi-review plugin directory, and
 
 ```bash
 R="$PLUGIN/lib/review.sh"
-C="${HI_CREW_SH:-$PLUGIN/../hi-crew/lib/crew.sh}"   # hi-crew, installed beside hi-review
-W="${HI_WT_SH:-$PLUGIN/../hi/lib/wt.sh}"            # hi, installed beside hi-review
+C="${HI_CREW_SH:-$PLUGIN/lib/crew.sh}"   # every plugin carries the whole script tree
+W="${HI_WT_SH:-$PLUGIN/lib/wt.sh}"
 D="$(git rev-parse --path-format=absolute --git-common-dir)/hi-review"   # the review's files
 ```
 
@@ -33,9 +33,10 @@ the coordinator reads what the worker wrote there.
 From `/hi-review:review <pr> deep`, in the person's session (it becomes, or already is, a hi-crew
 coordinator).
 
-1. **What it needs.** `[ -f "$C" ] && [ -f "$W" ]`, else say
-   `deep mode needs the hi-crew and hi plugins beside hi-review` and ask once whether to run quick
-   instead (Run quick / Stop). `O=$(bash "$C" orca)`; `$O orchestration run-current` fails →
+1. **What it needs.** hi-crew enabled, for its hooks and its watch:
+   `(. "$PLUGIN/lib/hi-lib.sh" && hi_plugin_enabled hi-crew)` exits 1 → say
+   `deep mode needs the hi-crew plugin enabled` and ask once whether to run quick instead
+   (Run quick / Stop); exit 2 (it cannot tell) goes on. `O=$(bash "$C" orca)`; `$O orchestration run-current` fails →
    say Orca orchestration is off (Settings → Orchestration) and ask the same.
 2. **The PR.** Steps 1.1–1.4 and 1.6 of the skill (gh, the repo, the PR, `ME`, brief or review,
    the own-PR stop, the voice files; `V` is the person's voice file or empty).

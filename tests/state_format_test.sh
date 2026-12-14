@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The state dir's FORMAT (shared/hi-lib.sh): a copy writes its own format where none or a lower
+# The state dir's FORMAT (lib/hi-lib.sh): a copy writes its own format where none or a lower
 # one is; a state at a higher format, written by a newer highness, is refused, never misread —
 # crew.sh, register.sh and threads.sh exit 2 and say to restart the session, naming the copy;
 # a copy that is a project-scope pin also says how to update the pin. Hooks let the session go on.
@@ -18,7 +18,7 @@ export HIGHNESS_STATE="$T/state" HIGHNESS_CONFIG="$T/user.json" XDG_CONFIG_HOME=
 C="$ROOT/plugins/hi-crew/lib/crew.sh"
 R="$ROOT/plugins/hi/lib/register.sh"
 TH="$ROOT/plugins/hi-threads/lib/threads.sh"
-K=$(. "$ROOT/shared/hi-lib.sh"; echo "$HI_STATE_FORMAT")
+K=$(. "$ROOT/lib/hi-lib.sh"; echo "$HI_STATE_FORMAT")
 V=$(jq -r .version "$ROOT/plugins/hi-crew/.claude-plugin/plugin.json")
 
 # --- none yet: written on first use; a lower one is raised

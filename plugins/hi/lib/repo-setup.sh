@@ -263,7 +263,7 @@ row_board() {
   [ "$err" = /dev/null ] || rm -f "$err"
 }
 
-TEMPLATE="$HERE/../reference/worktree-setup.template.sh"
+TEMPLATE="$HERE/worktree-setup.template.sh"
 CANDIDATES='.orca/worktree-setup.sh docker/worktree-setup.sh .worktree/setup.sh scripts/worktree-setup.sh'
 
 # Absolute physical path for <p>, which need not exist: walk up to the first existing

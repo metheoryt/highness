@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # account-health.sh — can this Claude account run right now? (highness#115)
 #
-# Edit shared/account-health.sh, then copy it into plugins/hi/lib and plugins/hi-crew/lib
+# Edit lib/account-health.sh, then run tests/sync-lib.sh, which copies lib/ into every plugin
 # (tests/config_copies_test.sh checks the copies). hi's account.sh sources it before a select,
 # hi-crew's budget.sh before it reads the budget.
 #

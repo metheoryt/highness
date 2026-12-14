@@ -212,7 +212,7 @@ out=$(cd "$WORK" && bash "$RS" scaffold-delegate); rc=$?
 assert_status "scaffold: local mode creates it" 0 "$rc"
 assert_eq "scaffold: prints the path" "$WORK/.git/hi/worktree-setup.sh" "$out"
 assert_eq "scaffold: executable" "yes" "$([ -x "$WORK/.git/hi/worktree-setup.sh" ] && echo yes || echo no)"
-assert_eq "scaffold: content is the template" "" "$(diff "$WORK/.git/hi/worktree-setup.sh" "$LIB/../reference/worktree-setup.template.sh")"
+assert_eq "scaffold: content is the template" "" "$(diff "$WORK/.git/hi/worktree-setup.sh" "$LIB/worktree-setup.template.sh")"
 printf '# mine\n' >> "$WORK/.git/hi/worktree-setup.sh"; before=$(cat "$WORK/.git/hi/worktree-setup.sh")
 out=$(cd "$WORK" && bash "$RS" scaffold-delegate 2>&1); rc=$?
 assert_status "scaffold: existing file → exit 1" 1 "$rc"

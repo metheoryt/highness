@@ -77,7 +77,6 @@ export LC_ALL=C
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG="$HERE/config.sh"
-. "$HERE/hi-lib.sh"   # hi_lib: hi's job.sh for this copy
 STATE="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}"
 J="$STATE/jobs"
 TEMPFAIL=75
@@ -166,13 +165,13 @@ off_hours() {
 
 # Each job is a recurring-job entry in hi's register, its name the entry's id, and each finished run
 # files one report about it through hi's job.sh (hi/reference/job.md). job.sh: HI_JOB_SH, else
-# beside HI_REGISTER_SH, else hi_lib's (hi-lib.sh). None found: the queue runs as before.
+# beside HI_REGISTER_SH, else the one beside this script. None found: the queue runs as before.
 job_sh() {
   local r
-  for r in "${HI_JOB_SH:-}" "${HI_REGISTER_SH:+$(dirname "${HI_REGISTER_SH:-.}")/job.sh}"; do
+  for r in "${HI_JOB_SH:-}" "${HI_REGISTER_SH:+$(dirname "${HI_REGISTER_SH:-.}")/job.sh}" "$HERE/job.sh"; do
     [ -n "$r" ] && [ -f "$r" ] && { printf '%s\n' "$r"; return 0; }
   done
-  hi_lib job.sh
+  return 1
 }
 
 # due_of <seconds>: the entry's due for a job's interval — whole weeks, else whole days, else hours

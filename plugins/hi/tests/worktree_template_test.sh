@@ -4,7 +4,7 @@
 # handling: highness keeps no gortex setup (highness-303).
 set -u
 HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TEMPLATE="$HERE/../reference/worktree-setup.template.sh"
+TEMPLATE="$HERE/../lib/worktree-setup.template.sh"
 fail=0
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

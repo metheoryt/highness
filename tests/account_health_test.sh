@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# shared/account-health.sh: the usage endpoint first; with no figures (401, 429, any error) one
+# lib/account-health.sh: the usage endpoint first; with no figures (401, 429, any error) one
 # tiny `claude -p` probe, then the endpoint once more; a failing probe's line classified. Stub
 # curl and claude on PATH play the endpoint and Claude Code (highness#115).
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-H="$ROOT/shared/account-health.sh"
+H="$ROOT/lib/account-health.sh"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 command -v jq >/dev/null || { echo '  skip: no jq'; exit 0; }
 fail=0
