@@ -102,6 +102,9 @@ _repo() {
   [ -n "$first" ] || return 1
   [ -d "$first" ] && MAIN=$(hi_path "$first") || return 1
   [ -n "$MAIN" ] || return 1
+  # MAINP: the shell's own spelling (`pwd -P`, /c/… on Git Bash), for what Claude Code reads:
+  # its folder-trust keys and deny rules take the path as a session there spells it.
+  MAINP=$(cd "$MAIN" 2>/dev/null && pwd -P) || MAINP=$MAIN
   STORE="$COMMON/hi"
   LEGACY="$COMMON/us"
   REPO=${MAIN##*/}
@@ -304,7 +307,7 @@ _rec_index() {
     esac
     ws=$(awk 'index($0, "workspace: ") == 1 { v = substr($0, 12) } END { print v }' "$f")
     [ -n "$ws" ] && printf '%s\t%s\t%s\n' "$ws" "$kind" "$key"
-  done <<EOF
+  done <<EOF | _norm1   # a record written before hi_path (Git Bash's /c/…) still meets its row
 $(_rec_files)
 EOF
   return 0
@@ -411,7 +414,8 @@ _find() {
   case "$by" in
     --branch) v=${v#refs/heads/} ;;
     --path)   phys=''; [ -d "$v" ] && phys=$(hi_path "$v") ;;
-    --ticket|--review|--work) ws=$(_rec_get "${by#--}" "$v" workspace 2>/dev/null) || ws='' ;;
+    --ticket|--review|--work) ws=$(_rec_get "${by#--}" "$v" workspace 2>/dev/null) || ws=''
+      [ -n "$ws" ] && [ -d "$ws" ] && ws=$(hi_path "$ws") ;;
     *) say "find: unknown flag $by"; return 2 ;;
   esac
   # By key, the workspace the record names wins over another tree of the same key.
@@ -1030,7 +1034,7 @@ _claude_json() {
 # imports is copied — the branch can import files the person never approved.
 # Otherwise the session asks, and dispatch reports the dialog. The write is _config_write's.
 _pretrust() {
-  local w f c keys k tw='' imp=null ans srcs
+  local w f c keys k tw='' imp=null ans srcs MAIN=$MAINP
   w=$(cd "$1" 2>/dev/null && pwd -P) || return 0
   f=$(_claude_json "$2")
   [ -f "$f" ] || { say "dispatch: no Claude Code config at $f — the session may stop on the folder-trust dialog"; return 0; }
@@ -1129,7 +1133,7 @@ _config_write() {
 # - granted (exit 0): --grant recorded the main checkout as trusted in D's config.
 # Exit 1 also when D has no config file yet, or the write failed (said on stderr, nothing printed).
 cmd_trust() {
-  local d='' grant='' f m c src='' tree
+  local d='' grant='' f m c src='' tree MAIN=$MAINP
   while [ $# -gt 0 ]; do
     case "$1" in
       --config-dir) d=${2:-}; shift 2 ;;
@@ -1773,7 +1777,12 @@ _close_terms() {
 # grep reads to the end (no -q): under pipefail, `grep -q` quitting at its match kills git with
 # SIGPIPE once the list outgrows a pipe write, and a live tree then reads as gone (highness#70:
 # create called a fresh tree "removed while setup ran" in a repo with 43 worktrees).
-_is_wt() { git -C "$MAIN" worktree list --porcelain 2>/dev/null | grep -Fx "worktree $1" >/dev/null; }
+# Git's own spelling or hi_path's: a row's path is the second, and may be gone by now.
+_is_wt() {
+  local l
+  l=$(git -C "$MAIN" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
+  printf '%s\n' "$l" | grep -Fx -- "$1" >/dev/null || printf '%s\n' "$l" | _norm1 | grep -Fx -- "$1" >/dev/null
+}
 
 # _gone <path> <secs>: prune until <path> is neither a directory nor a worktree, or <secs> pass.
 _gone() {
@@ -2098,7 +2107,7 @@ cmd_board() {
     rows=$(_rows) || return 1
     while IFS="$(printf '\t')" read -r p col; do
       [ -n "$p" ] && [ -n "$col" ] || continue
-      phys=$(cd "$p" 2>/dev/null && pwd -P) || phys=''
+      phys=''; [ -d "$p" ] && phys=$(hi_path "$p")
       row=$(printf '%s\n' "$rows" | awk -F'\t' -v v="$p" -v phys="$phys" '$1 == v || (phys != "" && $1 == phys) { print; exit }')
       if [ -z "$row" ]; then say "board: no workspace at $p"; rc=1; continue; fi
       _board "$row" "$col" || rc=1
