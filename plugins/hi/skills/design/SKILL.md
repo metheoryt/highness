@@ -1,0 +1,75 @@
+---
+name: design
+description: Settle how something will be built together with the person, in rounds of numbered proposals instead of an interview — the agent researches first, writes each choice as a proposal with lettered alternatives and a recommendation, and the person answers a whole round in one line. Use on your own, unasked, whenever you are about to decide or to ask the person how to build something that is costly to undo — a feature, service, module, data model, rule, process, skill, plan or spec — and before any clarifying question about an approach. Also when the user asks: «как сделать», «как лучше», «давай подумаем», «давай обсудим», «что предлагаешь», «спроектируй», «продумай», «какие варианты», "how should we build", "let's design", "what do you propose", "plan this", "options?". Not for a small, obvious change. Args: optional, what is being designed.
+---
+
+# /hi:design
+
+**Session rules** (`${CLAUDE_PLUGIN_ROOT}/reference/session.md`, read before the first reply): chat
+in the user's language (no words of theirs yet: `session.language` in their config), Read one file
+per call.
+
+The person's attention is the scarce thing. An interview spends it on questions the agent could
+have answered, one at a time; a wall of reasoning spends it on reading. So the agent does the work
+first and brings its answers as proposals: the person only accepts, picks another letter, or
+pushes back.
+
+## 1. Research first
+
+Read the code, the ticket, the docs and the rules until more reading no longer improves the
+proposals. Get ahead of what will be hard. Never ask the person anything you can look up.
+
+## 2. What goes into a round
+
+A choice goes to the person only when it is truly theirs: the agent cannot settle it from what it
+can read, and a wrong guess would cost more than the question. Everything else the agent decides
+itself and says so in one closing line ("Decided myself: …", in the chat's language), so any of it can be
+overruled. There is no target count: a round holds as many proposals as pass this test, never
+padded with questions the agent could answer, never cut to look short.
+
+When many proposals pass, the ones the others depend on come first, and the round ends with how
+many wait on them for the next round. Nothing is dropped silently.
+
+## 3. A blind second design
+
+When `/hi:reflect` is among this session's skills and the design is costly to undo, run it before
+the first round, with the agent's own design as the proposal. A `keep` changes nothing. A
+`simplify` or `replace` becomes proposal 1, the agent's design against the blind one, each with
+what it loses, and the blind design whole in the background of that proposal; never a separate
+question. Without `/hi:reflect`, skip this step.
+
+## 4. The round
+
+Each proposal is numbered and stated as the agent's answer, not as a question. Under it, lettered
+alternatives (A, B, …), each with what it loses next to the proposal. Order: by how much of the
+plan would change if the person rejected it, most first.
+
+Keep the round readable in a terminal: a proposal is its statement and its alternatives in a few
+lines. The background (why this, what was read, the blind design) is given when the person asks
+(«почему 3?», "why 3?"), not up front.
+
+The first round ends with this table, in the chat's language; later rounds leave it out:
+
+| Reply | Meaning |
+| --- | --- |
+| `ok` | accept all |
+| `ok up to 4` | accept 1–3; 4 and after not read |
+| `3b` | accept 1–2, take 3b for 3; after 3 not read |
+| `go` | accept all and start building |
+
+## 5. The next round
+
+Read terse replies generously and assume the intent. The reply after the person's answer opens with
+one line: how their answer was read, and which proposals are still open. When they push back on a
+proposal, assume they did not read past it: the proposals after it may be rewritten or renumbered.
+Open proposals come back in the next round, with new ones that the decisions made possible. A
+correction to how a proposal is put (not what it decides) is taken as it is and said in that line.
+
+Rounds go on until nothing is open, or the person says to build.
+
+## 6. The result
+
+The settled design is the list of decisions, said once in chat. When the work has a ticket or a
+plan, the decisions go there too, in the tracker's language. No spec or plan file is written for
+the person: they settle the design here. Whoever builds (the agent, or a worker it hands the work
+to) gets the decisions whole, the blind design included when it was taken.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# model.sh — the model /hi-reflect:reflect runs its designer on. Prints a model name, or nothing
+# model.sh — the model /hi:reflect runs its designer on. Prints a model name, or nothing
 # for the session's model. Never fails: any doubt prints nothing.
 #
 # 1. reflect.model in the person's own file (config.sh get --user), `inherit` meaning the session's.

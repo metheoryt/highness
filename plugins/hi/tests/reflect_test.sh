@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hi-reflect: the skill and the agent have frontmatter, the blind step holds on every attempt (no
+# hi:reflect: the skill and the agent have frontmatter, the blind step holds on every attempt (no
 # design prompt has a place for the proposal, the designer refuses one and has no shell or web),
 # another attempt carries the rejected designs, the directions file and, for the outside view,
 # research made from the problem alone, and the verdict stays three lines. bash 3.2 compatible.
@@ -39,8 +39,8 @@ has "$S" 'research runs in a fresh subagent' 'a fresh subagent that has seen not
 has "$S" 'without hi-docs it goes on' 'Without `hi-docs`, say in one line'
 
 # Both calls go to the plugin-qualified agent.
-n=$(grep -cF 'subagent_type: "hi-reflect:designer"' "$S")
-[ "$n" = 2 ] && ok 'skill calls hi-reflect:designer twice' || fail "skill calls hi-reflect:designer $n times, not 2"
+n=$(grep -cF 'subagent_type: "hi:designer"' "$S")
+[ "$n" = 2 ] && ok 'skill calls hi:designer twice' || fail "skill calls hi:designer $n times, not 2"
 
 # Every design call's prompt (the first fenced block under "## 2.", and under "## 5." for another
 # attempt) has no proposal and no design.
@@ -92,7 +92,7 @@ has "$S" 'a model error falls back' 'make the same call again with no `model`'
   && ok 'designer frontmatter stays model: inherit (the skill picks the model per call)' \
   || fail 'designer frontmatter model is not inherit: inherit could no longer be chosen'
 
-# Listed in the marketplace.
-grep -qF '"source": "./plugins/hi-reflect"' "$ROOT/.claude-plugin/marketplace.json" \
-  && ok 'marketplace lists hi-reflect' || fail 'marketplace does not list hi-reflect'
+# Ships inside the hi plugin.
+[ -f "$PLUGIN/.claude-plugin/plugin.json" ] \
+  && ok 'reflect ships inside hi' || fail 'hi has no plugin.json'
 exit $rc

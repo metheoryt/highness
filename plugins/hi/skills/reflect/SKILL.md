@@ -3,7 +3,7 @@ name: reflect
 description: A blind second design before building. A fresh subagent designs a solution from the problem alone, without seeing the proposal; a second fresh one compares the two and returns keep, simplify or replace, and the blind design is handed on whole. Advisory, never blocking. Use on your own, unasked, before committing to a design that is costly to undo: a plan, spec, ADR or PR design; a new service, module, abstraction, rule or skill; a fix growing bigger than the bug; a workaround, flag or config option; a pick between approaches. Not for a small, obvious change. Also when the user asks: «а можно проще», «не переусложняем?», «не слишком ли сложно», «точно так надо?», «нужно ли это вообще», «как бы ты сделал с нуля», «свежим взглядом», «второе мнение», «подумай ещё раз», "is there a simpler way", "am I overcomplicating this", "is this overkill", "second opinion", "fresh eyes". Args: optional, the proposal to check.
 ---
 
-# /hi-reflect:reflect
+# /hi:reflect
 
 **Session rules** (`${CLAUDE_PLUGIN_ROOT}/reference/session.md`, read before the first reply): chat
 in the user's language (no words of theirs yet: `session.language` in their config); the prompts
@@ -31,7 +31,7 @@ at hand already holds the proposal's code or a document describing it, leave `CW
 Reflection is rare, short and decides a lot, so the designer runs on the strongest model the
 account has without extra cost: `MODEL` is the output of `bash "${CLAUDE_PLUGIN_ROOT}/lib/model.sh"`
 (the person's `reflect.model`, else `fable` on a plan that includes it). Every
-`hi-reflect:designer` call below, another attempt's too, passes `model: <MODEL>`; when `MODEL` is empty they pass no `model` and the designer runs on the
+`hi:designer` call below, another attempt's too, passes `model: <MODEL>`; when `MODEL` is empty they pass no `model` and the designer runs on the
 session's model. Never pass a model of your own choosing: on a plan where it costs credits, Claude
 Code stops on a dialog instead of failing.
 
@@ -44,7 +44,7 @@ one line that the designer ran on the session's model.
 
 ## 2. Design, blind
 
-One `Agent` call, `subagent_type: "hi-reflect:designer"`, with exactly this prompt and no other
+One `Agent` call, `subagent_type: "hi:designer"`, with exactly this prompt and no other
 text:
 
 ```
@@ -60,7 +60,7 @@ it.
 
 ## 3. Compare, fresh
 
-A second, separate `Agent` call, `subagent_type: "hi-reflect:designer"` (a new subagent, never the
+A second, separate `Agent` call, `subagent_type: "hi:designer"` (a new subagent, never the
 first one continued):
 
 ```

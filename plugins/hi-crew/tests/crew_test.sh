@@ -561,8 +561,8 @@ case "$out" in *'Before you ask, do everything you can'*) ok 'ask: research befo
 case "$out" in *'`loses:`'*'`leans on:`'*'`no rule: <what this option favours> vs <what it gives up>`'*'side first'*'A bare'*'what would change your mind'*) ok 'ask: options carry loses and leans on' ;; *) no 'ask: options carry loses and leans on' ;; esac
 case "$out" in *'take it; do not ask to be safe'*) ok 'ask: obvious calls are taken' ;; *) no 'ask: obvious calls are taken' ;; esac
 case "$out" in *'write your direction in three lines'*'start without waiting'*) ok 'direction note before building' ;; *) no 'direction note before building' ;; esac
-# hi-reflect, when installed, checks the direction; its verdict is an ask, never a stop (highness#181).
-case "$out" in *'When your skills include `/hi-reflect:reflect`, run it on that direction before your first'*'goes to the person as an ask'*'keep working'*) ok 'direction checked by hi-reflect when installed' ;; *) no 'direction checked by hi-reflect when installed' ;; esac
+# hi:reflect, when among the skills, checks the direction; its verdict is an ask, never a stop (highness#181).
+case "$out" in *'When your skills include `/hi:reflect`, run it on that direction before your first'*'goes to the person as an ask'*'keep working'*) ok 'direction checked by hi:reflect when installed' ;; *) no 'direction checked by hi:reflect when available' ;; esac
 # A scope note in a ticket comment binds; a ticket closes only when every item was reproduced (highness#71).
 case "$out" in *'comments included'*'A comment from'*'binds like the description'*) ok 'ticket comments bind like the description' ;; *) no 'ticket comments bind like the description' ;; esac
 case "$out" in *'"Not covered" heading'*'`Refs #N`, never'*'`Closes #N`'*) ok 'unreproduced items: Not covered and Refs, not Closes' ;; *) no 'unreproduced items: Not covered and Refs, not Closes' ;; esac
@@ -583,8 +583,8 @@ case "$(sed -n '/^## 1\. Gather/,/^2\. /p' "$HERE/../skills/pulse/SKILL.md")" in
   *) no 'pulse: a held autostart is read before the empty stop' ;;
 esac
 if grep -q 'a held autostart' "$HERE/../skills/pulse/SKILL.md"; then ok 'pulse: the held line is shown'; else no 'pulse: the held line is shown'; fi
-# hi-reflect, when installed, checks every design the person proposes; its verdict is a question, never a stop (highness#182).
-case "$(cat "$HERE/../skills/start/SKILL.md")" in *'`/hi-reflect:reflect` is among your skills, run it on every such design'*'not only when they ask'*'put'*'the verdict to them as a question'*'carry on with what they asked'*) ok 'coordinator: a proposed design goes through hi-reflect when installed' ;; *) no 'coordinator: a proposed design goes through hi-reflect when installed' ;; esac
+# hi:reflect, when among the skills, checks every design the person proposes; its verdict is a question, never a stop (highness#182).
+case "$(cat "$HERE/../skills/start/SKILL.md")" in *'`/hi:reflect` is among your skills, run it on every such design'*'not only when they ask'*'put'*'the verdict to them as a question'*'carry on with what they asked'*) ok 'coordinator: a proposed design goes through hi:reflect when available' ;; *) no 'coordinator: a proposed design goes through hi:reflect when installed' ;; esac
 if grep -q 'If this session does work that belongs to an open ticket' "$HERE/../skills/start/SKILL.md"; then ok 'coordinator: out-of-band work rule'; else no 'coordinator: out-of-band work rule'; fi
 printf '{"crew":{"process":"Use the team-task skill.\\nThen the team-pr skill at {{ROOT}}/pr.py.","marker":"[bot]"}}' >"$HIGHNESS_CONFIG"
 out=$(cd "$T" && bash "$C" spec --key ABC-9 --title 'T' --brief-file "$T/brief")

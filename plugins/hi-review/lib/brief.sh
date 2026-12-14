@@ -32,7 +32,7 @@
 # briefs.jsonl: {at, pr, head, item, kind, outcome, title, note}. It stays on the machine.
 #   kind     lens (picked by the lens) · outside (picked outside it, so the lens does not narrow)
 #            · clash (where people's reviews agree or disagree) · bold (one change that closes
-#            several past problems) · design (hi-reflect's blind second design says simplify or
+#            several past problems) · design (hi:reflect's blind second design says simplify or
 #            replace) · finding (a defect the agent found that no one raised
 #            before, verified by a second pass; counted apart from the items) · empty (the brief
 #            had nothing for the person; item 0)
