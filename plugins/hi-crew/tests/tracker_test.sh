@@ -292,6 +292,29 @@ out=$(run read AB-1); check "read: exit 0" "$?" 0
 check "read: normalized" "$(printf '%s' "$out" | jq -r '"\(.key)|\(.role)|\(.assignee)|\(.description)|\(.comments[0].author): \(.comments[0].body)"')" \
   'AB-1|todo|Ada Lovelace|Do the thing.|Bob: Please hurry.'
 run read 'AB-1;rm' 2>/dev/null; check "read: a bad key → exit 3" "$?" 3
+# mine: the assignee is the credential's own user, by account id, never by display name (highness#323)
+body issuemine.json <<'EOF'
+{"key":"AB-1","fields":{"summary":"First","status":{"name":"In Progress","statusCategory":{"key":"indeterminate"}},"labels":[],
+ "assignee":{"accountId":"acc-ada","displayName":"Ada Lovelace"},"description":"","comment":{"comments":[]}}}
+EOF
+body issueunassigned.json <<'EOF'
+{"key":"AB-1","fields":{"summary":"First","status":{"name":"To Do","statusCategory":{"key":"new"}},"labels":[],
+ "assignee":null,"description":"","comment":{"comments":[]}}}
+EOF
+body myself-ada.json <<'EOF'
+{"accountId":"acc-ada","displayName":"Ada Lovelace"}
+EOF
+body myself-bob.json <<'EOF'
+{"accountId":"acc-bob","displayName":"Ada Lovelace"}
+EOF
+reset; route GET rest/api/2/issue/AB-1 200 issuemine.json; route GET rest/api/2/myself 200 myself-ada.json
+check "read: mine when the assignee is the credential's user" "$(run read AB-1 | jq -r .mine)" true
+reset; route GET rest/api/2/issue/AB-1 200 issuemine.json; route GET rest/api/2/myself 200 myself-bob.json
+check "read: not mine for another account with the same display name" "$(run read AB-1 | jq -r .mine)" false
+reset; route GET rest/api/2/issue/AB-1 200 issuemine.json; route GET rest/api/2/myself 500 myself-ada.json
+check "read: mine unknown when myself fails" "$(run read AB-1 | jq -r .mine)" null
+reset; route GET rest/api/2/issue/AB-1 200 issueunassigned.json
+check "read: unassigned → not mine, no myself call" "$(run read AB-1 | jq -r .mine)|$(grep -c myself "$FAKE/req")" 'false|0'
 
 body trans.json <<'EOF'
 {"transitions":[
@@ -433,6 +456,15 @@ reset; route GET api/issues/AB-5 200 ytissue.json
 out=$(run read AB-5)
 check "youtrack read" "$(printf '%s' "$out" | jq -r '"\(.role)|\(.assignee)|\(.description)|\(.comments[0].author)|\(.comments[0].created)"')" \
   'todo|Ada Lovelace|Body.|Bob|2026-01-02T00:00:00Z'
+body ytme-bob.json <<'EOF'
+{"login":"bob","fullName":"Ada Lovelace"}
+EOF
+reset; route GET api/issues/AB-5 200 ytissue.json; route GET api/users/me 200 ytme.json
+check "youtrack read: mine by login" "$(run read AB-5 | jq -r .mine)" true
+reset; route GET api/issues/AB-5 200 ytissue.json; route GET api/users/me 200 ytme-bob.json
+check "youtrack read: another login is not mine" "$(run read AB-5 | jq -r .mine)" false
+reset; route GET api/issues/AB-5 200 ytissue.json; route GET api/users/me 500 ytme.json
+check "youtrack read: mine unknown when users/me fails" "$(run read AB-5 | jq -r .mine)" null
 reset; route GET api/issues/AB-5 200 ytissue.json; route POST api/commands 200 empty.json
 out=$(run move AB-5 in_review); check "youtrack move: exit 0" "$?" 0
 check "youtrack move: a state command" "$(grep '^POST' "$FAKE/req" | sed 's/^POST [^ ]* //; s/ *$//' | jq -c .)" \
@@ -495,6 +527,12 @@ cat >"$FAKE/gh-view.json" <<'EOF'
 EOF
 out=$(run read widgets-3)
 check "github read" "$(printf '%s' "$out" | jq -r '"\(.role)|\(.assignee)|\(.description)|\(.comments[0].author)"')" 'active|ada|Text.|bob'
+check "github read: mine when gh's login is an assignee" "$(printf '%s' "$out" | jq -r .mine)" true
+sed 's/"login":"ada"}\]/"login":"carol"}]/' "$FAKE/gh-view.json" >"$FAKE/gh-view.tmp" && mv "$FAKE/gh-view.tmp" "$FAKE/gh-view.json"
+check "github read: another assignee is not mine" "$(run read widgets-3 | jq -r .mine)" false
+sed 's/"assignees":\[{"login":"carol"}\]/"assignees":[]/' "$FAKE/gh-view.json" >"$FAKE/gh-view.tmp" && mv "$FAKE/gh-view.tmp" "$FAKE/gh-view.json"
+rm -f "$FAKE/gh"
+check "github read: unassigned is not mine, no login asked" "$(run read widgets-3 | jq -r .mine)|$(grep -c 'api user' "$FAKE/gh")" 'false|0'
 rm -f "$FAKE/gh"
 out=$(run move widgets-3 in_review); check "github move: exit 0" "$?" 0
 has "github move: swaps the role labels" "$(cat "$FAKE/gh")" 'issue edit 3 -R acme/widgets --add-label in-review --remove-label in-progress'
