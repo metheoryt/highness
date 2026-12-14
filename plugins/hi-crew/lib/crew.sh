@@ -2911,12 +2911,9 @@ as_start() { # <candidate json> <root> <run> <handle> <dry>
 # coordinator takes it right after a successful worker-start, before the worker reads anything:
 # autostart does it itself, /hi-crew:start runs `take` after recording the facts.
 #   crew.autostart.take    the person's own file only (it runs shell): a command run at the root,
-#                          with {{KEY}}, {{WORKSPACE}} (the path), {{DISPATCH}}, {{ROOT}},
-#                          {{MARKER}} (the lock comment's text) and {{MODE}} shell-quoted,
-#                          {{TRACKER}} the tracker adapter. {{MODE}} is "exclusive" for autostart
-#                          (the ticket must still be ready: refuse one someone took meanwhile)
-#                          and "manual" for a person's /hi-crew:start (their own ticket already
-#                          in progress is fine to lock). It applies to crew.autostart.root's tickets only;
+#                          with {{KEY}}, {{WORKSPACE}} (the path), {{DISPATCH}}, {{ROOT}} and
+#                          {{MARKER}} (the lock comment's text) shell-quoted, {{TRACKER}} the
+#                          tracker adapter. It applies to crew.autostart.root's tickets only;
 #                          any other root, or unset: with tracker.kind at the root, the default
 #                          below; else no take, and the worker takes the ticket per the team
 #                          process as before. false or "off": no take, tracker or not
@@ -2926,9 +2923,10 @@ as_start() { # <candidate json> <root> <run> <handle> <dry>
 # its directory's name, never its path (a comment may be public). With --exclusive (autostart),
 # a ticket no longer in role todo fails the take: someone else took it after the candidates were
 # read. Without it (a person's start) a ticket past todo is taken when it is theirs or no one's,
-# and refused when the tracker has it under someone else (highness#323): with a tracker at the
-# root this holds for the person's command too, checked before it runs. `take --check` asks the
-# same before the worker starts. A comment that fails after the move moves the ticket back to the
+# and refused when the tracker has it under someone else (highness#323). With a tracker at the
+# root that refusal also comes before the person's own command, which otherwise decides alone
+# and is never bypassed. `take --check` asks the same before the worker starts, so a take that
+# would be refused never starts a worker only to stop it. A comment that fails after the move moves the ticket back to the
 # role it had.
 # A failed take stops the worker (worker-stop); once the stop is confirmed its facts are closed,
 # so its slot frees and it is not resumed without its lock; an unconfirmed stop keeps the facts.
@@ -3027,14 +3025,13 @@ cmd_take() {
   else
     err=''
     cmd=$(printf '%s\n' "$how" | sed 1d)
-    cmd=$(KEY=$(q "$key") WORKSPACE=$(q "$ws") DISPATCH=$(q "$d") ROOT=$(q "$root") MARKER=$(q "$text") TRACKER=$tr \
-      MODE=$(q "$([ -n "$excl" ] && echo exclusive || echo manual)") awk '
+    cmd=$(KEY=$(q "$key") WORKSPACE=$(q "$ws") DISPATCH=$(q "$d") ROOT=$(q "$root") MARKER=$(q "$text") TRACKER=$tr awk '
       function rep(s, ph, val,   out, i) {
         out = ""
         while ((i = index(s, ph)) > 0) { out = out substr(s, 1, i - 1) val; s = substr(s, i + length(ph)) }
         return out s
       }
-      { s = $0; n = split("KEY WORKSPACE DISPATCH ROOT MARKER TRACKER MODE", ph, " ")
+      { s = $0; n = split("KEY WORKSPACE DISPATCH ROOT MARKER TRACKER", ph, " ")
         for (i = 1; i <= n; i++) s = rep(s, "{{" ph[i] "}}", ENVIRON[ph[i]])
         print s }' <<<"$cmd")
     cur=$(cd "$root" && sh -c "$cmd" 2>&1); rc=$?

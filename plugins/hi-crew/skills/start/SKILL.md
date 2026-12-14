@@ -179,9 +179,9 @@ Below, `$O` stands for that executable.
 8. **Take the ticket** (its lock) right away, before the worker gets to it: `bash "$C" take <KEY>`.
    With `crew.autostart.take` set, or a tracker configured at the root, it moves the ticket to
    active and comments it with a lock naming the workspace and dispatch (the spec already told
-   the worker it is taken, so never skip this step then). The user's own ticket already in
-   progress is taken too; a team's own take command gets `{{MODE}}` `manual` here, so it can
-   tell this from autostart's. Exit 1: no take configured, and the
+   the worker it is taken, so never skip this step then). With the default take, the user's own
+   ticket already in progress is taken too; a team's own take command decides that itself.
+   Exit 1: no take configured, and the
    worker takes it per the team process. Exit 2: the take failed, the worker was stopped (its
    facts closed once the stop is confirmed) and the ticket left as it was: tell the user why it
    printed, and start again only once the cause is fixed.

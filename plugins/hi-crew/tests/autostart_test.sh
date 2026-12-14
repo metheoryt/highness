@@ -408,17 +408,14 @@ check 'custom take: run with the placeholders' "$(cat "$T/took")" \
   "widgets-8|ctx_new1|$T/ws/w1|(agent) hi-crew took this ticket for workspace w1, dispatch ctx_new1."
 check 'custom take: the tracker is not moved' "$(grep -c 'issue edit' "$T/ghlog")" 0
 check 'custom take: recorded' "$(bash "$C" get widgets-8 | jq -r '.taken_by')" custom
-# {{MODE}} tells the command an autostart (the ticket must still be ready) from a person's start
-treset; tcfg '{"take": "printf \"%s\\n\" {{MODE}} >'"$T"'/took"}'
-trun autostart >/dev/null
-check 'custom take: autostart is exclusive' "$(cat "$T/took")" exclusive
-treset; tcfg '{"take": "printf \"%s\\n\" {{MODE}} >'"$T"'/took"}'
+# with a tracker at the root, a manual start on someone else's ticket is refused before the command;
+# the person's own still goes to the command, which decides (it is never bypassed)
+treset; tcfg '{"take": "printf \"%s\\n\" {{KEY}} >'"$T"'/took"}'
 bash "$C" record widgets-8 '{"dispatch":"ctx_m","run":"run_aaa111","root":"'"$T/root"'","workspace":"'"$T/ws/w9"'"}'
 echo '[{"name":"in-progress"}]' >"$T/labels"
 GH_ASSIGNEES='[{"login":"me"}]' trun take widgets-8 >/dev/null
-check 'custom take: a manual start, own ticket in progress: manual' "$(cat "$T/took")" manual
-# with a tracker at the root, a manual start on someone else's ticket is refused before the command
-treset; tcfg '{"take": "printf \"%s\\n\" {{MODE}} >'"$T"'/took"}'
+check 'custom take, own ticket in progress: the command runs' "$(cat "$T/took" 2>/dev/null)" widgets-8
+treset; tcfg '{"take": "printf \"%s\\n\" {{KEY}} >'"$T"'/took"}'
 bash "$C" record widgets-8 '{"dispatch":"ctx_m","run":"run_aaa111","root":"'"$T/root"'","workspace":"'"$T/ws/w9"'"}'
 echo '[{"name":"in-progress"}]' >"$T/labels"
 out=$(GH_ASSIGNEES='[{"login":"bob"}]' trun take widgets-8 2>&1); rc=$?

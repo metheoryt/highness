@@ -71,14 +71,13 @@ only, since it runs a command and starts agents:
   With a tracker configured, the default moves it to `active` and comments
   `<crew.marker> hi-crew took this ticket for workspace <name>, dispatch <id>.`, a fixed prefix
   a team's own take step can check. `take` sets your own command instead (`{{KEY}}`,
-  `{{WORKSPACE}}`, `{{DISPATCH}}`, `{{ROOT}}`, `{{MARKER}}` (the comment's text), `{{TRACKER}}`,
-  `{{MODE}}`: `exclusive` from autostart, `manual` from `/hi-crew:start`);
+  `{{WORKSPACE}}`, `{{DISPATCH}}`, `{{ROOT}}`, `{{MARKER}}` (the comment's text), `{{TRACKER}}`);
   `false` turns the take off. A ticket no longer ready by then, or a take that fails, stops the
   worker and leaves the ticket as it was; the pulse says so. The worker's spec says the ticket
-  is already taken. `/hi-crew:start` takes the ticket the same way, except that your own ticket
-  already in progress is taken too, and one in progress under someone else is refused before the
-  worker starts (`crew.sh take --check`). Your own command gets `manual` then, and should lock
-  your own in-progress ticket rather than refuse it. A worker that stops later
+  is already taken. `/hi-crew:start` takes the ticket the same way, except that with a tracker
+  the default take also takes your own ticket already in progress, and one in progress under
+  someone else is refused before the worker starts (`crew.sh take --check`). Your own command,
+  when set, still decides for your own tickets. A worker that stops later
   without reporting keeps the lock: releasing it is your call, from the pulse.
 
 **Usage check.** Before it starts anything, the watch asks `lib/budget.sh` whether the account
