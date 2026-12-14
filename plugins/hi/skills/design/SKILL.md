@@ -7,7 +7,7 @@ description: Settle how something will be built together with the person, in rou
 
 **Session rules** (`${CLAUDE_PLUGIN_ROOT}/reference/session.md`, read before the first reply): chat
 in the user's language (no words of theirs yet: `session.language` in their config), Read one file
-per call.
+per call, the build goes to a hi-crew worker.
 
 The person's attention is the scarce thing. An interview spends it on questions the agent could
 have answered, one at a time; a wall of reasoning spends it on reading. So the agent does the work
@@ -71,5 +71,9 @@ Rounds go on until nothing is open, or the person says to build.
 
 The settled design is the list of decisions, said once in chat. When the work has a ticket or a
 plan, the decisions go there too, in the tracker's language. No spec or plan file is written for
-the person: they settle the design here. Whoever builds (the agent, or a worker it hands the work
-to) gets the decisions whole, the blind design included when it was taken.
+the person: they settle the design here.
+
+The build goes to a worker, under the session rules (Who builds): find or file the ticket, put the
+decisions there whole, the blind design included when it was taken, and start it with
+`/hi-crew:start`. This session stays with the person. Without hi-crew, the agent builds here, from
+the same decisions.
