@@ -102,6 +102,8 @@ human() {
 
 cmd_status() {
   local at='' after='' age m f SEG NOW
+  # No stamp of either kind (no watch on this box): nothing, before the clock (bash 3.2 forks it).
+  [ -f "$STAMP" ] || [ -f "$SLOTS" ] || return 0
   now
   slots_seg
   if [ -f "$STAMP" ]; then { read -r at; read -r after; } 2>/dev/null <"$STAMP"; fi
