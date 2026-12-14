@@ -101,7 +101,7 @@ check 'fixed, the next call folds it' "$(bash "$C" get D-5 | jq -r .title)" wait
 echo '--- the plugin cache: the highest version of hi'
 M="$T/cache/mk"; mkdir -p "$M/hi-crew/abc123" "$M/hi/0.1.9/lib" "$M/hi/0.1.35/lib"
 cp -r "$HERE/../lib" "$M/hi-crew/abc123/lib"
-cp "$HERE/../../hi/lib/register.sh" "$M/hi/0.1.35/lib/register.sh"
+cp "$HERE/../../hi/lib/register.sh" "$HERE/../../hi/lib/hi-lib.sh" "$M/hi/0.1.35/lib/"
 printf '#!/usr/bin/env bash\necho "old hi" >&2; exit 2\n' >"$M/hi/0.1.9/lib/register.sh"
 check 'cache layout: 0.1.35 over 0.1.9' "$(bash "$M/hi-crew/abc123/lib/crew.sh" get R-3 2>&1 | jq -r .key 2>/dev/null)" R-3
 

@@ -422,24 +422,16 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG="$HERE/config.sh"
 TEMPLATE="$HERE/../reference/worker-spec.md"
 DIR="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/crew"
-# hi's wt.sh (the hi plugin beside this one): the board column and a workspace's removal go
+. "$HERE/hi-lib.sh"   # hi_lib: hi's scripts for this copy; hi_state_format
+# hi's wt.sh (the hi plugin, found by hi_lib): the board column and a workspace's removal go
 # through it, so its rules hold here too (a hand move on the board wins; nothing unsafe is removed).
-WT_SH="${HI_WT_SH:-$HERE/../../hi/lib/wt.sh}"
-ORCA_SH="${HI_ORCA_SH:-$HERE/../../hi/lib/orca.sh}"
+WT_SH="${HI_WT_SH:-$(hi_lib wt.sh)}"
+ORCA_SH="${HI_ORCA_SH:-$(hi_lib orca.sh)}"
 # hi's register.sh is the only reader and writer of the register and the log, where the facts and
-# choices live (hi/reference/register.md): HI_REGISTER_SH, else the repo or marketplace layout
-# (plugins/hi), else the plugin cache (<marketplace>/hi/<version>), the highest version.
+# choices live (hi/reference/register.md): HI_REGISTER_SH, else hi_lib's.
 register_path() {
-  local r
-  for r in "${HI_REGISTER_SH:-}" "$HERE/../../hi/lib/register.sh"; do
-    [ -n "$r" ] && [ -f "$r" ] && { printf '%s\n' "$r"; return 0; }
-  done
-  r=$(for r in "$HERE"/../../../hi/*/lib/register.sh; do
-        [ -f "$r" ] || continue
-        printf '%s\t%s\n' "$(basename "$(dirname "$(dirname "$r")")")" "$r"
-      done | sort -t. -k1,1n -k2,2n -k3,3n | tail -1 | cut -f2)
-  [ -n "$r" ] && { printf '%s\n' "$r"; return 0; }
-  return 1
+  [ -n "${HI_REGISTER_SH:-}" ] && [ -f "$HI_REGISTER_SH" ] && { printf '%s\n' "$HI_REGISTER_SH"; return 0; }
+  hi_lib register.sh
 }
 reg() {
   [ -n "${REGISTER_SH:-}" ] || REGISTER_SH=$(register_path) \
@@ -3661,6 +3653,10 @@ cmd_dispatch() {
 }
 
 . "$HERE/action.sh"
+
+# A state written by a newer highness: refused, never misread (the SessionStart reentry hook shows
+# the reason at the session's start).
+hi_state_format || exit 2
 
 sub=${1:-}; [ $# -gt 0 ] && shift
 case "$sub" in
