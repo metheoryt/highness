@@ -19,8 +19,10 @@ for s in "$ROOT"/plugins/*/skills/*/SKILL.md; do
 done
 for f in "$ROOT"/plugins/*/reference/session.md; do
   rel=${f#"$ROOT"/}
-  grep -qF 'bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get --user .session.language' "$f" && continue
-  echo "  FAIL $rel: no session.language rule (config.sh get --user .session.language)"; fail=1
+  grep -qF 'bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get --user .session.language' "$f" ||
+    { echo "  FAIL $rel: no session.language rule (config.sh get --user .session.language)"; fail=1; }
+  grep -q '^## Who builds$' "$f" && grep -qF '/hi-crew:start' "$f" ||
+    { echo "  FAIL $rel: no Who builds rule (hand building to /hi-crew:start)"; fail=1; }
 done
-[ "$fail" = 0 ] && echo '  ok   every skill points at its session.md; every session.md reads session.language'
+[ "$fail" = 0 ] && echo '  ok   every skill points at its session.md; every session.md reads session.language and hands building to a worker'
 exit "$fail"

@@ -28,6 +28,20 @@ It does not cover:
 - **Outward text** (a ticket comment, a PR review, a chat message to a colleague): the language of
   the place it lands, never the chat's by default.
 
+## Who builds
+
+Once work in this session has gone through a highness skill, the session keeps what needs the
+person and hands what can be done without them to a hi-crew worker with `/hi-crew:start`. The
+person's attention is the scarce thing: a session that builds in place sits on a test suite while
+they wait to talk. Without `/hi-crew:start` among the session's skills, the work is done here, as
+before.
+
+A worker needs a ticket. Before handing off, find it, or file it, in the repo's tracker (the
+`tracker` the highness config names, else a GitHub issue), carrying what was settled here.
+
+A hi-crew worker is where the building lands: it builds its own ticket itself and starts no
+worker under this rule.
+
 ## Reading files
 
 A reference, a skill's file or any large file is loaded with the **Read tool, one call per
