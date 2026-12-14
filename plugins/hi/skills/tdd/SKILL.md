@@ -1,6 +1,6 @@
 ---
 name: tdd
-description: Write the test first and watch it fail, then the least code that makes it pass, then clean up; and write tests that catch real breaks — they test behaviour, cannot pass for the wrong reason, and never test a mock in place of the code. Use on your own, unasked, whenever you write or change code that has tests or should have them — a feature, a bug fix, a behaviour change, a refactor — and whenever you write or change a test. Also when the user says: «напиши тест», «покрой тестами», «сначала тест», «TDD», "write a test", "add tests", "test-first", "TDD". Not for a throwaway spike, generated code, or config with nothing to run. Args: optional, what is being built.
+description: Test-first development — before the code, a test watched to fail; then the least code that makes it pass; then clean up — and tests that catch real breaks: they test behaviour, cannot pass for the wrong reason, and never test a mock in place of the code. Use on your own, unasked, before you write or change code in a project that has tests or should have them — adding a feature or a command, fixing a bug, changing behaviour, refactoring — and whenever you write or change a test; invoke it first, before the first edit. Also when the user says: «напиши тест», «покрой тестами», «сначала тест», «TDD», "write a test", "add tests", "test-first", "TDD". Not for a throwaway spike, generated code, or config with nothing to run. Args: optional, what is being built.
 ---
 
 # /hi:tdd
