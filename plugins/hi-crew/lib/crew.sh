@@ -261,7 +261,9 @@
 #                                     tracker that did not answer, moves nothing; with no PR yet
 #                                     only the tracker moves it. No workspace, or no hi plugin: nothing
 #                                     Last it runs the queue of recurring background jobs
-#                                     (lib/jobs.sh tick; nothing when crew.jobs is unset).
+#                                     (lib/jobs.sh tick; nothing when crew.jobs is unset), then
+#                                     stamps the busy worker slots, their max and the jobs
+#                                     running for the status line's ⚙ 2/3+1 (rise-check.sh slots).
 #                                     Each look ends with its report to hi's register, as the
 #                                     recurring job `hi-crew-watch` (hi/reference/job.md).
 #                                     Run by the Orca automation below, from its precheck, which then
@@ -570,6 +572,28 @@ watch_report() {
   return 0
 }
 
+# The seconds after which a stamp the watch writes for the status line counts as stale:
+# crew.rise_check.stale_min minutes, default 30.
+stale_after() {
+  local sm
+  sm=$(bash "$CONFIG" get '.crew.rise_check.stale_min' 2>/dev/null) || sm=''
+  case "$sm" in ''|*[!0-9]*) sm=30 ;; esac
+  [ "$sm" -gt 0 ] || sm=30
+  printf '%s' $(( sm * 60 ))
+}
+
+# The parallel work now, stamped for the status line at the end of every look (rise-check.sh
+# slots; highness#311): the busy worker slots (as_busy, counted whether autostart is on or not:
+# a worker started by hand holds a slot too), their max (crew.autostart.max_active, default 3)
+# and the recurring jobs running (jobs.sh list).
+slots_stamp() {
+  local busy max jobs
+  busy=$(as_busy | awk 'NF' | wc -l | tr -d ' ') || return 0
+  max=$(as_num "$(as_get max_active 2>/dev/null)" 3); max=${max%.*}; [ -n "$max" ] || max=3
+  jobs=$(bash "$HERE/jobs.sh" list 2>/dev/null </dev/null | awk -F'\t' '$2 == "running"' | wc -l | tr -d ' ')
+  bash "$HERE/rise-check.sh" slots "$(stale_after)" "${busy:-0}" "$max" "${jobs:-0}" || :
+}
+
 # The rise check, on every look of the watch: hi's register.sh rises (what rose to the person, at
 # read time; the pulse shows it), then its time stamped for the status line (lib/rise-check.sh;
 # stale after crew.rise_check.stale_min minutes, default 30: three looks of the default 10-minute
@@ -578,12 +602,9 @@ watch_report() {
 # when its last report goes past, told again only after a report within its bar
 # (watch/past-bar.told holds the ids told).
 rise_check() {
-  local sm goals told="$DIR/watch/past-bar.told" past id title
+  local goals told="$DIR/watch/past-bar.told" past id title
   ( reg rises --at person ) >/dev/null 2>&1 || return 0
-  sm=$(bash "$CONFIG" get '.crew.rise_check.stale_min' 2>/dev/null) || sm=''
-  case "$sm" in ''|*[!0-9]*) sm=30 ;; esac
-  [ "$sm" -gt 0 ] || sm=30
-  bash "$HERE/rise-check.sh" stamp $(( sm * 60 )) || :
+  bash "$HERE/rise-check.sh" stamp "$(stale_after)" || :
   goals=$( (cmd_goals) 2>/dev/null) || return 0
   past=$( (past_bar "$goals") 2>/dev/null) || return 0
   printf '%s\n' "$past" | while IFS="$(printf '\t')" read -r id title; do
@@ -2228,6 +2249,8 @@ cmd_watch() {
   cmd_autostart >/dev/null 2>&1 || :
   # The recurring background jobs (lib/jobs.sh): one due job that fits the budget starts, detached.
   bash "$HERE/jobs.sh" tick >/dev/null 2>&1 </dev/null || :
+  # Then what runs now, for the status line's ⚙.
+  slots_stamp >/dev/null 2>&1 || :
 }
 
 PROMPT_MARK="$HERE/prompt-mark.sh"
