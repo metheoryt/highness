@@ -1,6 +1,6 @@
 {
   "name": "hi",
-  "version": "0.1.46",
-  "description": "Workspaces over Orca or git worktrees, repo setup for them, design rounds of proposals, and a blind second design before building.",
+  "version": "0.1.47",
+  "description": "Workspaces over Orca or git worktrees, repo setup for them, design rounds of proposals, a blind second design before building, and two methods for building: the root cause before a fix, and the test first.",
   "license": "MIT"
 }

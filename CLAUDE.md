@@ -1,6 +1,6 @@
 # highness
 
-Public Claude Code plugin marketplace: `hi` (workspaces, design rounds and `/hi:reflect`, a blind second design before building), `hi-guard` (Bash guard), `hi-docs` (writing), `hi-crew` (ticket workers on Orca), `hi-threads` (a journal of work threads across sessions), `hi-review` (pull request reviews).
+Public Claude Code plugin marketplace: `hi` (workspaces, design rounds and `/hi:reflect`, a blind second design before building; `/hi:debug` and `/hi:tdd`, root cause before a fix and the test first), `hi-guard` (Bash guard), `hi-docs` (writing), `hi-crew` (ticket workers on Orca), `hi-threads` (a journal of work threads across sessions), `hi-review` (pull request reviews).
 
 - Everything here is generic and public: no owner, company, host or private-path names.
   `tests/conventions_test.sh` enforces it.
