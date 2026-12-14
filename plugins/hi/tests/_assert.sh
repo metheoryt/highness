@@ -43,3 +43,13 @@ assert_summary() {
   printf '  --- %d passed, %d failed ---\n' "$ASSERT_PASS" "$ASSERT_FAIL"
   [ "$ASSERT_FAIL" -eq 0 ]
 }
+
+# shq <s>: <s> quoted the way the scripts quote a word in a line built for a shell (wt.sh _q):
+# bare when safe, single-quoted otherwise. Expectations built with it hold under the suite's
+# HOME and TMPDIR, whose paths carry a space (tests/run.sh).
+shq() {
+  case "$1" in
+    ''|*[!A-Za-z0-9._/:@=+-]*) printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}

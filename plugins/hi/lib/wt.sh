@@ -1430,7 +1430,7 @@ EOF
   fi
   printf '%s\t%s\t%s\n' "$uuid" "$via" "$handle"
   [ "$via" = print ] && printf 'cd %s && %s\n' "$(_q "$wt")" "$line"
-  say "dispatched \"$name\" ($via) — resume: cd $wt && ${cfg:+CLAUDE_CONFIG_DIR=$(_q "$cfg") }claude --resume $uuid"
+  say "dispatched \"$name\" ($via) — resume: cd $(_q "$wt") && ${cfg:+CLAUDE_CONFIG_DIR=$(_q "$cfg") }claude --resume $uuid"
   # A started terminal is not a working session: one that opens on a dialog (folder trust, an
   # MCP server's question) sits there until someone looks. A dialog the turn opens later (a
   # read outside the workspace) is past this watch, which ends at the first running turn.
@@ -1799,7 +1799,7 @@ _do_remove() {
       return 1
     fi
     n=$(find "$p" -type f 2>/dev/null | wc -l | tr -d ' ')
-    say "LEAKED the directory $p ($n files): git no longer knows it, but files remain — usually root-owned files a container wrote. Clear it by hand: sudo rm -rf $p"
+    say "LEAKED the directory $p ($n files): git no longer knows it, but files remain — usually root-owned files a container wrote. Clear it by hand: sudo rm -rf $(_q "$p")"
     rc=4
   fi
   [ "$kind" = review ] && git -C "$MAIN" update-ref -d "refs/hi-review/$key" >/dev/null 2>&1

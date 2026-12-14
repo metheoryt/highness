@@ -29,7 +29,7 @@ go() { HI_TMUX=none bash "$WT" dispatch "$P" --brief "$SANDBOX/brief.md" "$@" 2>
 # gets the tmux server's environment, not the caller's
 out=$(go)
 assert_contains "account: the line names the dispatcher's config dir" "$(printf '%s\n' "$out" | sed -n 2p)" \
-  "&& env CLAUDE_CONFIG_DIR=$C claude "
+  "&& env CLAUDE_CONFIG_DIR=$(shq "$C") claude "
 assert_eq "account: recorded" "$C" "$(bash "$WT" rec get --ticket AB-7 config_dir)"
 out=$(env -u CLAUDE_CONFIG_DIR HI_TMUX=none bash "$WT" dispatch "$P" --brief "$SANDBOX/brief.md" 2>/dev/null)
 assert_not_contains "account: none set, none named" "$(printf '%s\n' "$out" | sed -n 2p)" "CLAUDE_CONFIG_DIR"
@@ -239,14 +239,14 @@ jq -n --arg tp "$TP" --arg ws "$(dirname "$PP")" --arg in "$PP/sub" \
   '{dispatch: {read_dirs: ["~/sib", $tp, "/no/such/dir", $ws, $in]}}' > "$XDG_CONFIG_HOME/highness/config.json"
 mkdir -p "$PP/sub"
 out=$(go); L=$(printf '%s\n' "$out" | sed -n 2p)
-assert_contains "read dirs: ~ expanded, added" "$L" "--add-dir $SIB "
+assert_contains "read dirs: ~ expanded, added" "$L" "--add-dir $(shq "$SIB") "
 assert_contains "read dirs: a path with a space, quoted" "$L" "--add-dir '$TP' "
-assert_contains "read dirs: before --settings, after the plugin root" "$L" "--add-dir /opt/hi --add-dir $SIB --add-dir '$TP' --settings"
+assert_contains "read dirs: before --settings, after the plugin root" "$L" "--add-dir /opt/hi --add-dir $(shq "$SIB") --add-dir '$TP' --settings"
 assert_contains "read dirs: edits denied" "$L" "Edit(/$SIB/**)"
 assert_contains "read dirs: edits denied, spaced path" "$L" "Edit(/$TP/**)"
 assert_not_contains "read dirs: a missing dir left out" "$L" "/no/such/dir"
 assert_contains "read dirs: a missing dir said" "$(cat "$SANDBOX/err")" "/no/such/dir is not a directory"
-assert_not_contains "read dirs: a dir holding the workspace left out" "$L" "--add-dir $(dirname "$PP") "
+assert_not_contains "read dirs: a dir holding the workspace left out" "$L" "--add-dir $(shq "$(dirname "$PP")") "
 assert_contains "read dirs: holding said" "$(cat "$SANDBOX/err")" "holds the workspace"
 assert_not_contains "read dirs: a dir inside the workspace left out" "$L" "$PP/sub"
 assert_contains "read dirs: inside said" "$(cat "$SANDBOX/err")" "is inside the workspace"

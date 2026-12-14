@@ -116,7 +116,7 @@ P=$(mk AB-203 leak); done_pr AB-203-leak "$P" 23
 export FX_RM_PATH="$P" FX_RM_LEAK=1
 out=$(bash "$WT" remove "$P" 2>&1); rc=$?
 assert_status   "leak: exit 4" 4 "$rc"
-assert_contains "leak: sudo hint" "$out" "sudo rm -rf $P"
+assert_contains "leak: sudo hint" "$out" "sudo rm -rf $(shq "$P")"
 unset FX_RM_LEAK FX_RM_PATH; rm -rf "$P"
 
 P=$(mk AB-209 stuck); done_pr AB-209-stuck "$P" 29
@@ -215,7 +215,7 @@ bash "$WT" remove "$S5" >/dev/null 2>&1
 S6=$(mk AB-306 leak); done_pr AB-306-leak "$S6" 36
 export FX_RM_PATH="$S6" FX_RM_LEAK=1
 out=$(cd "$R" && bash "$WT" sweep 2>/dev/null)
-assert_contains "sweep: a leaked directory is a leaked row with the sudo hint" "$out" "leaked	$S6	AB-306 · leak	sudo rm -rf $S6"
+assert_contains "sweep: a leaked directory is a leaked row with the sudo hint" "$out" "leaked	$S6	AB-306 · leak	sudo rm -rf $(shq "$S6")"
 assert_not_contains "sweep: a leak is never reported removed" "$out" "removed	$S6"
 unset FX_RM_LEAK FX_RM_PATH; rm -rf "$S6"
 # sweep never removes a workspace with an idle agent unasked (highness#13): another session's

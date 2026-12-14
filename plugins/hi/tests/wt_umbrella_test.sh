@@ -53,7 +53,7 @@ assert_contains "--repo: list from the umbrella sees it" "$(bash "$WT" --repo "$
 printf 'brief\n' > "$SANDBOX/brief.md"
 out=$(HI_TMUX=none bash "$WT" dispatch "$W" --brief "$SANDBOX/brief.md" 2>"$SANDBOX/err"); rc=$?
 assert_status "dispatch from the umbrella: exit 0" 0 "$rc"
-assert_contains "dispatch from the umbrella: prints the clone's workspace" "$out" "cd $W && "
+assert_contains "dispatch from the umbrella: prints the clone's workspace" "$out" "cd $(shq "$W") && "
 assert_eq "dispatch from the umbrella: brief in the clone's store" yes "$([ -f "$A/.git/hi/briefs/spike.md" ] && echo yes || echo no)"
 assert_eq "dispatch from the umbrella: session recorded in the clone" "$(printf "%s\n" "$out" | head -1 | cut -f1)" "$(cd "$A" && bash "$WT" rec get --work spike session)"
 assert_eq "dispatch from the umbrella: nothing in the umbrella's git dir" no "$([ -d "$U/.git/hi" ] && echo yes || echo no)"

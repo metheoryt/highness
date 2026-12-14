@@ -2,7 +2,7 @@
 # Every plugin's lib/config.sh is a byte-identical copy of shared/config.sh, and the plugins that
 # carry lib/session-state.sh (hi reads it, hi-crew writes it) carry shared/session-state.sh, and
 # hi-threads (writes the journal) and hi-crew (shows it) carry shared/threads-read.sh, and hi
-# (select) and hi-crew (the budget) carry shared/account-health.sh.
+# (select) and hi-crew (the budget) carry shared/account-health.sh, and both carry shared/paths.sh.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 rc=0
 same() { # <shared file> <copy>
@@ -12,4 +12,5 @@ for d in "$ROOT"/plugins/*/; do same "$ROOT/shared/config.sh" "$d/lib/config.sh"
 for p in hi hi-crew; do same "$ROOT/shared/session-state.sh" "$ROOT/plugins/$p/lib/session-state.sh"; done
 for p in hi-threads hi-crew; do same "$ROOT/shared/threads-read.sh" "$ROOT/plugins/$p/lib/threads-read.sh"; done
 for p in hi hi-crew; do same "$ROOT/shared/account-health.sh" "$ROOT/plugins/$p/lib/account-health.sh"; done
+for p in hi hi-crew; do same "$ROOT/shared/paths.sh" "$ROOT/plugins/$p/lib/paths.sh"; done
 exit $rc
