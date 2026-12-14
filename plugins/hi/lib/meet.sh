@@ -169,7 +169,7 @@ def project: (.cwd | split("/") | map(select(. != "")) | last // "") | scrub;
       elif .t == "rej" then {kind: "rejection", n, at, s, detail: ($tools[.id] // ""), quote: (.fb | clean)}
       elif .t == "den" then
         if (.src | test("^user")) or .why == "rule" or .rule != "" then
-          {kind: "denial", n, at, s, detail: ($tools[.id] // "") + " (" + .src + (if .why != "" then ":" + .why else "" end) + ")", quote: (.fb | one)}
+          {kind: "denial", n, at, s, detail: (($tools[.id] // "") + " (" + .src + (if .why != "" then ":" + .why else "" end) + ")"), quote: (.fb | one)}
         else empty end
       elif .t == "tu" and .skill != "" then {kind: "skill", detail: .skill, by: "agent", n, at, s}
       elif .t == "tu" then {kind: "tool", n, at, s, detail: .name, id}
