@@ -147,8 +147,18 @@ t_candidates() {
 t_read() {
   jira_key "$1"; load_auth
   http GET "rest/api/2/issue/$1?fields=summary,status,labels,assignee,description,comment,created,updated"; check
-  printf '%s' "$RESP" | jq -c '{key, fields}' | jira_norm | jq -c --slurpfile raw <(printf '%s' "$RESP") '$raw[0] as $raw |
-    . + {assignee: ($raw.fields.assignee.displayName // null),
+  local issue=$RESP me='null'
+  # mine: the assignee is the credential's own account, by id (display names repeat); null when
+  # /myself does not answer.
+  if [ "$(printf '%s' "$issue" | jq -r '.fields.assignee != null')" = true ]; then
+    http GET rest/api/2/myself
+    case "$CODE" in 2*) me=$(printf '%s' "$RESP" | jq -c '[.accountId, .key, .name] | map(select(type == "string" and . != ""))') ;; esac
+  fi
+  printf '%s' "$issue" | jq -c '{key, fields}' | jira_norm | jq -c --slurpfile raw <(printf '%s' "$issue") --argjson me "$me" '$raw[0] as $raw |
+    ($raw.fields.assignee // null) as $a |
+    . + {assignee: ($a.displayName // null),
+         mine: (if $a == null then false elif $me == null then null
+                else ([$a.accountId, $a.key, $a.name] | map(select(type == "string" and . != "")) | any(. as $id | $me | index($id) != null)) end),
          description: ($raw.fields.description // ""),
          comments: [($raw.fields.comment.comments // [])[]
                     | {author: (.author.displayName // ""), created, body: (.body // "")}]}'

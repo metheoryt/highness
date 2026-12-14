@@ -90,6 +90,9 @@ Below, `$O` stands for that executable.
    not a second attempt: `bash "$C" resume <KEY>` continues it in its own pane and chat when they
    are still there, else in its own workspace. A ticket that already has an open PR, driven by a
    session outside hi-crew: hand it over (below) instead.
+   **Someone else's?** `bash "$C" take --check <KEY>`. Exit 2: the tracker has it in progress
+   under someone else; show the line it printed and do not start it (step 8 would refuse the
+   take and stop the worker). The user's own ticket in progress is fine: step 8 locks it.
    **Then the budget, once for the whole request** (all the tickets that passed step 1; a resume
    is no new start and is not counted):
    `bash "${CLAUDE_PLUGIN_ROOT}/lib/budget.sh" starts <N> "$(bash "$C" account)"`. It prints each
@@ -176,7 +179,9 @@ Below, `$O` stands for that executable.
 8. **Take the ticket** (its lock) right away, before the worker gets to it: `bash "$C" take <KEY>`.
    With `crew.autostart.take` set, or a tracker configured at the root, it moves the ticket to
    active and comments it with a lock naming the workspace and dispatch (the spec already told
-   the worker it is taken, so never skip this step then). Exit 1: no take configured, and the
+   the worker it is taken, so never skip this step then). With the default take, the user's own
+   ticket already in progress is taken too; a team's own take command decides that itself.
+   Exit 1: no take configured, and the
    worker takes it per the team process. Exit 2: the take failed, the worker was stopped (its
    facts closed once the stop is confirmed) and the ticket left as it was: tell the user why it
    printed, and start again only once the cause is fixed.

@@ -76,8 +76,15 @@ t_read() {
   gh_json issue view "$n" -R "$REPO" --json number,title,body,state,labels,assignees,comments,url,updatedAt,createdAt \
     | jq -c '.' | {
       raw=$(cat)
-      printf '%s' "$raw" | gh_norm | jq -c --slurpfile raw <(printf '%s' "$raw") '$raw[0] as $raw |
+      # mine: gh's own login is one of the assignees; null when gh does not say who it is.
+      me='null'
+      if [ "$(printf '%s' "$raw" | jq -r '(.assignees // []) | length > 0')" = true ]; then
+        me=$(gh api user --jq .login 2>/dev/null) && [ -n "$me" ] && me=$(jq -cn --arg m "$me" '$m') || me='null'
+      fi
+      printf '%s' "$raw" | gh_norm | jq -c --slurpfile raw <(printf '%s' "$raw") --argjson me "$me" '$raw[0] as $raw |
         . + {assignee: ([$raw.assignees[]?.login] | join(", ") | if . == "" then null else . end),
+             mine: (if ($raw.assignees // []) == [] then false elif $me == null then null
+                    else ([$raw.assignees[]?.login] | index($me) != null) end),
              description: ($raw.body // ""),
              comments: [($raw.comments // [])[] | {author: (.author.login // ""), created: .createdAt, body: (.body // "")}]}'
     }

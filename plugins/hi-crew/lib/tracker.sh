@@ -11,7 +11,9 @@
 #                                              crew.autostart.label, else "auto"), as autostart
 #                                              candidates: key, title, url, created
 #   tracker.sh [--root DIR] read <KEY>         one ticket: key, title, status, role, url, labels,
-#                                              assignee, description, comments [{author, created, body}]
+#                                              assignee, mine (the assignee is the credential's own user:
+#                                              true, false, or null when the tracker does not say
+#                                              who that is), description, comments [{author, created, body}]
 #   tracker.sh [--root DIR] move <KEY> <role>  move the ticket to a status of that role
 #   tracker.sh [--root DIR] comment <KEY>      comment the ticket with stdin
 #
