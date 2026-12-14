@@ -1,6 +1,6 @@
 ---
 name: debug
-description: Find the root cause of a failure before changing anything to fix it — reproduce it, trace the bad value or state back to where it starts, test one hypothesis at a time, and pin the bug with a failing test before the fix. Use on your own, unasked, whenever something fails or behaves unexpectedly — a failing or flaky test, an error, a crash, a wrong result, a build or CI failure — before you propose or make any fix, and again when a fix did not work. Also when the user says: «не работает», «падает», «сломалось», «почему так», «откуда эта ошибка», "it's broken", "why does this fail", "debug this", "fix this bug". Args: optional, what fails.
+description: Find the root cause of a failure before changing anything to fix it — reproduce it, trace the bad value or state back to where it starts, test one hypothesis at a time, and pin the bug with a failing test before the fix. Use on your own, unasked, whenever something fails or behaves unexpectedly — a failing or flaky test, an error, a crash, a wrong result, a bug a user reports, a build or CI failure — before you propose or make any fix, however small and obvious it looks, and again when a fix did not work. Also when the user says: «не работает», «падает», «сломалось», «почему так», «откуда эта ошибка», "it's broken", "why does this fail", "debug this", "fix this bug". Args: optional, what fails.
 ---
 
 # /hi:debug
