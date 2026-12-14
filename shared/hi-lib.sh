@@ -42,7 +42,8 @@ hi_lib() {
   best=$(for r in "$HL_HERE"/../../../hi/*/lib/"$f"; do
            [ -f "$r" ] || continue
            v=$(basename "$(dirname "$(dirname "$r")")")
-           case "$v" in *[!0-9.]*|'') continue ;; esac   # a version folder, never a commit sha
+           # A version folder, never a commit sha (no `case` here: bash 3.2 misparses one in $()).
+           [ -n "$v" ] && [ -z "$(printf '%s' "$v" | tr -d '0-9.')" ] || continue
            printf '%s\t%s\n' "$v" "$r"
          done | sort -t. -k1,1n -k2,2n -k3,3n | tail -1 | cut -f2)
   [ -n "$best" ] && { printf '%s/%s\n' "$(cd "$(dirname "$best")" && pwd)" "$f"; return 0; }
