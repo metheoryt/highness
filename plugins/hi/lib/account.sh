@@ -48,7 +48,8 @@
 #                                     `orca account select` for Claude, only when that setting is
 #                                     keep (else exit 4) and the account can run (else exit 5:
 #                                     dead or limited, lib/account-health.sh; --force overrides);
-#                                     on 4 or 5 nothing is selected
+#                                     on 4 or 5 nothing is selected. The system sign-in is
+#                                     `system` or its email (Orca itself takes only `system`)
 #   account.sh health                 each of Orca's Claude accounts: mark (* selected)<TAB>id<TAB>
 #                                     email<TAB>state (ok|limited|dead|unknown)<TAB>detail
 #
@@ -103,7 +104,7 @@ cmd_restart_mode() {
 }
 
 cmd_select() {
-  local force=0 m home
+  local force=0 m home key
   [ "${1:-}" = --force ] && { force=1; shift; }
   [ $# = 1 ] && [ -n "$1" ] || usage
   m=$(cmd_restart_mode) || die "cannot tell whether Orca would restart the sessions; nothing selected"
@@ -128,8 +129,13 @@ cmd_select() {
       unknown) say "cannot tell whether $1 can run ($AH_DETAIL); selecting it" ;;
     esac
   fi
-  "$ORCA" account select --agent claude --account "$1" --json </dev/null >/dev/null \
-    || die "orca account select --account $1 failed"
+  key=$(select_key "$1")
+  if ! "$ORCA" account select --agent claude --account "$key" --json </dev/null >/dev/null; then
+    case "$key" in
+      *@*) die "orca account select --account $key failed. Orca does not take the system sign-in's email: if $key is the account Orca lists as system (\"System default\"), run account.sh select system" ;;
+      *) die "orca account select --account $key failed" ;;
+    esac
+  fi
   cmd_target
 }
 
@@ -181,9 +187,12 @@ pargv() {
 # path that does not exist takes the words after it while the joined text names an existing path.
 # --plugin-dir ~/Library/Application Support/orca/… came out as two arguments, and the relaunch
 # then quoted each half and lost the plugin (highness#325). Only a path is put back: any other
-# argument with a space (a prompt, a note) stays split, as before. Up to 8 words, no flag.
+# argument with a space stays split, as before. Up to 8 words, no flag.
+# The value of --append-system-prompt is prose: it takes every word up to the next one that starts
+# with -. Split, the note of an earlier move was not recognized and dropped, and rode along on the
+# next relaunch line, naming the accounts the other way round (highness#325).
 rejoin() {
-  local line w cand a n
+  local line w cand a n asp=0
   IFS= read -r line || [ -n "$line" ] || return 0
   set -f
   # shellcheck disable=SC2086
@@ -191,6 +200,16 @@ rejoin() {
   set +f
   while [ $# -gt 0 ]; do
     w=$1; shift
+    if [ "$asp" = 1 ]; then
+      asp=0
+      while [ $# -gt 0 ]; do
+        case "$1" in -*) break ;; esac
+        w="$w $1"; shift
+      done
+      printf '%s\n' "$w"
+      continue
+    fi
+    [ "$w" = --append-system-prompt ] && asp=1
     case "$w" in
       /*)
         if [ ! -e "$w" ]; then
@@ -255,6 +274,18 @@ home_of() {
   accounts_json | jq -r --arg k "$1" '
     ([.accounts[]? | select(.id == $k or .email == $k)] | first | .home)
     // (if $k == "system" or (.systemDefaultEmail // "") == $k then .systemDefaultHome else null end) // empty' 2>/dev/null
+}
+
+# select_key <id|email|system>: what `orca account select --account` takes for it. Orca matches
+# its managed accounts' ids and emails, but not the system sign-in's email (its `system` row in
+# `orca account list` has none, highness#325): that email becomes `system`.
+select_key() {
+  local k
+  k=$(accounts_json | jq -r --arg k "$1" '
+    if any(.accounts[]?; .id == $k or .email == $k) then $k
+    elif (.systemDefaultEmail // "") == $k then "system"
+    else $k end' 2>/dev/null)
+  printf '%s' "${k:-$1}"
 }
 
 # health: can each of Orca's Claude accounts run (lib/account-health.sh)? One row each:

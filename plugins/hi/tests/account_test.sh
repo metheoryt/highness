@@ -110,6 +110,22 @@ out=$(HI_PS="$SHIM/ps" bash "$ACC" move --dry-run --only term_mac)
 assert_contains 'macOS: a plugin dir with spaces stays one argument' "$out" \
   "claude --resume s-mac --plugin-dir '$PD' --model haiku --name two words"
 rm -rf "$HI_PROC/111" "$A/sessions/111.json" "$SHIM/ps"
+# From the system account to another one (highness#325): the note names them in that order.
+printf '%s\n' '{"claudeAiMcpEverConnected":["claude.ai Gmail","claude.ai Slack"]}' >"$SYS/.claude.json"
+session "$SYS" 112 s-sys idle term_sys ptr --model haiku
+out=$(bash "$ACC" move --dry-run --only term_sys)
+assert_contains 'from the system account: the note says from it to the selected one' "$out" \
+  "This session moved from the Claude account sys@x to b@x. The claude.ai connectors Slack are not available"
+# macOS again: the note of an earlier move the other way comes back from `ps` split into words.
+# It is dropped whole; another appended prompt stays one argument.
+rm -f "$HI_PROC/112/cmdline"
+printf '#!/bin/sh\necho "claude --model haiku --append-system-prompt This session moved from the Claude account b@x to sys@x. The claude.ai connectors Gmail are not available on this account; say so if a task needs one. --append-system-prompt keep me --name x"\n' >"$SHIM/ps"; chmod +x "$SHIM/ps"
+out=$(HI_PS="$SHIM/ps" bash "$ACC" move --dry-run --only term_sys)
+assert_not_contains 'macOS: the earlier note, reversed, is not carried over' "$out" 'b@x to sys@x'
+assert_contains 'macOS: the new note goes from the system account to the selected one' "$out" \
+  "--append-system-prompt 'This session moved from the Claude account sys@x to b@x."
+assert_contains 'macOS: another appended prompt stays one argument' "$out" "--model haiku --append-system-prompt 'keep me' --name x"
+rm -rf "$HI_PROC/112" "$SYS/sessions/112.json" "$SHIM/ps" "$SYS/.claude.json"
 assert_not_contains 'a session already on the target is left' "$(bash "$ACC" move --dry-run)" term_3
 assert_eq 'dry-run types nothing' '' "$(grep 'terminal send' "$LOG")"
 
@@ -243,6 +259,17 @@ out=$(HI_ORCA_STATE_DB="$DB" bash "$ACC" select b@x 2>"$SANDBOX/err"); rc=$?
 assert_eq 'select under keep, an account that runs (no figures: unknown): ok' 0 "$rc"
 assert_contains 'select under keep: Orca was asked to select it' "$(cat "$LOG")" 'account select --agent claude --account b@x'
 assert_contains 'select: no figures is a warning, not a refusal' "$(cat "$SANDBOX/err")" 'cannot tell whether b@x can run'
+# The system account by its email (highness#325): Orca lists no email on its `system` row and
+# refuses the email, so it is selected as `system`.
+: >"$LOG"
+out=$(HI_ORCA_STATE_DB="$DB" bash "$ACC" select sys@x 2>/dev/null); rc=$?
+assert_eq 'select the system account by its email: ok' 0 "$rc"
+assert_contains 'select the system account by its email: Orca is asked for system' "$(cat "$LOG")" 'account select --agent claude --account system'
+# An email Orca does not know: the refusal names `select system`.
+printf '#!/usr/bin/env bash\ncase "$1 $2" in "account select") exit 1 ;; esac\nexec %q "$@"\n' "$SHIM/orca" >"$SHIM/orca-refuse"; chmod +x "$SHIM/orca-refuse"
+err=$(HI_ORCA="$SHIM/orca-refuse" HI_ORCA_STATE_DB="$DB" bash "$ACC" select who@x 2>&1 >/dev/null); rc=$?
+assert_eq 'select an unknown email: exit 1' 1 "$rc"
+assert_contains 'select an unknown email: names select system' "$err" 'account.sh select system'
 fi
 
 echo '== health'
