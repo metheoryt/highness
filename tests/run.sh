@@ -49,12 +49,33 @@ if [ "${HI_RUN_PATHS:-}" != plain ] && [ "${HI_RUN_PATHS:-}" != set ]; then
 fi
 printf 'bash %s (%s), %s (%s)\n' "$BASH_VERSION" "$(command -v bash)" "$(jq --version 2>/dev/null)" "$(command -v jq)"
 [ "${HI_RUN_PATHS:-}" = set ] && printf 'HOME=%s TMPDIR=%s\n' "$HOME" "$TMPDIR"
+# A test writes only under its own temp dirs. One that wrote to a relative path left files in the
+# repo, and they got committed (highness#343). So each test file runs from the repo root, and a
+# change to the working tree across it fails that file: new, deleted or changed paths, ignored
+# ones too (a person's global gitignore hides some, such as .claude/settings.local.json), and the
+# tracked content. Compared with the state before the file, so a dirty tree is fine.
+cd "$ROOT" || exit 1
+tree_state() {
+  git status --porcelain --untracked-files=all --ignored 2>&1
+  git diff HEAD --binary 2>&1 | cksum
+}
+watch=''; git rev-parse --is-inside-work-tree >/dev/null 2>&1 && watch=1
 fail=0; n=0; failed=''
 for t in "$ROOT"/tests/*_test.sh "$ROOT"/plugins/*/tests/*_test.sh; do
   [ -e "$t" ] || continue
   n=$((n + 1))
   printf '== %s\n' "${t#"$ROOT"/}"
-  if bash "$t"; then :; else fail=$((fail + 1)); failed="$failed ${t#"$ROOT"/}"; fi
+  [ -z "$watch" ] || before=$(tree_state)
+  ok=1; bash "$t" || ok=''
+  if [ -n "$watch" ]; then
+    after=$(tree_state)
+    if [ "$before" != "$after" ]; then
+      ok=''
+      printf '  FAIL %s changed the working tree (git status, before/after):\n' "${t#"$ROOT"/}"
+      diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | sed 's/^/    /'
+    fi
+  fi
+  [ -n "$ok" ] || { fail=$((fail + 1)); failed="$failed ${t#"$ROOT"/}"; }
 done
 [ "$n" -gt 0 ] || { echo 'tests/run.sh: no *_test.sh found'; exit 1; }
 # The failed files go on the closing line itself: output piped through tail/grep loses the '== ' headers.
