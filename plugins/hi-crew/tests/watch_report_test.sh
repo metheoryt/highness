@@ -49,7 +49,7 @@ rmdir "$T/state/crew/watch/lock"
 
 echo '--- no job.sh beside the register'
 mkdir -p "$T/hi/lib"
-cp "$R" "$T/hi/lib/register.sh"
+cp "$R" "$(dirname "$R")/hi-lib.sh" "$T/hi/lib/"
 HI_REGISTER_SH="$T/hi/lib/register.sh" bash "$C" watch >/dev/null 2>&1
 check 'the watch still exits 0' "$?" 0
 check 'and files nothing' "$(reports)" 2

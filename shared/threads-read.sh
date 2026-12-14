@@ -310,7 +310,7 @@ EOF
 #   dialog <terminal>       resumed, but it waits on a dialog: answer it there       exit 0
 #   busy busy|chat          a turn or a dialog runs there, or a chat: nothing typed  exit 3
 #   manual <resume line>    neither worked: the line to run, and the brief to paste  exit 1
-# wt.sh's own words go to stderr. HI_WT_SH: wt.sh (default: the hi plugin beside this one).
+# wt.sh's own words go to stderr. HI_WT_SH: wt.sh (default: hi's, found by hi-lib.sh's hi_lib).
 th_relay() {
   local cwd="${1:-}" sid="${2:-}" brief="${3:-}" wt root out='' rc=0 via handle manual inbox
   [ -n "$cwd" ] && [ -n "$sid" ] && [ -f "$brief" ] || { echo 'relay: <cwd> <session> <brief file>' >&2; return 2; }
@@ -318,7 +318,7 @@ th_relay() {
     printf 'queued\t%s\n' "$inbox"; return 0
   fi
   manual="cd $(jq -rn --arg c "$cwd" '$c | @sh') && claude --resume $sid"
-  wt="${HI_WT_SH:-$TR_HERE/../../hi/lib/wt.sh}"
+  wt="${HI_WT_SH:-$(. "$TR_HERE/hi-lib.sh" && hi_lib wt.sh)}"
   if [ ! -f "$wt" ]; then
     echo "relay: no hi plugin beside this one ($wt) — nothing started" >&2; rc=1
   elif ! root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null); then

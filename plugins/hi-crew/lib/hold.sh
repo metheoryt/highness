@@ -36,7 +36,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}"
 HELD="$STATE/held"
 CREW="$STATE/crew"
-WT_SH="${HI_WT_SH:-$HERE/../../hi/lib/wt.sh}"
+. "$HERE/hi-lib.sh"   # hi_lib: hi's wt.sh for this copy
+WT_SH="${HI_WT_SH:-$(hi_lib wt.sh)}"
 . "$HERE/ws.sh"   # WS_PATH: a record's `workspace` as a path, either form it is recorded in
 MAXAGE="${HI_HOLD_MAX_AGE_MIN:-30}"
 case "$MAXAGE" in ''|*[!0-9]*) MAXAGE=30 ;; esac
