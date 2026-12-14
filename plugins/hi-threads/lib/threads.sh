@@ -530,6 +530,12 @@ $top" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $
 }
 
 cmd=${1:-}; [ $# -gt 0 ] && shift
+# A state written by a newer highness: refused, never misread; a hook does nothing and lets the
+# session go on.
+. "$HERE/hi-lib.sh"
+if ! hi_state_format 2>/dev/null; then
+  case "$cmd" in hook-*) exit 0 ;; *) hi_state_format; exit 2 ;; esac
+fi
 case "$cmd" in
   hook-stop) th_hook_stop ;;
   hook-start) th_hook_start ;;

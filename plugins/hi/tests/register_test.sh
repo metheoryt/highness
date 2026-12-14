@@ -111,7 +111,7 @@ refused 'a state that is no word' log append '{"kind":"decision","entry":"T-1","
 refused 'a record that is no object' log append '[1]'
 refused 'log: an unknown subcommand' log erase
 assert_eq 'refused records are not written' '3' "$(wc -l <"$T/state/log.jsonl" | tr -d ' ')"
-assert_eq 'the log is beside register/, not in it' 'log.jsonl register' "$(ls "$T/state" | tr '\n' ' ' | sed 's/ $//')"
+assert_eq 'the log is beside register/ (and the state format), not in it' 'FORMAT log.jsonl register' "$(ls "$T/state" | tr '\n' ' ' | sed 's/ $//')"
 
 echo '--- state is computed, never written'
 assert_eq 'no decision with a state: open since created' "open $(reg get G-1 | jq -r .created_at)" \

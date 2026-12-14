@@ -20,13 +20,17 @@
 # entry's decisions in the log. Every first use creates the inbox, the standing goal `inbox`
 # ("settle small items") whose parent is the person.
 #
-# Exit: 0 done, 1 not found (get, state, remove, finish), 2 refused (bad usage or a field the schema forbids).
+# Exit: 0 done, 1 not found (get, state, remove, finish), 2 refused (bad usage, a field the schema
+# forbids, or a state dir written by a newer highness: hi-lib.sh's hi_state_format).
 set -uo pipefail
 
 # `list` goes by id in byte order on every box, whatever the person's locale sorts by.
 export LC_ALL=C
 
 STATE="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}"
+# A state written by a newer highness: refused, never misread (hi-lib.sh).
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/hi-lib.sh"
+hi_state_format || exit 2
 REG="$STATE/register"
 LOG="$STATE/log.jsonl"
 
