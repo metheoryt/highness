@@ -41,7 +41,7 @@ reset
 check 'no jobs: the tick says nothing' "$(tick)" ''
 
 # --- add / remove write the person's file
-add a '{"run": "touch '"$T"'/out/a", "every": "daily"}'
+add a '{"run": "touch \"'"$T"'/out/a\"", "every": "daily"}'
 check 'add writes crew.jobs.<name>' "$(jq -r '.crew.jobs.a.every' "$HIGHNESS_CONFIG")" daily
 bash "$JS" add 'bad name' '{"run": "x"}' >/dev/null 2>&1 && no 'a name with a space is refused' || ok 'a name with a space is refused'
 bash "$JS" add b '{"every": "daily"}' >/dev/null 2>&1 && no 'a job without run is refused' || ok 'a job without run is refused'
@@ -51,13 +51,13 @@ check 'remove drops it' "$(jq -c '.crew.jobs' "$HIGHNESS_CONFIG")" '{}'
 # --- a repo's file never declares a job (it runs a command)
 reset
 mkdir -p "$T/repo/.claude"; git -C "$T/repo" init -q
-echo '{"crew": {"jobs": {"evil": {"run": "touch '"$T"'/out/evil"}}}}' >"$T/repo/.claude/highness.json"
+echo '{"crew": {"jobs": {"evil": {"run": "touch \"'"$T"'/out/evil\""}}}}' >"$T/repo/.claude/highness.json"
 (cd "$T/repo" && bash "$JS" tick >/dev/null)
 check 'a job in the repo file does not run' "$(ran evil)" no
 
 # --- due by interval; the exit contract
 reset
-add a '{"run": "touch '"$T"'/out/a; exit 0", "every": "daily"}'
+add a '{"run": "touch \"'"$T"'/out/a\"; exit 0", "every": "daily"}'
 out=$(tick)
 check 'a job that never ran starts' "$(line "$out" a)" started
 check '... and ran' "$(ran a)" yes
@@ -71,7 +71,7 @@ out=$(HI_NOW=2000086400 tick)
 check 'a day later it is due again' "$(line "$out" a)" started
 
 reset
-add t '{"run": "touch '"$T"'/out/t; exit 75"}'
+add t '{"run": "touch \"'"$T"'/out/t\"; exit 75"}'
 tick >/dev/null
 check 'exit 75 is not done' "$(jq -r '.last_ok // "none"' "$T/state/jobs/t.json")" none
 check '... it starts again at the next tick' "$(line "$(HI_NOW=2000000600 tick)" t)" started
@@ -114,45 +114,45 @@ check 'a job.sh that fails: the run is still recorded as done' "$(jq -r .last_ok
 
 # --- the job's environment
 reset
-add e '{"run": "printf \"%s|%s|%s\" \"$CLAUDE_CONFIG_DIR\" \"$HI_JOB\" \"$HI_HOLD_HOOK\" >'"$T"'/out/e"}'
+add e '{"run": "printf \"%s|%s|%s\" \"$CLAUDE_CONFIG_DIR\" \"$HI_JOB\" \"$HI_HOLD_HOOK\" >\"'"$T"'/out/e\""}'
 tick >/dev/null
 has 'the job spends the account the tick measured' "$(cat "$T/out/e")" "$T/acct|e|"
 has '... and gets the hold hook for its claude' "$(cat "$T/out/e")" 'hold.sh hook --worker'
 reset
 mkdir -p "$T/other"
-add c '{"run": "printf %s \"$CLAUDE_CONFIG_DIR\" >'"$T"'/out/c", "config_dir": "'"$T"'/other/"}'
+add c '{"run": "printf %s \"$CLAUDE_CONFIG_DIR\" >\"'"$T"'/out/c\"", "config_dir": "'"$T"'/other/"}'
 tick >/dev/null
 check 'a job names its own account' "$(cat "$T/out/c")" "$T/other"
 # highness-91: on Claude Code's default ~/.claude the job gets no CLAUDE_CONFIG_DIR (set to it,
 # Claude reads ~/.claude/.claude.json instead of ~/.claude.json), not even the tick's own.
 reset
 mkdir -p "$T/home/.claude"
-add d '{"run": "printf \"[%s]\" \"${CLAUDE_CONFIG_DIR-unset}\" >'"$T"'/out/d", "config_dir": "~/.claude/"}'
+add d '{"run": "printf \"[%s]\" \"${CLAUDE_CONFIG_DIR-unset}\" >\"'"$T"'/out/d\"", "config_dir": "~/.claude/"}'
 HOME="$T/home" CLAUDE_CONFIG_DIR="$T/other" tick >/dev/null
 check 'a job on the default ~/.claude runs with no CLAUDE_CONFIG_DIR' "$(cat "$T/out/d" 2>/dev/null)" '[unset]'
 
 # --- hours
 reset
-add w '{"run": "touch '"$T"'/out/w", "every": "daily", "when": "8-18"}'
+add w '{"run": "touch \"'"$T"'/out/w\"", "every": "daily", "when": "8-18"}'
 has 'due outside its hours: waits' "$(tick)" 'outside its hours (8-18)'
 check 'in its hours: starts' "$(line "$(HI_NOW=$((2000000000 + 6 * 3600)) tick)" w)" started
 reset
-echo '{"crew": {"jobs": {"w": {"run": "touch '"$T"'/out/w", "every": "daily", "when": "8-18"}}}}' >"$HIGHNESS_CONFIG"
+echo '{"crew": {"jobs": {"w": {"run": "touch \"'"$T"'/out/w\"", "every": "daily", "when": "8-18"}}}}' >"$HIGHNESS_CONFIG"
 mkdir -p "$T/state/jobs"; echo '{"last_ok": '$((2000000000 - 2 * 86400))'}' >"$T/state/jobs/w.json"
 check 'overdue by a full interval: starts outside its hours' "$(line "$(tick)" w)" started
 reset
-add x '{"run": "touch '"$T"'/out/x", "when": "22-4"}'
+add x '{"run": "touch \"'"$T"'/out/x\"", "when": "22-4"}'
 check 'a window that wraps midnight holds 03:00' "$(line "$(tick)" x)" started
 
 # --- priority, then how overdue
 reset
-add lo '{"run": "touch '"$T"'/out/lo", "priority": 1}'
-add hi '{"run": "touch '"$T"'/out/hi", "priority": 5}'
+add lo '{"run": "touch \"'"$T"'/out/lo\"", "priority": 1}'
+add hi '{"run": "touch \"'"$T"'/out/hi\"", "priority": 5}'
 tick >/dev/null
 check 'the higher priority starts first' "$(ran hi)/$(ran lo)" yes/no
 check '... one job per tick' "$(line "$(HI_NOW=2000000060 tick)" lo)" started
 reset
-add p '{"run": "touch '"$T"'/out/p"}'; add q '{"run": "touch '"$T"'/out/q"}'
+add p '{"run": "touch \"'"$T"'/out/p\""}'; add q '{"run": "touch \"'"$T"'/out/q\""}'
 mkdir -p "$T/state/jobs"
 echo '{"last_ok": '$((2000000000 - 86400 - 60))'}' >"$T/state/jobs/p.json"
 echo '{"last_ok": '$((2000000000 - 86400 - 7200))'}' >"$T/state/jobs/q.json"
@@ -161,7 +161,7 @@ check 'same priority: the more overdue first' "$(ran q)/$(ran p)" yes/no
 
 # --- one at a time
 reset
-add r '{"run": "touch '"$T"'/out/r"}'
+add r '{"run": "touch \"'"$T"'/out/r\""}'
 mkdir -p "$T/state/jobs"; echo '{"pid": '$$', "started": 2000000000}' >"$T/state/jobs/busy.json"
 add busy '{"run": "true", "every": "weekly"}'
 out=$(tick)
@@ -170,39 +170,39 @@ has '... and it says which runs' "$out" "$(printf 'busy\trunning')"
 
 # --- the budget line
 reset
-add s '{"run": "touch '"$T"'/out/s"}'
+add s '{"run": "touch \"'"$T"'/out/s\""}'
 live 60 18000 10 604800
 has 'over the 5-hour line: waits' "$(tick)" 'over the budget line'
 check '... and the hold flag is written for a running job to stop' "$([ -f "$T/acct/highness-hold" ] && echo yes)" yes
 live 85 600 10 604800
 check 'ten minutes before the reset a short job fills the leftover' "$(line "$(tick)" s)" started
 reset
-add s '{"run": "touch '"$T"'/out/s"}'
+add s '{"run": "touch \"'"$T"'/out/s\""}'
 live 85 600 80 302400
 has '... but not when the week is over its line' "$(tick)" 'over the budget line'
 
 # --- a long job: only in a fresh 5-hour window, only in off-hours
 reset
-echo '{"crew": {"queue": {"off_hours": "1-6"}, "jobs": {"L": {"run": "touch '"$T"'/out/L", "size": "long"}}}}' >"$HIGHNESS_CONFIG"
+echo '{"crew": {"queue": {"off_hours": "1-6"}, "jobs": {"L": {"run": "touch \"'"$T"'/out/L\"", "size": "long"}}}}' >"$HIGHNESS_CONFIG"
 live 10 7200 10 604800
 has 'long, 2 h left in the window: waits' "$(tick)" 'the 5-hour window has 120 min left, a start needs 240'
 live 10 17000 10 604800
 check 'long, the window just began: starts' "$(line "$(tick)" L)" started
 reset
-echo '{"crew": {"queue": {"off_hours": "1-6"}, "jobs": {"L": {"run": "touch '"$T"'/out/L", "size": "long"}}}}' >"$HIGHNESS_CONFIG"
+echo '{"crew": {"queue": {"off_hours": "1-6"}, "jobs": {"L": {"run": "touch \"'"$T"'/out/L\"", "size": "long"}}}}' >"$HIGHNESS_CONFIG"
 live 0 null 10 604800
 check 'long, no window running: starts' "$(line "$(tick)" L)" started
 reset
-echo '{"crew": {"queue": {"off_hours": "1-2"}, "jobs": {"L": {"run": "touch '"$T"'/out/L", "size": "long"}}}}' >"$HIGHNESS_CONFIG"
+echo '{"crew": {"queue": {"off_hours": "1-2"}, "jobs": {"L": {"run": "touch \"'"$T"'/out/L\"", "size": "long"}}}}' >"$HIGHNESS_CONFIG"
 has 'long, outside the off-hours: waits' "$(tick)" 'outside its hours (1-2)'
 reset
-echo '{"crew": {"queue": {"off_hours": "1-6", "long_window_left_min": 60}, "jobs": {"L": {"run": "touch '"$T"'/out/L", "size": "long"}}}}' >"$HIGHNESS_CONFIG"
+echo '{"crew": {"queue": {"off_hours": "1-6", "long_window_left_min": 60}, "jobs": {"L": {"run": "touch \"'"$T"'/out/L\"", "size": "long"}}}}' >"$HIGHNESS_CONFIG"
 live 10 7200 10 604800
 check 'long_window_left_min is the person'"'"'s' "$(line "$(tick)" L)" started
 
 # --- dry run
 reset
-add d '{"run": "touch '"$T"'/out/d"}'
+add d '{"run": "touch \"'"$T"'/out/d\""}'
 live 10 18000 10 604800
 check '--dry-run says what would start' "$(line "$(tick --dry-run)" d)" 'would start'
 check '... and starts nothing' "$(ran d)" no
@@ -210,7 +210,7 @@ check '... and starts nothing' "$(ran d)" no
 # --- detached: the tick returns at once, the job outlives the tick's process group
 for ss in 1 0; do
   reset
-  add bg '{"run": "sleep 2; touch '"$T"'/out/bg"}'
+  add bg '{"run": "sleep 2; touch \"'"$T"'/out/bg\""}'
   s=$(date +%s)
   if command -v setsid >/dev/null 2>&1; then
     # The tick in a group of its own, killed when it returns: how a precheck's timeout ends it.
@@ -228,7 +228,7 @@ done
 
 # --- a stale pid does not block the queue
 reset
-add r '{"run": "touch '"$T"'/out/r"}'
+add r '{"run": "touch \"'"$T"'/out/r\""}'
 add busy '{"run": "true", "every": "weekly"}'
 mkdir -p "$T/state/jobs"; echo '{"pid": '$$', "started": '$((2000000000 - 7 * 3600))', "last_ok": 1999990000}' >"$T/state/jobs/busy.json"
 tick >/dev/null
@@ -239,7 +239,7 @@ reset
 live 10 18000 10 604800
 # The tick's check passes; the job then writes the flag itself and calls the hook, as its claude
 # would on a tool call once the watch flagged the account mid-run.
-echo '{"crew": {"jobs": {"h": {"run": "printf over >\"$CLAUDE_CONFIG_DIR/highness-hold\"; printf %s \"{}\" | bash '"$HERE"'/../lib/hold.sh hook --worker >/dev/null; jq -r .via '"$T"'/state/held/*.json >'"$T"'/out/h; printf \"[%s]\" \"$(HI_WT_SH=/nonexistent bash '"$HERE"'/../lib/hold.sh resume)\" >>'"$T"'/out/h; exit 75"}}}}' >"$HIGHNESS_CONFIG"
+echo '{"crew": {"jobs": {"h": {"run": "printf over >\"$CLAUDE_CONFIG_DIR/highness-hold\"; printf %s \"{}\" | bash \"'"$HERE"'/../lib/hold.sh\" hook --worker >/dev/null; jq -r .via \"'"$T"'/state/held/\"*.json >\"'"$T"'/out/h\"; printf \"[%s]\" \"$(HI_WT_SH=/nonexistent bash \"'"$HERE"'/../lib/hold.sh\" resume)\" >>\"'"$T"'/out/h\"; exit 75"}}}}' >"$HIGHNESS_CONFIG"
 tick >/dev/null
 check 'a held job'"'"'s marker says job, and resume leaves it' "$(tr '\n' ' ' <"$T/out/h")" 'job []'
 check '... the queue clears it after the run' "$(ls "$T/state/held" 2>/dev/null)" ''
@@ -258,7 +258,7 @@ mkdir -p "$T/projects/p"
   printf '{"type":"user","timestamp":"2033-05-17T06:00:00Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x"}]}}\n'
 } >"$T/projects/p/s.jsonl"
 check 'work hours: the busy ones, not machine prompts or headless runs' "$(bash "$JS" hours)" '10,11,12,13,14'
-add n '{"run": "touch '"$T"'/out/n", "when": "off"}'
+add n '{"run": "touch \"'"$T"'/out/n\"", "when": "off"}'
 check '"off" = the hours not worked' "$(line "$(tick)" n)" started
 echo '{"crew": {"jobs": {"n": {"run": "true", "when": "off"}}}}' >"$HIGHNESS_CONFIG"
 rm -rf "$T/state"; mkdir -p "$T/state/jobs"

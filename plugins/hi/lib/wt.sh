@@ -39,6 +39,10 @@
 set -uo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ORCA_SH="$HERE/orca.sh"
+# hi_path: one spelling of a path (symlinks resolved; C:/… on Git Bash, where `pwd` says /c/…
+# and git and Orca say C:/…, highness#326). MAIN, every row's path and Orca's own are in it, so
+# an equality between two of them holds whoever spelled the path.
+. "$HERE/paths.sh"
 SS_SH="$HERE/session-state.sh"
 NL='
 '
@@ -93,10 +97,10 @@ _repo() {
   common=$(cd "$top" && git rev-parse --git-common-dir 2>/dev/null) || return 1
   [ -n "$common" ] || return 1
   case "$common" in /*) ;; *) common="$top/$common" ;; esac
-  COMMON=$(cd "$common" 2>/dev/null && pwd -P) || return 1
+  [ -d "$common" ] && COMMON=$(hi_path "$common") || return 1
   first=$(git -C "$top" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
   [ -n "$first" ] || return 1
-  MAIN=$(cd "$first" 2>/dev/null && pwd -P) || return 1
+  [ -d "$first" ] && MAIN=$(hi_path "$first") || return 1
   [ -n "$MAIN" ] || return 1
   STORE="$COMMON/hi"
   LEGACY="$COMMON/us"
@@ -270,8 +274,21 @@ _git_rows() {
     /^worktree / { out(); n++; p = substr($0, 10); h = ""; b = ""; next }
     /^HEAD /     { h = substr($0, 6); next }
     /^branch /   { b = substr($0, 8); sub(/^refs\/heads\//, "", b); next }
-    END          { out() }'
+    END          { out() }' | _norm1
 }
+
+# _norm1: the first tab-separated column of each line on stdin, as hi_path spells it.
+_norm1() {
+  local p rest t=$'\t'
+  while IFS= read -r p; do
+    case "$p" in *"$t"*) rest=${p#*"$t"}; p=${p%%"$t"*} ;; *) rest='' ;; esac
+    [ -n "$p" ] && [ -e "$p" ] && p=$(hi_path "$p")
+    if [ -n "$rest" ]; then printf '%s\t%s\n' "$p" "$rest"; else printf '%s\n' "$p"; fi
+  done
+}
+
+# _siblings: Orca's rows for this repo (path<TAB>branch<TAB>id), the path in hi_path's spelling.
+_siblings() { bash "$ORCA_SH" siblings "$REPO_SEL" 2>/dev/null | _norm1; }
 
 # workspace-path<TAB>kind<TAB>key for every record that names a workspace.
 _rec_index() {
@@ -360,7 +377,7 @@ _rows() {
   idx=$(_rec_index)
   omap=''
   if [ "$BACKEND" = orca ]; then
-    omap=$(bash "$ORCA_SH" siblings "$REPO_SEL" 2>/dev/null | cut -f1,3)
+    omap=$(_siblings | cut -f1,3)
   fi
   _git_rows | while IFS= read -r line; do
     p=$(_col "$line" 1); h=$(_col "$line" 2); b=$(_col "$line" 3)
@@ -393,7 +410,7 @@ _find() {
   [ -n "$v" ] || { say "find: $by needs a value"; return 2; }
   case "$by" in
     --branch) v=${v#refs/heads/} ;;
-    --path)   phys=$(cd "$v" 2>/dev/null && pwd -P) || phys='' ;;
+    --path)   phys=''; [ -d "$v" ] && phys=$(hi_path "$v") ;;
     --ticket|--review|--work) ws=$(_rec_get "${by#--}" "$v" workspace 2>/dev/null) || ws='' ;;
     *) say "find: unknown flag $by"; return 2 ;;
   esac
@@ -537,7 +554,7 @@ _create_orca() {
     fi
     # List before any retry: the create may have landed before the runtime dropped, and a
     # blind retry makes a second tree.
-    line=$(bash "$ORCA_SH" siblings "$REPO_SEL" 2>/dev/null |
+    line=$(_siblings |
            awk -F'\t' -v s="/$slug" 'substr($1, length($1) - length(s) + 1) == s { print; exit }')
     WT=$(_col "$line" 1); SEL=$(_col "$line" 3)
     if [ -z "$WT" ] || [ ! -d "$WT" ]; then
@@ -686,10 +703,10 @@ cmd_create() {
       adopt=$branch; branch=''
     fi
   fi
-  if [ "$(cd "$parent" 2>/dev/null && pwd -P)" = "$MAIN" ]; then
+  if [ -d "$parent" ] && [ "$(hi_path "$parent")" = "$MAIN" ]; then
     parent=$MAIN
     if [ "$BACKEND" = orca ]; then
-      psel=$(bash "$ORCA_SH" siblings "$REPO_SEL" 2>/dev/null | awk -F'\t' -v p="$MAIN" '$1 == p { print $3; exit }')
+      psel=$(_siblings | awk -F'\t' -v p="$MAIN" '$1 == p { print $3; exit }')
     fi
   else
     prow=$(_find --path "$parent") || { say "create: --parent $parent is not a workspace of this repo"; return 2; }
@@ -734,6 +751,7 @@ cmd_create() {
 
   "_create_$BACKEND" || return 1
   [ -n "$WT" ] && [ -d "$WT" ] || { say 'create: no workspace directory came back'; return 1; }
+  WT=$(hi_path "$WT")   # the record holds the spelling every row is compared in
   if [ "$kind" != review ] || [ "$tests" = 1 ]; then _setup "$WT"; fi
   # Setup can run for minutes (a repo's own setup script), and the tree can be removed
   # meanwhile: a caller timed out and the work landed and was cleaned up. Then no record is written, and

@@ -32,6 +32,6 @@ cat >"$T/bin/cygpath" <<'S'
 case "$2" in /c/*) printf 'C:/%s\n' "${2#/c/}" ;; *) printf '%s\n' "$2" ;; esac
 S
 chmod +x "$T/bin/cygpath"
-check 'Git Bash /c/…: C:/…' "$(PATH="$T/bin:$PATH" bash "$P" /c/Users/me/orca/workspace)" C:/Users/me/orca/workspace
-check 'C:/… stays C:/…' "$(PATH="$T/bin:$PATH" bash "$P" C:/Users/me/orca/workspace)" C:/Users/me/orca/workspace
+check 'Git Bash /c/…: C:/…' "$(PATH="$T/bin:$PATH" bash "$P" /c/Users/someone/orca/workspace)" C:/Users/someone/orca/workspace
+check 'C:/… stays C:/…' "$(PATH="$T/bin:$PATH" bash "$P" C:/Users/someone/orca/workspace)" C:/Users/someone/orca/workspace
 exit $fail

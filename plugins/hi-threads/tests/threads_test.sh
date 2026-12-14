@@ -286,7 +286,7 @@ grep "^$1	" "$CK_STATES" | cut -f2
 EOF
 printf 'svc#1\t{"state":"merged"}\nAB-1\t{"state":"Done","resolved":true}\nsvc#2\t{"state":"merged"}\nAB-2\t{"state":"In Review","resolved":false}\nsvc#3\tnot json\nsvc#9\t{"state":"merged"}\n' >"$CK/states"
 for d in proj other; do
-  printf '{"threads":{"check":{"pr":"sh %s {{PR}}","ticket":"sh %s {{KEY}}"}}}' "$CK/fake.sh" "$CK/fake.sh" >"$CK/$d/.claude/highness.json"
+  printf '{"threads":{"check":{"pr":"sh \"%s\" {{PR}}","ticket":"sh \"%s\" {{KEY}}"}}}' "$CK/fake.sh" "$CK/fake.sh" >"$CK/$d/.claude/highness.json"
 done
 now=$(date +%s); old=$((now - 10 * 86400))
 jq -n --arg p "$CK/proj" --arg o "$CK/other" --argjson now "$now" --argjson old "$old" '{threads: [
@@ -360,7 +360,7 @@ touch "$CK/state/threads/backfilled/r1" "$CK/state/threads/backfilled/r2" "$CK/s
 st() { jq -r --arg id "$1" '.threads[] | select(.id == $id) | .status' "$CL"; }
 rm -f "$CK/posted"
 # The age is the user's: one journal for every project, so a repo's own setting is not read.
-printf '{"threads":{"check":{"pr":"sh %s {{PR}}","ticket":"sh %s {{KEY}}"},"sweep":{"imported_days":1}}}' "$CK/fake.sh" "$CK/fake.sh" >"$CK/proj/.claude/highness.json"
+printf '{"threads":{"check":{"pr":"sh \"%s\" {{PR}}","ticket":"sh \"%s\" {{KEY}}"},"sweep":{"imported_days":1}}}' "$CK/fake.sh" "$CK/fake.sh" >"$CK/proj/.claude/highness.json"
 jq '.threads.sweep.imported_days = 15' "$CK/user.json" >"$CK/user.n" && mv "$CK/user.n" "$CK/user.json"
 out=$(cd "$CK/proj" && HIGHNESS_STATE="$CK/state" HIGHNESS_CONFIG="$CK/user.json" CK_LOG="$CK/log" CK_STATES="$CK/states" bash "$TH" sweep)
 check 'sweep: another project'"'"'s landed thread is closed' "$(st F1)" 'done'
@@ -386,7 +386,7 @@ printf '{"threads":{"sweep":{"imported_days":0}}}' >"$CK/user0.json"
 check 'age-out: 0 days turns it off' "$(st IM)" 'waiting'
 
 # After a turn the job sweeps once in threads.sweep.hours, not every turn.
-printf '{"threads":{"check":{"pr":"sh %s {{PR}}","ticket":"sh %s {{KEY}}"}}}' "$CK/fake.sh" "$CK/fake.sh" >"$CK/proj/.claude/highness.json"
+printf '{"threads":{"check":{"pr":"sh \"%s\" {{PR}}","ticket":"sh \"%s\" {{KEY}}"}}}' "$CK/fake.sh" "$CK/fake.sh" >"$CK/proj/.claude/highness.json"
 jq --argjson now "$now" '.threads += [{id: "F2", project: "'"$CK/other"'", title: "later", status: "waiting", waits_on: "person", next: "", open_items: [], pr: "svc#9", ticket: "", updated: "x", updated_epoch: $now}]' "$CL" >"$CL.n" && mv "$CL.n" "$CL"
 pr() { a 'more' >>"$CK/t.jsonl"; u 'again' >>"$CK/t.jsonl"; (cd "$CK/proj" && HIGHNESS_STATE="$CK/state" CK_LOG="$CK/log" CK_STATES="$CK/states" bash "$TH" process "$CK/t.jsonl" sck "$CK/proj"); }
 pr
