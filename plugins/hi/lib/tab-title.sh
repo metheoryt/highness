@@ -6,7 +6,7 @@
 #                              into the session's context, only when the session runs in Orca
 #
 # Orca's own auto-generated titles name a tab after what was typed first, so a session opened
-# with a skill keeps that skill's name ("agenda") whatever it goes on to do. The agent knows what
+# with a skill keeps that skill's name ("pulse") whatever it goes on to do. The agent knows what
 # the work is; this lets it say so.
 #
 # The terminal is always named explicitly (--terminal "$ORCA_TERMINAL_HANDLE"). Orca's default
@@ -55,7 +55,7 @@ cmd_context() {
 This session runs in an Orca tab. Name the tab after the work in it:
 bash "$root/lib/tab-title.sh" set "<title>"
 - When: once the task is clear (usually the first real request), and again when the work moves to a different subject. Not every turn; not for a side question.
-- What: the subject in 2-6 words, in the user's language — a ticket key with its short title, the thing being built or fixed. Never the skill or command that opened the session ("agenda", "where"): after /hi-crew:agenda picks a task, the tab is named after that task.
+- What: the subject in 2-6 words, in the user's language — a ticket key with its short title, the thing being built or fixed. Never the skill or command that opened the session ("pulse", "where"): after /hi-crew:pulse picks a task, the tab is named after that task.
 - It prints one line; a warning on stderr needs no action and no mention.
 EOF
 }

@@ -32,12 +32,12 @@ assert_eq 'owed, not yet a whole due missed' 'none' "$(rise 2026-03-02T23:00:00Z
 
 echo '--- one level'
 assert_eq 'one due missed: at its parent' '1 G G missed' "$(rise 2026-03-03T00:00:00Z G-1)"
-assert_eq 'not yet an agenda item' '' "$(HIGHNESS_NOW=2026-03-03T00:00:00Z reg rises --at person | jq -r 'select(.id == "G-1") | .id')"
+assert_eq 'not yet a pulse item' '' "$(HIGHNESS_NOW=2026-03-03T00:00:00Z reg rises --at person | jq -r 'select(.id == "G-1") | .id')"
 assert_eq '--at G: what reached the goal' 'G-1' "$(HIGHNESS_NOW=2026-03-03T00:00:00Z reg rises --at G | jq -r .id)"
 
 echo '--- two levels: reaching the person'
 assert_eq 'two dues missed: past the goal, at the person' '2 person G missed' "$(rise 2026-03-04T00:00:00Z G-1)"
-assert_eq 'an agenda item, under its goal' 'G-1 G the ticket' \
+assert_eq 'a pulse item, under its goal' 'G-1 G the ticket' \
   "$(HIGHNESS_NOW=2026-03-04T00:00:00Z reg rises --at person | jq -r 'select(.id == "G-1") | "\(.id) \(.goal) \(.title)"')"
 assert_eq 'more dues: still at the person, never past it' '5 person G missed' "$(rise 2026-03-07T00:00:00Z G-1)"
 assert_eq 'a goal under the person: one due reaches it' '1 person G missed' "$(rise 2026-03-03T00:00:00Z G)"

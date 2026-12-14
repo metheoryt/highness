@@ -15,7 +15,7 @@ coordinator and relays those decisions. Merging stays a person's call unless the
 `crew.merge` to `on_green`.
 
 Each coordinator session has its own Run, and Orca wakes a session only for the workers of its
-Run. So several sessions can each coordinate their own tickets, and `hi-crew:agenda` reads them
+Run. So several sessions can each coordinate their own tickets, and `hi-crew:pulse` reads them
 all.
 
 ```bash
@@ -51,7 +51,7 @@ Below, `$O` stands for that executable.
   | `crew.owner` | the person's own name in branch names, for `{{OWNER}}`; set it in the person's own file, not the team's | a template with `{{OWNER}}` refuses to start |
   | `crew.marker` | the prefix workers put on everything they post under the person's account | `(agent)` |
   | `crew.pr_state` | a command that prints one PR's state as JSON, for the watch (below; the fields are in `lib/crew.sh`'s header); `{{PR}}`, `{{ROOT}}`, `{{MARKER}}`, `{{BOTS}}`, `{{FINDING_PATTERNS}}`, `{{BOT_IGNORE_PATTERNS}}`, `{{BOT_SUMMONS}}` become the shell-quoted PR url, the coordinator root, the marker, the JSON array of logins that are not people, the JSON arrays of `crew.finding_patterns` and `crew.bot_ignore_patterns`, and the bot summons patterns (the defaults and `crew.bot_summons`). A team's own command must apply the last three and print `findings`, `bot_comments`, `approvals` and `rerequested`, or those events never fire. It runs outside any terminal, so it finds its own credentials | `gh` for a github.com PR; other forges go unwatched |
-  | `crew.bots` | logins that are not people, added to the forge Actions users (`github-actions`, `forgejo-actions`, `gitea-actions`) and any `[bot]` or Bot account: a team's AI reviewer or gatekeeper on a normal account. A GitHub App bot (CodeRabbit, Bugbot, Codex) is a Bot account and needs no entry. The agenda counts none of their activity as review activity. Their inline comments and change requests are findings, sent to the worker; so is a plain comment of a `crew.bots` login, unless `crew.bot_ignore_patterns` matches it (a forge Actions user's or an App's plain comment wakes no one). A review they re-request from a person, and an approval that stops counting, still reach the coordinator. Set per repo in the user file's `repos.<owner/repo>` or `repos.<owner>` for a repo that cannot carry one | the Actions users only |
+  | `crew.bots` | logins that are not people, added to the forge Actions users (`github-actions`, `forgejo-actions`, `gitea-actions`) and any `[bot]` or Bot account: a team's AI reviewer or gatekeeper on a normal account. A GitHub App bot (CodeRabbit, Bugbot, Codex) is a Bot account and needs no entry. The pulse counts none of their activity as review activity. Their inline comments and change requests are findings, sent to the worker; so is a plain comment of a `crew.bots` login, unless `crew.bot_ignore_patterns` matches it (a forge Actions user's or an App's plain comment wakes no one). A review they re-request from a person, and an approval that stops counting, still reach the coordinator. Set per repo in the user file's `repos.<owner/repo>` or `repos.<owner>` for a repo that cannot carry one | the Actions users only |
   | `crew.finding_patterns` | regexes (jq syntax) for a review bot that puts some findings only in its review body, with no inline comment: a not-a-person's review whose body matches one counts as a finding and wakes the worker. Name the marker of the bot's findings sections, which its summary-only reviews lack (for CodeRabbit: `Outside diff range comments`, `Nitpick comments`, `Additional comments`). A changed list fires nothing for the reviews already there | none: a review body is never a finding |
   | `crew.bot_summons` | regexes (jq syntax, matched case-insensitively against the whole trimmed comment) for a comment that only summons a review bot: posted by the login gh is signed in as (the workers'), it wakes no one; another login's summons is a person's comment. A team's own `crew.pr_state` gets them as `{{BOT_SUMMONS}}` and decides authorship itself. A worker cannot mark a summons with `crew.marker`, since CodeRabbit runs a command only when it is alone on its line. Add a bot whose handle or commands differ | CodeRabbit's `review`, `full review`, `pause`, `resume`, `resolve`, `summary`, `help` and `configuration` (as `@coderabbitai` or `@coderabbit`, with flags), and a bare `@codex review` |
   | `crew.bot_ignore_patterns` | regexes (jq syntax) for the known noise among `crew.bots` logins' plain comments, which otherwise all go to the worker: nobody knows which bots will come or what they will report, so an unknown bot's word reaches the worker and the team silences what it knows (an "all clear" header, `Auto-assigned reviewers`). A changed list fires nothing for the comments already there | none: every plain comment of a `crew.bots` login goes to the worker |
@@ -207,7 +207,7 @@ fit; one command does the whole start:
    The PR repo's folder trust as in step 3 above (`bash "$C" trust <its clone's path>`), asked
    with the other starts' questions.
 3. A brief, only when there is something to add: the team's per-ticket notes (which base the PR
-   targets, the merge path, what QA waits for) and the agenda's next step for it. The PR and the
+   targets, the merge path, what QA waits for) and the pulse's next step for it. The PR and the
    ticket the worker reads itself.
 4. `bash "$C" adopt <KEY> --pr <url> [--brief-file <file>] [--background <journal or chat>]...`
    It reads the PR (state, draft or ready, base, CI, open review threads) and the ticket's status,
@@ -304,7 +304,7 @@ so no retro.
   you only when no worker Dispatch took them. A waited-on PR merging or closing (`a PR it waits on
   was …`) is not the ticket settling: never close its facts or run its retro for it; tell the
   user, and offer a round to the worker to rebase and carry on. Then
-  `bash "$C" events --ack`, and handle it as `hi-crew:agenda` does: the ticket's own PR merged or
+  `bash "$C" events --ack`, and handle it as `hi-crew:pulse` does: the ticket's own PR merged or
   closed → offer to close the facts; a person's comment, an approval, or a worker event that fell back to you →
   read it, show it with your read, and send the worker a round only on the user's decision.
 - **A worker on a dialog** (the watch's `waits on …`, or Orca's "Worker is waiting for

@@ -84,7 +84,7 @@ keeping as a line in their own preferences, so the next worker reads it before a
    arguments; it writes only to a file `prefs.sh targets` lists. The person's own sync carries
    it from there: never copy it anywhere else.
 3. `bash "$P" pending` lists a choice made the same way on two or more tickets that no ticket
-   went against and the person has not answered yet: work through each as the agenda's "A
+   went against and the person has not answered yet: work through each as the pulse's "A
    preference to confirm" says (yes or no, the layer, `verdict`). Where it goes follows `bash "$P"
    layers`, and the team step the context's authority (the person's `preferences` entry for it):
    `write`, none; `draft`, `draft-rule`'s text only, for the person to raise, with the line in

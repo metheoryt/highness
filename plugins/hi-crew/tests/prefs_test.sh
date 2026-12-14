@@ -196,7 +196,7 @@ rep=$(bash "$P" repeats)
 hasnt 'trade_off: the opposite side on another ticket is no repeat' "$rep" 'speed over safety'
 hasnt 'picked: a ticket that offered it and picked another is no repeat' "$rep" "$(printf 'picked\tkeep')"
 
-# --- pending, the agenda section, verdicts
+# --- pending, the pulse section, verdicts
 rm -f "$HIGHNESS_STATE/log.jsonl"; cat >"$HIGHNESS_STATE/crew/choices.jsonl" <<'EOF'
 {"key":"t-1","at":"2026-12-01T10:00:00Z","question":"Ship now?","options":[{"name":"ship it now","leans_on":"no rule: speed vs safety"},{"name":"wait a day"}],"took":"option","picked":"ship it now","reply":"VERBATIM"}
 {"key":"t-2","at":"2026-12-02T10:00:00Z","question":"Measure first?","options":[{"name":"skip the measure"},{"name":"measure it","leans_on":"no rule: safety vs speed"}],"took":"option","picked":"skip the measure"}
@@ -207,7 +207,7 @@ check 'pending: the raw line' "$(printf '%s\n' "$pj" | jq -r .line)" 'speed over
 check 'pending: evidence, what was picked over what' "$(printf '%s\n' "$pj" | jq -c '[.evidence[] | [.key, .at, .picked, .over]]')" '[["t-1","2026-12-01","ship it now",["wait a day"]],["t-2","2026-12-02","skip the measure",["measure it"]]]'
 hasnt 'pending: never the verbatim reply' "$pj" 'VERBATIM'
 sec=$(bash "$P" --root "$T/elsewhere" pending --section)
-check 'section: the agenda line' "$(printf '%s\n' "$sec" | jq -r '[.section, .group, .id] | join("|")')" 'preferences to confirm|you|trade_off:speed over safety'
+check 'section: the pulse line' "$(printf '%s\n' "$sec" | jq -r '[.section, .group, .id] | join("|")')" 'preferences to confirm|you|trade_off:speed over safety'
 has 'section: evidence on the line' "$(printf '%s\n' "$sec" | jq -r .evidence)" 't-1 2026-12-01: Ship now? — ship it now over wait a day'
 has 'section pr: a team rule is offered as a pull request' "$(printf '%s\n' "$sec" | jq -r .next)" 'a team rule (a pull request'
 cfg '{"preferences": ["'"$S"'/values.md", {"context": "'"$CX"'", "path": ".me/prefs.md", "authority": "draft"}]}'
@@ -229,7 +229,7 @@ if bash "$P" verdict 'trade_off:speed over safety' maybe 2>/dev/null; then no 'v
 cp "$S/values.md" "$T/values.before"
 bash "$P" verdict 'trade_off:speed over safety' no >/dev/null
 check 'a no: gone from pending' "$(bash "$P" --root "$CX" pending)" ''
-check 'a no: gone from the agenda section' "$(bash "$P" --root "$CX" pending --section)" ''
+check 'a no: gone from the pulse section' "$(bash "$P" --root "$CX" pending --section)" ''
 cmp -s "$S/values.md" "$T/values.before" && ok 'a verdict writes no preference line' || no 'a verdict writes no preference line'
 printf '%s\n' '{"key":"t-7","at":"2026-12-03T10:00:00Z","question":"Again?","options":[{"name":"go","leans_on":"no rule: speed vs safety"},{"name":"hold"}],"took":"option","picked":"go"}' >>"$HIGHNESS_STATE/crew/choices.jsonl"
 has 'the repeat grew a third ticket' "$(bash "$P" repeats)" 't-1,t-2,t-7'
@@ -240,7 +240,7 @@ check 'a yes: not proposed again either' "$(bash "$P" --root "$CX" pending)" ''
 check 'verdicts are remembered with their layer' "$(jq -r '[.id, .verdict, (.layer // "-")] | join("|")' "$HIGHNESS_STATE/crew/prefs-verdicts.jsonl")" 'trade_off:speed over safety|no|-
 picked:use a new script|yes|every'
 
-# The agenda's sections carry the pending ones.
+# The pulse's sections carry the pending ones.
 printf '%s\n' '{"key":"u-1","options":[{"name":"write the test first"}],"took":"option","picked":"write the test first"}' '{"key":"u-2","options":[{"name":"write the test first"}],"took":"option","picked":"write the test first"}' >>"$HIGHNESS_STATE/crew/choices.jsonl"
 out=$(cd "$CX" && bash "$C" sections 2>/dev/null)
 check 'crew.sh sections: the pending preference, with its id' "$(printf '%s\n' "$out" | jq -r 'select(.section == "preferences to confirm") | .id')" 'picked:write the test first'

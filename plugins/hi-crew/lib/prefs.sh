@@ -54,7 +54,7 @@
 #                                     the repeats still to confirm (no verdict recorded), each
 #                                     with its id (`<basis>:<value>`), a raw proposed line, the
 #                                     evidence (ticket, date, question, what was picked over what)
-#                                     and the layers. --section: the agenda's lines, section
+#                                     and the layers. --section: the pulse's lines, section
 #                                     "preferences to confirm", group you
 #   prefs.sh verdict <id> yes|no [--layer every|context|team]
 #                                     remember the person's answer, so the repeat is never
@@ -378,7 +378,7 @@ cmd_pending() {
   done
   min_arg "$min"
   if ! a=$(authority 2>&1); then
-    # The agenda shows a section's error in one line; an empty section would hide the bad config.
+    # The pulse shows a section's error in one line; an empty section would hide the bad config.
     [ "$fmt" != section ] || { jq -nc --arg e "${a#prefs: }" '{section: "preferences to confirm", error: $e}'; return 0; }
     printf '%s\n' "$a" >&2; exit 2
   fi

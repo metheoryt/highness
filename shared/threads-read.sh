@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # threads-read.sh — read the hi-threads journal: the project a directory belongs to, the open
-# threads ranked, and the same as agenda section lines.
+# threads ranked, and the same as pulse section lines.
 #
 # Edit shared/threads-read.sh, then copy it into plugins/hi-threads/lib and plugins/hi-crew/lib
 # (tests/config_copies_test.sh checks the copies). hi-threads writes the journal and sources this
-# file; hi-crew's agenda reads it, so the digest shows the threads when hi-threads is installed,
+# file; hi-crew's pulse reads it, so the digest shows the threads when hi-threads is installed,
 # and both relay a thread's decisions to the thread's own session.
 #
 # The journal: ${HIGHNESS_STATE:-${XDG_STATE_HOME:-~/.local/state}/highness}/threads/threads.json
 #
 #   threads-read.sh list [--all | --project <dir>] [--json]   ranked open threads (default: the
 #                                                             cwd's project)
-#   threads-read.sh agenda     one JSON line per thread, as hi-crew agenda.sections print, after
+#   threads-read.sh pulse      one JSON line per thread, as hi-crew pulse.sections print, after
 #                              a live check of the PRs and tickets the threads name (th_check)
 #   threads-read.sh check [--all | --project <dir>] [--ttl S] [--wait]
 #                              the live check alone: closes the threads whose work landed
@@ -79,7 +79,7 @@ _lock() { # <name> [tries]
 }
 _unlock() { rmdir "$TH_DIR/$1.lock" 2>/dev/null; }
 
-# The PR references and ticket keys a thread names, as the jq the check and the agenda share: in
+# The PR references and ticket keys a thread names, as the jq the check and the pulse share: in
 # `pr`, "repo#12" or a PR's URL (…/pull/12, …/merge_requests/12); in `ticket`, a key ("AB-3") or
 # an issue reference ("repo#4"). Each goes to the command as the journal holds it.
 TR_LINKS='def links: [((.pr // "") | [scan("https?://[A-Za-z0-9_.~:/-]+/(?:pull|merge_requests)/[0-9]+"),
@@ -198,16 +198,16 @@ EOF
 }
 _tr_q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
-# One JSON line per thread, in the shape hi-crew's agenda.sections commands print, after a live
+# One JSON line per thread, in the shape hi-crew's pulse.sections commands print, after a live
 # check (th_check --wait, --ttl 60): first the threads the check just closed, group "done"; then
 # the open ones. `resume` is the line that reopens the session the thread was last worked in;
 # `live` what the check found ("repo#12 merged; AB-3 In Review"); `stale` is true for a thread with
 # no PR and no ticket untouched for threads.check.stale_days days (default 3), which a digest
 # folds into one count.
-th_agenda() {
+th_pulse() {
   local proj closed days
   proj=$(th_project "$PWD")
-  closed=$(th_check --project "$proj" --ttl "${HI_THREADS_AGENDA_TTL:-60}" --wait)
+  closed=$(th_check --project "$proj" --ttl "${HI_THREADS_PULSE_TTL:-60}" --wait)
   days=$( (cd "$proj" 2>/dev/null && bash "$TR_HERE/config.sh" get '.threads.check.stale_days') 2>/dev/null) || days=''
   case "$days" in ''|*[!0-9]*) days=3 ;; esac
   if [ -n "$closed" ] && [ -f "$LEDGER" ]; then
@@ -342,7 +342,7 @@ th_relay() {
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   case "${1:-}" in
     list) shift; th_list "$@" ;;
-    agenda) th_agenda ;;
+    pulse) th_pulse ;;
     check) shift; th_check "$@" ;;
     project) th_project "${2:-$PWD}" ;;
     relay) shift; th_relay "$@" ;;

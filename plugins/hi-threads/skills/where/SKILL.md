@@ -1,6 +1,6 @@
 ---
 name: where
-description: Only the work threads — for the whole picture with tickets, PRs and agents use /hi-crew:agenda, which shows these threads too. Show where the person's work stands across all their Claude Code sessions on this machine — every open thread (a task, a fix, a question, an idea) with what is left in it, who it waits on and which session to resume it in, most urgent first — then propose where to start and pick it up. Use when the user asks "where was I", "what was I doing", "what's left", "what did we leave unfinished", "what's open", "where are we", "что у нас висит", «на чём остановились», or opens a session not knowing which of their sessions holds what; and the first time, to build the journal from the sessions already on the machine.
+description: Only the work threads — for the whole picture with tickets, PRs and agents use /hi-crew:pulse, which shows these threads too. Show where the person's work stands across all their Claude Code sessions on this machine — every open thread (a task, a fix, a question, an idea) with what is left in it, who it waits on and which session to resume it in, most urgent first — then propose where to start and pick it up. Use when the user asks "where was I", "what was I doing", "what's left", "what did we leave unfinished", "what's open", "where are we", "что у нас висит", «на чём остановились», or opens a session not knowing which of their sessions holds what; and the first time, to build the journal from the sessions already on the machine.
 ---
 
 # /hi-threads:where
@@ -100,7 +100,7 @@ Do not show ids, paths or session ids unless asked. When the user picks a thread
 ## 3. Rules
 
 - The journal is a model's notes, not the truth. When the team configures `threads.check.pr` and
-  `threads.check.ticket`, the job after each turn (at most every 10 minutes) and the agenda close
+  `threads.check.ticket`, the job after each turn (at most every 10 minutes) and the pulse close
   the threads whose PRs merged and tickets closed, and leave what they found in `check`; run
   `bash "$TH" check --wait --ttl 0` for a fresh look. Still check a PR or ticket in the tracker or
   forge before acting on it.

@@ -505,13 +505,13 @@ printf 'Note.' | run comment widgets-3 >/dev/null
 check "github comment: the body on stdin" "$(cat "$FAKE/gh-comment")" 'Note.'
 
 # ---------------------------------------------------------------- crew.sh {{TRACKER}}
-team '{"tracker": {"kind": "github"}, "agenda": {"sections": [{"name": "tickets", "command": "{{TRACKER}} sections"}]},
+team '{"tracker": {"kind": "github"}, "pulse": {"sections": [{"name": "tickets", "command": "{{TRACKER}} sections"}]},
   "crew": {"process": "Read the ticket: {{TRACKER}} read {{KEY}}"}}'
 out=$(cd "$T/root" && bash "$C" sections | jq -c 'select(.section == "tickets")')
-check "agenda.sections: {{TRACKER}} runs the adapter" "$(printf '%s\n' "$out" | jq -r .key | tr '\n' ' ')" 'widgets-3 widgets-4 '
+check "pulse.sections: {{TRACKER}} runs the adapter" "$(printf '%s\n' "$out" | jq -r .key | tr '\n' ' ')" 'widgets-3 widgets-4 '
 out=$(cd "$T/root" && bash "$C" spec --key widgets-3 --title Three)
 has "crew.process: {{TRACKER}} and {{KEY}} filled" "$out" "tracker.sh' --root '$(cd "$T/root" && git rev-parse --show-toplevel)' read widgets-3"
-team '{"tracker": {"kind": "jira", "base_url": "https://example.atlassian.net"}, "agenda": {"sections": [{"name": "tickets", "command": "{{TRACKER}} sections"}]}}'
+team '{"tracker": {"kind": "jira", "base_url": "https://example.atlassian.net"}, "pulse": {"sections": [{"name": "tickets", "command": "{{TRACKER}} sections"}]}}'
 out=$(cd "$T/root" && bash "$C" sections | jq -c 'select(.section == "tickets")')
 has "a failing adapter shows as the section's error" "$(printf '%s' "$out" | jq -r .error)" 'no credential for example.atlassian.net'
 

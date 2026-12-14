@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
-# forge.sh — the agenda's built-in forge sections (GitHub, through gh's own login): the person's
+# forge.sh — the pulse's built-in forge sections (GitHub, through gh's own login): the person's
 # open PRs that no worker owns, each with its next step in words, and the PRs waiting on their
-# review. crew.sh sections runs it after the team's own agenda.sections.
+# review. crew.sh sections runs it after the team's own pulse.sections.
 #
 #   forge.sh [--root DIR] sections
 #
-# stdin: the agenda lines printed so far, one JSON object per line, plus one {"url": <pr>} per PR
+# stdin: the pulse lines printed so far, one JSON object per line, plus one {"url": <pr>} per PR
 # a worker owns. A PR whose url is among them is not listed again (the worker's line, or the
 # team's own section, already shows it). A line with `key`, `role` and `status` (the tracker's
 # tickets, `{{TRACKER}} sections`) says which tickets are blocked: a draft PR whose branch or
 # title names a ticket in role `waiting` waits on that ticket, it is not the person's to flip.
 #
-# Out: the agenda's section lines — section, group (you | others), title, next, url, since — in
+# Out: the pulse's section lines — section, group (you | others), title, next, url, since — in
 # sections "my PRs", "reviews asked of me", "reviews asked of my team" and any configured below;
 # or {section, error} when gh failed. No gh on PATH: nothing (the team is not on GitHub).
-# Always exits 0: a broken forge shows as its error line, it never hides the rest of the agenda.
+# Always exits 0: a broken forge shows as its error line, it never hides the rest of the pulse.
 #
-# Config (lib/config.sh), under `agenda.forge`; `"forge": false` turns the sections off (a team
-# whose agenda.sections already list its PRs):
+# Config (lib/config.sh), under `pulse.forge` (or `agenda.forge`, the old name, when a key is not
+# set under `pulse.forge`); `"forge": false` turns the sections off (a team
+# whose pulse.sections already list its PRs):
 #   query          extra search terms ANDed into every search ("org:acme"); default none, every
 #                  repo the person can see
 #   approvals      how many approvals a PR needs before it is ready (0 or unset: GitHub's own
@@ -47,14 +48,17 @@ fi
 command -v jq >/dev/null 2>&1 || exit 0
 command -v gh >/dev/null 2>&1 || { cat >/dev/null; exit 0; }
 
-cfg() { bash "$CONFIG" get ".agenda.forge.$1" 2>/dev/null; }
-[ "$(bash "$CONFIG" get '.agenda.forge' 2>/dev/null)" = false ] && { cat >/dev/null; exit 0; }
+# A key under `pulse.forge`, else under `agenda.forge`, the old name a team config may still use.
+# Presence decides, not truthiness: `pulse.forge: false` wins over an `agenda.forge` object.
+fget() { bash "$CONFIG" get ".pulse.forge$1" 2>/dev/null || bash "$CONFIG" get ".agenda.forge$1" 2>/dev/null; }
+cfg() { fget ".$1"; }
+[ "$(fget '')" = false ] && { cat >/dev/null; exit 0; }
 QUERY=$(cfg query) || QUERY=''
 NEED=$(cfg approvals) || NEED=0
 case "$NEED" in ''|*[!0-9]*) NEED=0 ;; esac
-LABELS=$(bash "$CONFIG" get '.agenda.forge.review_labels | select(type == "array") | tojson' 2>/dev/null) || LABELS='[]'
+LABELS=$(fget '.review_labels | select(type == "array") | tojson') || LABELS='[]'
 GATES=$(cfg review_checks) || GATES=''
-EXTRA=$(bash "$CONFIG" get '.agenda.forge.reviews | select(type == "array") | tojson' 2>/dev/null) || EXTRA='[]'
+EXTRA=$(fget '.reviews | select(type == "array") | tojson') || EXTRA='[]'
 BOTS=$({ printf '%s\n' github-actions forgejo-actions gitea-actions; bash "$CONFIG" list '.crew.bots' 2>/dev/null; } \
   | jq -Rsc 'split("\n") | map(select(. != "")) | unique')
 # The searches span every repo, but config.sh reads the overlays of the cwd's repo only: the
@@ -66,7 +70,7 @@ OVERLAY_BOTS=$(jq -c '[(.repos // {}) | to_entries[] | {key, value: [.value.crew
   "${HIGHNESS_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/highness/config.json}" 2>/dev/null) || OVERLAY_BOTS='{}'
 [ -n "$OVERLAY_BOTS" ] || OVERLAY_BOTS='{}'
 
-# What the agenda already shows: the urls to skip (normalized), and the tickets' roles.
+# What the pulse already shows: the urls to skip (normalized), and the tickets' roles.
 SEEN=$(jq -Rsc '
   [split("\n")[] | fromjson? | objects] as $l
   | {urls: [$l[] | .url | strings | ascii_downcase | sub("/+$"; "")] | unique,

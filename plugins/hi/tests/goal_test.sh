@@ -36,9 +36,9 @@ gone() { # <desc> <said> <args…>: a finished goal is no goal: exit 1, stderr s
 }
 
 echo '--- open'
-goal open G-1 '{"done_criterion":"the agenda groups by goal","appetite":"2w","title":"Agenda"}'
+goal open G-1 '{"done_criterion":"the pulse groups by goal","appetite":"2w","title":"Pulse"}'
 assert_status 'open a goal with an end' 0 $?
-assert_eq 'a goal, under the person by default, fields kept' 'goal person the agenda groups by goal 2w Agenda' \
+assert_eq 'a goal, under the person by default, fields kept' 'goal person the pulse groups by goal 2w Pulse' \
   "$(reg get G-1 | jq -r '[.kind, .parent, .done_criterion, .appetite, .title] | join(" ")')"
 assert_eq 'opened: state open' 'open' "$(state G-1)"
 assert_eq 'opening is a decision in the log' 'decision G-1 open' \
@@ -108,12 +108,12 @@ assert_eq 'parking never warns' '' "$err"
 echo '--- done'
 refused 'done needs a result' done G-1
 refused 'done with an empty result' done G-1 ''
-goal done G-1 'PR #300 merged; the agenda groups by goal'
+goal done G-1 'PR #300 merged; the pulse groups by goal'
 assert_status 'done with the result that confirms it' 0 $?
 assert_eq 'done' 'done' "$(finished G-1)"
-assert_eq 'the result rides on the decision' 'done PR #300 merged; the agenda groups by goal' \
+assert_eq 'the result rides on the decision' 'done PR #300 merged; the pulse groups by goal' \
   "$(reg log read --entry G-1 | tail -1 | jq -r '[.state, .result] | join(" ")')"
-assert_eq 'and the goal as it was, as facts' 'G-1 goal the agenda groups by goal 2w Agenda' \
+assert_eq 'and the goal as it was, as facts' 'G-1 goal the pulse groups by goal 2w Pulse' \
   "$(reg log read --entry G-1 | tail -1 | jq -r '.facts | [.id, .kind, .done_criterion, .appetite, .title] | join(" ")')"
 assert_eq 'a done goal leaves the register' '1' "$(reg get G-1 >/dev/null 2>&1; echo $?)"
 gone 'done is final: no drive' 'G-1: it is done since' drive G-1
@@ -170,7 +170,7 @@ assert_eq 'a goal done while driven no longer counts as driven' '' "$err"
 err=$(goal drive G-5 2>&1 >/dev/null)
 assert_contains 'two live driven goals still warn on a third' "$err" 'driven: G-4 G-6'
 goal park G-5
-goal open G-1 '{"done_criterion":"the agenda groups by goal, again"}'
+goal open G-1 '{"done_criterion":"the pulse groups by goal, again"}'
 assert_status 'a finished id opens again' 0 $?
 assert_eq 'as a new goal, open, with only its new fields' 'open false' \
   "$(state G-1) $(reg get G-1 | jq 'has("title")')"

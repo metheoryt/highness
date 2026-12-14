@@ -42,7 +42,7 @@ An entry that exists is never changed, so a person's edits (another parent, anot
 Without `--due`, a report about a missing entry is still filed, with a warning.
 
 `due` has no minutes (register.md). A job every 10 minutes owes a report every hour (`1h`): a quiet hour is
-the first sign, and the agenda sees it once a full due has been missed.
+the first sign, and the pulse sees it once a full due has been missed.
 
 ## Who reports
 

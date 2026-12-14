@@ -22,7 +22,7 @@
 #   crew.sh list                      one JSON object per line, every open ticket
 #   crew.sh goals                     the goals a ticket can serve (open, driven or parked; the
 #                                     inbox always), one JSON object per line: hi's goal.sh list
-#   crew.sh groups                    the agenda's groups, one JSON object per line in the order
+#   crew.sh groups                    the pulse's groups, one JSON object per line in the order
 #                                     shown: `group` driven, past-bar (a standing goal whose last
 #                                     report says past_bar), goals (the other live goals), then
 #                                     inbox last; with the goal's fields, state, since and `tickets`
@@ -63,7 +63,7 @@
 #                                     (lib/action.sh)
 #   crew.sh stranded                  answers no worker will act on (the worker is gone, or a reply
 #                                     Orca refused), one JSON object per line, with the live session
-#                                     in the workspace if any; the agenda asks "resume it?"
+#                                     in the workspace if any; the pulse asks "resume it?"
 #   crew.sh resume <KEY>              a worker lost without reporting (a usage limit, an account
 #                                     switch): when its Orca pane is still open and its Claude
 #                                     session can be found, that session gets a new Dispatch in
@@ -300,7 +300,7 @@
 #                                     (no wt.sh, an unknown repo) — said, and the start goes on
 #   crew.sh held                     "autostart held <N> h: <reason>" while every pass has stopped
 #                                     short of starting for over an hour (the budget, no coordinator,
-#                                     no root); nothing otherwise. The agenda shows it
+#                                     no root); nothing otherwise. The pulse shows it
 #   crew.sh usage-save                read Claude Code's statusline JSON on stdin and keep its
 #                                     rate_limits in <config dir>/highness-usage.json for `usage`
 #                                     (call it from your statusline command)
@@ -324,7 +324,7 @@
 #                                     when a ticket's worker opens a dialog, and again ("still waits
 #                                     on …") every HI_PROMPT_STUCK minutes (default 30) while it
 #                                     stays open; the other agents have no
-#                                     Run to wake and show in the agenda only. Not covered: agents
+#                                     Run to wake and show in the pulse only. Not covered: agents
 #                                     on a paired Orca server (worktree ps leaves those hosts out)
 #                                     and Orca's chat agents (no programStatus; not measured)
 #   crew.sh states                    what each open ticket's worker is doing, from its own hooks,
@@ -335,7 +335,8 @@
 #                                     sessions in one workspace). A tool call open longer than
 #                                     HI_TOOL_STUCK minutes (default 30) is told by the watch once:
 #                                     a hung shell keeps a session "working", and only its age shows
-#   crew.sh sections                  the team's own digest sections (config agenda.sections), one
+#   crew.sh sections                  the team's own digest sections (config pulse.sections, or
+#                                     agenda.sections, the old name), one
 #                                     JSON object per line: section, group (you | others | sprint | later | done),
 #                                     title, next, url, since; or section and error. See cmd_sections.
 #                                     Then the built-in forge sections (lib/forge.sh): the person's
@@ -570,7 +571,7 @@ watch_report() {
 }
 
 # The rise check, on every look of the watch: hi's register.sh rises (what rose to the person, at
-# read time; the agenda shows it), then its time stamped for the status line (lib/rise-check.sh;
+# read time; the pulse shows it), then its time stamped for the status line (lib/rise-check.sh;
 # stale after crew.rise_check.stale_min minutes, default 30: three looks of the default 10-minute
 # watch). A rise check that fails stamps nothing, so the status line turns red as for a dead watch.
 # Then a standing goal past its bar is told once, as a desktop notification, per occurrence: told
@@ -597,7 +598,7 @@ rise_check() {
   printf '%s\n' "$past" | cut -f1 | grep -v '^$' >"$told"
 }
 
-# groups: the agenda's goal groups in the order the agenda shows them (hi-crew:agenda, Show), one
+# groups: the pulse's goal groups in the order the pulse shows them (hi-crew:pulse, Show), one
 # JSON line each: the live goal (goals above) plus `group` and `tickets`, the keys of the open
 # tickets under it. Order: the driven goals; a standing goal past its bar; the other live goals
 # (open, parked, a standing goal within its bar); the inbox last. By id inside a group. "Past its
@@ -831,7 +832,7 @@ facts_any() { cmd_get --any "$1"; }
 # now (wait_state), not taken from the watch's last look; anything but merged refuses (exit 3),
 # a PR closed unmerged included: its work is in no trunk. Merged, the removal is hi's
 # `wt.sh remove-if-safe`, which still refuses a dirty or unpushed tree, a busy agent, a head past
-# the merged one (its `unsafe` lines, exit 3). Works on open and closed facts alike, so the agenda
+# the merged one (its `unsafe` lines, exit 3). Works on open and closed facts alike, so the pulse
 # can offer it before or after `close`. A workspace already gone: said, exit 0.
 cmd_release() {
   [ $# -eq 1 ] || die 'usage: release <KEY>'
@@ -1904,7 +1905,7 @@ fill() {
 }
 
 # The tracker adapter (lib/tracker.sh) as one shell command reading its config at <root>: what
-# {{TRACKER}} becomes in agenda.sections, the autostart candidates and crew.process.
+# {{TRACKER}} becomes in pulse.sections, the autostart candidates and crew.process.
 tracker_cmd() { printf 'bash %s --root %s' "$(q "$HERE/tracker.sh")" "$(q "$1")"; }
 
 # The Orca board column a ticket's workspace belongs in (a wt.sh board column), from its PR state
@@ -1984,7 +1985,7 @@ ws_sync() { # <facts json> <pr state json>
   return 0
 }
 
-# The team's own digest sections (config agenda.sections), so the digest covers more than the
+# The team's own digest sections (config pulse.sections), so the digest covers more than the
 # workers without hi knowing the team's tracker or forge. Each section is {"name", "command"}; the
 # command runs from the team file's root (derive_root: an umbrella, from a child clone it lists)
 # with {{ROOT}}, {{MARKER}} and {{TRACKER}} filled in, and prints
@@ -1998,8 +1999,10 @@ ws_sync() { # <facts json> <pr state json>
 # Then each item is marked against what the person last read (sections_mark).
 cmd_sections() {
   need_jq
+  # The marks lived under agenda/ before the skill became pulse: carry them over once.
+  [ -d "$DIR/agenda" ] && [ ! -e "$DIR/pulse" ] && mv "$DIR/agenda" "$DIR/pulse" 2>/dev/null
   if [ "${1:-}" = --ack ]; then
-    [ -f "$DIR/agenda/sections.read" ] && mv -f "$DIR/agenda/sections.read" "$DIR/agenda/sections.seen"
+    [ -f "$DIR/pulse/sections.read" ] && mv -f "$DIR/pulse/sections.read" "$DIR/pulse/sections.seen"
     return 0
   fi
   sections_raw | sections_mark
@@ -2008,7 +2011,7 @@ cmd_sections() {
 # sections_mark: the section lines with "mark": "new" (not in the last read) or "changed" (its
 # group, next, live, status or waits_on differ from the last read). An item is known by its
 # section and its id (a thread's), else its url, else its title. The last read is
-# agenda/sections.seen, which `sections --ack` writes from this pass's agenda/sections.read once
+# pulse/sections.seen, which `sections --ack` writes from this pass's pulse/sections.read once
 # the person has been shown it, so marks run from one read to the next. With no last read
 # (the first one) nothing is marked: every item would be. A section that failed this pass keeps
 # its items of the last read, so they do not all come back new once it recovers.
@@ -2016,7 +2019,7 @@ SECTION_ID='def nz: if . == null or . == "" then empty else . end;
   def sid: (.section // "") + "\u0001" + ([(.id | nz), (.url | nz), (.title // "")][0] | tostring);
   def sfp: [.group, .next, .live, .status, .waits_on] | tojson;'
 sections_mark() {
-  local d="$DIR/agenda" seen all
+  local d="$DIR/pulse" seen all
   mkdir -p "$d" 2>/dev/null
   seen="$d/sections.seen"; [ -f "$seen" ] || seen=''
   all=$(jq -c 'select(type == "object")' 2>/dev/null) || all=''
@@ -2038,8 +2041,9 @@ sections_raw() {
   local root secs n i name cmd line out rc team=''
   root=$(derive_root)
   # The person's open work threads from the hi-threads journal, when that plugin keeps one here.
-  bash "$HERE/threads-read.sh" agenda 2>/dev/null | jq -c '{section: "threads"} + .' 2>/dev/null
-  secs=$(cd "$root" && bash "$CONFIG" get '.agenda.sections') || secs=''
+  bash "$HERE/threads-read.sh" pulse 2>/dev/null | jq -c '{section: "threads"} + .' 2>/dev/null
+  # `agenda.sections` is the old name a team config may still use; `pulse.sections` wins when set.
+  secs=$(cd "$root" && { bash "$CONFIG" get '.pulse.sections' || bash "$CONFIG" get '.agenda.sections'; }) || secs=''
   [ -n "$secs" ] && [ "$secs" != null ] || secs='[]'
   n=$(printf '%s' "$secs" | jq 'if type == "array" then length else 0 end' 2>/dev/null) || n=0
   i=0
@@ -2161,7 +2165,7 @@ cmd_watch() {
     fi
     now=$(pr_state "$t") && printf '%s' "$now" | jq -e 'type == "object"' >/dev/null 2>&1 || continue
     # The Orca workspace follows the PR: linked, and in its board column (done once merged), in
-    # this same pass: once the agenda closes the ticket the watch never looks at it again.
+    # this same pass: once the pulse closes the ticket the watch never looks at it again.
     ws_sync "$t" "$now" </dev/null
     fp=$(patterns_json "$(facts_root "$t")"); [ -n "$fp" ] || fp='[]'
     ip=$(patterns_json "$(facts_root "$t")" bot_ignore_patterns); [ -n "$ip" ] || ip='[]'
@@ -2580,7 +2584,7 @@ as_hold() { # <reason>
 as_unhold() { [ -n "${AS_DRY:-}" ] || rm -f "$AS_DIR/held"; }
 
 # held: "autostart held <N> h: <reason>" once a hold has lasted over an hour; nothing otherwise.
-# The agenda shows it: a hold makes no event, and starts nothing to look at.
+# The pulse shows it: a hold makes no event, and starts nothing to look at.
 cmd_held() {
   local since='' reason='' now
   [ -f "$AS_DIR/held" ] || return 0
@@ -2895,8 +2899,8 @@ as_start() { # <candidate json> <root> <run> <handle> <dry>
 # read. A comment that fails after the move moves the ticket back to the role it had.
 # A failed take stops the worker (worker-stop); once the stop is confirmed its facts are closed,
 # so its slot frees and it is not resumed without its lock; an unconfirmed stop keeps the facts.
-# Either way the coordinator hears of it as a watch event, which the agenda shows. A worker that
-# stops later without worker_done keeps the lock: the person releases it from the agenda, since
+# Either way the coordinator hears of it as a watch event, which the pulse shows. A worker that
+# stops later without worker_done keeps the lock: the person releases it from the pulse, since
 # `resume` may continue the worker under it.
 TAKE_PREFIX='hi-crew took this ticket'
 
@@ -3021,7 +3025,7 @@ cmd_autostart() {
     run=${rh%%"$TAB"*}; handle=${rh#*"$TAB"}
   else
     run=''; handle=''
-    as_log skip - "no coordinator to start under ($rh): open a session and run /hi-crew:start or /hi-crew:agenda once"
+    as_log skip - "no coordinator to start under ($rh): open a session and run /hi-crew:start or /hi-crew:pulse once"
     [ -n "$dry" ] || return 0
   fi
   if why=$(as_usage); then
@@ -3583,7 +3587,7 @@ start_worker() {
 # spec is `spec --task-file F` (the caller's task, then hi-crew's rules on asking). The facts get
 # kind K (never "ticket"), guide G (the file that tells a coordinator how to show this worker's
 # asks and reports) and the --facts object, recorded before worker-start. A task worker's facts
-# carry no `pr`: the watch, the board and the agenda's forge sections follow a ticket worker's own
+# carry no `pr`: the watch, the board and the pulse's forge sections follow a ticket worker's own
 # PR, and a task's PR (one under review) belongs to someone else. The watch still tells its
 # dialogs and hung calls. Refuses, starting nothing: open facts with a dispatch (a lost worker
 # continues with `resume`), no Run, a workspace that is not a directory. Prints the receipt.

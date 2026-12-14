@@ -83,7 +83,7 @@ check 'events: the status change logged' "$(jq -r --arg id "$id" 'select(.id == 
 # list: left unfinished before active before ideas.
 check 'list: ranked' "$(cd "$T/umb" && bash "$TH" list | cut -f5 | tr '\n' ,)" 'Login fix,Docs,Try caching,'
 check 'list: another project sees none' "$(cd "$T/plain" && bash "$TH" list | wc -l | tr -d ' ')" '0'
-check 'agenda: a paused thread waits on the person' "$(cd "$T/umb" && bash "$TH" agenda | head -1 | jq -r '.group + " " + .title')" 'you Login fix (AB-1)'
+check 'pulse: a paused thread waits on the person' "$(cd "$T/umb" && bash "$TH" pulse | head -1 | jq -r '.group + " " + .title')" 'you Login fix (AB-1)'
 
 # hook-start: the top threads as context.
 out=$(printf '{}' | (cd "$T/umb/repos/svc" && bash "$TH" hook-start))
@@ -191,7 +191,7 @@ check 'model: ops after a sentence on the same line' "$(jq -r '[.threads[] | sel
 # relay: the decisions go to the thread's own session through hi's wt.sh dispatch, once; the
 # resume line comes back only when nothing was started or typed. A fake wt.sh records its argv,
 # prints FAKE_WT_OUT and exits with WT_RC.
-check 'agenda: a thread row carries its session and cwd' "$(cd "$T/umb" && bash "$TH" agenda | head -1 | jq -r 'has("session") and has("cwd")')" 'true'
+check 'pulse: a thread row carries its session and cwd' "$(cd "$T/umb" && bash "$TH" pulse | head -1 | jq -r 'has("session") and has("cwd")')" 'true'
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s/wt.log"\nprintf "%%b" "$FAKE_WT_OUT"\nexit "${WT_RC:-0}"\n' "$T" >"$T/wt.sh"
 printf 'Decided: keep the old API.\n' >"$T/decisions.md"
 mkdir -p "$T/wt/svc-1/sub"
@@ -300,18 +300,18 @@ jq -n --arg p "$CK/proj" --arg o "$CK/other" --argjson now "$now" --argjson old 
 mkdir -p "$CK/state/threads"; mv "$CK/state/threads.json" "$CK/state/threads/threads.json"
 ck() { (cd "$CK/proj" && HIGHNESS_STATE="$CK/state" CK_LOG="$CK/log" CK_STATES="$CK/states" bash "$TH" "$@"); }
 CL="$CK/state/threads/threads.json"
-ag=$(ck agenda)
+ag=$(ck pulse)
 check 'check: every PR merged and every ticket resolved — closed' "$(jq -r '.threads[] | select(.id == "A") | [.status, .waits_on, (.open_items | length)] | @tsv' "$CL")" "done	none	0"
 check 'check: the reason in the history' "$(jq -r '.threads[] | select(.id == "A") | .history[-1] | [.session, .note] | @tsv' "$CL")" "check	closed by the live check: svc#1 merged, AB-1 Done"
 check 'check: one event, from the check' "$(jq -r 'select(.id == "A") | [.from, .to, .session] | @tsv' "$CK/state/threads/events.jsonl")" "waiting	done	check"
 check 'check: a ticket still open keeps the thread open' "$(jq -r '.threads[] | select(.id == "B") | .status' "$CL")" 'waiting'
 check 'check: an answer that is not JSON leaves the link unchecked, the thread open' "$(jq -r '.threads[] | select(.id == "C") | [.status, (.check.links | length)] | @tsv' "$CL")" "active	0"
 check 'check: another project is not touched' "$(jq -r '.threads[] | select(.id == "F") | [.status, (.check // "none")] | @tsv' "$CL")" "waiting	none"
-check 'agenda: the closed thread first, as done' "$(printf '%s\n' "$ag" | head -1 | jq -r '[.group, .title, .next] | @tsv')" "done	landed (AB-1)	closed by the live check: svc#1 merged, AB-1 Done"
-check 'agenda: what the check found on an open thread' "$(printf '%s\n' "$ag" | jq -r 'select(.title == "half (AB-2)") | .live')" 'svc#2 merged; AB-2 In Review'
-check 'agenda: an old thread with no links is stale' "$(printf '%s\n' "$ag" | jq -r 'select(.title == "old note") | .stale')" 'true'
-check 'agenda: a fresh one is not' "$(printf '%s\n' "$ag" | jq -r 'select(.title == "new note") | .stale')" 'false'
-check 'agenda: a closed thread is listed once' "$(printf '%s\n' "$ag" | grep -c '"landed (AB-1)"')" '1'
+check 'pulse: the closed thread first, as done' "$(printf '%s\n' "$ag" | head -1 | jq -r '[.group, .title, .next] | @tsv')" "done	landed (AB-1)	closed by the live check: svc#1 merged, AB-1 Done"
+check 'pulse: what the check found on an open thread' "$(printf '%s\n' "$ag" | jq -r 'select(.title == "half (AB-2)") | .live')" 'svc#2 merged; AB-2 In Review'
+check 'pulse: an old thread with no links is stale' "$(printf '%s\n' "$ag" | jq -r 'select(.title == "old note") | .stale')" 'true'
+check 'pulse: a fresh one is not' "$(printf '%s\n' "$ag" | jq -r 'select(.title == "new note") | .stale')" 'false'
+check 'pulse: a closed thread is listed once' "$(printf '%s\n' "$ag" | grep -c '"landed (AB-1)"')" '1'
 n=$(wc -l <"$CK/log"); ck check >/dev/null
 check 'check: a fresh result is reused; only the unanswered link is asked again' "$(( $(wc -l <"$CK/log") - n ))" '1'
 n=$(wc -l <"$CK/log"); ck check --ttl 0 >/dev/null

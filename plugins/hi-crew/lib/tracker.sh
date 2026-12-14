@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # tracker.sh — one interface to a team's ticket tracker (Jira, YouTrack or GitHub Issues), so a
-# team configures its tracker instead of writing the same glue for agenda.sections, autostart
+# team configures its tracker instead of writing the same glue for pulse.sections, autostart
 # candidates and its workers' ticket reads and status moves.
 #
 #   tracker.sh [--root DIR] status             does the tracker answer with the person's
 #                                              credential: one line, "<kind> <where> as <who>"
-#   tracker.sh [--root DIR] sections           the person's open tickets as agenda.sections JSON
+#   tracker.sh [--root DIR] sections           the person's open tickets as pulse.sections JSON
 #                                              lines: group, title, next, url, since, key, role, status
 #   tracker.sh [--root DIR] candidates [LABEL] ready tickets (role todo) carrying LABEL (default
 #                                              crew.autostart.label, else "auto"), as autostart
