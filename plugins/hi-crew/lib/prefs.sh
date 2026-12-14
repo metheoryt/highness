@@ -76,6 +76,8 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG="$HERE/config.sh"
 CREW="$HERE/crew.sh"
+# shellcheck source=paths.sh
+. "$HERE/paths.sh"
 DEFAULT="${XDG_CONFIG_HOME:-$HOME/.config}/highness/preferences.md"
 STATE="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/crew"
 US=$(printf '\037')
@@ -127,16 +129,19 @@ entries() {
 # The context entry that applies at the root (the deepest dir the root is in or under):
 # dir<US>path<US>authority, path absolute (or empty); nothing when none applies.
 # (A function of its own: bash 3.2 cannot parse a `case` inside $( ).)
+# The match compares one form of both paths (paths.sh: /var and /private/var on macOS are one
+# directory); what is printed is the context as the person configured it (highness#317).
 ctx_scan() {
-  local r k d p a
-  r=$(root)
+  local r k d dr p a
+  r=$(hi_path "$(root)")
   raw | while IFS=$US read -r k d p a; do
     [ "$k" = context ] || continue
     d=$(expand "$d") || { printf 'prefs: skipping relative context in preferences: %s\n' "$d" >&2; continue; }
-    d=$(cd "$d" 2>/dev/null && pwd -P) || continue
-    case "$r/" in "$d/"*) ;; *) continue ;; esac
+    [ -d "$d" ] || continue
+    dr=$(hi_path "$d")
+    case "$r/" in "$dr/"*) ;; *) continue ;; esac
     case "$p" in '') ;; /*|'~'|'~/'*) p=$(expand "$p") ;; *) p="$d/${p%/}" ;; esac
-    printf '%s\t%s%s%s%s%s\n' "${#d}" "$d" "$US" "$p" "$US" "$a"
+    printf '%s\t%s%s%s%s%s\n' "${#dr}" "$d" "$US" "$p" "$US" "$a"
   done | LC_ALL=C sort -t "$(printf '\t')" -k1,1nr | head -1 | cut -f2-
 }
 CTX_DONE='' CTX=''

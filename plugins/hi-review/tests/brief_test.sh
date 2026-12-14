@@ -28,7 +28,7 @@ jq -n --arg n "$1" '{repo: "acme/api", number: 7, title: "T", author: "ann", sta
   diff: "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n", reviews: [{author: "bob", bot: false, state: "COMMENT", body: "hm"}],
   threads: [], comments: []}'
 EOF
-jq -n --arg c "bash $T/adapter.sh {{PR}}" '{review: {brief: {source: $c}}}' >.claude/highness.json
+jq -n --arg c "bash '$T/adapter.sh' {{PR}}" '{review: {brief: {source: $c}}}' >.claude/highness.json
 out=$(bash "$B" source "7; rm -rf x" 2>"$T/err"); rc=$?
 check 'adapter source exits 0' "$rc" 0
 check 'the argument reaches the adapter as one quoted word' "$(cat "$T/seen")" '7; rm -rf x'

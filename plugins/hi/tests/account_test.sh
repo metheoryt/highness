@@ -48,7 +48,8 @@ case "$1 $2" in
   "terminal send")
     h=''; t=''
     while [ $# -gt 0 ]; do case "$1" in --terminal) h=$2; shift 2 ;; --text) t=$2; shift 2 ;; *) shift ;; esac; done
-    pid=$(grep -l "ORCA_TERMINAL_HANDLE=$h" "$HI_PROC"/*/environ 2>/dev/null | head -1 | xargs -n1 dirname 2>/dev/null | xargs -n1 basename 2>/dev/null)
+    pid=$(grep -l "ORCA_TERMINAL_HANDLE=$h" "$HI_PROC"/*/environ 2>/dev/null | head -1)
+    pid=${pid%/environ}; pid=${pid##*/}
     case "$t" in
       /exit) [ -f "$SANDBOX/stuck" ] || { [ -n "$pid" ] && rm -rf "$HI_PROC/$pid"; } ;;
       "claude --resume "*)
@@ -99,6 +100,16 @@ out=$(bash "$ACC" move --dry-run --only term_again)
 assert_eq 'a second move drops the earlier note, keeps another prompt' 1 "$(printf '%s' "$out" | grep -o 'This session moved' | wc -l | tr -d ' ')"
 assert_contains 'the other appended prompt stays' "$out" "--append-system-prompt 'keep me'"
 rm -rf "$HI_PROC/110" "$A/sessions/110.json"
+# macOS: no cmdline, only `ps -o args=`, the arguments joined by spaces (highness#325). A plugin
+# dir under "Application Support" is one argument again, quoted whole on the relaunch line.
+PD="$SANDBOX/Library/Application Support/orca/agent view"; mkdir -p "$PD"
+session "$A" 111 s-mac idle term_mac ptr
+rm -f "$HI_PROC/111/cmdline"
+printf '#!/bin/sh\necho "claude --plugin-dir %s --model haiku --name two words"\n' "$PD" >"$SHIM/ps"; chmod +x "$SHIM/ps"
+out=$(HI_PS="$SHIM/ps" bash "$ACC" move --dry-run --only term_mac)
+assert_contains 'macOS: a plugin dir with spaces stays one argument' "$out" \
+  "claude --resume s-mac --plugin-dir '$PD' --model haiku --name two words"
+rm -rf "$HI_PROC/111" "$A/sessions/111.json" "$SHIM/ps"
 assert_not_contains 'a session already on the target is left' "$(bash "$ACC" move --dry-run)" term_3
 assert_eq 'dry-run types nothing' '' "$(grep 'terminal send' "$LOG")"
 

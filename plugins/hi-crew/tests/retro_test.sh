@@ -245,7 +245,7 @@ case "$2" in *again*) echo "dup TEAM-1" ;; *) echo "noise"; echo "TEAM-2" ;; esa
 EOF
 chmod +x "$T/sink"
 mkdir -p "$ROOT/.claude"
-printf '%s\n' "{\"crew\":{\"retro_sink\":\"$T/sink {{KIND}} {{TITLE}} {{BODY_FILE}} {{TICKET}} {{ROOT}}\"}}" >"$ROOT/.claude/highness.json"
+printf '%s\n' "{\"crew\":{\"retro_sink\":\"'$T/sink' {{KIND}} {{TITLE}} {{BODY_FILE}} {{TICKET}} {{ROOT}}\"}}" >"$ROOT/.claude/highness.json"
 git -C "$ROOT" add .claude/highness.json >/dev/null 2>&1
 export SINK_LOG="$T/sink.log"; : >"$SINK_LOG"; : >"$GH_LOG"
 cat >"$T/s.json" <<EOF
@@ -268,7 +268,7 @@ cat "$2" >>"$POST_LOG"
 echo "posted"
 EOF
 chmod +x "$T/poster"
-printf '%s\n' "{\"crew\":{\"retro_comment\":\"$T/poster {{TICKET}} {{BODY_FILE}} {{ROOT}}\"},\"tracker\":{\"kind\":\"youtrack\"}}" >"$ROOT/.claude/highness.json"
+printf '%s\n' "{\"crew\":{\"retro_comment\":\"'$T/poster' {{TICKET}} {{BODY_FILE}} {{ROOT}}\"},\"tracker\":{\"kind\":\"youtrack\"}}" >"$ROOT/.claude/highness.json"
 export POST_LOG="$T/post.log"; : >"$POST_LOG"; : >"$GH_LOG"
 bash "$C" record proj-8 '{"retro_at": null}'
 bash "$R" comment proj-8 || no 'comment command posts'

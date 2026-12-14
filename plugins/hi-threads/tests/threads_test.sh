@@ -107,7 +107,7 @@ n=0; while { [ ! -f "$DIR/cursors/s2" ] || [ -d "$DIR/s-s2.lock" ]; } && [ $n -l
 check 'hook-stop: starts the job in the background' "$([ -f "$DIR/cursors/s2" ] && echo yes)" 'yes'
 
 # Comments: a closed thread with a ticket gets one, with a token masked; replay posts none.
-jq -n --arg out "$T/comment" '{threads: {comment: {commands: [{match: "^AB-", project: "/elsewhere$", command: "exit 1"}, {match: "^AB-", project: "/umb$", command: ("{ echo \"$HI_THREAD_TICKET\"; cat; } > " + $out)}]}}}' >"$HIGHNESS_CONFIG"
+jq -n --arg out "$T/comment" '{threads: {comment: {commands: [{match: "^AB-", project: "/elsewhere$", command: "exit 1"}, {match: "^AB-", project: "/umb$", command: ("{ echo \"$HI_THREAD_TICKET\"; cat; } > " + ($out | @sh))}]}}}' >"$HIGHNESS_CONFIG"
 a 'Done, tests pass.' >>"$TR"
 reply "{\"ops\":[{\"op\":\"close\",\"id\":\"$id\",\"note\":\"test added with key ghp_abcdefghijklmnop1234\"}]}"
 bash "$TH" process "$TR" s1 "$T/wt/svc-1"
@@ -137,7 +137,7 @@ check 'backfill replay: the live cursor kept' "$(cat "$DIR/cursors/s4")" "$(wc -
 check 'backfill replay: marked' "$([ -f "$DIR/backfilled/s4" ] && echo yes)" 'yes'
 
 # A paused thread is commented only after the quiet time, and once while nothing new happens.
-jq -n --arg out "$T/comment" '{threads: {comment: {quiet_minutes: 120, commands: [{match: "^AB-", command: ("cat >> " + $out)}]}}}' >"$HIGHNESS_CONFIG"
+jq -n --arg out "$T/comment" '{threads: {comment: {quiet_minutes: 120, commands: [{match: "^AB-", command: ("cat >> " + ($out | @sh))}]}}}' >"$HIGHNESS_CONFIG"
 rm -f "$T/comment"
 a 'Back on login.' >>"$TR"
 reply "{\"ops\":[{\"op\":\"update\",\"id\":\"$id\",\"status\":\"paused\",\"note\":\"paused again\"}]}"
@@ -326,7 +326,7 @@ rmdir "$CK/state/threads/check.lock"
 # A paused thread the check closes gets no ticket comment from the next turn's sweep.
 jq --argjson old "$old" '.threads += [{id: "P", project: "'"$CK/proj"'", title: "paused landed", status: "paused", waits_on: "person", next: "x", open_items: ["x"], pr: "svc#1", ticket: "AB-1", updated: "x", updated_epoch: $old, history: [{at: "x", session: "s", note: "did a thing"}]}]' "$CL" >"$CL.n" && mv "$CL.n" "$CL"
 ck check --ttl 0 >/dev/null
-printf '{"threads":{"comment":{"commands":[{"match":".","command":"cat >>%s"}]}}}' "$CK/posted" >"$CK/user.json"
+printf '{"threads":{"comment":{"commands":[{"match":".","command":"cat >>\"%s\""}]}}}' "$CK/posted" >"$CK/user.json"
 reply '{"ops":[]}'
 { u 'hello'; a 'hi'; } >"$CK/t.jsonl"
 (cd "$CK/proj" && HIGHNESS_STATE="$CK/state" HIGHNESS_CONFIG="$CK/user.json" CK_LOG="$CK/log" CK_STATES="$CK/states" bash "$TH" process "$CK/t.jsonl" sck "$CK/proj")

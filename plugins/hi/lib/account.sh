@@ -63,7 +63,8 @@
 # so `move` is still the way to finish a switch.
 #
 # Seams: HI_ORCA (orca.sh), HI_PROC (a /proc-shaped fixture dir: <pid>/environ, <pid>/cmdline,
-# <pid>/stat), HI_MOVE_EXIT_WAIT / HI_MOVE_START_WAIT (seconds to wait for the old process to
+# <pid>/stat), HI_PS (a `ps` that pargv asks for a pid with no <pid>/cmdline, as on macOS),
+# HI_MOVE_EXIT_WAIT / HI_MOVE_START_WAIT (seconds to wait for the old process to
 # end and the new one to appear; default 20 and 90), HI_ACCOUNT_SELF (the pid that counts as
 # this session; default the closest claude ancestor), HI_ACCOUNT_DETACH=0 (move this session in
 # the foreground, for tests). bash 3.2, BSD tools.
@@ -164,15 +165,46 @@ penv() {
   fi
 }
 
-# pargv <pid>: its argv, one argument per line. macOS has only the space-joined command line,
-# so an argument with a space in it splits there.
+# pargv <pid>: its argv, one argument per line. macOS has only the space-joined command line
+# (`ps -o args=`), so it is split at every space and an argument that held one is put back
+# together: see rejoin.
 pargv() {
   local p=${HI_PROC:-/proc}
   if [ -r "$p/$1/cmdline" ]; then
     tr '\0' '\n' <"$p/$1/cmdline"
-  elif [ -z "${HI_PROC:-}" ]; then
-    ps -ww -o args= -p "$1" 2>/dev/null | tr ' ' '\n' | awk 'NF'
+  elif [ -z "${HI_PROC:-}" ] || [ -n "${HI_PS:-}" ]; then
+    "${HI_PS:-ps}" -ww -o args= -p "$1" 2>/dev/null | head -1 | rejoin
   fi
+}
+
+# rejoin: one space-joined command line on stdin, its words one per line, except that an absolute
+# path that does not exist takes the words after it while the joined text names an existing path.
+# --plugin-dir ~/Library/Application Support/orca/… came out as two arguments, and the relaunch
+# then quoted each half and lost the plugin (highness#325). Only a path is put back: any other
+# argument with a space (a prompt, a note) stays split, as before. Up to 8 words, no flag.
+rejoin() {
+  local line w cand a n
+  IFS= read -r line || [ -n "$line" ] || return 0
+  set -f
+  # shellcheck disable=SC2086
+  set -- $line
+  set +f
+  while [ $# -gt 0 ]; do
+    w=$1; shift
+    case "$w" in
+      /*)
+        if [ ! -e "$w" ]; then
+          cand=$w; n=0
+          for a in "$@"; do
+            case "$a" in -*) break ;; esac
+            n=$((n + 1)); cand="$cand $a"
+            if [ -e "$cand" ]; then w=$cand; shift "$n"; break; fi
+            [ "$n" -lt 8 ] || break
+          done
+        fi ;;
+    esac
+    printf '%s\n' "$w"
+  done
 }
 
 ppid_of() {
