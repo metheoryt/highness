@@ -16,6 +16,10 @@ lacks() { case "$2" in *"$3"*) no "$1: [$3] in [$2]" ;; *) ok "$1" ;; esac; }
 
 command -v jq >/dev/null || { echo '  skip: no jq'; exit 0; }
 
+# Every profile loads hi-crew at user scope (autostart asks before a start, highness#347).
+printf '#!/bin/sh\necho %s\n' "'[{\"id\":\"hi-crew@highness\",\"scope\":\"user\",\"enabled\":true}]'" >"$T/claude"
+chmod +x "$T/claude"; export HI_CLAUDE="$T/claude"
+
 # The team's file at the coordinator root; the person's own file holds crew.owner.
 mkdir -p "$T/root/.claude" "$T/acct" "$T/ws"; git -C "$T/root" init -q
 team() { jq -n --arg b "$1" '{crew: {branch: $b}}' >"$T/root/.claude/highness.json"; }

@@ -9,6 +9,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export HIGHNESS_CONFIG="$T/user.json" HIGHNESS_STATE="$T/state" HI_BUDGET_REFRESH=0 HI_BUDGET_RESPONSE="$T/live.json"
 export HI_NOW=2000000000 HI_WT_SH="$T/wt.sh" HI_ORCA="$T/orca"
 echo '{}' >"$HIGHNESS_CONFIG"
+export HOME="$T/home"; mkdir -p "$HOME/.claude"  # a pass reads the flags of every config dir
 A="$T/acct"; W="$T/ws"; mkdir -p "$A" "$W" "$T/state/crew/handles"
 W=$(cd "$W" && pwd -P)
 fail=0
@@ -135,5 +136,53 @@ HI_BUDGET_RESPONSE=fail bash "$H" repoint "$B2" >/dev/null
 [ -f "$T/wt.log" ] && no 'the new account cannot be read: typed into anyway' || ok 'the new account cannot be read: it waits'
 check 'its marker now names the new account' "$(bash "$H" held | cut -f3)" "$B2"
 bash "$H" repoint "$T/nope" >/dev/null 2>&1; check 'repoint without a dir: usage' "$?" 2
+
+# --- whose flag (highness#255): a new Orca profile home can get a copy of another dir's flag, with
+# a fresh mtime. It holds no one there, and goes.
+rm -rf "$T/state/held" "$T/state/accounts"; rm -f "$T/wt.log" "$A/highness-hold" "$B2/highness-hold"
+live 60 10; bash "$H" mark "$A" >/dev/null
+check 'the flag names its dir on line 2' "$(sed -n 2p "$A/highness-hold")" "config_dir	$A"
+cp "$A/highness-hold" "$B2/highness-hold"
+hookb() { printf '{"session_id":"sess-2","cwd":"%s"}' "$W" | CLAUDE_CONFIG_DIR=$B2 CLAUDE_PROJECT_DIR=$W bash "$H" hook --worker; }
+check 'a copied flag: the worker goes on' "$(hookb)" ''
+check 'a copied flag: no marker' "$(markers)" 0
+[ -f "$B2/highness-hold" ] && no 'a copied flag: left there' || ok 'a copied flag: removed'
+has 'a copied flag: the log says so' "$(tail -1 "$T/state/hold.log")" "foreign	$B2"
+[ -f "$A/highness-hold" ] && ok 'the original stays' || no 'the original went too'
+check 'the original still holds its own account' "$(hook --worker | jq -r .continue)" false
+# An older highness, whose watch may run beside this hook, writes the reason alone.
+for r in "usage unknown on %s; hold" "5h 60%% (agents up to 50%%) over on %s [live]; hold" "account dead on %s (payment past due); hold"; do
+  printf "$r\n" "$B2" >"$B2/highness-hold"
+  check "an older flag of this dir holds: $r" "$(hookb | jq -r .continue)" false
+  printf "$r\n" "$A" >"$B2/highness-hold"
+  check "an older flag of another dir does not: $r" "$(hookb)" ''
+done
+printf 'usage unknown on %s; hold\n' "$B2-old" >"$B2/highness-hold"
+check 'a dir whose name only starts the same is another dir' "$(hookb)" ''
+# The same dir under another spelling (a symlink on the way) is the same account.
+ln -s "$T" "$T-link"; live 60 10; bash "$H" mark "$T-link/acct2" >/dev/null
+check 'the same dir by another path: holds' "$(hookb | jq -r .continue)" false
+rm -f "$T-link" "$B2/highness-hold"
+# A foreign flag does not keep a stopped session waiting.
+rm -rf "$T/state/held"; live 60 10; bash "$H" mark "$B2" >/dev/null; hookb >/dev/null
+cp "$A/highness-hold" "$B2/highness-hold"
+check 'resume: a foreign flag does not hold it back' "$(bash "$H" resume)" "resumed	$W"
+
+# --- config dirs nothing runs on (~/.claude, another Orca profile): a stale flag goes, its budget
+# is not asked
+P2="$HOME/.config/orca/claude-profiles/acc-2/home"; mkdir -p "$P2"; live 20 10
+printf 'usage unknown on %s; hold\n' "$HOME/.claude" >"$HOME/.claude/highness-hold"
+bash "$H" pass "$A" >/dev/null
+[ -f "$HOME/.claude/highness-hold" ] && ok 'a fresh flag in ~/.claude stays (a queued job may hold on it)' || no 'a fresh flag in ~/.claude was removed'
+printf 'usage unknown on %s; hold\n' "$P2" >"$P2/highness-hold"
+touch -t 200001010000 "$HOME/.claude/highness-hold" "$P2/highness-hold"
+bash "$H" pass "$A" >/dev/null
+[ -f "$HOME/.claude/highness-hold" ] && no 'a stale flag in ~/.claude stays' || ok 'a stale flag in ~/.claude is removed'
+[ -f "$P2/highness-hold" ] && no 'a stale flag in an idle Orca profile stays' || ok 'a stale flag in an idle Orca profile is removed'
+
+# --- the resume text calls the denial off and asks for the denied call
+text=$(sed -n "s/^RESUME_TEXT='\(.*\)'$/\1/p" "$H")
+has 'resume text: names the denial the worker saw' "$text" 'Paused by the plan budget'
+has 'resume text: asks for the denied call again' "$text" 'Run the tool call it denied again now'
 
 exit $fail
