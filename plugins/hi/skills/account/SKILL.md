@@ -50,7 +50,9 @@ stayed on the old account), so run step 2 after any switch.
    Say why to the person; `select --force` only on their word, after they heard the reason.
 2. **What would move.** `bash "$L/account.sh" move --dry-run` (add `--only <handle|session>` for
    some of them): `would-move` rows (handle, session, the relaunch line) and `self` for this
-   session. Show the person the sessions as a short list: the workspace (from `account.sh
+   session. `dialog` rows (step 3) can come first, and make it exit 1: a pane already waits on the
+   person, and the rest can still move. It reads every agent pane's screen once, so it takes about
+   10 seconds with 30 panes. Show the person the sessions as a short list: the workspace (from `account.sh
    sessions`, its cwd) and whether it is idle. Moving all of them is the default; ask only
    when they named some.
 3. **Move.** `bash "$L/account.sh" move [--only …] [--wait <seconds>]` (default wait 600). Each

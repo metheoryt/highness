@@ -43,7 +43,7 @@ coordinator).
 3. **One worker per PR.** `KEY=$(bash "$R" key <o>/<r> <n>)`. `bash "$C" get "$KEY"` with open
    facts → a worker already reviews it: show its workspace and stop. One lost without reporting
    (a usage limit, an account switch) continues with `bash "$C" resume "$KEY"`, never a second
-   start.
+   start. Exit 5 there is a Dispatch made but not seen taken: look at its pane, never run it again.
 4. **Head.** Step 2 of the skill: `BASE` and `HEAD`.
 5. **The workspace.**
    `bash "$W" create --kind review --key <n> --name "review #<n> · <title>" --detach "$HEAD"`;
