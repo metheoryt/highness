@@ -170,6 +170,14 @@ Known gaps:
   It skips the start instead. Switching Orca's selected account would also move your own new
   sessions.
 
+### After the computer sleeps
+
+Sleep can end a worker's turn with Claude Code's "Your computer went to sleep mid-response" error.
+The session is intact, but it stays idle. The next watch pass tells such a worker to continue, once
+per error, and tells its coordinator. It leaves alone a worker that went on by itself, has an open
+question or dialog, or is paused by the budget, and any worker idle for another reason. It reads the
+error from the session's transcript, so it works for workers that do not load hi-crew.
+
 ### Is the watch alive?
 
 Every watch pass first runs the rise check (what rose to you, hi's

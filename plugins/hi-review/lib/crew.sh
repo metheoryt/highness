@@ -248,6 +248,11 @@
 #                                     urls, recorded at start or by the worker) that merges or
 #                                     closes is told once, from any look, the first included: to the
 #                                     worker as a round, else the coordinator.
+#                                     A worker whose last turn ended on Claude Code's "Your computer
+#                                     went to sleep mid-response" error is told to continue, once
+#                                     per error, and the coordinator hears it was, or that it could
+#                                     not be told (slept_continue: never one that waits on an ask, a
+#                                     dialog or the budget hold, or went on by itself).
 #                                     A ticket with no `pr` yet gets its PR looked up with gh by the
 #                                     workspace's branch, and recorded when found (the worker records
 #                                     it itself at its draft-PR step: {{CREW}} in the spec)
@@ -840,6 +845,7 @@ cmd_close() {
   # would also take a key that extends this one ("A-1" and "A-1.2").
   rm -f "$DIR/watch/$1.json" "$DIR/watch/$1.prompt" "$DIR/watch/$1.tool" "$DIR/watch/$1.waits" \
     "$DIR/watch/$1.linked" "$DIR/watch/$1.board"
+  rm -rf "$DIR/watch/$1.slept"
 }
 
 # The facts of <KEY>: open, else the last it had when closed. Exit 1 when there are none.
@@ -2142,6 +2148,8 @@ cmd_watch() {
           "has had one $tool call open for $(( ($(date +%s) - since) / 60 )) min — a hung command?"
       fi
     fi
+    # A turn the computer's sleep cut off: the worker is told to continue, once.
+    slept_continue "$t" </dev/null
     # The worker's worker_done to its recorded Dispatch, each once (the log is the record: a report
     # names its message): a report at the message's own time, task workers' included. Its result
     # is the PR, confirmed by the forge when the PR's state reads now; with no PR, or none
@@ -2272,6 +2280,73 @@ on_prompt() { # <facts json>
   hs=$(hook_state "$1") || return 1
   [ "$(printf '%s' "$hs" | cut -f1)" = blocked ] || return 1
   printf '%s\n' "$hs" | awk -F'\t' -v OFS='\t' '{ print $8 "Z", $6, $4 }'
+}
+
+# slept_error <transcript>: the uuid of Claude Code's "went to sleep mid-response" error when the
+# session's last turn ended on it, else nothing. The last user or assistant entry of the main
+# conversation decides: bookkeeping entries follow the error while the session sits idle, and a
+# session that went on has a later one. The text must be the whole message and the entry Claude
+# Code's own, so a worker that quotes the error does not count. From the transcript, not the
+# hooks: a worker may not load them (highness#347), and StopFailure's line does not keep the error.
+SLEPT_TEXT='API Error: Your computer went to sleep mid-response. The response above may be incomplete.'
+slept_error() {
+  tail -n 400 "$1" 2>/dev/null | jq -nRr --arg e "$SLEPT_TEXT" '
+    [inputs | fromjson? | select(type == "object" and (.type == "user" or .type == "assistant") and .isSidechain != true)]
+    | last // {} | select(.isApiErrorMessage == true and .message.model == "<synthetic>")
+    | select((.message.content | if type == "array" then (map(.text? // "") | join("")) else . end) == $e)
+    | .uuid // empty' 2>/dev/null | grep -E '^[A-Za-z0-9-]+$'
+}
+
+# slept_continue <facts json>: tell the worker of these facts to continue when the computer's sleep
+# cut its turn off, once per error, and tell the coordinator (highness#348). It types into a worker
+# without a person's word, so whatever cannot be read counts against it: an Orca that does not
+# answer, an unreadable inbox. The claim is a directory named by the error's uuid: mkdir lets one
+# pass through, and a later sleep is a new error. --delivery immediate refuses a worker that is
+# working, held or settled by then, where the default would queue the text.
+slept_continue() {
+  local t=$1 key run ws real d show pane tr id m handle out code n="cut off by the computer's sleep" c
+  key=$(printf '%s' "$t" | jq -r .key); run=$(printf '%s' "$t" | jq -r '.run // empty')
+  ws=$(printf '%s' "$t" | jq -r "$WS_PATH")
+  [ -n "$ws" ] && real=$(cd "$ws" 2>/dev/null && pwd -P) && d=$(worker_dispatch "$t") || return 0
+  show=$("$(orca_cmd)" orchestration worker-show --dispatch "$d" --json 2>/dev/null </dev/null) || return 0
+  printf '%s' "$show" | jq -e '.ok == true and ((.result.stage // "") | test("^(settled|terminal_missing)$") | not)
+    and ((.result.state // "failed") | test("^(succeeded|failed|cancelled|canceled|abandoned|stopped)$") | not)' >/dev/null 2>&1 || return 0
+  tr=$(session_of "$ws" "$d") && tr=$(transcript_of "$ws" "$tr") && id=$(slept_error "$tr") || return 0
+  c="$DIR/watch/$key.slept/$id"
+  [ ! -d "$c" ] || return 0
+  # Waiting on someone: a dialog (the hooks' word, then Orca's, which needs no hooks), the budget
+  # hold, an open ask. An escalation with a stopReason is Orca's own notice that the worker
+  # stopped, which this very error causes; one without is the worker's.
+  ! on_prompt "$t" >/dev/null || return 0
+  pane=$(printf '%s' "$show" | jq -r '.result.terminal // empty')
+  if [ -n "$pane" ] && orca_terminal show --terminal "$pane" | jq -e '(.result.terminal.agentWait // null) != null' >/dev/null 2>&1; then
+    pane_unblocked "$pane" || return 0
+  fi
+  ! bash "$HERE/hold.sh" held | cut -f1 | grep -qxF -e "$ws" -e "$real" || return 0
+  m=$(inbox) || return 0
+  printf '%s' "$m" | jq -e --arg d "$d" "$JQ_ANSWER"'
+    . as $m | [$m[] | select(.thread_id != null and .thread_id != .id and (orca_release | not)) | .thread_id] as $answered
+    | all($m[]; .dispatch != $d or (.id as $i | $answered | index($i)) != null
+        or (.type != "question" and .type != "decision_gate"
+            and (.type != "escalation" or ((.payload // "{}" | fromjson? // {}) | (.stopReason // "") != ""))))' >/dev/null 2>&1 || return 0
+  mkdir -p "$DIR/watch/$key.slept" && mkdir "$c" 2>/dev/null || return 0
+  handle=$(cat "$DIR/handles/$run" 2>/dev/null) || handle=''
+  code='no coordinator terminal'
+  if [ -n "$handle" ]; then
+    out=$("$(orca_cmd)" orchestration send --to "dispatch:$d" --from "$handle" --type status --delivery immediate \
+      --subject "$key: continue after the computer's sleep" \
+      --body "hi-crew watch: the computer went to sleep and cut your last turn off mid-response; your session and your task are intact. Continue where you stopped: check what the interrupted step already did, then finish it." \
+      --json 2>/dev/null </dev/null)
+    if printf '%s' "$out" | jq -e '.ok == true' >/dev/null 2>&1; then
+      event "$key" "$run" "$ws" "$n: the watch told it to continue"; return 0
+    fi
+    code=$(printf '%s' "$out" | jq -r '.error.code // empty' 2>/dev/null); [ -n "$code" ] || code='Orca did not answer'
+    # Nothing was typed. It may have gone on by itself meanwhile; busy with the error still its last
+    # entry is looked at once more on the next pass.
+    [ "$(slept_error "$tr")" = "$id" ] || return 0
+    if [ "$code" = recipient_busy ] && mkdir "$c.busy" 2>/dev/null; then rmdir "$c"; return 0; fi
+  fi
+  event "$key" "$run" "$ws" "$n, and the watch could not tell it to continue ($code): tell it yourself"
 }
 
 cmd_states() {
