@@ -66,11 +66,13 @@ drop_foreign() { # <dir>
   log "foreign	$1	$(head -1 "$f" 2>/dev/null)"; rm -f "$f"
 }
 
-# held <dir>: the dir's own flag is there and fresh.
+# held <dir>: the dir's own flag is there and fresh. A foreign or stale one goes as it is read.
 held() {
   local f="$1/highness-hold"
   drop_foreign "$1"
-  [ -f "$f" ] && [ -z "$(find "$f" -mmin +"$MAXAGE" 2>/dev/null)" ]
+  [ -f "$f" ] || return 1
+  [ -n "$(find "$f" -mmin +"$MAXAGE" 2>/dev/null)" ] || return 0
+  log "clear	$1	stale: not written for over $MAXAGE minutes"; rm -f "$f"; return 1
 }
 
 cmd_mark() {
@@ -216,8 +218,8 @@ cmd_held() {
 # pass: the dirs given, every account a worker ran a tool on in the last hour (the hook's
 # accounts/), and every account a stopped session waits on — each checked once. Only those: an
 # account nothing runs on is not asked (a stale token there would cost a refresh each pass). So
-# the flag of an account that went idle is never cleared by a check: one in ~/.claude, which new
-# profile homes are filled from, is dropped once stale.
+# the flag of an account that went idle is never cleared by a check: reading the flag of every
+# config dir Orca uses, and of ~/.claude, drops a stale or foreign one, with no budget asked.
 cmd_pass() {
   local d f
   {
@@ -225,10 +227,8 @@ cmd_pass() {
     find "$STATE/accounts" -type f -mmin -60 2>/dev/null | while IFS= read -r f; do head -1 "$f"; done
     cmd_held | cut -f3
   } | awk 'NF && !seen[$0]++' | while IFS= read -r d; do cmd_mark "$d" >/dev/null || :; done
-  d="$HOME/.claude"
-  if ! held "$d" && [ -f "$d/highness-hold" ]; then
-    log "clear	$d	stale: not written for over $MAXAGE minutes"; rm -f "$d/highness-hold"
-  fi
+  { printf '%s\n' "$HOME/.claude"; bash "$HERE/setup.sh" config-dirs 2>/dev/null; } \
+    | while IFS= read -r d; do held "$d" || :; done
   cmd_resume
 }
 

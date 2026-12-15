@@ -516,10 +516,9 @@ check 'trusted: the untrusted mark cleared' "$([ -f "$S/autostart/untrusted/AB-1
 jq -n --arg p "$T/other" '[{id: "hi-crew@highness", scope: "project", projectPath: $p}]' >"$FAKE_ENTRIES"
 echo '{}' >"$T/acct/settings.json"
 mkdir -p "$T/other/.claude"; echo '{"enabledPlugins":{"hi-crew@highness":true}}' >"$T/other/.claude/settings.json"
-OT=$(cd "$T/other" && pwd -P)
 out=$(bash "$C" loads "id:other"); check 'loads: the project that enables it: exit 0, silent' "$? [$out]" '0 []'
 out=$(bash "$C" loads "$T/root"); check 'loads: enabled only at another project: exit 1' "$?" 1
-has 'loads: says where and under which account' "$out" "hi-crew is not loaded in $RT under $T/acct"
+has 'loads: says where and under which account' "$out" "hi-crew is not loaded in $T/root under $T/acct"
 out=$(bash "$C" loads id:nope); check 'loads: an unknown repo cannot tell (3)' "$?" 3
 has 'loads: cannot tell is said' "$out" 'cannot tell'
 

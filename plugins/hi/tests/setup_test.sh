@@ -288,6 +288,10 @@ out=$(cd "$LC" && FAKE_ACCOUNT='"acc-1"' HI_CLAUDE="$CWD_CLAUDE" bash "$S" statu
 assert_eq "hi-crew-user: every profile has it → ok" ok "$(row "$out" machine hi-crew-user)"
 rm -rf "$P3" "$P/settings.json"
 
+out=$(cd "$SANDBOX" && FAKE_PLUGINS="$(plugins hi@highness:project:/x hi@highness:user)" bash "$S" status)
+assert_eq "one id at user and project scope is loaded once" on "$(row "$out" machine plugin:hi)"
+assert_contains "... and shown by its user entry" "$(detail "$out" machine plugin:hi)" "hi@highness (user,"
+
 # --- inside a repo: orca-project, then repo-setup's rows minus launcher and board ------------
 R="$SANDBOX/app"; mkdir -p "$R" && git -C "$R" init -q && git -C "$R" commit -q --allow-empty -m i \
   && git -C "$R" remote add origin git@github.com:acme/app.git

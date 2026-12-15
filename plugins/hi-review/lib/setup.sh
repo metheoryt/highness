@@ -83,19 +83,15 @@ _plugin_list() { # <config dir> [<cwd>]
   else CLAUDE_CONFIG_DIR=$1 "$CLAUDE_BIN" plugin list --json 2>/dev/null </dev/null; fi
 }
 
-# Every enabled entry of plugin <name> that a session in <top> loads: user scope, or a project
-# scope at <top> (a team's committed settings). An entry pinned by another project counts too when
-# the list, run in <top>, has it enabled and no other entry of that id fits: <top>'s own settings
-# enable the plugin, and it loads from that install (measured: its hooks run). @highness and
-# @skills-dir count alike; more than one line is the plugin loaded twice. Prints
-# id<TAB>scope<TAB>installPath per entry.
-_enabled() { # <plugin list> <name> <top>
-  printf '%s' "$1" | jq -r --arg n "$2" --arg top "$3" '
-    [.[]? | select((.id // "") | startswith($n + "@")) | select(.enabled == true)] as $on
-      | [$on[] | select(.scope == "user" or (.scope == "project" and $top != "" and .projectPath == $top))] as $own
-      | ($own | map(.id)) as $ids
-      | [$on[] | select(.scope == "project" and $top != "") | select(.id as $i | $ids | index($i) | not)] as $far
-      | ($own + ($far | unique_by(.id)))[]
+# The plugin <name> as a session in the cwd of the list loads it: every id of it the list has
+# enabled, whatever scope or project its entries were installed for, since `enabled` is already
+# the answer for that cwd (measured: the hooks load exactly there). @highness and @skills-dir count
+# alike; more than one line is the plugin loaded twice. Prints id<TAB>scope<TAB>installPath per id,
+# of its user entry when it has one.
+_enabled() { # <plugin list> <name>
+  printf '%s' "$1" | jq -r --arg n "$2" '
+    [.[]? | select((.id // "") | startswith($n + "@")) | select(.enabled == true)]
+      | sort_by(.scope != "user") | unique_by(.id)[]
       | [.id, .scope, (.installPath // "")] | @tsv' 2>/dev/null
 }
 
@@ -112,7 +108,7 @@ cmd_loads() { # <plugin> <repo dir> [<config dir>]
   dir=$(_base "$2") || dir=$(cd "$2" 2>/dev/null && pwd -P) || return 3
   list=$(_plugin_list "${3:-$(cmd_profile | cut -f1)}" "$dir") || return 3
   printf '%s' "$list" | jq -e 'type == "array"' >/dev/null 2>&1 || return 3
-  hit=$(_enabled "$list" "$1" "$dir")
+  hit=$(_enabled "$list" "$1")
   [ -n "$hit" ] && printf '%s\n' "$hit"
 }
 
@@ -125,7 +121,7 @@ row_crew_user() { # <worker profile>
   while IFS= read -r d; do
     [ -n "$d" ] || continue
     list=$(_plugin_list "$d" /) && printf '%s' "$list" | jq -e 'type == "array"' >/dev/null 2>&1 || continue
-    [ -n "$(_enabled "$list" hi-crew '')" ] || off="$off${off:+; }$d"
+    [ -n "$(_enabled "$list" hi-crew)" ] || off="$off${off:+; }$d"
   done <<EOF
 $(_config_dirs "$1")
 EOF
@@ -252,7 +248,7 @@ $phys
     fi
     off=''; dbl=''
     for p in $PLUGINS; do
-      hits=$(_enabled "$list" "$p" "${BASE:-}")
+      hits=$(_enabled "$list" "$p")
       n=$(printf '%s' "$hits" | grep -c .)
       if [ "$n" -gt 1 ]; then dbl="$dbl${dbl:+; }$p twice: $(_entries "$hits")"
       elif [ "$n" -eq 0 ]; then
@@ -312,7 +308,7 @@ rows_machine() {
     _row machine plugins unknown "$CLAUDE_BIN plugin list --json failed for $prof"
   else
     for p in $PLUGINS; do
-      hit=$(_enabled "$list" "$p" "${BASE:-}")
+      hit=$(_enabled "$list" "$p")
       n=$(printf '%s' "$hit" | grep -c .)
       if [ "$n" -gt 1 ]; then
         _row machine "plugin:$p" double "loaded twice in $prof: $(_entries "$hit") — $why"

@@ -9,6 +9,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export HIGHNESS_CONFIG="$T/user.json" HIGHNESS_STATE="$T/state" HI_BUDGET_REFRESH=0 HI_BUDGET_RESPONSE="$T/live.json"
 export HI_NOW=2000000000 HI_WT_SH="$T/wt.sh" HI_ORCA="$T/orca"
 echo '{}' >"$HIGHNESS_CONFIG"
+export HOME="$T/home"; mkdir -p "$HOME/.claude"  # a pass reads the flags of every config dir
 A="$T/acct"; W="$T/ws"; mkdir -p "$A" "$W" "$T/state/crew/handles"
 W=$(cd "$W" && pwd -P)
 fail=0
@@ -167,14 +168,17 @@ rm -rf "$T/state/held"; live 60 10; bash "$H" mark "$B2" >/dev/null; hookb >/dev
 cp "$A/highness-hold" "$B2/highness-hold"
 check 'resume: a foreign flag does not hold it back' "$(bash "$H" resume)" "resumed	$W"
 
-# --- ~/.claude, which nothing runs on: its stale flag goes, its budget is not asked
-export HOME="$T/home"; mkdir -p "$HOME/.claude"; live 20 10
+# --- config dirs nothing runs on (~/.claude, another Orca profile): a stale flag goes, its budget
+# is not asked
+P2="$HOME/.config/orca/claude-profiles/acc-2/home"; mkdir -p "$P2"; live 20 10
 printf 'usage unknown on %s; hold\n' "$HOME/.claude" >"$HOME/.claude/highness-hold"
 bash "$H" pass "$A" >/dev/null
 [ -f "$HOME/.claude/highness-hold" ] && ok 'a fresh flag in ~/.claude stays (a queued job may hold on it)' || no 'a fresh flag in ~/.claude was removed'
-touch -t 200001010000 "$HOME/.claude/highness-hold"
+printf 'usage unknown on %s; hold\n' "$P2" >"$P2/highness-hold"
+touch -t 200001010000 "$HOME/.claude/highness-hold" "$P2/highness-hold"
 bash "$H" pass "$A" >/dev/null
 [ -f "$HOME/.claude/highness-hold" ] && no 'a stale flag in ~/.claude stays' || ok 'a stale flag in ~/.claude is removed'
+[ -f "$P2/highness-hold" ] && no 'a stale flag in an idle Orca profile stays' || ok 'a stale flag in an idle Orca profile is removed'
 
 # --- the resume text calls the denial off and asks for the denied call
 text=$(sed -n "s/^RESUME_TEXT='\(.*\)'$/\1/p" "$H")
