@@ -70,7 +70,7 @@ case "$1 $2" in
     while [ $# -gt 0 ]; do [ "$1" = --spec-file ] && cp "$2" "$FAKE_T/starts.spec"; shift; done
     cat "$HIGHNESS_STATE/register/AB-7.json" >"$FAKE_T/starts.facts" 2>/dev/null
     [ -z "${FAKE_FAIL:-}" ] || { echo '{"ok":false,"error":{"message":"no such terminal"}}'; exit 1; }
-    echo '{"ok":true,"result":{"dispatchId":"ctx_new","taskId":"task_new","runId":"run_aaa111"}}' ;;
+    echo '{"ok":true,"result":{"dispatchId":"ctx_new","taskId":"task_new","runId":"run_aaa111","state":"ready"}}' ;;
   *) echo '{"ok":false}'; exit 1 ;;
 esac
 EOF

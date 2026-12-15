@@ -59,6 +59,13 @@ stayed on the old account), so run step 2 after any switch.
      connectors the new account does not have; the session has been told.
    - `busy`: still mid-turn when the wait ran out. Nothing was typed into it (that could answer
      a permission prompt). Offer to run the move again later.
+   - `dialog`: the pane waits on a question only the person may answer, named in the row: the
+     session belongs to another account, "Copy this session to …?", folder trust, external
+     imports. Nothing was typed into it. Give the person the question and the pane; never answer
+     it yourself. These rows also cover panes the move does not touch: a session already on the
+     new account, or one that stopped before Claude Code listed it (session `-`). A hi-crew worker
+     among them needs `crew.sh resume <KEY>` once the person has answered. The folder trust the
+     person already gave moves with each session; trust nobody gave is asked here.
    - `skipped`: not in an Orca pane with Orca's claude wrapper. The person restarts it by hand.
    - `failed` / `unconfirmed`: what the row says, with the pane to look at. Never retype into a
      pane without looking at it first.

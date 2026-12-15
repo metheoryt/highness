@@ -45,6 +45,13 @@ printf '%s\n' "$*" >>"$LOG"
 case "$1 $2" in
   "account list") cat "$SANDBOX/accounts.json" ;;
   "terminal wait") printf '{"ok":%s}\n' "$(cat "$SANDBOX/tui-idle" 2>/dev/null || echo true)" ;;
+  "terminal read")
+    [ -f "$SANDBOX/scr.$4" ] || { echo '{"ok":false}'; exit 1; }
+    jq -Rs '{ok: true, result: {terminal: {source: "screen", tail: split("\n")}}}' <"$SANDBOX/scr.$4" ;;
+  "terminal list") # every pane with a screen; one whose agent never started has no identity
+    for f in "$SANDBOX"/scr.*; do [ -f "$f" ] && printf '%s\n' "${f##*/scr.}"; done \
+      | jq -R '{handle: ., connected: true, agentIdentity: (if . == "term_new" then null else "claude" end)}' \
+      | jq -s '{ok: true, result: {terminals: .}}' ;;
   "terminal send")
     h=''; t=''
     while [ $# -gt 0 ]; do case "$1" in --terminal) h=$2; shift 2 ;; --text) t=$2; shift 2 ;; *) shift ;; esac; done
@@ -53,6 +60,7 @@ case "$1 $2" in
     case "$t" in
       /exit) [ -f "$SANDBOX/stuck" ] || { [ -n "$pid" ] && rm -rf "$HI_PROC/$pid"; } ;;
       "claude --resume "*)
+        [ ! -f "$SANDBOX/scr-after.$h" ] || mv "$SANDBOX/scr-after.$h" "$SANDBOX/scr.$h"
         [ -f "$SANDBOX/nostart" ] && { echo '{"ok":true}'; exit 0; }
         sid=$(printf '%s' "$t" | cut -d' ' -f3); np=$((RANDOM + 50000))
         to=$(jq -r '.result.claude as $c | [$c.accounts[] | select(.id == $c.activeAccountId)][0].home' "$SANDBOX/accounts.json")
@@ -196,6 +204,114 @@ session "$A" 304 s-later busy term_later ptr
 ( sleep 1; jq '.status = "idle"' "$A/sessions/304.json" >"$A/sessions/304.t" && mv "$A/sessions/304.t" "$A/sessions/304.json" ) &
 out=$(HI_MOVE_ROUND=1 bash "$ACC" move --only term_later --wait 10 2>/dev/null); wait
 assert_contains 'turned idle: moved in a later round' "$out" "moved	term_later"
+
+# --- highness#324: questions only the person may answer, and the folder trust they already gave.
+# The stub shows $SANDBOX/scr.<handle>; scr-after.<handle> replaces it once the relaunch line is typed.
+export HI_SCREEN_GAP=0
+ACCT='  This session belongs to another account
+  Logged in as  new@x (Org)
+  ❯ Exit Claude Code
+    Change login
+    Copy to new@x (Org) and continue
+  enter to confirm · esc to exit'
+TRUST=' Accessing workspace:
+ Quick safety check: Is this a project you created or one you trust?
+ ❯ No, exit
+   Yes, I trust this folder
+ enter to confirm · esc to cancel'
+clean() { rm -f "$A"/sessions/*.json "$B"/sessions/*.json "$SYS"/sessions/*.json "$SANDBOX"/scr*; rm -rf "${HI_PROC:?}"/*; : >"$LOG"; }
+sent() { grep "terminal send --terminal $1 " "$LOG"; }
+
+echo '== a question in the pane is reported, never typed into'
+clean
+session "$A" 401 s-ask idle term_ask ptr
+printf '%s\n' "$ACCT" >"$SANDBOX/scr.term_ask"
+out=$(bash "$ACC" move --wait 0); rc=$?
+assert_status 'on the old account, idle by its file: exit 1' 1 "$rc"
+assert_contains 'a dialog row' "$out" 'dialog	term_ask	s-ask	waits on'
+assert_contains 'names the question' "$out" 'This session belongs to another account'
+assert_eq 'nothing typed: Enter would choose Exit' '' "$(sent term_ask)"
+assert_contains 'dry-run says it too' "$(bash "$ACC" move --dry-run)" 'dialog	term_ask	s-ask'
+
+echo '== a question in a pane that is not being moved'
+clean
+session "$B" 402 s-there idle term_there ptr
+printf '%s\n' "$ACCT" >"$SANDBOX/scr.term_there"     # already relaunched on the selected account
+printf '%s\n' "$TRUST" >"$SANDBOX/scr.term_new"      # folder trust: no session listed at all
+session "$A" 403 s-go idle term_go ptr
+printf '%s\n' "● This session belongs to another account" '────' '❯ ' '────' >"$SANDBOX/scr.term_quote"
+out=$(bash "$ACC" move --wait 0); rc=$?
+assert_status 'exit 1: something waits on the person' 1 "$rc"
+assert_contains 'already on the selected account' "$out" 'dialog	term_there	s-there	waits on'
+assert_contains 'no session listed: still found' "$out" 'dialog	term_new	-	waits on'
+assert_contains 'the others still move' "$out" 'moved	term_go	s-go'
+assert_not_contains 'a chat that quotes it is not one' "$out" term_quote
+assert_eq 'nothing typed into either' '' "$(sent term_there; sent term_new)"
+out=$(bash "$ACC" move --only term_there --wait 0 2>"$SANDBOX/err"); rc=$?
+assert_eq '--only keeps to the named pane' 'dialog	term_there' "$(printf '%s\n' "$out" | cut -f1-2)"
+assert_not_contains 'not "nothing to move"' "$(cat "$SANDBOX/err")" 'nothing to move'
+out=$(ORCA_TERMINAL_HANDLE=term_there bash "$ACC" move --wait 0)
+assert_not_contains 'this session own pane is not read' "$out" term_there
+
+echo '== the relaunch lands on a question'
+clean; touch "$SANDBOX/nostart"
+session "$A" 404 s-tr idle term_tr ptr
+printf '%s\n' "$TRUST" >"$SANDBOX/scr-after.term_tr"
+t0=$(date +%s)
+out=$(HI_MOVE_START_WAIT=60 bash "$ACC" move --wait 0); rc=$?
+rm -f "$SANDBOX/nostart"
+assert_status 'folder trust after the relaunch: exit 1' 1 "$rc"
+assert_contains 'named, not unconfirmed' "$out" 'dialog	term_tr	s-tr	relaunched on b@x, but waits on'
+assert_eq 'said at once, not after the wait' yes "$([ $(($(date +%s) - t0)) -lt 30 ] && echo yes || echo no)"
+clean
+session "$A" 405 s-up idle term_up ptr
+printf '%s\n' "$ACCT" >"$SANDBOX/scr-after.term_up"
+out=$(bash "$ACC" move --wait 0)
+assert_contains 'listed as running, but on the question: not moved' "$out" 'dialog	term_up	s-up	relaunched'
+
+echo '== folder trust moves with the session'
+clean
+W="$SANDBOX/w dir"; mkdir -p "$W"; git init -q "$W/repo"
+W=$(cd "$W" && pwd -P)
+git -C "$W/repo" -c user.name=t -c user.email=t@x commit -q --allow-empty -m i
+git -C "$W/repo" worktree add -q "$W/tree" >/dev/null 2>&1; mkdir -p "$W/plain"
+trusts() { local f=$1; shift; jq -n --args '{projects: ($ARGS.positional | map({key: ., value: {hasTrustDialogAccepted: true}}) | from_entries)}' "$@" >"$f"; }
+trusted() { jq -r '[.projects // {} | to_entries[] | select(.value.hasTrustDialogAccepted == true) | .key] | sort | join(",")' "$1"; }
+from_dir() { # <cwd>: one session of $A in that directory, moved to the selected account
+  clean; session "$A" 410 s-cwd idle term_cwd ptr
+  jq --arg c "$1" '.cwd = $c' "$A/sessions/410.json" >"$A/t" && mv "$A/t" "$A/sessions/410.json"
+  out=$(bash "$ACC" move --wait 0 2>"$SANDBOX/err"); rc=$?
+}
+trusts "$A/.claude.json" "$W/tree"; trusts "$B/.claude.json"
+from_dir "$W/tree"
+assert_contains 'trust: moved' "$out" 'moved	term_cwd'
+assert_eq 'trust: the workspace trusted there is trusted here, that key only' "$W/tree" "$(trusted "$B/.claude.json")"
+trusts "$A/.claude.json" "$W/repo"; trusts "$B/.claude.json"
+from_dir "$W/tree"
+assert_eq 'trust: through the main checkout, as that key' "$W/repo" "$(trusted "$B/.claude.json")"
+trusts "$A/.claude.json" "$W/plain"; trusts "$B/.claude.json"
+from_dir "$W/plain"
+assert_eq 'trust: a directory outside git' "$W/plain" "$(trusted "$B/.claude.json")"
+trusts "$A/.claude.json" /elsewhere; trusts "$B/.claude.json"; before=$(cat "$B/.claude.json")
+from_dir "$W/tree"
+assert_eq 'trust: nobody gave it, nothing written' "$before" "$(cat "$B/.claude.json")"
+trusts "$A/.claude.json" "$W/repo"
+trusts "$B/.claude.json"; git -C "$W/repo" worktree add -q "$W/sib" >/dev/null 2>&1
+trusts "$A/.claude.json" "$W/sib"; before=$(cat "$B/.claude.json")
+from_dir "$W/tree"
+assert_eq 'trust: a sibling workspace is no answer about this one' "$before" "$(cat "$B/.claude.json")"
+trusts "$A/.claude.json" "$W/tree"
+clean; session "$A" 411 s-dry idle term_dry ptr
+jq --arg c "$W/tree" '.cwd = $c' "$A/sessions/411.json" >"$A/t" && mv "$A/t" "$A/sessions/411.json"
+bash "$ACC" move --dry-run >/dev/null 2>&1
+assert_eq 'trust: dry-run writes nothing' "$before" "$(cat "$B/.claude.json")"
+# To the system account: its config is ~/.claude.json, not one inside ~/.claude.
+accounts system; trusts "$HOME/.claude.json"
+from_dir "$W/tree"
+assert_eq 'trust: to the system account, in its own config' "$W/tree" "$(trusted "$HOME/.claude.json")"
+assert_eq 'trust: no second config made inside ~/.claude' no "$([ -e "$SYS/.claude.json" ] && echo yes || echo no)"
+accounts idb; clean; unset HI_SCREEN_GAP
+rm -f "$HOME/.claude.json"
 
 echo '== restart-mode and select'
 # settings_db <file> <json>: an Orca profile-state.db (WAL mode, as Orca keeps it) whose settings

@@ -34,7 +34,17 @@ case "$1 $2" in
     printf '%s\n' "$*" >>"$FAKE_LOG"
     while [ $# -gt 0 ]; do [ "$1" = --spec-file ] && cp "$2" "$FAKE_LOG.spec"; shift; done
     [ -z "${FAKE_FAIL:-}" ] || { echo '{"ok":false,"error":{"message":"no such terminal"}}'; exit 1; }
-    echo '{"ok":true,"result":{"dispatchId":"ctx_new","taskId":"task_new","runId":"run_aaa111"}}' ;;
+    # FAKE_STATE: the receipt's state (ready: Orca saw the turn start); FAKE_WARN: what Orca says
+    # beside it on stderr, still exit 0 (measured, Orca 1.4.310).
+    [ -z "${FAKE_WARN:-}" ] || echo "warning: $FAKE_WARN" >&2
+    printf '{"ok":true,"result":{"dispatchId":"ctx_new","taskId":"task_new","runId":"run_aaa111","state":"%s"}}\n' "${FAKE_STATE-ready}" ;;
+  "terminal read") # the rendered screen: FAKE_SCREEN, or FAKE_SCREEN_SENT once something was typed
+    # or opened, or FAKE_SCREEN_STARTED once worker-start ran (files; none: an empty screen)
+    s=${FAKE_SCREEN:-}
+    if [ -s "$FAKE_LOG.send" ] || [ -s "$FAKE_LOG.create" ]; then s=${FAKE_SCREEN_SENT:-$s}; fi
+    [ ! -s "$FAKE_LOG" ] || s=${FAKE_SCREEN_STARTED:-$s}
+    printf '%s\n' "$4" >>"$FAKE_LOG.reads"
+    jq -Rs '{ok: true, result: {terminal: {source: "screen", tail: split("\n")}}}' <"${s:-/dev/null}" ;;
   "orchestration worker-show")
     case " ${FAKE_LIVE:-} " in
       *" $4 "*) echo '{"ok":true,"result":{"state":"running","stage":"running"}}' ;;
@@ -78,7 +88,8 @@ case "$1 $2" in
     fi
     echo '{"ok":true,"result":{"terminal":{"handle":"term_new"}}}' ;;
   "orchestration worker-list") # newest first: a started ctx_new, then ctx_old
-    new=''; [ -s "$FAKE_LOG" ] && new=$(printf '{"dispatchId":"ctx_new","liveness":"exited","workspace":"repo1::%s"},' "$FAKE_WS")
+    new=''; [ -z "${FAKE_NEWEST:-}" ] || new=$(printf '{"dispatchId":"%s","liveness":"exited","workspace":"repo1::%s"},' "$FAKE_NEWEST" "$FAKE_WS")
+    [ -s "$FAKE_LOG" ] && new=$(printf '{"dispatchId":"ctx_new","liveness":"exited","workspace":"repo1::%s"},' "$FAKE_WS")
     printf '{"ok":true,"result":{"workers":[%s{"dispatchId":"ctx_old","liveness":"exited","workspace":"repo1::%s"}]}}\n' "$new" "$FAKE_WS" ;;
   "orchestration inbox")
     cat <<'JSON'
@@ -403,6 +414,127 @@ inpane HI_RESUME_START_WAIT=1
 has 'unconfirmed relaunch: says look at the pane' "$out" 'look at the pane'
 [ -s "$FAKE_LOG" ] && no 'unconfirmed relaunch: started nothing' || ok 'unconfirmed relaunch: started nothing'
 check 'unconfirmed relaunch: facts unchanged' "$(bash "$C" get AB-1 | jq -r .dispatch)" ctx_old
+
+# --- highness#324: a question of Claude Code's that only the person may answer (an account switch
+# brings them up) waits in the pane. Orca reports none of it (agentWait is null); the screen does.
+export HI_SCREEN_GAP=0
+cat >"$T/account.scr" <<'EOF'
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  This session belongs to another account
+
+  Started as    another account
+  Logged in as  new@x (Org)
+
+  ❯ Exit Claude Code
+    Change login
+    Copy to new@x (Org) and continue
+
+  enter to confirm · esc to exit
+EOF
+cat >"$T/trust.scr" <<'EOF'
+────────────────────────────────
+ Accessing workspace:
+ /w/repo
+ Quick safety check: Is this a project you created or one you trust?
+ ❯ No, exit
+   Yes, I trust this folder
+ enter to confirm · esc to cancel
+EOF
+asked() { # <name> <the question's words>: refused over a question: nothing started, facts kept
+  check "$1: exit 2" "$rc" 2
+  has "$1: names the question" "$out" "$2"
+  has "$1: names the pane" "$out" "${3:-term_pane}"
+  case "$out" in *'got a new Dispatch'*) no "$1: no Dispatch claimed" ;; *) ok "$1: no Dispatch claimed" ;; esac
+  [ -s "$FAKE_LOG" ] && no "$1: started nothing" || ok "$1: started nothing"
+  check "$1: facts unchanged" "$(bash "$C" get AB-1 | jq -r .dispatch)" ctx_old
+}
+typed_nothing() { [ -s "$FAKE_LOG.send" ] && no "$1: typed nothing into it" || ok "$1: typed nothing into it"; }
+
+fresh; transcripts; rm -f "$FAKE_LOG.send" "$FAKE_LOG.create"; running 4242 sid1 term_pane
+out=$(FAKE_PANE=term_pane FAKE_SCREEN="$T/account.scr" bash "$C" resume AB-1 2>&1); rc=$?
+asked 'account question, session running' 'This session belongs to another account'
+typed_nothing 'account question, session running'
+# The session has no status file (folder trust comes before it), so it reads as not running: the
+# relaunch line and its Enter would answer the question.
+inpane FAKE_START=1 FAKE_SCREEN="$T/trust.scr"
+asked 'trust question, session not listed' 'folder-trust'
+typed_nothing 'trust question, session not listed'
+# No session to be found at all: no second worker beside the question either.
+fresh; transcripts; rm -f "$FAKE_LOG.send" "$FAKE_LOG.create" "$P/sid1.jsonl"
+out=$(FAKE_PANE=term_pane FAKE_SCREEN="$T/account.scr" bash "$C" resume AB-1 2>&1); rc=$?
+asked 'account question, no session found' 'This session belongs to another account'
+# The relaunch brings the question up: said at once, not after the whole wait for the session.
+t0=$(date +%s)
+inpane FAKE_SCREEN_SENT="$T/trust.scr" HI_RESUME_START_WAIT=60
+asked 'relaunched onto folder trust' 'folder-trust'
+[ $(($(date +%s) - t0)) -lt 30 ] && ok 'relaunched onto folder trust: no long wait' || no 'relaunched onto folder trust: no long wait'
+inpane FAKE_START=1 FAKE_SCREEN_SENT="$T/account.scr"
+asked 'relaunched, listed, on the account question' 'This session belongs to another account'
+inpane FAKE_START=1 FAKE_PANE_GONE=closed FAKE_CREATE=1 FAKE_SCREEN_SENT="$T/account.scr"
+asked 'new terminal on the account question' 'This session belongs to another account' term_new
+
+# Orca answered ok, but did not see the turn start: the Dispatch exists and is recorded, the brief
+# is not called delivered. Its warning on stderr does not break the receipt (item 4).
+unseen() { # <name>
+  check "$1: its own exit code" "$rc" 5
+  case "$out" in *'jq: '*) no "$1: no jq error" ;; *) ok "$1: no jq error" ;; esac
+  case "$out" in *'got a new Dispatch'*) no "$1: not called delivered" ;; *) ok "$1: not called delivered" ;; esac
+  has "$1: says not to send it again" "$out" 'do not'
+  check "$1: the new Dispatch is recorded" "$(bash "$C" get AB-1 | jq -r '[.dispatch, .task, (.resumed | join(","))] | join("|")')" 'ctx_new|task_new|ctx_old'
+}
+W='turn_start_unobserved: task typed in; the worker may still be starting. Don'"'"'t resend.'
+inpane FAKE_START=1 FAKE_STATE=outcome_unknown FAKE_WARN="$W"
+unseen 'turn start unobserved'
+has 'turn start unobserved: what Orca said' "$out" 'turn_start_unobserved'
+inpane FAKE_START=1 FAKE_STATE=outcome_unknown FAKE_WARN="$W" FAKE_SCREEN_STARTED="$T/account.scr"
+unseen 'the question came up on the send'
+has 'the question came up on the send: named' "$out" 'This session belongs to another account'
+has 'the question came up on the send: its pane' "$out" 'term_pane'
+inpane FAKE_START=1 FAKE_STATE=starting FAKE_WARN='agent_not_ready: the agent is still starting'
+unseen 'agent not ready'
+inpane FAKE_START=1 FAKE_STATE=
+unseen 'a receipt with no state'
+fresh; rm -rf "$T/proc" "$P"/*.jsonl; rm -f "$FAKE_LOG.send" "$FAKE_LOG.create"
+out=$(FAKE_STATE=outcome_unknown FAKE_WARN="$W" bash "$C" resume AB-1 2>&1); rc=$?
+unseen 'a new worker, unobserved'
+check 'a new worker, unobserved: stdout is the receipt alone' \
+  "$(fresh; FAKE_STATE=outcome_unknown FAKE_WARN="$W" bash "$C" resume AB-1 2>/dev/null | jq -r .result.dispatchId)" ctx_new
+# A warning beside a turn Orca did see start changes nothing.
+inpane FAKE_START=1 FAKE_WARN='something else'
+check 'ready, with a warning: exit 0' "$rc" 0
+case "$out" in *'jq: '*) no 'ready, with a warning: no jq error' ;; *) ok 'ready, with a warning: no jq error' ;; esac
+
+# The person chose "Copy … and continue": the same chat runs on in that pane under a new session
+# id. Resume after that gives it the Dispatch; it starts no second worker beside it.
+fresh; transcripts; rm -f "$FAKE_LOG.send" "$FAKE_LOG.create"
+cp "$P/sid1.jsonl" "$P/sid2copy.jsonl"; running 4242 sid2copy term_pane
+out=$(FAKE_PANE=term_pane bash "$C" resume AB-1 2>&1); rc=$?
+check 'copied session in the pane: exit 0' "$rc" 0
+has 'copied session in the pane: the Dispatch goes there' "$(cat "$FAKE_LOG" 2>/dev/null)" '--terminal term_pane'
+check 'copied session in the pane: recorded' "$(bash "$C" get AB-1 | jq -r .session)" sid2copy
+# Neither runs: the copy, written to last, is the one to relaunch.
+fresh; transcripts; rm -f "$FAKE_LOG.send" "$FAKE_LOG.create"
+cp "$P/sid1.jsonl" "$P/sid0copy.jsonl"; mv "$P/sid1.jsonl" "$P/sid00.jsonl"; touch -t 202001010000 "$P/sid00.jsonl"
+out=$(FAKE_PANE=term_pane HI_RESUME_START_WAIT=0 bash "$C" resume AB-1 2>&1)
+has 'copied session, neither runs: the later one is relaunched' "$(cat "$FAKE_LOG.send" 2>/dev/null)" '--resume sid0copy'
+# The Dispatch lost to the question never reached the session: an earlier one still finds it.
+fresh; transcripts; rm -f "$FAKE_LOG.send" "$FAKE_LOG.create"; running 4242 sid1 term_pane
+bash "$C" record AB-1 '{"dispatch":"ctx_eaten","resumed":["ctx_old"]}'
+out=$(FAKE_NEWEST=ctx_eaten FAKE_PANE=term_pane bash "$C" resume AB-1 2>&1); rc=$?
+has 'the lost brief never reached the chat: its session is still found' "$(cat "$FAKE_LOG" 2>/dev/null)" '--terminal term_pane'
+
+# The relaunch under the new account carries over the folder trust the person already gave.
+if command -v git >/dev/null; then
+  wsp=$(cd "$T/ws" && pwd -P)
+  jq -n --arg k "$wsp" '{projects: {($k): {hasTrustDialogAccepted: true}}}' >"$T/cfg2/.claude.json"
+  echo '{"projects":{}}' >"$T/cfg/.claude.json"
+  inpane FAKE_START=1 CLAUDE_CONFIG_DIR="$T/cfg2"
+  check 'relaunch: the person'"'"'s folder trust is there first' \
+    "$(jq -r --arg k "$wsp" '.projects[$k].hasTrustDialogAccepted // false' "$T/cfg/.claude.json")" true
+  echo '{"projects":{}}' >"$T/cfg/.claude.json"; echo '{"projects":{}}' >"$T/cfg2/.claude.json"
+  inpane FAKE_START=1 CLAUDE_CONFIG_DIR="$T/cfg2" HOME="$T/home"
+  check 'relaunch: trust nobody gave is not made' "$(jq -c .projects "$T/cfg/.claude.json")" '{}'
+fi
 
 # Orca counts the worker running and sees no agent in its orphaned workspace, but a Claude still
 # runs in one of its terminals: refuse, start nothing beside it.

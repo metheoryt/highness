@@ -101,4 +101,31 @@ cfg "$HOME/.claude.json" "$RP"
 assert_eq "default config: ~/.claude.json" "$(printf 'trusted\t%s\t%s' "$RP" "$HOME/.claude.json")" \
   "$(cd "$SANDBOX" && bash "$WT" --repo "$R" trust --config-dir '' 2>/dev/null)"
 
+# --- --here: this directory's own trust, carried to another account's config (highness#324)
+OLD="$SANDBOX/old"; mkdir -p "$OLD" "$O/sub"
+here() { local d=$1; shift; (cd "$SANDBOX" && bash "$WT" --repo "$d" trust --here --config-dir "$D" "$@" 2>"$SANDBOX/err"); }
+rm -f "$HOME/.claude.json"
+cfg "$OLD/.claude.json" "$O"; cfg "$F" /elsewhere
+out=$(here "$O" --from "$OLD"); rc=$?
+assert_eq "here: exit 0" 0 "$rc"
+assert_eq "here: the row names the key copied" "$(printf 'copied\t%s\t%s' "$O" "$F")" "$out"
+assert_eq "here: the workspace is trusted" true "$(trusted "$F" "$O")"
+assert_eq "here: the main checkout is not" false "$(trusted "$F" "$RP")"
+assert_eq "here: again, nothing to copy" trusted "$(here "$O" --from "$OLD" | cut -f1)"
+cfg "$F" /elsewhere
+assert_eq "here: in a folder of the work tree, through the tree" "$O" "$(here "$O/sub" --from "$OLD" | cut -f2)"
+cfg "$F" /elsewhere; before=$(cat "$F")
+out=$(here "$R" --from "$OLD"); rc=$?
+assert_eq "here: only a sibling is trusted: exit 1" 1 "$rc"
+assert_eq "here: only a sibling is trusted: untrusted" untrusted "$(col "$out" 1)"
+assert_eq "here: only a sibling is trusted: nothing written" "$before" "$(cat "$F")"
+out=$(here "$O" --grant); rc=$?
+assert_eq "here: --grant is refused" 2 "$rc"
+assert_eq "here: --grant wrote nothing" "$before" "$(cat "$F")"
+mkdir "$F.lock"
+HI_TRUST_TRIES=1 here "$O" --from "$OLD" >/dev/null; rc=$?
+rmdir "$F.lock"
+assert_eq "here: a held lock: exit 1" 1 "$rc"
+assert_eq "here: a held lock: nothing written" "$before" "$(cat "$F")"
+
 assert_summary

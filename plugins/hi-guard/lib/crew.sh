@@ -468,6 +468,7 @@ ticket_report() {
 }
 # WS_PATH: the facts' `workspace` as a path (jq), either form it is recorded in.
 . "$HERE/ws.sh"
+. "$HERE/screen.sh"   # screen_waits, screen_settled, screen_say: the question on a pane
 
 die() { printf 'crew: %s\n' "$*" >&2; exit 2; }
 warn() { printf 'crew: %s\n' "$*" >&2; }
@@ -502,6 +503,63 @@ s/${p}([0-9a-fA-F]{4})${p}([0-9a-fA-F]{4})/\\\\u\1\\\\u\2/g"
 
 # orca_terminal <args…>: an Orca `terminal` subcommand's JSON, made parseable (unsurrogate).
 orca_terminal() { "$(orca_cmd)" terminal "$@" --json 2>/dev/null </dev/null | unsurrogate; }
+
+# orca_call <args…>: run Orca with --json, its answer in OC_OUT and what it says beside it on
+# stderr in OC_ERR, apart: Orca warns there with exit 0 (`warning: turn_start_unobserved: …`), and
+# merged into the answer that line broke every jq read of it, so a Dispatch Orca had created was
+# reported failed and never recorded (highness#324). OC_DIR: the directory to run in.
+# Globals, not stdout: never call it in a pipeline or $( ), which would lose them.
+OC_OUT='' OC_ERR=''
+orca_call() {
+  local ef rc
+  ef=$(mktemp "${TMPDIR:-/tmp}/hi-crew-orca.XXXXXX") || die 'no temp file'
+  OC_OUT=$(cd "${OC_DIR:-.}" && "$(orca_cmd)" "$@" --json 2>"$ef"); rc=$?
+  OC_ERR=$(cat "$ef"); rm -f "$ef"
+  return $rc
+}
+oc_ok() { [ "$(printf '%s' "$OC_OUT" | jq -r '.ok // false' 2>/dev/null)" = true ]; }
+# All Orca said, for an error a person reads: the answer, then its stderr.
+oc_said() { printf '%s' "$OC_OUT"; [ -z "$OC_ERR" ] || printf '%s%s' "${OC_OUT:+$NL}" "$OC_ERR"; }
+# The same in one line: the answer's error message, else the first line of stderr or the answer.
+oc_why() {
+  local m; m=$(first_err "$OC_OUT")
+  [ -n "$m" ] || m=$(printf '%s\n' "${OC_ERR:-$OC_OUT}" | head -1)
+  printf '%s' "$m"
+}
+
+# worker_start <dir> <worker-start args…>: the one place a worker is started. Exit 0: Orca saw the
+# worker's turn start (the receipt's state is `ready`), so it has the brief. Exit 5: the Dispatch
+# exists and must be recorded, but the brief is not known to be delivered: `outcome_unknown`
+# (typed, no turn seen; a dialog may have taken it), `starting` (Orca still holds it), or a
+# receipt that does not say. Exit 1: no Dispatch. The receipt is OC_OUT.
+worker_start() {
+  local OC_DIR=$1 rc; shift
+  orca_call orchestration worker-start "$@"; rc=$?
+  [ $rc -eq 0 ] && oc_ok || return 1
+  [ "$(printf '%s' "$OC_OUT" | jq -r '.result.state // ""' 2>/dev/null)" = ready ] || return 5
+}
+
+# unseen_start [<pane>]: after worker_start's exit 5, what to tell: what Orca said, the question on
+# the worker's pane when one shows, and that starting it again would run the task twice.
+unseen_start() {
+  local d pane=${1:-} k='' at
+  d=$(printf '%s' "$OC_OUT" | jq -r '.result.dispatchId // ""' 2>/dev/null)
+  [ -n "$pane" ] || pane=$("$(orca_cmd)" orchestration worker-show --dispatch "$d" --json 2>/dev/null </dev/null \
+    | jq -r '.result.terminal // empty | strings' 2>/dev/null) || pane=''
+  [ -z "$pane" ] || k=$(screen_settled "$(orca_cmd)" "$pane") || k=''
+  at=${pane:+ (pane $pane)}
+  case "$(printf '%s' "$OC_OUT" | jq -r '.result.state // ""' 2>/dev/null)" in
+    starting) printf 'its new Dispatch %s%s is recorded, but the agent was not ready: Orca still holds the brief and hands it over once it is' "$d" "$at" ;;
+    *) printf 'its new Dispatch %s%s is recorded, but Orca did not see the worker take the brief' "$d" "$at" ;;
+  esac
+  [ -z "$OC_ERR" ] || printf ' (%s)' "$(printf '%s\n' "$OC_ERR" | head -1)"
+  if [ -n "$k" ]; then
+    printf '. That pane waits on %s. Only the person can answer it, there; the brief may be lost to it' "$(screen_say "$k")"
+  else
+    printf '. Look at the worker before anything else'
+  fi
+  printf '; do not start or resume it again while that Dispatch is open: the task would run twice'
+}
 
 cmd_record() {
   [ $# -eq 2 ] || die 'usage: record <KEY> <json>'
@@ -1059,8 +1117,9 @@ $body"
     | {key: $key, at: $now, question: null, recommended: null}
       + (if (($p.options // []) | length) > 0 then {options: $p.options} else {} end)
       + . + $base') || die 'relay: could not build the choice lines'
-  out=$(printf '%s' "$body" | "$(orca_cmd)" orchestration reply --id "$id" --body-file - --json 2>&1)
-  if ! printf '%s' "$out" | jq -e '.ok == true' >/dev/null 2>&1; then
+  orca_call orchestration reply --id "$id" --body-file - < <(printf '%s' "$body")
+  if ! oc_ok; then
+    out=$(oc_said)
     keep_unsent "$key" "$(jq -nc --arg key "$key" --slurpfile a <(printf '%s' "$ask") --rawfile body <(printf '%s' "$body") \
       --rawfile err <(printf '%s' "$out") --arg aid "$aid" \
       --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '$a[0] as $a | {key: $key, at: $now, ask: $a.id, dispatch: $a.dispatch,
@@ -1535,11 +1594,11 @@ cmd_workspace() {
     || die 'usage: workspace --repo SEL --name N --branch B --base REF [--pr N] [--setup-timeout S]'
   case "$timeout" in ''|*[!0-9]*) die "workspace: --setup-timeout takes seconds, not '$timeout'" ;; esac
   case "$prn" in *[!0-9]*) die "workspace: --pr takes a PR number, not '$prn'" ;; esac
-  out=$("$(orca_cmd)" worktree create --repo "$repo" --name "$name" --branch "$branch" --base-branch "$base" \
-    ${prn:+--pr "$prn"} --no-parent --json 2>&1)
-  path=$(printf '%s' "$out" | jq -r 'select(.ok == true) | .result.worktree.path // empty' 2>/dev/null) || path=''
+  orca_call worktree create --repo "$repo" --name "$name" --branch "$branch" --base-branch "$base" \
+    ${prn:+--pr "$prn"} --no-parent
+  path=$(printf '%s' "$OC_OUT" | jq -r 'select(.ok == true) | .result.worktree.path // empty' 2>/dev/null) || path=''
   if [ -z "$path" ]; then
-    err=$(first_err "$out"); [ -n "$err" ] || err=$(printf '%s\n' "$out" | head -1)
+    err=$(oc_why)
     die "workspace: orca worktree create failed: ${err:-no path in its answer}"
   fi
   # A wait-for-setup repo: Orca gates only an agent it starts itself, never this plain create.
@@ -2573,10 +2632,10 @@ cmd_setup_status() {
   O=$(orca_cmd)
   if ! command -v "$O" >/dev/null 2>&1; then
     printf 'orchestration\toff\tno Orca CLI (%s) on PATH\n' "$O"
-  elif out=$("$O" orchestration run-list --json 2>&1) && [ "$(printf '%s' "$out" | jq -r '.ok // false' 2>/dev/null)" = true ]; then
+  elif orca_call orchestration run-list && oc_ok; then
     printf 'orchestration\ton\t%s orchestration answers\n' "$O"
   else
-    msg=$(first_err "$out"); [ -n "$msg" ] || msg=$(printf '%s\n' "$out" | head -1)
+    msg=$(oc_why)
     printf 'orchestration\toff\t%s\n' "${msg:-orchestration run-list failed}"
   fi
   if out=$("$O" skills installed --json 2>/dev/null) \
@@ -2987,13 +3046,15 @@ as_start() { # <candidate json> <root> <run> <handle> <dry>
   [ -z "$setup_err" ] || { cat "$setup_err" >>"$bf"; rm -f "$setup_err"; }
   err=$( (cd "$root" && bash "$HERE/crew.sh" spec --key "$key" --title "$title" --brief-file "$bf" --root "$root") 2>&1 >"$sf") \
     || { rm -f "$bf" "$sf"; as_log failed "$key" "could not build the spec${err:+: $(printf '%s\n' "$err" | sed 's/^crew: //' | head -1)}"; return 1; }
-  out=$(cd "$root" && "$(orca_cmd)" orchestration worker-start --spec-file "$sf" --task-title "$key: $title" \
+  worker_start "$root" --spec-file "$sf" --task-title "$key: $title" \
     "${place[@]}" --agent "$agent" \
-    ${model:+--model "$model"} --run "$run" --from "$handle" --timeout-ms 90000 --json 2>&1)
-  local rc=$?
+    ${model:+--model "$model"} --run "$run" --from "$handle" --timeout-ms 90000
+  local rc=$? unseen=''
   rm -f "$bf" "$sf"
-  if [ $rc -ne 0 ] || [ "$(printf '%s' "$out" | jq -r '.ok // false' 2>/dev/null)" != true ]; then
-    err=$(first_err "$out"); [ -n "$err" ] || err=$(printf '%s\n' "$out" | head -1)
+  out=$OC_OUT
+  [ $rc -ne 5 ] || unseen=$(unseen_start)
+  if [ $rc -eq 1 ]; then
+    err=$(oc_why)
     as_log failed "$key" "worker-start: ${err:-exit $rc}${wpath:+ (its workspace $wpath was created)}; not retried (rm $AS_DIR/tried/$key to retry)"
     return 1
   fi
@@ -3011,7 +3072,7 @@ as_start() { # <candidate json> <root> <run> <handle> <dry>
     0|1) ;;
     *) as_log failed "$key" "$(printf '%s\n' "$err" | tail -1 | sed "s/^crew: $key: //")"; return 1 ;;
   esac
-  event "$key" "$run" "${url:-$path}" "started by autostart in $path"
+  event "$key" "$run" "${url:-$path}" "started by autostart in $path${unseen:+; $unseen}"
   as_log started "$key" "$path"
 }
 
@@ -3160,11 +3221,10 @@ cmd_take() {
 }
 
 take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
-  local out what again=''
+  local what again=''
   [ ! -f "$AS_DIR/tried/$1" ] || again=" (rm $AS_DIR/tried/$1 to let autostart try it again)"
-  out=''
-  [ -z "$2" ] || out=$("$(orca_cmd)" orchestration worker-stop --dispatch "$2" --json 2>&1)
-  if [ -n "$2" ] && [ "$(printf '%s' "$out" | jq -r '.ok // false' 2>/dev/null)" = true ]; then
+  [ -z "$2" ] || orca_call orchestration worker-stop --dispatch "$2"
+  if [ -n "$2" ] && oc_ok; then
     cmd_close "$1" 2>/dev/null
     what="could not take the ticket ($6): its worker was stopped and its facts closed; the ticket was left as it was, the workspace $5 is kept$again"
   else
@@ -3258,23 +3318,28 @@ claude_dirs() {
 # found. Orca types a Dispatch's preamble into the worker as a prompt, so the transcript whose
 # typed prompt (a user message whose content is a string, not a tool result) carries
 # `--dispatch-id <it>` is that worker's. Transcripts sit under projects/<the workspace with every
-# character but a letter or digit turned into '-'>/<session>.jsonl.
-session_of() {
-  local ws=$1 d dir slug f seen='' pd
+# character but a letter or digit turned into '-'>/<session>.jsonl. A chat copied to another
+# account is a second transcript with the same prompt: sessions_of prints them all in one line, the
+# one written to last first; session_of only that one.
+session_of() { local s; s=$(sessions_of "$@") || return 1; printf '%s\n' "${s%% *}"; }
+sessions_of() {
+  local ws=$1 d dir slug f seen pd hit
   shift
   slug=$(printf '%s' "$ws" | sed 's/[^A-Za-z0-9]/-/g')
   for d in "$@"; do
     [ -n "$d" ] || continue
+    seen=''   # per Dispatch: one whose brief never reached the chat is in no transcript
     while IFS= read -r dir; do
       [ -n "$dir" ] && [ -d "$dir/projects/$slug" ] || continue
       pd=$(cd -P "$dir/projects/$slug" 2>/dev/null && pwd -P) || continue
       case "$NL$seen$NL" in *"$NL$pd$NL"*) continue ;; esac
       seen="$seen$NL$pd"
-      f=$(grep -lF -e "--dispatch-id $d" "$pd"/*.jsonl 2>/dev/null | while IFS= read -r f; do
+      hit=()
+      while IFS= read -r f; do
         jq -e --arg n "--dispatch-id $d" 'select(.type == "user" and (.message.content | type) == "string"
-            and (.message.content | contains($n)))' "$f" >/dev/null 2>&1 && { printf '%s\n' "$f"; break; }
-      done)
-      [ -n "$f" ] && { basename "$f" .jsonl; return 0; }
+            and (.message.content | contains($n)))' "$f" >/dev/null 2>&1 && hit+=("$f")
+      done < <(grep -lF -e "--dispatch-id $d" "$pd"/*.jsonl 2>/dev/null)
+      [ ${#hit[@]} -eq 0 ] || { ls -t "${hit[@]}" | sed 's|.*/||; s|\.jsonl$||' | paste -sd' ' -; return 0; }
     done <<EOF
 $(claude_dirs)
 EOF
@@ -3362,6 +3427,16 @@ relaunch_line() { # <transcript> <session> <model>
   printf '%s\n' "$line"
 }
 
+# no_question <screen_waits|screen_settled> <key> <pane> [relaunched]: die, starting nothing, when a
+# question of Claude Code's waits on that pane. Text typed there would answer it or be lost, and
+# only the person may answer.
+no_question() {
+  local k
+  k=$("$1" "$(orca_cmd)" "$3") || return 0
+  shift
+  die "resume: nothing started: $1's ${3:+session was relaunched, and its }pane $2 waits on $(screen_say "$k"). Only the person can answer it: once they have, in that pane, run resume again"
+}
+
 # resume_in_pane <key> <facts> <lost dispatch> <coordinator handle> <asked> <dispatch>…: give the
 # lost worker's own session a new Dispatch in its own pane, relaunching it there first when it no
 # longer runs. When that pane is closed (highness#67): in the Orca pane the session runs in now,
@@ -3372,13 +3447,20 @@ relaunch_line() { # <transcript> <session> <model>
 # caller falls back to a new worker. Dies when it relaunched the session but could not see it
 # start: a dialog may be open there, and a second worker must not start beside it.
 resume_in_pane() {
-  local key=$1 facts=$2 d=$3 handle=$4 asked=$5 ws run pane sid row s pid h dir cd acct line tr model title sf out rc i where
+  local key=$1 facts=$2 d=$3 handle=$4 asked=$5 ws run pane sid sids row s pid h dir cd acct line tr model title sf out rc i where
   shift 5
   ws=$(printf '%s' "$facts" | jq -r "$WS_PATH")
   run=$(printf '%s' "$facts" | jq -r '.run // empty')
   pane=$(lost_pane "$d") || pane=''
   where='in its own pane'
-  sid=$(session_of "$ws" "$@") || return 1
+  [ -z "$pane" ] || no_question screen_waits "$key" "$pane"   # before anything is typed there, or started beside it
+  sids=$(sessions_of "$ws" "$@") || return 1
+  # Several: the person's answer to the account question copied the chat to a new session id, so
+  # both transcripts carry the Dispatch. The one in its pane, else the one written to last.
+  sid=$(live_sessions | awk -F'\t' -v h="${pane:--}" -v all="$sids" '
+    BEGIN { n = split(all, a, " "); for (i = 1; i <= n; i++) want[a[i]] = 1 }
+    h != "-" && $3 == h && ($2 in want) { print $2; exit }')
+  [ -n "$sid" ] || sid=${sids%% *}
   pid='' cd=''
   while IFS="$TAB" read -r row s h dir; do
     [ -n "$row" ] || continue
@@ -3407,14 +3489,17 @@ EOF
     tr=$(transcript_of "$ws" "$sid") || return 1
     model=$(printf '%s' "$facts" | jq -r '.model // empty')
     line=$(relaunch_line "$tr" "$sid" "$model")
+    # The account it comes back on may lack the folder trust the person gave for this workspace on
+    # another one: copied, so the session does not stop to ask again. Never made (wt.sh trust).
+    acct=$(as_account 2>/dev/null) || acct=''
+    [ "${acct%/}" = "$HOME/.claude" ] && acct=''
+    [ ! -f "$WT_SH" ] || bash "$WT_SH" --repo "$ws" trust --here --config-dir "$acct" >/dev/null
     if [ -n "$pane" ]; then
       "$(orca_cmd)" terminal send --terminal "$pane" --text "$line" --enter --json >/dev/null 2>&1 </dev/null || return 1
     else
       # No pane of its own left: a new terminal in its workspace, on the account workers run on.
       # Not for Claude Code's default ~/.claude: set to it, CLAUDE_CONFIG_DIR makes Claude read
       # ~/.claude/.claude.json instead of ~/.claude.json, a second global config (highness-91).
-      acct=$(as_account 2>/dev/null) || acct=''
-      [ "${acct%/}" = "$HOME/.claude" ] && acct=''
       [ -n "$acct" ] && line="CLAUDE_CONFIG_DIR=$(q "$acct") $line"
       pane=$("$(orca_cmd)" terminal create --worktree "path:$ws" --keep-open --title "$key (resumed)" \
         --command "$line" --json 2>/dev/null </dev/null \
@@ -3425,11 +3510,15 @@ EOF
     i=0
     until live_sessions | awk -F'\t' -v s="$sid" -v h="$pane" '$2 == s && $3 == h { f = 1 } END { exit !f }'; do
       i=$((i + 1))
+      no_question screen_waits "$key" "$pane" relaunched   # folder trust comes before the session is listed
       [ "$i" -le "${HI_RESUME_START_WAIT:-90}" ] \
         || die "resume: typed \`$line\` into $key's pane $pane, but its session was not seen running: look at the pane (a dialog?), then run resume again"
       sleep 1
     done
     "$(orca_cmd)" terminal wait --terminal "$pane" --for tui-idle --timeout-ms 30000 --json >/dev/null 2>&1 </dev/null
+    no_question screen_settled "$key" "$pane" relaunched
+  else
+    no_question screen_settled "$key" "$pane"
   fi
   # A dialog open in the pane would take the new Dispatch's text as its answer. Its agentWait
   # outlives Esc on the dialog until the next hook (highness#171): it counts only while the
@@ -3449,18 +3538,19 @@ EOF
     [ -z "$asked" ] || printf 'Questions you asked under the lost Dispatch whose answer never reached you:\n\n%s\n\n' "$asked"
     printf 'Continue where you stopped.\n'
   } >"$sf"
-  out=$(cd "$(facts_root "$facts")" && "$(orca_cmd)" orchestration worker-start --spec-file "$sf" \
-    --task-title "$key: $title (resumed)" --terminal "$pane" --run "$run" ${handle:+--from "$handle"} --json 2>&1)
+  worker_start "$(facts_root "$facts")" --spec-file "$sf" \
+    --task-title "$key: $title (resumed)" --terminal "$pane" --run "$run" ${handle:+--from "$handle"}
   rc=$?
   rm -f "$sf"
-  if [ $rc -ne 0 ] || [ "$(printf '%s' "$out" | jq -r '.ok // false' 2>/dev/null)" != true ]; then
-    die "resume: $key's session runs again in its pane $pane, but the new Dispatch failed; do not rerun it, read failedStage (orca skills get orchestration --reference references/recovery-and-cleanup.md): $out"
-  fi
+  [ $rc -ne 1 ] \
+    || die "resume: $key's session runs again in its pane $pane, but the new Dispatch failed; do not rerun it, read failedStage (orca skills get orchestration --reference references/recovery-and-cleanup.md): $(oc_said)"
+  out=$OC_OUT
   (cmd_record "$key" "$(printf '%s' "$out" | jq -c --argjson f "$facts" --arg d "$d" --arg p "$pane" --arg s "$sid" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
     {dispatch: .result.dispatchId, task: .result.taskId, resumed_at: $now, resumed_in: $p, session: $s,
      resumed: (($f.resumed // []) + (if $d != "" then [$d] else [] end))}')") \
     || die "resume: the worker has a new Dispatch, but its facts were not recorded; record its dispatch and task by hand: $out"
   printf '%s\n' "$out"
+  [ $rc -eq 0 ] || { warn "resume: $key: $(unseen_start "$pane")"; return 5; }
   printf 'crew: resume: %s got a new Dispatch %s, its chat kept\n' "$key" "$where" >&2
   return 0
 }
@@ -3516,7 +3606,10 @@ EOF
 # the work so far is in the workspace. Either way the new dispatch and task are recorded and the
 # old dispatch kept in `resumed` (asks drops its "lost" escalation). Refuses, starting nothing: no
 # facts, no workspace, no spec copy, a merged or closed PR, or a worker on it Orca still counts
-# live. Prints the receipt; a line on stderr says which way it went.
+# live. So does a question of Claude Code's on the worker's pane that only the person may answer
+# (the account dialog, folder trust: lib/screen.sh). Prints the receipt; a line on stderr says
+# which way it went. Exit 5: the new Dispatch is recorded, but Orca did not see the worker take the
+# brief: look at its pane, never resume again before that.
 cmd_resume() {
   [ $# -eq 1 ] || die 'usage: resume <KEY>'
   need_jq
@@ -3578,10 +3671,10 @@ cmd_resume() {
   rm -f "$m"
   # Its own pane and session first: the worker keeps its chat. The Dispatches to look its session
   # up by: the lost one, then the facts' latest and the ones earlier resumes replaced.
-  if resume_in_pane "$key" "$facts" "$d" "$handle" "$asked" "$d" \
-      $(printf '%s' "$facts" | jq -r '(.dispatch // empty), ((.resumed // []) | reverse | .[])'); then
-    return 0
-  fi
+  resume_in_pane "$key" "$facts" "$d" "$handle" "$asked" "$d" \
+    $(printf '%s' "$facts" | jq -r '(.dispatch // empty), ((.resumed // []) | reverse | .[])')
+  rc=$?
+  [ $rc -eq 1 ] || return $rc
   printf 'crew: resume: %s: its session could not be resumed in a pane; starting a new worker in its workspace\n' "$key" >&2
   sf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-resume.XXXXXX") || die 'resume: no temp file'
   {
@@ -3608,14 +3701,15 @@ cmd_resume() {
     fi
     cat "$spec"
   } >"$sf"
-  out=$(cd "$root" && "$(orca_cmd)" orchestration worker-start --spec-file "$sf" --task-title "$key: $title (resumed)" \
+  worker_start "$root" --spec-file "$sf" --task-title "$key: $title (resumed)" \
     --worktree "path:$ws" --keep-open --agent "$agent" ${model:+--model "$model"} --run "$run" \
-    ${handle:+--from "$handle"} --json 2>&1)
+    ${handle:+--from "$handle"}
   rc=$?
-  if [ $rc -ne 0 ] || [ "$(printf '%s' "$out" | jq -r '.ok // false' 2>/dev/null)" != true ]; then
+  if [ $rc -eq 1 ]; then
     rm -f "$sf"
-    die "resume: worker-start failed; do not rerun it, read failedStage (orca skills get orchestration --reference references/recovery-and-cleanup.md): $out"
+    die "resume: worker-start failed; do not rerun it, read failedStage (orca skills get orchestration --reference references/recovery-and-cleanup.md): $(oc_said)"
   fi
+  out=$OC_OUT
   # The spec the new worker got, note included, is what `reentry` points it back at after a
   # compaction; `spec` stays the original (the retro reads it, the next resume builds on it).
   noted="$DIR/specs/$key.resumed.md"
@@ -3628,6 +3722,7 @@ cmd_resume() {
     + (if $pr != "" and ($f.pr // "") == "" then {pr: $pr} else {} end)')") \
     || die "resume: the worker started, but its facts were not recorded; record its dispatch and task by hand: $out"
   printf '%s\n' "$out"
+  [ $rc -eq 0 ] || { warn "resume: $key: $(unseen_start)"; return 5; }
 }
 
 # adopt <KEY> --pr <url>: hand an open PR that another session drove (outside hi-crew, or a worker
@@ -3743,20 +3838,23 @@ cmd_adopt() {
 # the worker-start of a start whose facts are already recorded (adopt, dispatch), in that
 # workspace and kept open (the person can open the session and take it over), then the dispatch
 # and task recorded. The spec file is removed. A failure says to run the same verb again, which
-# takes over the facts it recorded. Prints the receipt.
+# takes over the facts it recorded. Prints the receipt; when Orca did not see the worker take the
+# brief, stderr says so and where to look (still exit 0: the worker exists, its facts are recorded).
 start_worker() {
   local verb=$1 key=$2 tt=$3 ws=$4 root=$5 run=$6 handle=$7 agent=$8 model=$9 sf=${10} out rc
-  out=$(cd "$root" && "$(orca_cmd)" orchestration worker-start --spec-file "$sf" --task-title "$tt" \
+  worker_start "$root" --spec-file "$sf" --task-title "$tt" \
     --worktree "path:$ws" --keep-open --agent "$agent" ${model:+--model "$model"} --run "$run" \
-    ${handle:+--from "$handle"} --json 2>&1)
+    ${handle:+--from "$handle"}
   rc=$?
   rm -f "$sf"
-  if [ $rc -ne 0 ] || [ "$(printf '%s' "$out" | jq -r '.ok // false' 2>/dev/null)" != true ]; then
-    die "$verb: worker-start failed; its facts are recorded, so after reading failedStage (orca skills get orchestration --reference references/recovery-and-cleanup.md) run the same $verb again: $out"
-  fi
+  [ $rc -ne 1 ] \
+    || die "$verb: worker-start failed; its facts are recorded, so after reading failedStage (orca skills get orchestration --reference references/recovery-and-cleanup.md) run the same $verb again: $(oc_said)"
+  out=$OC_OUT
   (cmd_record "$key" "$(printf '%s' "$out" | jq -c '{dispatch: .result.dispatchId, task: .result.taskId}')") \
     || die "$verb: the worker started, but its dispatch was not recorded; record it by hand: $out"
   printf '%s\n' "$out"
+  [ $rc -eq 0 ] || warn "$verb: $key: $(unseen_start)"
+  return 0
 }
 
 # dispatch <KEY> --kind K --title T --workspace P --task-file F [--guide G] [--facts JSON] [--root R]

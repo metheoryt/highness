@@ -33,6 +33,14 @@
 #     through --append-system-prompt, to the session itself, so it does not find out mid-task.
 #   - waits until the session runs again under the new account (`moved`); else `unconfirmed`:
 #     look at the pane.
+#   - a question of Claude Code's that only the person may answer (the session belongs to another
+#     account, copy it to this one, folder trust, external imports: lib/screen.sh) is never typed
+#     into and never answered: `dialog` names the question and the pane. So is one on a pane that is
+#     not being moved: a session already on the selected account, or one Claude Code does not list
+#     yet because it stopped on folder trust (highness#324).
+#   - copies the folder trust the person already gave the session's directory into the new
+#     account's config first (wt.sh trust --here), so it is not asked again. Trust nobody gave is
+#     not made: that session stops on the question, and is reported.
 # The session that runs this script is moved last, in the background, once its turn has ended:
 # `self` names it. A session that is not in an Orca pane, or whose pane has no Orca wrapper,
 # cannot be relaunched this way (`skipped`).
@@ -40,7 +48,7 @@
 # under another organization and rereads the session (measured, Claude Code 2.1.328). `target`
 # gives the org; the move says so once.
 #
-# Exit: 0 every session moved (or nothing to move) · 1 a failure · 2 usage · 3 some still busy.
+# Exit: 0 every session moved (or nothing to move) · 1 a failure, or a question waits · 2 usage · 3 some still busy.
 #
 #   account.sh restart-mode           Orca's setting "When you switch accounts while Claude is
 #                                     running in terminals": ask, restart or keep (Never restart)
@@ -90,6 +98,8 @@ U
 ORCA_STATE_NAME=account
 . "$HERE/orca-state.sh"
 . "$HERE/account-health.sh"
+. "$HERE/screen.sh"
+WT_SH="$HERE/wt.sh"
 
 # Orca's default, when the setting was never changed, is ask.
 cmd_restart_mode() {
@@ -407,9 +417,36 @@ started() {
   return 1
 }
 
-# move_one <handle> <session> <from dir> <pid> <to dir> <deadline> <dry>: prints one result row.
+# cfg_dir <config dir>: that dir as wt.sh takes it. Claude Code's default ~/.claude is no dir at
+# all: run without CLAUDE_CONFIG_DIR, it keeps its config in ~/.claude.json (highness-91).
+cfg_dir() { [ "$(phys "$1")" = "$(phys "$HOME/.claude")" ] || printf '%s' "$1"; }
+
+# dialog_row <handle> <session> <kind> [<what happened>]: the row for a pane on a question.
+dialog_row() {
+  printf 'dialog\t%s\t%s\t%swaits on %s. Only the person can answer it, in that pane\n' "$1" "$2" "${4:-}" "$(screen_say "$3")"
+}
+
+# waiting_panes <handles not to look at>: the rows of every other agent pane that waits on one of
+# the named questions, `-` for a session Claude Code does not list. Orca's list has no identity for
+# a pane whose agent never got past its first question, so those are read too.
+waiting_panes() {
+  local h k all sid
+  all=$(cmd_sessions)
+  "$ORCA" terminal list --limit 10000 --json 2>/dev/null </dev/null \
+    | sed -E 's/\\u[dD][89a-fA-F][0-9a-fA-F]{2}/\\ufffd/g' \
+    | jq -r '.result.terminals[]? | select(.connected == true and ((.agentIdentity // "claude") == "claude")) | .handle' 2>/dev/null \
+    | while IFS= read -r h; do
+        case "$NL$1$NL" in *"$NL$h$NL"*) continue ;; esac
+        k=$(screen_waits "$ORCA" "$h") && [ "$k" != dialog ] || continue
+        sid=$(printf '%s\n' "$all" | awk -F'\t' -v h="$h" '$1 == h { print $2; exit }')
+        dialog_row "$h" "${sid:--}" "$k"
+      done
+}
+
+# move_one <handle> <session> <from dir> <pid> <to dir> <deadline> <dry> <cwd>: prints one result row.
 move_one() {
-  local h=$1 sid=$2 from=$3 pid=$4 to=$5 deadline=$6 dry=$7 lost note line a i
+  local h=$1 sid=$2 from=$3 pid=$4 to=$5 deadline=$6 dry=$7 cwd=${8:-} lost note line a i k
+  if k=$(screen_waits "$ORCA" "$h"); then dialog_row "$h" "$sid" "$k"; return 1; fi
   if [ -z "$(penv "$pid" ORCA_CLAUDE_PROFILE_POINTER)" ]; then
     printf 'skipped\t%s\t%s\tits pane has no Orca claude wrapper: restart it there by hand\n' "$h" "$sid"
     return 1
@@ -433,6 +470,10 @@ EOF
     printf 'busy\t%s\t%s\tstill mid-turn; run the move again once it is idle\n' "$h" "$sid"
     return 3
   fi
+  # Again, after the wait: its status file says idle with the account question up, and /exit with
+  # its Enter would answer it.
+  if k=$(screen_waits "$ORCA" "$h"); then dialog_row "$h" "$sid" "$k"; return 1; fi
+  [ ! -d "$cwd" ] || bash "$WT_SH" --repo "$cwd" trust --here --from "$(cfg_dir "$from")" --config-dir "$(cfg_dir "$to")" >/dev/null
   "$ORCA" terminal send --terminal "$h" --text /exit --enter --json >/dev/null 2>&1 </dev/null \
     || { printf 'failed\t%s\t%s\tcould not type /exit\n' "$h" "$sid"; return 1; }
   i=0
@@ -444,7 +485,16 @@ EOF
   "$ORCA" terminal send --terminal "$h" --text "$line" --enter --json >/dev/null 2>&1 </dev/null \
     || { printf 'failed\t%s\t%s\texited, but the relaunch line was not typed: run in the pane: %s\n' "$h" "$sid" "$line"; return 1; }
   i=0
-  while ! started "$to" "$sid" >/dev/null && [ $i -lt "${HI_MOVE_START_WAIT:-90}" ]; do sleep 1; i=$((i + 1)); done
+  k=''
+  while ! started "$to" "$sid" >/dev/null && [ $i -lt "${HI_MOVE_START_WAIT:-90}" ]; do
+    k=$(screen_waits "$ORCA" "$h") && break   # folder trust comes before the session is listed
+    sleep 1; i=$((i + 1))
+  done
+  [ -n "$k" ] || k=$(screen_settled "$ORCA" "$h") || k=''
+  if [ -n "$k" ]; then
+    dialog_row "$h" "$sid" "$k" "relaunched on $(email_of "$to"), but "
+    return 1
+  fi
   if started "$to" "$sid" >/dev/null; then
     printf 'moved\t%s\t%s\t%s%s\n' "$h" "$sid" "$(email_of "$to")" "${lost:+; lost connectors: $lost}"
     return 0
@@ -453,8 +503,16 @@ EOF
   return 1
 }
 
+# only_named <field> <field>: the rows on stdin whose handle or session (those fields) --only names
+# (cmd_move's $only). Through the environment: a newline in an `awk -v` value is an error in BSD awk.
+only_named() {
+  ONLY="$only" awk -F'\t' -v a="$1" -v b="$2" '
+    BEGIN { n = split(ENVIRON["ONLY"], o, "\n"); for (i = 1; i <= n; i++) if (o[i] != "") want[o[i]] = 1 }
+    ($a in want) || ($b in want)'
+}
+
 cmd_move() {
-  local only='' wait=600 dry=0 to org rows row h sid from pid self='' selfrow='' rc=0 r deadline orgs_differ=0
+  local waits only='' wait=600 dry=0 to org rows row h sid from pid self='' selfrow='' rc=0 r deadline orgs_differ=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --only) only="$only$NL${2:-}"; shift 2 ;;
@@ -469,11 +527,14 @@ cmd_move() {
   to=$(phys "$to"); org=$(org_of "$to")
   rows=$(cmd_sessions | awk -F'\t' -v to="$to" '$4 != to')
   if [ -n "$only" ]; then
-    # Through the environment: a newline in an `awk -v` value is an error in BSD awk.
-    rows=$(printf '%s\n' "$rows" | ONLY="$only" awk -F'\t' '
-      BEGIN { n = split(ENVIRON["ONLY"], o, "\n"); for (i = 1; i <= n; i++) if (o[i] != "") want[o[i]] = 1 }
-      ($1 in want) || ($2 in want)')
+    rows=$(printf '%s\n' "$rows" | only_named 1 2)
   fi
+  # First what waits on the person in the panes this move does not touch: they were silently left
+  # out (on the selected account already) or never seen (no session listed yet).
+  waits=$(waiting_panes "$(printf '%s\n' "$rows" | cut -f1)$NL${ORCA_TERMINAL_HANDLE:-}")
+  [ -z "$only" ] || waits=$(printf '%s\n' "$waits" | only_named 2 3)
+  [ -z "$waits" ] || { printf '%s\n' "$waits"; rc=1; }
+  [ -n "$rows" ] || [ -z "$waits" ] || return "$rc"
   [ -n "$rows" ] || { say "nothing to move: every session is on $(email_of "$to")"; return 0; }
   self=$(printf '%s\n' "$rows" | cut -f5 | self_pid) || self=''
   deadline=$(($(date +%s) + wait))
@@ -489,7 +550,7 @@ cmd_move() {
       h=$(printf '%s' "$row" | cut -f1); sid=$(printf '%s' "$row" | cut -f2)
       from=$(printf '%s' "$row" | cut -f4); pid=$(printf '%s' "$row" | cut -f5)
       if [ -n "$self" ] && [ "$pid" = "$self" ]; then selfrow=$row; continue; fi
-      out=$(move_one "$h" "$sid" "$from" "$pid" "$to" 0 "$dry"); r=$?
+      out=$(move_one "$h" "$sid" "$from" "$pid" "$to" 0 "$dry" "$(printf '%s' "$row" | cut -f6)"); r=$?
       if [ "$r" = 3 ] && [ "$last" = 0 ]; then next="$next$row$NL"; continue; fi
       printf '%s\n' "$out"
       case "$r" in 0) [ "$(org_of "$from")" = "$org" ] || orgs_differ=1 ;; 3) [ "$rc" = 1 ] || rc=3 ;; *) rc=1 ;; esac
@@ -504,7 +565,7 @@ EOF
     if [ "$dry" = 1 ]; then
       printf 'self\t%s\t%s\tthis session; it would move once its turn ends\n' "$h" "$sid"
     elif [ "${HI_ACCOUNT_DETACH:-1}" = 0 ]; then
-      move_one "$h" "$sid" "$(printf '%s' "$selfrow" | cut -f4)" "$self" "$to" "$deadline" 0 || rc=1
+      move_one "$h" "$sid" "$(printf '%s' "$selfrow" | cut -f4)" "$self" "$to" "$deadline" 0 "$(printf '%s' "$selfrow" | cut -f6)" || rc=1
     else
       # The move waits for this turn to end, so it runs on after this script: detached from the
       # session's process group, which /exit takes down.

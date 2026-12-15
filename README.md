@@ -129,6 +129,8 @@ keeps its terminal handle, so the coordinator keeps its Run. A worker's Dispatch
 when its Claude exits; `crew.sh resume <KEY>` gives the moved worker a new one in the same pane,
 with its chat. A session
 mid-turn is never interrupted: it moves once idle, or is reported `busy` when the wait runs out.
+A pane on a question only you may answer (the session belongs to another account, folder trust) is
+reported as `dialog` and never typed into. The folder trust you already gave moves with the session.
 The session that runs the move goes last, in the background, after its turn. claude.ai connectors
 belong to the account. Each one the new account lacks is named in the report and to the session
 itself. A move to another organization makes each session's first turn slower and dearer, because
