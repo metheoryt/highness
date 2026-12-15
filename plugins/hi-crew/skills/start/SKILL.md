@@ -319,6 +319,10 @@ so no retro.
   `bash "$C" events --ack`, and handle it as `hi-crew:pulse` does: the ticket's own PR merged or
   closed → offer to close the facts; a person's comment, an approval, or a worker event that fell back to you →
   read it, show it with your read, and send the worker a round only on the user's decision.
+  `cut off by the computer's sleep: the watch told it to continue` is news only: tell the user in
+  one line. `… could not tell it to continue (<why>)`: nobody told the worker; look at it, and
+  when it is still idle on that error, send it the round yourself
+  (`$O orchestration send --to dispatch:<id>`): continuing after a sleep needs no one's decision.
 - **A worker on a dialog** (the watch's `waits on …`, or Orca's "Worker is waiting for
   permission"): it waits on the person, who answers it in the worker's terminal (`prompts` names
   it). No Orca approval mail settles a dialog: "Worker approval closed" came while the dialog was still on the screen.

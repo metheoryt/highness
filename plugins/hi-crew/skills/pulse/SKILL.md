@@ -117,7 +117,8 @@ this skill" printed above, two levels up.
 4. **What the watch saw**: `bash "$C" events` — PRs merged or closed (a ticket's own, or one it
    waits on: `waits_on` in its facts, said `a PR it waits on was …`, which does not settle the
    ticket: its worker rebases and carries on), CI failures, review bots'
-   findings, people's new comments and approvals, workers left on a dialog, a tool call open too long (a hung command?), since anyone last looked (TSV: time, key, run, pr, what, woken).
+   findings, people's new comments and approvals, workers left on a dialog, a tool call open too long (a hung command?), workers the computer's sleep cut off
+   (told to continue, or not: then someone must), since anyone last looked (TSV: time, key, run, pr, what, woken).
    `woken` is `worker` when the watch sent the worker a round itself: nothing waits on the person
    there unless the worker asks. `could not take the ticket (…)`: a start whose lock failed
    (`crew.sh take`); its worker was stopped and the ticket left as it was. Say why, and that the
