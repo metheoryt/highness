@@ -675,6 +675,7 @@ if [ "$1 $2" = "worktree ps" ]; then
   if [ -n "${FAKE_PS:-}" ]; then cat "$FAKE_PS"; else echo '{"ok":true,"result":{"worktrees":[]}}'; fi
   exit 0
 fi
+[ "$1 $2" = "account list" ] && { echo '{"ok":false}'; exit 1; }   # a read: where transcripts are
 printf '%s\n' "$*" >>"$SENT"
 case "$*" in
   *'--to dispatch:'*) if [ -n "${FAKE_SEND_FAIL:-}" ]; then echo '{"ok":false,"error":{"code":"dispatch_inactive"}}'; exit 1; fi
