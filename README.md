@@ -150,7 +150,13 @@ account is back under its line, the watch types "continue" into exactly the sess
 own sessions are never stopped: the hook acts only on a session the autostart launched (a hi-crew
 record with `autostart: true` for its directory, or a session started with
 `wt.sh dispatch --pretool "bash <…>/lib/hold.sh hook --worker"`). `bash lib/hold.sh held` lists the
-stopped ones.
+stopped ones. The flag names the config dir it was written for; a copy of it in another one (a new
+Orca profile home can get one) is removed and stops no one.
+
+The pause is a hook of the hi-crew plugin, so it works only where the worker's Claude profile loads
+hi-crew. Before each start autostart asks that (`crew.sh loads <repo>`). Where the answer is no, or
+cannot be had, it starts nothing, keeps the ticket's one try, and the log and the pulse say why.
+`/hi:setup` enables hi-crew at user scope in every profile Orca uses.
 
 When the endpoint cannot be reached, the figures your statusline keeps are used while they are
 fresh (`crew.budget.cache_max_age_min`, 30). For that, add one line to your statusline command,

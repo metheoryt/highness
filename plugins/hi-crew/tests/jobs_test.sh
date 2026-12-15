@@ -239,7 +239,7 @@ reset
 live 10 18000 10 604800
 # The tick's check passes; the job then writes the flag itself and calls the hook, as its claude
 # would on a tool call once the watch flagged the account mid-run.
-echo '{"crew": {"jobs": {"h": {"run": "printf over >\"$CLAUDE_CONFIG_DIR/highness-hold\"; printf %s \"{}\" | bash \"'"$HERE"'/../lib/hold.sh\" hook --worker >/dev/null; jq -r .via \"'"$T"'/state/held/\"*.json >\"'"$T"'/out/h\"; printf \"[%s]\" \"$(HI_WT_SH=/nonexistent bash \"'"$HERE"'/../lib/hold.sh\" resume)\" >>\"'"$T"'/out/h\"; exit 75"}}}}' >"$HIGHNESS_CONFIG"
+echo '{"crew": {"jobs": {"h": {"run": "printf \"usage unknown on %s; hold\" \"$CLAUDE_CONFIG_DIR\" >\"$CLAUDE_CONFIG_DIR/highness-hold\"; printf %s \"{}\" | bash \"'"$HERE"'/../lib/hold.sh\" hook --worker >/dev/null; jq -r .via \"'"$T"'/state/held/\"*.json >\"'"$T"'/out/h\"; printf \"[%s]\" \"$(HI_WT_SH=/nonexistent bash \"'"$HERE"'/../lib/hold.sh\" resume)\" >>\"'"$T"'/out/h\"; exit 75"}}}}' >"$HIGHNESS_CONFIG"
 tick >/dev/null
 check 'a held job'"'"'s marker says job, and resume leaves it' "$(tr '\n' ' ' <"$T/out/h")" 'job []'
 check '... the queue clears it after the run' "$(ls "$T/state/held" 2>/dev/null)" ''

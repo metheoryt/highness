@@ -69,8 +69,11 @@ this skill" printed above, two levels up.
    pulse; no `mark` is as they last saw it. The first read marks nothing.
    **A held autostart**: `bash "$C" held` — one line, "autostart held <N> h: <reason>", when
    autostart has started nothing for over an hour because every pass stopped short (the budget,
-   no coordinator, no root); nothing otherwise. A hold starts no worker and makes no event, so this
-   line is the only place it shows. `bash "$C" account` names the config dir whose budget it reads.
+   no coordinator, no root). It also prints "autostart skips <KEY, …>: <why>", with no wait, for
+   labelled tickets it does not start because the workers' account does not load hi-crew in their
+   repo: the budget could not pause them there. Offer `/hi:setup`, which enables it; they start on
+   the next pass. Nothing otherwise. Neither starts a worker or makes an event, so these
+   lines are the only place they show. `bash "$C" account` names the config dir whose budget it reads.
    When the hold is the budget, `bash "${CLAUDE_PLUGIN_ROOT}/lib/budget.sh" room` lists Orca's
    other Claude accounts that are under their line now (email, id, config dir, the check); each
    other account gets a `no room on …` line on stderr with its state, a dead one (payment past
@@ -158,7 +161,7 @@ Inside each goal, one short list, most urgent first, each item with its next ste
    quiet, park or drop a goal). A risen ticket shows once, here, with its worker's and PR's items
    under it. A goal with something risen shows even when nothing else waits under it.
 
-1. **Waiting on you** — (the held autostart's line, before the groups, as it came: its reason
+1. **Waiting on you** — (the held autostart's lines, before the groups, as they came: the reason
    says what to fix: the budget, a coordinator session to open; for the budget, with the account
    that has room, if any; a held autostart blocks every goal), open questions and gates (with the worker's proposals), workers on a
    dialog (since when, which tool, and the terminal to answer it in: the row's `terminal`, else

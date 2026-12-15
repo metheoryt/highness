@@ -80,7 +80,9 @@ Below, `$O` stands for that executable.
   worker already running is paused at its next tool call until the account is back under the
   line (`lib/hold.sh`; `bash lib/hold.sh held` lists the paused ones). A repo whose main checkout
   is not trusted (step 3 below) is never trusted by the watch: its tickets wait, their one try
-  kept, and the log says so once per ticket.
+  kept, and the log says so once per ticket. So do the tickets of a repo where the workers'
+  account does not load hi-crew (`bash "$C" loads <repo>`): without its hooks the budget could
+  not pause a worker there. The pulse names them until `/hi:setup` has enabled it.
 
 ## Start a ticket
 
@@ -125,6 +127,11 @@ Below, `$O` stands for that executable.
    file>. Trust it?". Trusting a folder is their decision: never record it without their yes
    in this chat. On a yes, `bash "$C" trust id:<repo-id> --grant`; on a no, start nothing in
    that repo and say why.
+   **Then whether its workers load hi-crew**, once per repo: `bash "$C" loads id:<repo-id>`. Exit 0
+   prints nothing. Otherwise show its line as a warning in what you say, and start anyway: it
+   never stops a manual start and never becomes a question. Exit 1 means no hi-crew hook runs in
+   that worker (its dialogs, its state and the pointer back to its spec after a compaction are
+   lost); offer `/hi:setup` for it.
 4. **This session's Run.** `bash "$C" run` prints it when this session already has one; use it.
    None yet: `$O orchestration run-create --objective "hi-crew" --json`, then
    `bash "$C" run <run_id>` to register it; that also pins the coordinator root from the cwd, so
@@ -210,7 +217,7 @@ fit; one command does the whole start:
 2. This session's Run, as step 4 above. The budget as after step 1 above (`budget.sh starts`,
    counting this hand-over with any other starts of the request): show it, warn, never refuse.
    The PR repo's folder trust as in step 3 above (`bash "$C" trust <its clone's path>`), asked
-   with the other starts' questions.
+   with the other starts' questions, and its `loads` warning.
 3. A brief, only when there is something to add: the team's per-ticket notes (which base the PR
    targets, the merge path, what QA waits for) and the pulse's next step for it. The PR and the
    ticket the worker reads itself.
