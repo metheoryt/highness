@@ -106,6 +106,17 @@ file a repo tracks is a printed proposal, as in `/hi:repo-setup`'s `local` mode.
 - `hi-crew off`: hi-crew is not enabled for workers, so there are no orchestration, watch or crew
   rows. Fix the `plugin:hi-crew` row first and re-run. `hi-crew unknown`: the enabled hi-crew is
   older than this check: `claude plugin update hi-crew@highness`, then re-run.
+- `hi-crew-user gaps`: the Claude config dirs in the detail do not enable hi-crew at user scope. It
+  may still read `on` above, enabled by this repo's own settings; a worker in any other repo then
+  runs without its hooks, so the budget never pauses it, and autostart starts nothing there. The
+  fix, one per dir and on a yes, the same commands as the `plugin:<name>` rows, which this one
+  replaces for hi-crew (propose it once):
+
+      CLAUDE_CONFIG_DIR='<dir>' claude plugin install hi-crew@highness --scope user
+
+  Run it for every dir even when their `plugins/` is one shared dir through a link: what is
+  installed is shared, what is enabled is each dir's own `settings.json`. For the default
+  `~/.claude` leave `CLAUDE_CONFIG_DIR` out (`env -u CLAUDE_CONFIG_DIR claude …`).
 - `session-state old`: the enabled hi-crew predates the hooks that keep each session's state
   (working, blocked, idle), so dispatch and the watch tell a worker's state from its screen alone.
   The fix is the same update: `claude plugin update hi-crew@highness` in the worker profile; the

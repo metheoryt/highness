@@ -303,9 +303,17 @@
 #                                     file). Exit 1 untrusted: ask the person once; only on their
 #                                     own yes run it again with --grant. Exit 3: it cannot tell
 #                                     (no wt.sh, an unknown repo) — said, and the start goes on
+#   crew.sh loads <repo>              before worker-start: does the account the worker will run on
+#                                     (`crew.sh account`) load hi-crew in that repo? Without it
+#                                     none of its hooks run there, so the budget pause (hold.sh)
+#                                     does nothing (highness#347). Exit 0 yes, silent; 1 no and 3
+#                                     cannot tell, each with one line saying so. Autostart then
+#                                     starts nothing there; a manual start only shows the line
 #   crew.sh held                     "autostart held <N> h: <reason>" while every pass has stopped
 #                                     short of starting for over an hour (the budget, no coordinator,
-#                                     no root); nothing otherwise. The pulse shows it
+#                                     no root); "autostart skips <keys>: <why>" for tickets
+#                                     whose worker would not load hi-crew; nothing otherwise. The
+#                                     pulse shows both
 #   crew.sh usage-save                read Claude Code's statusline JSON on stdin and keep its
 #                                     rate_limits in <config dir>/highness-usage.json for `usage`
 #                                     (call it from your statusline command)
@@ -2604,10 +2612,24 @@ as_hold() { # <reason>
 }
 as_unhold() { [ -n "${AS_DRY:-}" ] || rm -f "$AS_DIR/held"; }
 
-# held: "autostart held <N> h: <reason>" once a hold has lasted over an hour; nothing otherwise.
-# The pulse shows it: a hold makes no event, and starts nothing to look at.
+# The tickets the last pass skipped because their worker would not load hi-crew, key<TAB>why per
+# line. Each pass that reads the candidates rewrites it, so a ticket fixed, started or unlabelled
+# leaves it. A ticket is logged when it enters the file, not every pass.
+as_unloaded() { # <key> <why>
+  if [ -n "${AS_DRY:-}" ]; then as_log unloaded "$1" "$2; not started"; return; fi
+  cut -f1 "$AS_DIR/unloaded" 2>/dev/null | grep -qxF -- "$1" || as_log unloaded "$1" "$2; not started, its one try kept"
+  mkdir -p "$AS_DIR" && printf '%s\t%s\n' "$1" "$2" >>"$AS_DIR/unloaded.new"
+}
+
+# held: "autostart held <N> h: <reason>" once a hold has lasted over an hour, and at once
+# "autostart skips <keys>: <why>", a line per reason in as_unloaded's file; nothing otherwise.
+# The pulse shows it: neither makes an event, nor starts anything to look at.
 cmd_held() {
   local since='' reason='' now
+  [ ! -f "$AS_DIR/unloaded" ] || awk -F'\t' '
+    !($2 in k) { o[++n] = $2; k[$2] = $1; next }
+    { k[$2] = k[$2] ", " $1 }
+    END { for (i = 1; i <= n; i++) print "autostart skips " k[o[i]] ": " o[i] }' "$AS_DIR/unloaded"
   [ -f "$AS_DIR/held" ] || return 0
   IFS="$(printf '\t')" read -r since reason <"$AS_DIR/held"
   case "$since" in (''|*[!0-9]*) return 0 ;; esac
@@ -2784,6 +2806,21 @@ cmd_trust() {
   exit $rc
 }
 
+# loads: see the header. What a profile loads is setup.sh's to work out.
+cmd_loads() {
+  need_jq
+  local dir d
+  [ $# -eq 1 ] || die 'usage: loads <repo>'
+  dir=$(repo_dir "$1") || { echo "cannot tell whether a worker in $1 loads hi-crew: no directory for that repo"; exit 3; }
+  d=${HI_ACCOUNT:-$(as_account)}
+  bash "$HERE/setup.sh" loads hi-crew "$dir" "$d" >/dev/null 2>&1
+  case $? in
+    0) exit 0 ;;
+    1) echo "hi-crew is not loaded in $dir under $d, so its hooks, the budget pause among them, do not run in a worker there (/hi:setup enables it at user scope)"; exit 1 ;;
+    *) echo "cannot tell whether a worker in $dir loads hi-crew: claude plugin list failed under $d"; exit 3 ;;
+  esac
+}
+
 # usage-save: keep the rate_limits Claude Code gives a statusline, for autostart's usage check.
 cmd_usage_save() {
   need_jq
@@ -2817,7 +2854,7 @@ as_usage() {
 
 as_start() { # <candidate json> <root> <run> <handle> <dry>
   local c=$1 root=$2 run=$3 handle=$4 key title url repo base agent model label sf bf out ws path branch err
-  local named='' wpath='' place setup_err=''
+  local named='' wpath='' place setup_err='' why
   key=$(printf '%s' "$c" | jq -r .key); title=$(printf '%s' "$c" | jq -r '.title // .key')
   url=$(printf '%s' "$c" | jq -r '.url // ""')
   repo=$(printf '%s' "$c" | jq -r '.repo // empty'); [ -n "$repo" ] || repo=$(as_get repo) || repo=$root
@@ -2843,6 +2880,12 @@ as_start() { # <candidate json> <root> <run> <handle> <dry>
     return 1
   fi
   rm -f "$AS_DIR/untrusted/$key"
+  # A Claude worker that does not load hi-crew cannot be paused at the budget line (highness#347):
+  # not started, its one try kept. Cannot tell counts as no, like a usage nobody can read.
+  agent=$(cd "$root" && bash "$CONFIG" get '.crew.agent') || agent=claude
+  case "$agent" in
+    claude*|'') why=$(bash "$HERE/crew.sh" loads "$repo" 2>/dev/null) || { as_unloaded "$key" "$why"; return 1; } ;;
+  esac
   if [ -n "$5" ]; then as_log would-start "$key" "$repo from $base${named:+ as $named}: $title"; return 0; fi
   mkdir -p "$AS_DIR/tried" && date -u +%Y-%m-%dT%H:%M:%SZ >"$AS_DIR/tried/$key"
   if [ -n "$named" ]; then
@@ -2862,7 +2905,6 @@ as_start() { # <candidate json> <root> <run> <handle> <dry>
   else
     place=(--worktree new-top-level --repo "$repo" --name "$key" --base-branch "$base")
   fi
-  agent=$(cd "$root" && bash "$CONFIG" get '.crew.agent') || agent=claude
   model=$(cd "$root" && bash "$CONFIG" get '.crew.model') || model=''
   bf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-brief.XXXXXX") && sf="$bf.spec" || return 1
   printf 'Started by hi-crew autostart: the ticket carries the label `%s`, and no person has read it\nbefore this start. Read the ticket yourself%s; when it is not clear enough to act on, ask.\n' \
@@ -3063,7 +3105,7 @@ cmd_autostart() {
   [ "${1:-}" = --dry-run ] && dry=1
   AS_DRY=$dry
   if [ "$(as_get enabled)" != true ]; then
-    [ -n "$dry" ] || { as_unhold; return 0; }
+    [ -n "$dry" ] || { as_unhold; rm -f "$AS_DIR/unloaded"; return 0; }
     echo 'crew: autostart is off (crew.autostart.enabled is not true); showing what it would do' >&2
   fi
   root=$(as_get root) || { as_log skip - 'crew.autostart.root is not set'; return 0; }
@@ -3098,6 +3140,7 @@ cmd_autostart() {
   fi
   [ "$errf" = /dev/null ] || rm -f "$errf"
   as_unhold
+  [ -n "$dry" ] || rm -f "$AS_DIR/unloaded.new"
   while IFS= read -r c; do
     [ -n "$c" ] || continue
     [ "$n" -lt "$free" ] || break
@@ -3109,6 +3152,7 @@ cmd_autostart() {
   done <<EOF
 $cands
 EOF
+  [ -n "$dry" ] || mv "$AS_DIR/unloaded.new" "$AS_DIR/unloaded" 2>/dev/null || rm -f "$AS_DIR/unloaded"
   return 0
 }
 
@@ -3735,6 +3779,7 @@ case "$sub" in
   usage) cmd_usage "$@" ;;
   account) need_jq; as_account ;;
   trust) cmd_trust "$@" ;;
+  loads) cmd_loads "$@" ;;
   held) cmd_held ;;
   usage-save) cmd_usage_save ;;
   events) cmd_events "$@" ;;

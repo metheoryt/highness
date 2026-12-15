@@ -25,7 +25,23 @@ hasnt() { case "$2" in *"$3"*) no "$1: [$3] in [$2]" ;; *) ok "$1" ;; esac; }
 
 command -v jq >/dev/null || { echo '  skip: no jq'; exit 0; }
 
-mkdir -p "$T/bin" "$T/root/.claude" "$T/acct" "$T/ws"
+mkdir -p "$T/bin" "$T/root/.claude" "$T/acct" "$T/ws" "$T/other"; git -C "$T/other" init -q
+# A fake claude whose `plugin list --json` answers as Claude Code 2.1.348 does (measured): every
+# installed entry, whatever project pinned it, with `enabled` from the settings that apply in the
+# cwd (the config dir's, then the repo's own). It eats its stdin, as a program in a read loop may.
+cat >"$T/bin/fakeclaude" <<'EOF'
+#!/bin/sh
+cat >/dev/null
+[ "$1 $2 $3" = "plugin list --json" ] && [ -z "${FAKE_LIST_FAIL:-}" ] || exit 1
+for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" ./.claude/settings.json; do
+  [ ! -f "$f" ] || cat "$f"
+done | jq -s --slurpfile e "$FAKE_ENTRIES" '(map(.enabledPlugins // {}) | add // {}) as $on
+  | $e[0] | map(. + {enabled: ($on[.id] // false)})'
+EOF
+chmod +x "$T/bin/fakeclaude"
+export HI_CLAUDE="$T/bin/fakeclaude" FAKE_ENTRIES="$T/entries.json"
+echo '[{"id":"hi-crew@highness","scope":"user"}]' >"$FAKE_ENTRIES"
+echo '{"enabledPlugins":{"hi-crew@highness":true}}' >"$T/acct/settings.json"
 # The coordinator root is a team's: spec refuses a root with no profile (highness#108).
 git -C "$T/root" init -q && echo '{"crew": {"process": "Team process."}}' >"$T/root/.claude/highness.json"
 # Fake Orca: worker-start logs its arguments and answers a receipt (or fails when FAKE_FAIL is
@@ -52,13 +68,16 @@ case "$1 $2" in
   "orchestration worker-stop") printf '%s\n' "$*" >>"$FAKE_LOG.stop"
     [ -z "${FAKE_STOP_FAIL:-}" ] || { echo '{"ok":false,"error":{"message":"stop_unknown"}}'; exit 1; }
     echo '{"ok":true,"result":{"processAction":"closed_agent_terminal"}}' ;;
+  "repo show") case "$*" in
+    *id:other*) printf '{"ok":true,"result":{"repo":{"path":"%s"}}}\n' "$FAKE_OTHER" ;;
+    *) echo '{"ok":false}'; exit 1 ;; esac ;;
   "account list") if [ -n "${FAKE_ACCOUNTS:-}" ]; then cat "$FAKE_ACCOUNTS"
     else echo '{"ok":true,"result":{"activeAccountId":null,"accounts":[]}}'; fi ;;
   *) echo '{"ok":false}'; exit 1 ;;
 esac
 EOF
 chmod +x "$T/bin/fakeorca"
-export ORCA_CLI_COMMAND="$T/bin/fakeorca" FAKE_LOG="$T/starts" FAKE_WS="$T/ws"
+export FAKE_OTHER="$T/other" ORCA_CLI_COMMAND="$T/bin/fakeorca" FAKE_LOG="$T/starts" FAKE_WS="$T/ws"
 
 # Fake candidates: the command gets the label as $1 and prints the tickets that carry it.
 cat >"$T/cands.sh" <<'EOF'
@@ -244,6 +263,7 @@ echo p-two >"$P/selected-host"
 check 'account: empty list, selected-host names an id' "$(acct)" "$P/p-two/home"
 reset; cfg '{}'
 jq -n --argjson now "$now" '{five_hour: {used_percentage: 5, resets_at: ($now + 3600)}, seven_day: {used_percentage: 5, resets_at: ($now + 86400)}, updated_at: $now}' >"$P/p-two/home/highness-usage.json"
+cp "$T/acct/settings.json" "$P/p-two/home/settings.json"
 (unset HI_ACCOUNT; CLAUDE_CONFIG_DIR="$T/own" HI_BUDGET_RESPONSE=fail bash "$C" autostart >/dev/null)
 check 'account: autostart reads the budget of the selected profile and starts' "$(starts)" 2
 echo /nowhere >"$P/selected-host"
@@ -489,5 +509,60 @@ check 'grant: trusted in the workers config' "$(jq -r --arg k "$RT" '.projects[$
 CANDS="$T/cands1" trun_t autostart >/dev/null
 check 'trusted: started' "$(starts)" 1
 check 'trusted: the untrusted mark cleared' "$([ -f "$S/autostart/untrusted/AB-1" ] && echo left || echo gone)" gone
+
+# --- the worker's profile must load hi-crew in the ticket's repo (highness#347): without its hooks
+# the budget pause does nothing. Here it is enabled only in another project's settings (AB-2's
+# repo, $T/other), and a project pin is all that is installed.
+jq -n --arg p "$T/other" '[{id: "hi-crew@highness", scope: "project", projectPath: $p}]' >"$FAKE_ENTRIES"
+echo '{}' >"$T/acct/settings.json"
+mkdir -p "$T/other/.claude"; echo '{"enabledPlugins":{"hi-crew@highness":true}}' >"$T/other/.claude/settings.json"
+OT=$(cd "$T/other" && pwd -P)
+out=$(bash "$C" loads "id:other"); check 'loads: the project that enables it: exit 0, silent' "$? [$out]" '0 []'
+out=$(bash "$C" loads "$T/root"); check 'loads: enabled only at another project: exit 1' "$?" 1
+has 'loads: says where and under which account' "$out" "hi-crew is not loaded in $RT under $T/acct"
+out=$(bash "$C" loads id:nope); check 'loads: an unknown repo cannot tell (3)' "$?" 3
+has 'loads: cannot tell is said' "$out" 'cannot tell'
+
+reset; cfg '{}'
+out=$(bash "$C" autostart --dry-run)
+has 'not loaded: a dry run says so' "$out" 'unloaded	AB-1	hi-crew is not loaded'
+has 'not loaded: a dry run still shows the other repo' "$out" 'would-start	AB-2'
+check 'not loaded: a dry run writes nothing' "$(ls "$S/autostart" 2>/dev/null | wc -l | tr -d ' ')" 0
+out=$(bash "$C" autostart)
+check 'not loaded: only the ticket of the repo that loads it starts' "$(started_keys)" 'AB-2 '
+has 'not loaded: the log says why' "$out" 'unloaded	AB-1	hi-crew is not loaded in'
+check 'not loaded: the one try is kept' "$(ls "$S/autostart/tried")" AB-2
+check 'not loaded: the pulse hears at once, one line per reason' "$(bash "$C" held)" \
+  "autostart skips AB-1, AB-3: $(bash "$C" loads "$T/root")"
+bash "$C" autostart >/dev/null
+check 'not loaded: logged once per ticket, not every pass' "$(grep -c 'unloaded' "$S/autostart/log")" 2
+printf '%s\n' '{"key":"AB-3","title":"Third","url":"https://t/AB-3"}' >"$T/cands3"
+CANDS="$T/cands3" bash "$C" autostart >/dev/null
+has 'a ticket that lost the label leaves the line' "$(bash "$C" held)" 'autostart skips AB-3:'
+echo '{"enabledPlugins":{"hi-crew@highness":true}}' >"$T/acct/settings.json"
+bash "$C" autostart >/dev/null
+check 'enabled for the account: it starts' "$(started_keys)" 'AB-2 AB-1 '
+cfg '{"max_active": 5}'; bash "$C" autostart >/dev/null
+check 'every ticket started: nothing left to say' "$(started_keys)[$(bash "$C" held)]" 'AB-2 AB-1 AB-3 []'
+
+reset; cfg '{}'
+out=$(FAKE_LIST_FAIL=1 bash "$C" autostart)
+check 'the plugin list fails: nothing starts, no try spent' "$(starts) $(ls "$S/autostart/tried" 2>/dev/null | wc -l | tr -d ' ')" '0 0'
+has 'the plugin list fails: the log says it cannot tell' "$out" 'cannot tell whether a worker in'
+echo '{}' >"$HIGHNESS_CONFIG"; bash "$C" autostart
+check 'autostart off: no skips left for the pulse' "$(bash "$C" held)" ''
+
+# Only a Claude worker loads a Claude plugin: another agent's start is not held for it.
+reset; cfg '{}'; echo '{}' >"$T/acct/settings.json"
+echo '{"crew": {"process": "Team process.", "agent": "codex"}}' >"$T/root/.claude/highness.json"
+bash "$C" autostart >/dev/null
+check 'another agent: not checked' "$(started_keys)" 'AB-1 AB-2 '
+
+# A link in the skills dir loads it too.
+reset; cfg '{}'; echo '{"crew": {"process": "Team process."}}' >"$T/root/.claude/highness.json"
+echo '[{"id":"hi-crew@skills-dir","scope":"user"}]' >"$FAKE_ENTRIES"
+echo '{"enabledPlugins":{"hi-crew@skills-dir":true}}' >"$T/acct/settings.json"
+bash "$C" autostart >/dev/null
+check 'loaded through the skills dir: starts' "$(started_keys)" 'AB-1 AB-2 '
 
 exit $fail

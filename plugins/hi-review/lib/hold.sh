@@ -18,6 +18,10 @@
 # session the person resumes there by hand. Without it (the hi-crew plugin's hook, in every
 # session) only a hi-crew record with autostart: true for the session's project dir counts.
 #
+# Whose flag. Line 1 of <dir>/highness-hold says why; line 2, `config_dir<TAB><dir>`, names the
+# account it was written for. A new Orca profile home can get a copy of another config dir's flag,
+# fresh mtime and all, so a flag that names another dir is removed and holds no one (highness#255).
+#
 # How it stops. The hook answers {"continue": false}: Claude Code denies that one tool call and
 # ends the turn; the session stays open and idle, the work in its tree as it was. Typing into it
 # later continues the task (measured on Claude Code 2.1.325). The hook leaves a marker per
@@ -44,9 +48,28 @@ case "$MAXAGE" in ''|*[!0-9]*) MAXAGE=30 ;; esac
 dir_of() { local d=${1:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}; printf '%s' "${d%/}"; }
 log() { mkdir -p "$STATE" 2>/dev/null && printf '%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >>"$STATE/hold.log" 2>/dev/null; :; }
 
-# held <dir>: the dir's flag is there and fresh.
+TAB="$(printf '\t')"
+
+# own <dir>: the flag in it was written for it. An older highness writes line 1 alone, which names
+# the dir too: `… on <dir>; hold` or `… on <dir> […]; hold`.
+own() {
+  local why='' dir=''
+  { IFS= read -r why; IFS= read -r dir; } <"$1/highness-hold" 2>/dev/null
+  case "$dir" in "config_dir$TAB"*) [ "${dir#*"$TAB"}" -ef "$1" ]; return ;; esac
+  case "$why" in *" on $1;"*|*" on $1 "*) return 0 ;; esac
+  return 1
+}
+
+drop_foreign() { # <dir>
+  local f="$1/highness-hold"
+  [ -f "$f" ] && ! own "$1" || return 0
+  log "foreign	$1	$(head -1 "$f" 2>/dev/null)"; rm -f "$f"
+}
+
+# held <dir>: the dir's own flag is there and fresh.
 held() {
   local f="$1/highness-hold"
+  drop_foreign "$1"
   [ -f "$f" ] && [ -z "$(find "$f" -mmin +"$MAXAGE" 2>/dev/null)" ]
 }
 
@@ -54,13 +77,15 @@ cmd_mark() {
   local d r tmp
   d=$(dir_of "${1:-}")
   if r=$(bash "$HERE/budget.sh" check "$d" 2>&1); then
+    drop_foreign "$d"
     if [ -f "$d/highness-hold" ]; then rm -f "$d/highness-hold"; log "clear	$d	$r"; fi
     printf '%s\n' "$r"; return 0
   fi
   [ -d "$d" ] || { printf '%s\n' "$r"; return 1; }
+  drop_foreign "$d"
   tmp="$d/highness-hold.tmp.$$"
   [ -f "$d/highness-hold" ] || log "hold	$d	$r"
-  printf '%s\n' "$r" >"$tmp" && mv "$tmp" "$d/highness-hold" || rm -f "$tmp"
+  printf '%s\nconfig_dir\t%s\n' "$(printf '%s\n' "$r" | tail -1)" "$d" >"$tmp" && mv "$tmp" "$d/highness-hold" || rm -f "$tmp"
   printf '%s\n' "$r"; return 1
 }
 
@@ -106,7 +131,10 @@ cmd_hook() {
       permissionDecisionReason: "Paused by the plan budget: the account is over the reserve its owner keeps for their own sessions. Stop here; you will be told to continue."}}'
 }
 
-RESUME_TEXT='The plan budget is back under its line (hi-crew paused you at the reserve). Continue the task where you stopped; nothing was lost.'
+# The last thing in a paused worker's chat is the denial and its "stop here": told only to
+# continue, workers answered that they were paused and sat idle (highness#255). So the text calls
+# that denial off by name and asks for the denied call.
+RESUME_TEXT='The pause is over: the plan budget is back under its line, and the "Paused by the plan budget" denial no longer applies. Run the tool call it denied again now, then carry on with the task from there; nothing was lost. Do not wait, and do not answer that you are paused: if the account goes over its line again, your next tool call is stopped for you.'
 
 # resume_wt <marker json>: type into the session through wt.sh dispatch (a live idle session gets
 # it; one that has exited is resumed, with the hook again).
@@ -187,7 +215,9 @@ cmd_held() {
 
 # pass: the dirs given, every account a worker ran a tool on in the last hour (the hook's
 # accounts/), and every account a stopped session waits on — each checked once. Only those: an
-# account nothing runs on is not asked (a stale token there would cost a refresh each pass).
+# account nothing runs on is not asked (a stale token there would cost a refresh each pass). So
+# the flag of an account that went idle is never cleared by a check: one in ~/.claude, which new
+# profile homes are filled from, is dropped once stale.
 cmd_pass() {
   local d f
   {
@@ -195,6 +225,10 @@ cmd_pass() {
     find "$STATE/accounts" -type f -mmin -60 2>/dev/null | while IFS= read -r f; do head -1 "$f"; done
     cmd_held | cut -f3
   } | awk 'NF && !seen[$0]++' | while IFS= read -r d; do cmd_mark "$d" >/dev/null || :; done
+  d="$HOME/.claude"
+  if ! held "$d" && [ -f "$d/highness-hold" ]; then
+    log "clear	$d	stale: not written for over $MAXAGE minutes"; rm -f "$d/highness-hold"
+  fi
   cmd_resume
 }
 

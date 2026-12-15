@@ -8,6 +8,12 @@
 #   setup.sh profile       the Claude Code config dir Orca starts workers under<TAB>why
 #   setup.sh config-dirs   every Claude Code config dir Orca uses, the worker profile first, one
 #                          per line (what /hi:meet reads sessions from)
+#   setup.sh loads <plugin> <repo dir> [<config dir>]
+#                          does a session in that repo, under that config dir (default: the worker
+#                          profile), load the plugin? Exit 0 yes, printing each entry as
+#                          id<TAB>scope<TAB>installPath; 1 no; 3 cannot tell (no such dir, no
+#                          claude, its plugin list failed). Asked of the repo's main checkout, so
+#                          a start can ask before the workspace exists (crew.sh loads)
 #
 # Sections and rows:
 #   machine  jq, orca, account-switch (Orca's restart-on-switch setting: ok only at Never
@@ -17,6 +23,8 @@
 #            worker profile's set), pins:<installed_plugins.json> (stale project pins) or pins ok,
 #            drift:<installed_plugins.json> (live project pins at another version than the user
 #            install) or drift ok, hi-crew (its crew.sh),
+#            hi-crew-user (whether every config dir Orca uses enables hi-crew at user scope, so
+#            a worker loads it in any repo: ok, or gaps naming the dirs that do not),
 #            session-state (that hi-crew registers the session-state hooks),
 #            orchestration, orca-skill, watch (these three from `crew.sh setup-status`), board
 #   person   config, crew.agent, crew.model, preferences, tracker (from crew.sh; tracker only when
@@ -64,22 +72,65 @@ EOF
   printf '%s\tno managed Claude account in Orca: Claude Code'"'"'s default\n' "$HOME/.claude"
 }
 
-# `claude plugin list --json` as the worker profile sees it.
+# `claude plugin list --json` as the worker profile sees it, from <cwd> (default: here). The cwd
+# matters: `enabled` is what the settings that apply there say, repeated on every entry of the id
+# (measured on Claude Code 2.1.348).
 # Not for Claude Code's default ~/.claude: set to it, CLAUDE_CONFIG_DIR makes Claude read
 # ~/.claude/.claude.json instead of ~/.claude.json, a second global config (highness-91).
-_plugin_list() {
-  if [ "${1%/}" = "$HOME/.claude" ]; then (unset CLAUDE_CONFIG_DIR; "$CLAUDE_BIN" plugin list --json) 2>/dev/null
-  else CLAUDE_CONFIG_DIR=$1 "$CLAUDE_BIN" plugin list --json 2>/dev/null; fi
+_plugin_list() { # <config dir> [<cwd>]
+  if [ $# -gt 1 ]; then (cd "$2" 2>/dev/null && _plugin_list "$1"); return; fi
+  if [ "${1%/}" = "$HOME/.claude" ]; then (unset CLAUDE_CONFIG_DIR; "$CLAUDE_BIN" plugin list --json) 2>/dev/null </dev/null
+  else CLAUDE_CONFIG_DIR=$1 "$CLAUDE_BIN" plugin list --json 2>/dev/null </dev/null; fi
 }
 
 # Every enabled entry of plugin <name> that a session in <top> loads: user scope, or a project
-# scope at <top> (a team's committed settings). @highness and @skills-dir count alike; more than
-# one line is the plugin loaded twice. Prints id<TAB>scope<TAB>installPath per entry.
-_enabled() {
+# scope at <top> (a team's committed settings). An entry pinned by another project counts too when
+# the list, run in <top>, has it enabled and no other entry of that id fits: <top>'s own settings
+# enable the plugin, and it loads from that install (measured: its hooks run). @highness and
+# @skills-dir count alike; more than one line is the plugin loaded twice. Prints
+# id<TAB>scope<TAB>installPath per entry.
+_enabled() { # <plugin list> <name> <top>
   printf '%s' "$1" | jq -r --arg n "$2" --arg top "$3" '
-    .[]? | select((.id // "") | startswith($n + "@")) | select(.enabled == true)
-      | select(.scope == "user" or (.scope == "project" and $top != "" and .projectPath == $top))
+    [.[]? | select((.id // "") | startswith($n + "@")) | select(.enabled == true)] as $on
+      | [$on[] | select(.scope == "user" or (.scope == "project" and $top != "" and .projectPath == $top))] as $own
+      | ($own | map(.id)) as $ids
+      | [$on[] | select(.scope == "project" and $top != "") | select(.id as $i | $ids | index($i) | not)] as $far
+      | ($own + ($far | unique_by(.id)))[]
       | [.id, .scope, (.installPath // "")] | @tsv' 2>/dev/null
+}
+
+# The main checkout of the repo <dir> is in (for a worktree too); exit 1 outside a repo.
+_base() { # <dir>
+  local g
+  g=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+  g=$(cd "$g" 2>/dev/null && pwd -P) && dirname "$g"
+}
+
+cmd_loads() { # <plugin> <repo dir> [<config dir>]
+  local dir list hit
+  [ $# -ge 2 ] || { echo 'usage: setup.sh loads <plugin> <repo dir> [<config dir>]' >&2; return 2; }
+  dir=$(_base "$2") || dir=$(cd "$2" 2>/dev/null && pwd -P) || return 3
+  list=$(_plugin_list "${3:-$(cmd_profile | cut -f1)}" "$dir") || return 3
+  printf '%s' "$list" | jq -e 'type == "array"' >/dev/null 2>&1 || return 3
+  hit=$(_enabled "$list" "$1" "$dir")
+  [ -n "$hit" ] && printf '%s\n' "$hit"
+}
+
+# Does every config dir Orca uses enable hi-crew at user scope? Enabled only in one project's
+# settings, it loads for no worker in another repo, and the budget pause (hold.sh) does nothing
+# there (highness#347). Asked from /, where no project's settings apply. A dir whose list fails
+# is left to its own profile: or plugins row.
+row_crew_user() { # <worker profile>
+  local d list off=''
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    list=$(_plugin_list "$d" /) && printf '%s' "$list" | jq -e 'type == "array"' >/dev/null 2>&1 || continue
+    [ -n "$(_enabled "$list" hi-crew '')" ] || off="$off${off:+; }$d"
+  done <<EOF
+$(_config_dirs "$1")
+EOF
+  if [ -n "$off" ]; then _row machine hi-crew-user gaps "not enabled at user scope in: $off"
+  else _row machine hi-crew-user ok 'every config dir Orca uses enables hi-crew at user scope'; fi
 }
 
 # Where one enabled entry comes from: a link in the skills dir (to a working copy: a local edit
@@ -276,6 +327,7 @@ rows_machine() {
       fi
     done
     rows_profiles "$prof" "$loaded"
+    row_crew_user "$prof"
   fi
 
   if [ -n "$crew" ] && [ -f "$crew" ]; then
@@ -348,12 +400,13 @@ rows_repo() {
 
 case "${1:-}" in
   status|profile|config-dirs) ;;
-  *) echo 'usage: setup.sh status | profile | config-dirs' >&2; exit 2 ;;
+  loads) shift; cmd_loads "$@"; exit ;;
+  *) echo 'usage: setup.sh status | profile | config-dirs | loads <plugin> <repo dir> [<config dir>]' >&2; exit 2 ;;
 esac
 TOP=''; BASE=''
 if TOP=$(git rev-parse --show-toplevel 2>/dev/null); then
   TOP=$(cd "$TOP" && pwd -P)
-  BASE=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && BASE=$(dirname "$(cd "$BASE" && pwd -P)")
+  BASE=$(_base .)
 else
   TOP=''
 fi

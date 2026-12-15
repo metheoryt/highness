@@ -239,10 +239,54 @@ out=$(cd "$SANDBOX" && bash "$S" status)
 assert_eq "config: not an object → invalid" invalid "$(row "$out" person config)"
 rm -f "$XDG_CONFIG_HOME/highness/config.json"
 
-# A disabled or another project's plugin does not count.
-out=$(cd "$SANDBOX" && FAKE_PLUGINS='[{"id":"hi-guard@highness","scope":"user","enabled":false},{"id":"hi-docs@highness","scope":"project","enabled":true,"projectPath":"/other"}]' bash "$S" status)
+# A disabled or another project's plugin does not count (Claude lists the latter with enabled
+# false from any cwd whose settings do not enable it).
+out=$(cd "$SANDBOX" && FAKE_PLUGINS='[{"id":"hi-guard@highness","scope":"user","enabled":false},{"id":"hi-docs@highness","scope":"project","enabled":false,"projectPath":"/other"}]' bash "$S" status)
 assert_eq "a disabled plugin is off" off "$(row "$out" machine plugin:hi-guard)"
 assert_eq "another project's plugin is off" off "$(row "$out" machine plugin:hi-docs)"
+
+# --- loads, and hi-crew at user scope in every config dir (#347) ------------------------------
+# A claude that answers as 2.1.348 does (measured): every installed entry, with `enabled` from the
+# settings that apply in the cwd: the config dir's, then the repo's own.
+CWD_CLAUDE="$SHIM/cwd-claude"
+cat > "$CWD_CLAUDE" <<'SH'
+#!/bin/sh
+[ "$1 $2 $3" = "plugin list --json" ] && [ -z "$FAKE_LIST_FAIL" ] || exit 1
+for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" ./.claude/settings.json; do
+  [ ! -f "$f" ] || cat "$f"
+done | jq -s --slurpfile e "$FAKE_ENTRIES" '(map(.enabledPlugins // {}) | add // {}) as $on
+  | $e[0] | map(. + {enabled: ($on[.id] // false)})'
+SH
+chmod +x "$CWD_CLAUDE"
+export FAKE_ENTRIES="$SANDBOX/entries.json"
+LA="$SANDBOX/loads-a"; LB="$SANDBOX/loads-b"; LC="$SANDBOX/loads-c"; CD1="$SANDBOX/cd one"
+for d in "$LA" "$LB" "$LC"; do mkdir -p "$d/.claude" "$d/sub"; git -C "$d" init -q; done; mkdir -p "$CD1"
+echo '{"enabledPlugins":{"hi-crew@highness":true}}' | tee "$LA/.claude/settings.json" > "$LC/.claude/settings.json"
+jq -n --arg p "$(cd "$LA" && pwd -P)" '[{id: "hi-crew@highness", scope: "project", projectPath: $p, installPath: "/x"}]' > "$FAKE_ENTRIES"
+loads() { HI_CLAUDE="$CWD_CLAUDE" bash "$S" loads hi-crew "$@"; }
+out=$(loads "$LA/sub" "$CD1"); assert_status "loads: the project that enables it" 0 "$?"
+assert_eq "loads: prints the entry" "hi-crew@highness	project	/x" "$out"
+out=$(loads "$LB" "$CD1"); assert_status "loads: enabled only at another project's scope → no" 1 "$?"
+assert_eq "loads: no prints nothing" "" "$out"
+loads "$LC" "$CD1" >/dev/null; assert_status "loads: the repo's settings enable what another project installed" 0 "$?"
+echo '{"enabledPlugins":{"hi-crew@highness":true}}' > "$CD1/settings.json"
+echo '[{"id":"hi-crew@highness","scope":"user"}]' > "$FAKE_ENTRIES"
+loads "$LB" "$CD1" >/dev/null; assert_status "loads: user scope loads everywhere" 0 "$?"
+echo '{"enabledPlugins":{"hi-crew@highness":false}}' > "$LB/.claude/settings.json"
+loads "$LB" "$CD1" >/dev/null; assert_status "loads: a repo that turns it off → no" 1 "$?"
+FAKE_LIST_FAIL=1 loads "$LA" "$CD1" >/dev/null; assert_status "loads: the list fails → cannot tell" 3 "$?"
+loads "$SANDBOX/nowhere" "$CD1" >/dev/null; assert_status "loads: no such dir → cannot tell" 3 "$?"
+
+# The row: from a repo whose own settings enable hi-crew, the profile without it at user scope shows.
+P3="$ORCA_D/claude-profiles/acc-3/home"; mkdir -p "$P3"
+echo '{"enabledPlugins":{"hi-crew@highness":true}}' > "$P/settings.json"
+out=$(cd "$LC" && FAKE_ACCOUNT='"acc-1"' HI_CLAUDE="$CWD_CLAUDE" bash "$S" status)
+assert_eq "hi-crew-user: a profile without it → gaps" gaps "$(row "$out" machine hi-crew-user)"
+assert_eq "hi-crew-user: names that profile alone" "not enabled at user scope in: $P3" "$(detail "$out" machine hi-crew-user)"
+echo '{"enabledPlugins":{"hi-crew@highness":true}}' > "$P3/settings.json"
+out=$(cd "$LC" && FAKE_ACCOUNT='"acc-1"' HI_CLAUDE="$CWD_CLAUDE" bash "$S" status)
+assert_eq "hi-crew-user: every profile has it → ok" ok "$(row "$out" machine hi-crew-user)"
+rm -rf "$P3" "$P/settings.json"
 
 # --- inside a repo: orca-project, then repo-setup's rows minus launcher and board ------------
 R="$SANDBOX/app"; mkdir -p "$R" && git -C "$R" init -q && git -C "$R" commit -q --allow-empty -m i \
