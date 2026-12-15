@@ -2817,7 +2817,7 @@ cmd_loads() {
   case $? in
     0) exit 0 ;;
     1) echo "hi-crew is not loaded in $dir under $d, so its hooks, the budget pause among them, do not run in a worker there (/hi:setup enables it at user scope)"; exit 1 ;;
-    *) echo "cannot tell whether a worker in $dir loads hi-crew: claude plugin list failed under $d"; exit 3 ;;
+    *) echo "cannot tell whether a worker in $dir loads hi-crew: claude plugin list failed under $d$(command -v "${HI_CLAUDE:-claude}" >/dev/null 2>&1 || echo ' (no claude on this PATH)')"; exit 3 ;;
   esac
 }
 
@@ -3143,8 +3143,12 @@ cmd_autostart() {
   [ -n "$dry" ] || rm -f "$AS_DIR/unloaded.new"
   while IFS= read -r c; do
     [ -n "$c" ] || continue
-    [ "$n" -lt "$free" ] || break
     key=$(printf '%s' "$c" | jq -r .key)
+    # No slot left to look at this one: what the last pass said of it stands (as_unloaded).
+    if [ "$n" -ge "$free" ]; then
+      [ -n "$dry" ] || [ ! -f "$AS_DIR/unloaded" ] || awk -F'\t' -v k="$key" '$1 == k' "$AS_DIR/unloaded" >>"$AS_DIR/unloaded.new"
+      continue
+    fi
     case "$key" in (''|*[!A-Za-z0-9._-]*|.*) as_log skip "$key" 'not a valid ticket key'; continue ;; esac
     if [ -f "$DIR/$key.json" ]; then continue; fi
     if [ -f "$AS_DIR/tried/$key" ]; then continue; fi

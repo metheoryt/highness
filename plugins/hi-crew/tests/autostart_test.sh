@@ -535,19 +535,26 @@ check 'not loaded: the pulse hears at once, one line per reason' "$(bash "$C" he
   "autostart skips AB-1, AB-3: $(bash "$C" loads "$T/root")"
 bash "$C" autostart >/dev/null
 check 'not loaded: logged once per ticket, not every pass' "$(grep -c 'unloaded' "$S/autostart/log")" 2
+bash "$C" close AB-2 2>/dev/null; rm -f "$S/autostart/tried/AB-2"
+{ echo '{"key":"AB-2","title":"Second","created":"2026-01-00","repo":"id:other"}'; grep -v AB-2 "$CANDS"; } >"$T/cands2"
+cfg '{"max_active": 1}'; CANDS="$T/cands2" bash "$C" autostart >/dev/null
+has 'the last slot filled before their turn: the skipped ones stay on the line' "$(bash "$C" held)" 'autostart skips AB-1, AB-3:'
+check '... and are not logged again' "$(grep -c 'unloaded' "$S/autostart/log")" 2
+cfg '{}'
 printf '%s\n' '{"key":"AB-3","title":"Third","url":"https://t/AB-3"}' >"$T/cands3"
 CANDS="$T/cands3" bash "$C" autostart >/dev/null
 has 'a ticket that lost the label leaves the line' "$(bash "$C" held)" 'autostart skips AB-3:'
 echo '{"enabledPlugins":{"hi-crew@highness":true}}' >"$T/acct/settings.json"
 bash "$C" autostart >/dev/null
-check 'enabled for the account: it starts' "$(started_keys)" 'AB-2 AB-1 '
+check 'enabled for the account: it starts' "$(started_keys)" 'AB-2 AB-2 AB-1 '
 cfg '{"max_active": 5}'; bash "$C" autostart >/dev/null
-check 'every ticket started: nothing left to say' "$(started_keys)[$(bash "$C" held)]" 'AB-2 AB-1 AB-3 []'
+check 'every ticket started: nothing left to say' "$(started_keys)[$(bash "$C" held)]" 'AB-2 AB-2 AB-1 AB-3 []'
 
 reset; cfg '{}'
 out=$(FAKE_LIST_FAIL=1 bash "$C" autostart)
 check 'the plugin list fails: nothing starts, no try spent' "$(starts) $(ls "$S/autostart/tried" 2>/dev/null | wc -l | tr -d ' ')" '0 0'
 has 'the plugin list fails: the log says it cannot tell' "$out" 'cannot tell whether a worker in'
+has 'no claude on PATH: said' "$(HI_CLAUDE="$T/none" bash "$C" loads "$T/root")" 'no claude on this PATH'
 echo '{}' >"$HIGHNESS_CONFIG"; bash "$C" autostart
 check 'autostart off: no skips left for the pulse' "$(bash "$C" held)" ''
 
