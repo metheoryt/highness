@@ -268,7 +268,7 @@
 #                                     Last it runs the queue of recurring background jobs
 #                                     (lib/jobs.sh tick; nothing when crew.jobs is unset), then
 #                                     stamps the busy worker slots, their max and the jobs
-#                                     running for the status line's ⚙ 2/3+1 (rise-check.sh slots).
+#                                     running for the status line's ⚙️ 2/3+1 (rise-check.sh slots).
 #                                     Each look ends with its report to hi's register, as the
 #                                     recurring job `hi-crew-watch` (hi/reference/job.md).
 #                                     Run by the Orca automation below, from its precheck, which then
@@ -2320,7 +2320,7 @@ cmd_watch() {
   cmd_autostart >/dev/null 2>&1 || :
   # The recurring background jobs (lib/jobs.sh): one due job that fits the budget starts, detached.
   bash "$HERE/jobs.sh" tick >/dev/null 2>&1 </dev/null || :
-  # Then what runs now, for the status line's ⚙.
+  # Then what runs now, for the status line's ⚙️.
   slots_stamp >/dev/null 2>&1 || :
 }
 
