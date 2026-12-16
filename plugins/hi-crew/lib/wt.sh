@@ -44,6 +44,7 @@ ORCA_SH="$HERE/orca.sh"
 # an equality between two of them holds whoever spelled the path.
 . "$HERE/paths.sh"
 . "$HERE/screen.sh"   # screen_question, screen_say: the confirm form on a screen, and its name; orca_terminal
+. "$HERE/ws.sh"       # WS_PATH: a ticket's facts' `workspace` as a path (jq)
 SS_SH="$HERE/session-state.sh"
 NL='
 '
@@ -67,11 +68,13 @@ U
   cat >&2 <<'U'
        wt.sh dispatch <path> --brief <file> [--name N] [--resume ID] [--config-dir D] [--pretool CMD]
                     (a live agent session there gets the brief; else a new terminal;
-                    exit 3: that session is mid-turn;
+                    the main checkout takes --resume only, always in a new terminal;
+                    exit 3: that session is mid-turn, or already runs in the main checkout;
                     exit 5: typed into it, but not seen taken — look before resending;
                     exit 6: the new session opened on a dialog, e.g. folder trust — answer it)
        wt.sh land [<path>] [--test CMD]   (merge origin/<trunk>, test, check, fast-forward and push
-                    the trunk; loops while the trunk moves. CMD default: config land.test)
+                    the trunk; loops while the trunk moves. CMD default: config land.test;
+                    refused when config land.via is pr)
        wt.sh remove-if-safe <path> | remove-if-landed <path> | remove <path> | sweep
                 (remove* take a workspace's path, or its folder or name when that names one)
        wt.sh review-head --pr N --base-ref B | waiting
@@ -83,7 +86,7 @@ U
        wt.sh board <path> <column>   (Orca board column: board.sh lists them; prints one row)
        wt.sh board -                 (path<TAB>column lines on stdin; one row each, one listing)
 exit: 0 ok · 1 not found or failed · 2 usage, not in a git work tree, or create in an umbrella
-      · 3 refused (remove-if-safe; dispatch: a session is mid-turn there; land: a dirty main checkout, a review tree, no test command) · 4 removed, but the directory survived
+      · 3 refused (remove-if-safe; dispatch: a session is mid-turn there; land: land.via is pr, a dirty main checkout, a review tree, no test command) · 4 removed, but the directory survived
       · 5 dispatch: the brief was typed into a live session, but no turn start was seen
       · 6 dispatch: the new session shows a dialog (folder trust, a permission) nobody answers
 U
@@ -909,8 +912,32 @@ _moved() {
 # nothing (exit 1) when there is no line to believe — no hi-crew, a session started before
 # it, another agent — and the screen has to decide.
 _hook_state() {
+  local l
   [ -f "$SS_SH" ] || return 1
-  bash "$SS_SH" get "$1" ${2:+"$2"} 2>/dev/null </dev/null
+  l=$(bash "$SS_SH" get "$1" ${2:+"$2"} 2>/dev/null </dev/null) || return 1
+  # Asked for a session with no line, `get` answers for the one other session there. In the main
+  # checkout that is somebody else's (highness#265).
+  [ "$1" != "$MAIN" ] || [ "$(_col "$l" 3)" = "${2:-}" ] || return 1
+  printf '%s\n' "$l"
+}
+
+# _session_live <session id>: exit 0 when that session runs now in the main checkout (its hook line)
+# or anywhere on this machine (Claude Code's own list, <config>/sessions/<pid>.json, in every
+# Claude config dir threads-read.sh knows): resuming it then would run it twice.
+_session_live() {
+  local d f s pid
+  _hook_state "$MAIN" "$1" >/dev/null && return 0
+  s=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+  while IFS= read -r d; do
+    for f in "$d"/*.json; do
+      [ -n "$d" ] && [ -f "$f" ] || continue
+      jq -e --arg s "$s" '((.sessionId // "") | ascii_downcase) == $s' "$f" >/dev/null 2>&1 || continue
+      pid=${f##*/}; kill -0 "${pid%.json}" 2>/dev/null && return 0
+    done
+  done <<EOF
+$(. "$HERE/threads-read.sh" && _th_session_dirs)
+EOF
+  return 1
 }
 
 # _send_taken <receipt-json> <handle> <prompt> <count-before> <workspace> <session id> <sent-at>:
@@ -1372,17 +1399,31 @@ cmd_dispatch() {
     cfg=$CLAUDE_CONFIG_DIR
   fi
   [ -n "$cfg" ] && env="env CLAUDE_CONFIG_DIR=$(_q "$cfg") "
-  row=$(_find --path "$path") || { say "dispatch: $path is not a workspace of this repo"; return 1; }
+  # The main checkout is no workspace, so a new session there is refused. A session that ran in it can
+  # go on (--resume, highness#265), always in a terminal of its own: the live agents there are
+  # other sessions, and typing the brief into one would hand it to the wrong chat.
+  if [ -n "$resume" ] && [ -d "$path" ] && [ "$(hi_path "$path")" = "$MAIN" ]; then
+    if _session_live "$resume"; then
+      printf '%s\t%s\t%s\n' "$resume" busy ''
+      say "dispatch: session $resume already runs — not resuming it twice; give it the brief there: $brief"
+      return 3
+    fi
+    sel=''; [ "$BACKEND" = orca ] && sel=$(_siblings | awk -F'\t' -v p="$MAIN" '$1 == p { print $3; exit }')
+    row=$(printf '%s\t%s\t\t\tmain\t\t%s\t\t\t' "$MAIN" "$sel" "$REPO")
+  else
+    row=$(_find --path "$path") || { say "dispatch: $path is not a workspace of this repo"; return 1; }
+  fi
   wt=$(_col "$row" 1); sel=$(_col "$row" 2); kind=$(_col "$row" 5); key=$(_col "$row" 6)
   [ -n "$name" ] || name=$(_col "$row" 7)
   mkdir -p "$STORE/briefs" || return 1
   dst="$STORE/briefs/${wt##*/}.md"
+  [ "$kind" != main ] || dst="$STORE/briefs/${wt##*/}-$resume.md"   # several sessions share this tree
   [ "$brief" -ef "$dst" ] || cp "$brief" "$dst" || return 1
   # A workspace with a live agent session gets the brief in that session, never a second one
   # beside it (a second session overwrote the recorded one). Busy → refuse: typing into
   # a running turn could answer a permission prompt. --resume too: resuming a session that is
   # live elsewhere would run it twice.
-  handle=$(_live_agent "$wt" "$sel"); rc=$?
+  if [ "$kind" = main ]; then rc=1; else handle=$(_live_agent "$wt" "$sel"); rc=$?; fi
   if [ "$rc" = 0 ]; then
     uuid=${resume:-$(_col "$row" 9)}
     tmp=$(mktemp "${TMPDIR:-/tmp}/hi-send.XXXXXX") || return 1
@@ -1514,7 +1555,8 @@ EOF
       via=tmux; handle="hi:$name"
     fi
   fi
-  if [ -n "$cfg" ]; then
+  if [ "$kind" = main ]; then :   # no workspace, no record
+  elif [ -n "$cfg" ]; then
     _rec_set "$kind" "$key" session "$uuid" dispatched "$via" config_dir "$cfg" || say 'dispatch: could not record the session id'
   else
     _rec_set "$kind" "$key" session "$uuid" dispatched "$via" || say 'dispatch: could not record the session id'
@@ -1536,14 +1578,72 @@ EOF
   return 6
 }
 
-# _pr <kind> <key> <branch>: state<TAB>number<TAB>headRefOid (state lowercased), or none/unknown.
-_pr() {
+# _facts_load: FACTS, the tickets whose facts name a workspace (the register and, once closed, the
+# log; hi-crew writes them), one per line: workspace<TAB>pr<TAB>root<TAB>closed at (empty: open).
+# The closed ones come first, oldest to newest, then the open ones: the last line of a path is the
+# one that speaks for it. Read once per run; nothing is created on a box that has no register.
+FACTS=''
+_facts_load() {
+  local s="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}" row="($WS_PATH) as \$w | [\$w, (.pr // \"\"), (.root // \"\")"
+  [ -d "$s/register" ] || return 0
+  FACTS=$({
+    bash "$HERE/register.sh" log read --kind decision |
+      jq -r 'select(.crew == "closed" and (.facts | type) == "object") | (.at // "") as $at | .facts | '"$row"', $at] | @tsv'
+    bash "$HERE/register.sh" list | jq -rs 'sort_by(.created_at // "") | .[] | select(has("key")) | '"$row"', ""] | @tsv'
+  } 2>/dev/null </dev/null | _norm1)
+}
+
+# _facts_pr <workspace>: url<TAB>root of the PR its ticket's facts record; exit 1 when there is none.
+# Facts closed before this tree was made (its first HEAD reflog entry) are about an earlier tree at
+# the same path, so they say nothing about this one.
+_facts_pr() {
+  local f at born
+  f=$(printf '%s\n' "$FACTS" | awk -F'\t' -v p="$1" '$1 == p { l = $0 } END { print l }')
+  [ -n "$(_col "$f" 2)" ] || return 1
+  at=$(_col "$f" 4)
+  if [ -n "$at" ]; then
+    at=$(jq -rn --arg t "$at" '$t | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601' 2>/dev/null) || return 1
+    born=$(git -C "$1" reflog show --date=unix --format=%gd HEAD -- 2>/dev/null | tail -1 | sed 's/.*{\([0-9]*\)}$/\1/')
+    [ -n "$born" ] && [ "$born" -le "$at" ] 2>/dev/null || return 1
+  fi
+  printf '%s\n' "$f" | cut -f2,3
+}
+
+# _elsewhere <pr url>: exit 0 when the PR is in another repo than origin's (owner/repo compared,
+# the host ignored, as in config.sh).
+_elsewhere() {
+  local o u
+  u=$(printf '%s\n' "$1" | sed -E 's,/pulls?/[0-9]+.*$,,' | awk -F/ 'NF >= 2 { print tolower($(NF-1) "/" $NF) }')
+  o=$(git -C "$MAIN" config --get remote.origin.url 2>/dev/null) || o=''
+  o=${o%/}; o=${o%.git}; o=${o##*:}
+  [ -n "$u" ] && [ "$u" != "$(printf '%s\n' "$o" | awk -F/ 'NF >= 2 { print tolower($(NF-1) "/" $NF) }')" ]
+}
+
+# _ask_pr <forge.sh arguments…>: the forge's answer as _pr prints it. Whatever cannot be read (no
+# credential, a host no one configured, the network) is unknown, never none.
+_ask_pr() {
   local js
-  if [ "$1" = review ]; then
-    js=$(cd "$MAIN" && gh pr view "$2" --json state,number,headRefOid 2>/dev/null) || { echo unknown; return; }
-    printf '%s' "$js" | jq -r '[(.state | ascii_downcase), .number, .headRefOid] | @tsv' 2>/dev/null || echo unknown
+  js=$(cd "$MAIN" && bash "$HERE/forge.sh" "$@" 2>/dev/null </dev/null) || { echo unknown; return; }
+  printf '%s' "$js" | jq -er 'if .state == "none" or .state == "unknown" then .state
+    else [.state, .number, .head] | @tsv end' 2>/dev/null || echo unknown
+}
+
+# _pr <kind> <key> <branch> <path>: state<TAB>number<TAB>head commit, or none/unknown, from the PR's
+# own forge (forge.sh): by the url in the ticket's facts (that PR may be in another repo), else by
+# the review's number or the branch. A fourth field, `elsewhere`, marks a PR of another repo.
+_pr() {
+  local f root
+  if f=$(_facts_pr "$4"); then
+    root=$(_col "$f" 2); f=$(_col "$f" 1)
+    # The facts' root is the coordinator's, so its own forge command may answer (forge.sh).
+    if [ -n "$root" ] && [ -d "$root" ]; then root=$(_ask_pr --root "$root" pr view "$f")
+    else root=$(_ask_pr pr view "$f"); fi
+    if _elsewhere "$f"; then
+      printf '%s\t%s\t%s\telsewhere\n' "$(_col "$root" 1)" "$(printf '%s\n' "$root" | cut -s -f2)" "$(printf '%s\n' "$root" | cut -s -f3)"
+    else printf '%s\n' "$root"; fi
     return
   fi
+  if [ "$1" = review ]; then _ask_pr pr view --number "$2"; return; fi
   [ -n "$3" ] || { echo none; return; }
   # The PR's head is the branch on origin, which the local one may not be named after
   # (fix/x tracking origin/bug/x): the upstream's name first, then the local name.
@@ -1553,10 +1653,7 @@ _pr() {
   # from main would be read as this workspace's, and a fresh tree at its tip as merged).
   t=$(_trunk) && [ "$up" = "${t#origin/}" ] && up=''
   for h in $up "$3"; do
-    js=$(cd "$MAIN" && gh pr list --head "$h" --state all --limit 1 --json state,number,headRefOid 2>/dev/null) ||
-      { echo unknown; return; }
-    out=$(printf '%s' "$js" | jq -r 'if length == 0 then "none"
-      else (.[0] | [(.state | ascii_downcase), .number, .headRefOid] | @tsv) end' 2>/dev/null) || { echo unknown; return; }
+    out=$(_ask_pr pr view --head "$h")
     [ "$out" = none ] || break
     [ "$h" != "$3" ] || break
   done
@@ -1704,19 +1801,22 @@ _squashed_in() {
 
 # _state <row>: dirty pushed memory pr terminal age safe reasons (TSV). Read-only.
 _state() {
-  local row="$1" p b h kind key name sel pp dirty=0 pushed=- memory=ok prs pr oid='' term age now ct reasons=''
+  local row="$1" p b h kind key name sel pp dirty=0 pushed=- memory=ok prs pr oid='' away='' term age now ct reasons=''
   p=$(_col "$row" 1); b=$(_col "$row" 3); h=$(_col "$row" 4); kind=$(_col "$row" 5)
   key=$(_col "$row" 6); name=$(_col "$row" 7); sel=$(_col "$row" 2)
   [ -n "$(git -C "$p" status --porcelain 2>/dev/null)" ] && dirty=1
   _memory_bad "$p" >/dev/null && memory=unique
-  prs=$(_pr "$kind" "$key" "$b")
-  case "$prs" in
-    none|unknown) pr=$prs ;;
-    *) pr="$(_col "$prs" 1)#$(_col "$prs" 2)"; oid=$(_col "$prs" 3) ;;
+  prs=$(_pr "$kind" "$key" "$b" "$p")
+  case "$prs" in *"	elsewhere") away=1 ;; esac
+  pr=$(_col "$prs" 1)
+  case "$pr" in
+    none|unknown) ;;
+    *) pr="$pr#$(_col "$prs" 2)"; oid=$(_col "$prs" 3) ;;
   esac
   # An unreadable PR state does not block `landed`: the work is in trunk whatever a PR says, and a
-  # repo off GitHub (Forgejo) never has a state gh can read, so it would never be removable.
-  case "$pr" in none|unknown) _landed "$kind" "$key" "$b" "$h" "$p" && pr=landed ;; esac
+  # forge no one configured never gives a state, so it would never be removable. Not when the PR is
+  # in another repo: this trunk says nothing about that work.
+  case "$away$pr" in none|unknown) _landed "$kind" "$key" "$b" "$h" "$p" && pr=landed ;; esac
   if [ "$kind" != review ]; then
     if [ -n "$oid" ] && [ "$h" = "$oid" ]; then pushed=yes
     elif [ -n "$(git -C "$p" branch -r --contains "$h" 2>/dev/null)" ]; then pushed=yes
@@ -1744,9 +1844,12 @@ _state() {
   # Nor when HEAD has commits of its own off trunk and all they hold is in trunk (a squash merged
   # after the trunk moved on, highness#70). A HEAD already in trunk stays stale: that is a fresh
   # tree on a reused branch name, new work about to start. Nor when HEAD only lags the PR's head,
-  # or is the trunk merged in after the PR's squash with nothing on top (highness#196).
+  # or is the trunk merged in after the PR's squash with nothing on top (highness#196). Nor when the
+  # PR is in another repo (its facts name this tree) and HEAD is in trunk here: that head is never
+  # this HEAD, and the tree holds nothing of its own.
   case "$pr" in
     merged#*|closed#*) [ "$kind" != review ] && [ "$pushed" = yes ] && [ "$h" != "$oid" ] &&
+                       ! { [ -n "$away" ] && _in_trunk "$h"; } &&
                        ! _landed_past "$oid" "$h" && ! _squashed_in "$h" &&
                        ! _behind_pr "$oid" "$h" && ! _merged_back "$oid" "$h" && reasons="$reasons;pr-stale" ;;
   esac
@@ -1774,7 +1877,7 @@ _reason_text() {
   case "$1" in
     cwd)         echo 'this session is inside it' ;;
     pr-open)     echo "PR #$(_col "$3" 4 | sed 's/^open#//') is open" ;;
-    pr-unknown)  echo 'cannot read the PR state (gh failed, or no PR found for this review)' ;;
+    pr-unknown)  echo 'cannot read the PR state from its forge (no access, a host missing from `forges` in the highness config, or no such PR)' ;;
     no-pr)       echo 'no PR, and no commit of its own in origin/HEAD yet (a fresh workspace, or work not landed)' ;;
     pr-stale)    echo "PR #$(_col "$3" 4 | sed 's/^[a-z]*#//') is $(_col "$3" 4 | sed 's/#.*//'), but HEAD $(_col "$2" 4 | cut -c1-8) is not its final head (new work on a reused branch?)" ;;
     dirty)       echo 'uncommitted changes' ;;
@@ -1904,7 +2007,7 @@ _do_remove() {
   # head — is deleted: nothing is lost. Any other branch is kept: both backends leave it alone
   # (Orca keeps the branch on rm since 1.4.246 unless given --delete-branch, never passed here).
   bnote=''
-  if [ -n "$b" ] && { _in_trunk "$h" || _merged_at "$kind" "$key" "$b" "$h"; }; then
+  if [ -n "$b" ] && { _in_trunk "$h" || _merged_at "$kind" "$key" "$b" "$h" "$p"; }; then
     if git -C "$MAIN" show-ref --verify --quiet "refs/heads/$b" &&
        [ "$(git -C "$MAIN" rev-parse "refs/heads/$b")" != "$h" ]; then bnote=" — branch $b kept (it moved past ${h%"${h#????????}"})"
     else
@@ -1919,11 +2022,11 @@ _do_remove() {
   return "$rc"
 }
 
-# _merged_at <kind> <key> <branch> <head>: exit 0 when the branch's PR merged at exactly <head>.
+# _merged_at <kind> <key> <branch> <head> <path>: exit 0 when the branch's PR merged at exactly <head>.
 _merged_at() {
   local prs
   [ "$1" != review ] || return 1
-  prs=$(_pr "$1" "$2" "$3" </dev/null)
+  prs=$(_pr "$1" "$2" "$3" "$5" </dev/null)
   [ "$(_col "$prs" 1)" = merged ] && [ "$(_col "$prs" 3)" = "$4" ]
 }
 
@@ -2026,13 +2129,16 @@ _tracked_dirty() { [ -n "$(git -C "$1" status --porcelain --untracked-files=no 2
 # again; when origin/<trunk> is no longer an ancestor of HEAD (it moved during the tests), loop
 # from the merge. Then fast-forward <trunk> in the main checkout and push it; a push refused
 # because the trunk moved again loops too. HI_WT_LAND_TRIES (default 5) caps the loop.
-# The test command: --test, else `land.test` from the highness config (the workspace's
-# .claude/highness.json first): a shell string run with bash in the workspace. None: refused.
+# The test command: --test, else `land.test` from the workspace's own .claude/highness.json, else
+# from the person's file: a shell string run with bash in the workspace. None: refused. An
+# umbrella's land.test tests the umbrella, so its clones do not take it (highness#190).
+# `land.via: pr` (any source, an umbrella's file too: it only restricts) says the trunk is changed
+# only through pull requests: refused before anything runs, --test or not.
 # Stdout: path<TAB>branch<TAB>sha. Exit 1: a conflict (the merge is aborted), failing tests, the
-# loop ran out, or git failed. Exit 3 refused: a review workspace or a detached HEAD, no test
-# command, a dirty workspace, or a main checkout that is dirty or not on <trunk>.
+# loop ran out, or git failed. Exit 3 refused: land.via, a review workspace or a detached HEAD, no
+# test command, a dirty workspace, or a main checkout that is dirty or not on <trunk>.
 cmd_land() {
-  local p='' tcmd='' row b kind t tb sha n=0 max=${HI_WT_LAND_TRIES:-5}
+  local p='' tcmd='' row b kind t tb sha was out via cr n=0 max=${HI_WT_LAND_TRIES:-5}
   while [ $# -gt 0 ]; do
     case "$1" in
       --test) [ $# -ge 2 ] || usage; tcmd=$2; shift 2 ;;
@@ -2041,7 +2147,14 @@ cmd_land() {
     esac
   done
   case "$max" in ''|*[!0-9]*|0) say 'HI_WT_LAND_TRIES must be a positive number'; return 2 ;; esac
-  [ -n "$p" ] || p=$(git rev-parse --show-toplevel 2>/dev/null) || p=''
+  if [ -z "$p" ]; then
+    p=$(git rev-parse --show-toplevel 2>/dev/null) || p=''
+    # --repo <main checkout> with no path, from inside a workspace of that repo: that workspace.
+    if [ -n "$REPO_FLAG" ] && [ "$(hi_path "$p")" = "$MAIN" ]; then
+      out=$(cd "$CALLER_PWD" && git rev-parse --show-toplevel 2>/dev/null) &&
+        _find --path "$out" >/dev/null 2>&1 && p=$out
+    fi
+  fi
   [ -n "$p" ] || { say 'land: no workspace given and none here'; return 2; }
   row=$(_find --path "$p" 2>/dev/null) || {
     say "land: $p is not a workspace of this repo (the main checkout is where it lands, not what)"; return 3; }
@@ -2050,11 +2163,20 @@ cmd_land() {
     say "land: $p is a review workspace (a detached PR head): nothing of its own to land"; return 3
   fi
   [ -n "$b" ] || { say "land: $p has a detached HEAD: land needs a branch"; return 3; }
+  via=$(cd "$p" && bash "$HERE/config.sh" get .land.via 2>/dev/null) || via=push
+  case "$via" in
+    push) ;;
+    pr) say "land: this trunk is changed only through pull requests (land.via in the highness config): nothing run, nothing landed. Push $b and open a pull request: git -C $(_q "$p") push -u origin $(_q "$b")"
+        return 3 ;;
+    *) say "land: land.via must be push or pr (got [$via]): nothing landed"; return 2 ;;
+  esac
   if [ -z "$tcmd" ]; then
-    tcmd=$(cd "$p" && bash "$HERE/config.sh" get .land.test 2>/dev/null) || tcmd=''
+    cr=$(cd "$p" && bash "$HERE/config.sh" root 2>/dev/null) && cr=$(hi_path "$cr") || cr=''
+    if [ "$cr" = "$p" ]; then tcmd=$(cd "$p" && bash "$HERE/config.sh" get .land.test 2>/dev/null) || tcmd=''
+    else tcmd=$(cd "$p" && bash "$HERE/config.sh" get --personal .land.test 2>/dev/null) || tcmd=''; fi
   fi
   [ -n "$tcmd" ] || {
-    say 'land: no test command — set land.test in .claude/highness.json (or the personal config), or pass --test CMD'
+    say "land: no test command — set land.test in this repo's .claude/highness.json (or the personal config), or pass --test CMD"
     return 3; }
   t=$(_trunk) || { say 'land: origin/HEAD is unset (git remote set-head origin --auto)'; return 1; }
   tb=${t#*/}
@@ -2063,6 +2185,7 @@ cmd_land() {
   fi
   _tracked_dirty "$MAIN" && { say "land: the main checkout $MAIN has uncommitted changes: nothing landed"; return 3; }
   _tracked_dirty "$p" && { say "land: $p has uncommitted changes: commit them first"; return 3; }
+  was=$(git -C "$MAIN" rev-parse HEAD)
   while :; do
     n=$((n + 1))
     if [ "$n" -gt "$max" ]; then
@@ -2089,8 +2212,14 @@ cmd_land() {
     _tracked_dirty "$MAIN" && { say "land: the main checkout $MAIN got uncommitted changes during the tests: nothing landed"; return 3; }
     git -C "$MAIN" merge -q --ff-only "$sha" >&2 || {
       say "land: $tb in the main checkout cannot fast-forward to $sha (commits of its own?): nothing pushed"; return 1; }
-    git -C "$MAIN" push -q origin "$tb" >&2 && break
+    # LC_ALL=C: git translates the marker of a push the server refused.
+    out=$(LC_ALL=C git -C "$MAIN" push -q origin "$tb" 2>&1) && break
+    [ -z "$out" ] || printf '%s\n' "$out" >&2
     git -C "$p" fetch -q origin && ! git -C "$p" merge-base --is-ancestor "$t" "$sha" || {
+      case "$out" in *'[remote rejected]'*)
+        say "land: the server refused the push to $tb, so nothing landed. When $tb is changed only through pull requests, open one for $b, and set land.via to pr in the highness config so land says so before the tests. $tb in the main checkout is ahead of $t now; put it back with: git -C $(_q "$MAIN") reset --keep $was"
+        return 1 ;;
+      esac
       say "land: pushing $tb failed, and not because $t moved: $tb in the main checkout is ahead of $t"; return 1; }
     say "land: pushing $tb was refused: $t moved, merging it again"
   done
@@ -2217,11 +2346,13 @@ esac
 # the clones, so the loop ran only the first (seen with the Orca backend only). The one
 # verb that takes input, `board -`, reads it from fd 3.
 exec 3<&0 </dev/null
-# dispatch <path>: the path names its own clone. With no --repo, run as if from that
-# clone's main checkout, so a session in an umbrella (or in another repo) can dispatch a
+# dispatch, land, remove* <path>: the path names its own clone. With no --repo, run as if from that
+# clone's main checkout, so a session in an umbrella (or in another repo) can act on a
 # workspace it just made with `--repo <clone> create`. The path goes absolute first: the cd
-# would break a relative one.
-if [ "$verb" = dispatch ] && [ -z "$REPO_FLAG" ] && [ -d "${1:-}" ]; then
+# would break a relative one. A bare word is a name to remove* (_guard_target), never a directory.
+own=''
+case "$verb:${1:-}" in dispatch:*|land:*/*|remove*:*/*) own=1 ;; esac
+if [ -n "$own" ] && [ -z "$REPO_FLAG" ] && [ -d "${1:-}" ]; then
   dp=$(cd "$1" && pwd) &&
     dm=$(git -C "$dp" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p') &&
     [ -n "$dm" ] && cd "$dm" 2>/dev/null && { shift; set -- "$dp" "$@"; }
@@ -2244,6 +2375,7 @@ if [ "$verb" = list ] && U=$(bash "$UMBRELLA_SH" root 2>/dev/null); then
   [ -n "$clones" ] && say "list: $U is an umbrella — this lists only its own workspaces; each nested clone's: wt.sh --repo <clone> list (clones: ${clones% })"
 fi
 case "$verb" in rec|trust) ;; *) _backend || exit 1 ;; esac
+case "$verb $*" in remove*|sweep*|'list --state') _facts_load ;; esac
 case "$verb" in
   rec) cmd_rec "$@" ;;
   list) cmd_list "$@" ;;

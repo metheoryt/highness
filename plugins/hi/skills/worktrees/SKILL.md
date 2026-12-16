@@ -51,7 +51,7 @@ Render one table. A child (its col 8 is another row's col 1) goes right under it
   `origin/HEAD`). ❓: merged, closed or landed, but col 17 is `no`. No mark: work still going on.
   A 🗑 `ticket` or `review` row at `merged#…`/`landed` is removed unasked: `remove-if-safe`.
 - The state column is col 18 in plain words: `cwd` you are in it · `pr-open` PR open · `pr-unknown`
-  PR state unknown · `no-pr` no PR, nothing of its own in trunk yet · `pr-stale` an old PR on this
+  PR state unknown (its forge did not answer, or its host is not in the config's `forges`) · `no-pr` no PR, nothing of its own in trunk yet · `pr-stale` an old PR on this
   branch, new work since · `dirty` uncommitted changes · `unpushed` HEAD not on any remote ·
   `memory` a gitignored file under `.claude/memory` is a copy, not a link to the main checkout's ·
   `busy` an agent (an Orca terminal or chat) is busy there · `open-window` its tmux window is open.
@@ -108,15 +108,19 @@ the options "Remove the <n> safe ones" (recommended, only the 🗑 rows), "Let m
   often Claude Code's folder trust or external CLAUDE.md imports, when the person never answered
   it for the repo's main checkout — show the user the
   screen tail and the terminal; it waits there until someone answers). Stdout:
-  `session<TAB>via<TAB>handle`; `via=print` → line 2 is the command for the user to run.
+  `session<TAB>via<TAB>handle`; `via=print` → line 2 is the command for the user to run. The main
+  checkout takes only `--resume <session>`, a session that ran there: it opens in a new terminal,
+  and exit 3 means that session already runs.
 - **"Land it"** (a `ticket` or `work` workspace whose branch goes straight onto the trunk, no PR) →
+  first `bash "$L/config.sh" get .land.via` in the workspace: `pr` means this trunk is changed only
+  through pull requests, so never offer or run `land`; offer to push the branch and open one. Else
   `bash "$L/wt.sh" land <path>`. It merges `origin/<trunk>` into the branch, runs the test command,
   fetches, and when the trunk moved during the tests merges and tests again; then it fast-forwards
   the trunk in the main checkout and pushes it. The test command is `land.test` from the highness
-  config (the repo's `.claude/highness.json` first), or `--test '<cmd>'`. Exit 3 is a refusal —
-  a dirty main checkout or one off the trunk, a dirty workspace, a review workspace, no test
-  command — say why in words; exit 1 (a conflict, failing tests, the trunk kept moving): show
-  stderr's last line. Never land from a review workspace or with the tests skipped.
+  config (the repo's own `.claude/highness.json` first, never an umbrella's for its clones), or
+  `--test '<cmd>'`. Exit 3 is a refusal — `land.via: pr`, a dirty main checkout or one off the trunk,
+  a dirty workspace, a review workspace, no test command — say why in words; exit 1 (a conflict,
+  failing tests, the trunk kept moving, a push the server refused): show stderr's last line. Never land from a review workspace or with the tests skipped.
 - **"Clean up"** → §1, with the question.
 
 ## 3. Rules

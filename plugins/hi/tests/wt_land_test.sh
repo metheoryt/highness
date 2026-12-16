@@ -109,6 +109,32 @@ assert_contains "always moving: gives up" "$out" "gave up after 2 tries"
 assert_eq       "always moving: the suite ran twice" 2 "$(runs)"
 assert_eq       "always moving: main checkout not moved" "$before_ff" "$(git -C "$R" rev-parse HEAD)"
 
+# --- the trunk is changed only through pull requests (highness#247) ----------------------------
+git -C "$R" fetch -q origin; git -C "$R" merge -q --ff-only origin/main
+P=$(mk AB-7); work "$P" w7; : > "$RUNS"; before=$(origin_main)
+export HIGHNESS_CONFIG="$SANDBOX/user.json"
+echo '{"land":{"via":"pr"}}' > "$HIGHNESS_CONFIG"
+out=$(bash "$WT" land "$P" --test "$TEST_OK" 2>&1); rc=$?
+assert_status   "land.via pr: exit 3" 3 "$rc"
+assert_contains "land.via pr: points at the PR flow" "$out" "push -u origin task/AB-7"
+assert_eq       "land.via pr: the suite did not run" 0 "$(runs)"
+echo '{"land":{"via":"email"}}' > "$HIGHNESS_CONFIG"
+out=$(bash "$WT" land "$P" --test "$TEST_OK" 2>&1); rc=$?
+assert_status   "land.via of another value: exit 2" 2 "$rc"
+assert_eq       "land.via of another value: nothing pushed" "$before" "$(origin_main)"
+unset HIGHNESS_CONFIG
+# no key set, and the server refuses the push: said in words, with the way back, which works
+printf '#!/bin/sh\necho "main is protected" >&2\nexit 1\n' > "$UP/hooks/pre-receive"; chmod +x "$UP/hooks/pre-receive"
+was=$(git -C "$R" rev-parse HEAD)
+out=$(bash "$WT" land "$P" --test "$TEST_OK" 2>&1); rc=$?
+assert_status   "push refused by the server: exit 1" 1 "$rc"
+assert_contains "push refused by the server: says what the server said" "$out" "main is protected"
+assert_contains "push refused by the server: names the key" "$out" "set land.via to pr"
+assert_eq       "push refused by the server: the suite ran once" 1 "$(runs)"
+back=$(printf '%s\n' "$out" | sed -n 's/.*put it back with: //p'); eval "$back"
+assert_eq       "push refused by the server: the named command puts main back" "$was" "$(git -C "$R" rev-parse HEAD)"
+rm "$UP/hooks/pre-receive"
+
 # --- a review workspace and the main checkout are refused ------------------------------------
 SHA=$(git -C "$R" rev-parse HEAD)
 RV=$(bash "$WT" create --kind review --key 7 --name 'review #7 · x' --detach "$SHA" 2>/dev/null | cut -f1)
