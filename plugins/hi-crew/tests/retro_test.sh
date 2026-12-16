@@ -250,7 +250,7 @@ echo '{}' >"$HIGHNESS_CONFIG"
 mkdir -p "$ROOT/.claude"
 tracker_comment "cat >'$T/stdin'; cp {{BODY_FILE}} '$T/body'; printf '%s|' {{TICKET}} {{ROOT}} >'$T/args'" >"$ROOT/.claude/highness.json"
 : >"$GH_LOG"; bash "$R" comment fjclone-5 || no 'comment: tracker.commands.comment posts'
-check 'comment: tracker.commands.comment at the root' "$(cat "$T/args")$(grep -c . "$GH_LOG")" "fjclone-5|$(cd "$ROOT" && pwd -P)|0"
+check 'comment: tracker.commands.comment at the root' "$(cat "$T/args")$(grep -c . "$GH_LOG")" "fjclone-5|$ROOT|0"
 check '... with the body as a file and on stdin' "$(head -1 "$T/body")|$(cmp "$T/body" "$T/stdin" && echo same)" '<!-- hi:retro -->|same'
 tracker_comment 'echo down >&2; exit 3' >"$ROOT/.claude/highness.json"
 bash "$C" record fjclone-5 '{"retro_at": null}'
