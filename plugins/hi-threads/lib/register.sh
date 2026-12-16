@@ -343,7 +343,8 @@ cmd_rises() {
            | map(select(. != null)) | if length == 0 then null else max end) as $s
          | if $s == null then 0 elif $now > $s + $p then (($now - $s - $p) / $p | floor) else 0 end
        else 0 end) as $u
-    | ($d.missed // 0) as $mi
+    # Work linked by its refs, with no ticket `key`: no worker holds it, so nobody owes its report.
+    | (if .kind == "small-item" and (has("key") | not) and ((.refs // []) | length) > 0 then 0 else ($d.missed // 0) end) as $mi
     | ([$mi, $u] | max) as $level
     | select($level >= 1)
     | climb(.id; $level) as $to
