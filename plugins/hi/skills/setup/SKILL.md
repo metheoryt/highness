@@ -34,7 +34,7 @@ file a repo tracks is a printed proposal, as in `/hi:repo-setup`'s `local` mode.
 
 - `jq missing`: a machine-level install: `brew install jq` on macOS, the distro's package
   otherwise. Name the command; installing with `sudo` is the person's to run.
-- `orca unavailable` / `degraded` / `outdated`: start Orca, or update it (hi needs 1.4.246 or
+- `orca unavailable` / `degraded` / `outdated`: start Orca, or update it (hi needs 1.4.310 or
   newer). Without Orca, skip every Orca row below and say so: hi still makes plain git worktrees,
   hi-crew does not run.
 - `account-switch restarts`: on an account switch Orca restarts the Claude sessions in new panes,

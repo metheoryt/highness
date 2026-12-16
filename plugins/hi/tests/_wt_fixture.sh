@@ -145,7 +145,7 @@ export HI_ORCA="$STUB/orca" HI_TMUX="$STUB/tmux" HI_CLAUDE=claude \
        HI_UUID=11111111-2222-3333-4444-555555555555 HI_SEND_READS=1 HI_MOTION_WAIT=0 HI_LAUNCH_READS=1 \
        PATH="$STUB:$PATH"
 
-orca_on()  { printf '%s\n' '{"ok":true,"result":{"runtime":{"state":"ready","reachable":true,"appVersion":"1.4.252"}}}' > "$FX/status.json"; unset HI_WT_BACKEND; }
+orca_on()  { printf '%s\n' '{"ok":true,"result":{"runtime":{"state":"ready","reachable":true,"appVersion":"1.4.312"}}}' > "$FX/status.json"; unset HI_WT_BACKEND; }
 orca_off() { rm -f "$FX/status.json"; export HI_WT_BACKEND=git; }
 orca_off
 
