@@ -12,12 +12,12 @@ command -v jq >/dev/null || { echo '  skip: no jq'; exit 0; }
 row()    { printf '%s\n' "$1" | awk -F'\t' -v s="$2" -v n="$3" '$1==s && $2==n {print $3; exit}'; }
 detail() { printf '%s\n' "$1" | awk -F'\t' -v s="$2" -v n="$3" '$1==s && $2==n {print $4; exit}'; }
 
-# A fake Orca: ready 1.4.254, one Claude account, the repos in $FAKE_REPOS, orchestration on.
+# A fake Orca: ready 1.4.312, one Claude account, the repos in $FAKE_REPOS, orchestration on.
 FAKE_ORCA="$SHIM/fake-orca"
 cat > "$FAKE_ORCA" <<'SH'
 #!/bin/sh
 case "$1 $2" in
-  "status --json") echo '{"ok":true,"result":{"runtime":{"state":"ready","reachable":true,"appVersion":"1.4.254"}}}' ;;
+  "status --json") echo '{"ok":true,"result":{"runtime":{"state":"ready","reachable":true,"appVersion":"1.4.312"}}}' ;;
   "repo list") printf '{"ok":true,"result":{"repos":%s}}\n' "${FAKE_REPOS:-[]}" ;;
   "account list") printf '{"ok":true,"result":{"claude":{"activeAccountId":%s}}}\n' "${FAKE_ACCOUNT:-null}" ;;
   "orchestration run-list") echo '{"ok":true,"result":{"runs":[]}}' ;;
@@ -61,7 +61,7 @@ assert_status "status: exit 0 outside a repo" 0 "$rc"
 assert_eq "no repo section outside a repo" "0" "$(printf '%s\n' "$out" | grep -c '^repo	')"
 assert_eq "jq: ok" ok "$(row "$out" machine jq)"
 assert_eq "orca: ok" ok "$(row "$out" machine orca)"
-assert_contains "orca: the version" "$(detail "$out" machine orca)" 1.4.254
+assert_contains "orca: the version" "$(detail "$out" machine orca)" 1.4.312
 assert_eq "account-switch: no Orca database reads unknown" unknown "$(row "$out" machine account-switch)"
 
 # Orca's account-switch setting: only Never restart keeps workers' Dispatch (highness#106).
