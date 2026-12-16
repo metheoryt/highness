@@ -2479,6 +2479,9 @@ cmd_watch() {
   cmd_autostart >/dev/null 2>&1 || :
   # The recurring background jobs (lib/jobs.sh): one due job that fits the budget starts, detached.
   bash "$HERE/jobs.sh" tick >/dev/null 2>&1 </dev/null || :
+  # The reader over quiet sessions (lib/turns.sh), detached, on the account autostart uses; off by
+  # default, and then it costs one config read.
+  bash "$HERE/turns.sh" tick "$([ "$(bash "$CONFIG" get --user .turns.enabled 2>/dev/null)" != true ] || printf '%s' "${HI_ACCOUNT:-$(as_account)}")" >/dev/null 2>&1 </dev/null || :
   # Then what runs now, for the status line's ⚙️.
   slots_stamp >/dev/null 2>&1 || :
 }
