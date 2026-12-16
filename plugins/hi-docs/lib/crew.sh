@@ -29,9 +29,16 @@
 #                                     (the open tickets it holds; one whose goal is gone: inbox)
 #                                     and `risen` (what rose to the person under it: hi's
 #                                     register.sh rises --at person, its lines without at, goal)
-#   crew.sh link <KEY> <goal>         the open ticket now serves <goal> (its entry's `parent`);
-#                                     `inbox` unlinks it. A `parent` in any record must be such a
-#                                     goal: not another ticket, not a goal done or dropped
+#                                     and `items` (linked work with no worker)
+#   crew.sh sections | crew.sh groups -   the same, with every section line in `items`, once,
+#                                     under the goal of the ticket or entry that holds its ref
+#   crew.sh link <ref> <goal> [<json>]   the work <ref> names (a ticket key, a PR or issue url,
+#                                     owner/repo#n) now serves <goal> (its entry's `parent`);
+#                                     `inbox` unlinks it. An open ticket's key, url or PR moves the
+#                                     ticket; else an entry holding the ref is moved or made, with
+#                                     title, session, cwd and more refs from <json>. A `parent` in
+#                                     any record must be such a goal: not another ticket, not a goal
+#                                     done or dropped
 #   crew.sh batch-report <did> [<skipped>]   the coordinator handled a batch: one report about
 #                                     its register entry `coordinator` (a recurring job, parent
 #                                     the person, due a day; added when absent)
@@ -681,22 +688,48 @@ rise_check() {
 # whose parent is no live goal (finished, or gone from the register) falls under the inbox.
 # `risen`: the entries that rose to the person (register.sh rises, hi/reference/register.md Rise)
 # whose goal is this one; one whose goal is not live, under the inbox, as tickets are.
+# `items`: the pieces of work under it, each once. With `-` the section lines (cmd_sections) come on
+# stdin and every one lands in an item: {key, lines} for an open ticket's, {entry, title, refs,
+# lines} for a linked entry's (no lines: no source lists it now), else {ref, lines} under the inbox,
+# `ref` being what link takes (absent: the line names nothing). An item's lines are live sources
+# first, a thread's note last.
 cmd_groups() {
-  [ $# -eq 0 ] || die 'usage: groups'
+  local lines=''
+  case "$#:${1:-}" in 0:) ;; 1:-) lines=$(cat) ;; *) die 'usage: groups [-]' ;; esac
   need_jq
-  local goals tickets risen past
+  local goals tickets entries risen past
   goals=$(cmd_goals) || exit $?
-  tickets=$(cmd_list | jq -c '{key, parent: (.parent // "inbox")}') || exit 2
+  tickets=$(cmd_list) || exit 2
+  entries=$(linked_entries) || exit 2
   # What rose to the person (register.sh rises), shown at the top of its goal's group.
   # An older hi without `rises` still gives the groups, with nothing risen, and says so.
   risen=$(reg rises --at person 2>/dev/null) || { warn 'groups: no rises from hi'"'"'s register.sh (update the hi plugin): nothing shown as risen'; risen=''; }
   past=$(past_bar "$goals" | jq -Rsc 'split("\n") | map(select(. != "") | split("\t")[0])')
   jq -nc --argjson past "$past" \
       --slurpfile goals <(printf '%s\n' "$goals") --slurpfile tickets <(printf '%s\n' "$tickets") \
-      --slurpfile risen <(printf '%s\n' "$risen") '
+      --slurpfile entries <(printf '%s\n' "$entries") --slurpfile lines <(printf '%s\n' "$lines") \
+      --slurpfile risen <(printf '%s\n' "$risen") "$REFS"'
     ($goals | map(.id)) as $live
-    | ($tickets | map(if (.parent as $p | $live | any(. == $p)) then . else .parent = "inbox" end)) as $t
-    | ($risen | map(if (.goal as $g | $live | any(. == $g)) then . else .goal = "inbox" end)) as $r
+    | def home: if (. as $p | $live | any(. == $p)) then . else "inbox" end;
+    ($tickets | map({key, parent: ((.parent // "inbox") | home)})) as $t
+    | ($risen | map(.goal |= home)) as $r
+    | (($tickets | map(names[])) + ($entries | map(names[])) + ($lines | map(names[])) | full_refs) as $full
+    | [($tickets[] | {id: ("t:" + .key), goal: (.parent | home), refs: refs($full), show: {key}}),
+       ($entries[] | {id: ("e:" + .id), goal: (.parent | home), refs: refs($full), show: ({entry: .id, refs} + (if has("title") then {title} else {} end))})] as $held
+    | [$lines | to_entries[] | {n: .key, line: .value, thread: (.value.section == "threads"), refs: (.value | refs($full))}] as $l
+    | [$l[] | select(.thread | not) | .refs[]] as $listed
+    # Where each line goes: the ticket or entry that holds a ref of it, else with the lines of the
+    # same ref (a thread that names several: the one a live source lists), else alone.
+    | ([$l[] | . as $x
+        | (first($held[] | select(meets(.refs; $x.refs))) // null) as $h
+        | $x + (if $h then {at: $h.id, goal: $h.goal, show: $h.show}
+                else (first(.refs[] | select(. as $f | $listed | any(. == $f))) // .refs[0]) as $f
+                  | {at: (if $f then "r:" + $f else "l:\(.n)" end), goal: "inbox",
+                     show: (first(.line | names[] | select(canon != null)) // null | if . then {ref: .} else {} end)} end)]
+       | sort_by(.thread, .n)) as $placed
+    | ([$placed | group_by(.at)[] | {n: (map(.n) | min), goal: .[0].goal, item: (.[0].show + {lines: map(.line)})}] | sort_by(.n)
+       + [$held[] | select(.id | startswith("e:")) | select(.id as $i | $placed | any(.at == $i) | not)
+          | {goal, item: (.show + {lines: []})}]) as $items
     | $goals[]
     | . + {group: (if .id == "inbox" then "inbox"
                    elif .state == "driven" then "driven"
@@ -704,17 +737,103 @@ cmd_groups() {
                    else "goals" end)}
     | . + {tickets: [.id as $i | $t[] | select(.parent == $i) | .key]}
     | . + {risen: [.id as $i | $r[] | select(.goal == $i) | del(.at, .goal)]}
+    | . + {items: [.id as $i | $items[] | select(.goal == $i) | .item]}
     | [({driven: 0, "past-bar": 1, goals: 2, inbox: 3})[.group], .id, .]' \
     | jq -sc 'sort_by(.[0], .[1]) | .[] | .[2]'
 }
 
-# link <KEY> <goal>: the open ticket now serves <goal> (its entry's parent); the inbox unlinks it.
+# linked_entries: the small items that are no worker's ticket: work linked by its refs.
+linked_entries() { reg list --kind small-item | jq -c 'select(has("key") | not)'; }
+
+# REFS: when two sources name the same work (jq). A ref is compared by its canon: "//host/owner/repo#12"
+# from a url (a GitLab merge request's "!12", apart from issue 12), "owner/repo#12", "repo#12" or
+# "ab#3" (a key, AB-3 or repo-12) from a short name; null for anything else, a bare "#12" included:
+# the repo it counts in is not known, and the session's directory is often another one. A short name
+# stands for a full one only when exactly one full ref among those at hand fits it: work wrongly
+# joined is worse than work shown twice.
+REFS='
+  def canon: if type != "string" then null else
+      gsub("^[\\s(\\[]+|[\\s)\\],;:.]+$"; "") | ascii_downcase
+      | if test("^https?://") then
+          sub("^https?://"; "") | sub("[?#].*$"; "")
+          | (capture("^(?<p>[^/]+/.+?)/(-/)?(?<k>pulls?|merge_requests|issues|work_items)/(?<n>[0-9]+)(/.*)?$") // null) as $m
+          | if $m then "//\($m.p)\(if $m.k == "merge_requests" then "!" else "#" end)\($m.n)"
+            else (capture("/(browse|issue)/(?<p>[a-z][a-z0-9_]*)-(?<n>[0-9]+)(/.*)?$") // null) | if . then "\(.p)#\(.n)" else null end end
+        elif test("^[a-z0-9_][a-z0-9_./-]*[#!][0-9]+$") then .
+        elif test("^[a-z][a-z0-9_.-]*-[0-9]+$") then sub("-(?<n>[0-9]+)$"; "#\(.n)")
+        else null end end;
+  # The names an entry, a ticket or a section line gives its work. A key only where there is no url:
+  # two repos of one name give their issues the same key.
+  def names: [(if (.url | canon) then .url else .key end), .pr, (.refs // [])[]] | map(select(type == "string"));
+  def full_refs: map(select(test("^https?://")) | canon | select(. != null)) | unique;
+  def fits($full): . as $c | [$full[] | select(. == $c or endswith("/" + $c))];
+  def refs($full): reduce (names[] | canon | select(. != null)) as $c ([];
+    ($c | fits($full) | if length == 1 then .[0] else $c end) as $f | if index([$f]) then . else . + [$f] end);
+  def meets($a; $b): any($a[]; . as $x | any($b[]; . == $x));
+'
+
+# link <ref> <goal> [<json>]: the work <ref> names now serves <goal> (its entry's parent); the inbox
+# unlinks it. An open ticket is found by its key, or by its url, PR or refs. With no ticket, the
+# entries that hold the ref are moved, or one is made: a small item with no `key`, so nothing takes
+# it for a worker's. It keeps what does not go stale (refs, title, session, cwd), never a status.
 cmd_link() {
-  [ $# -eq 2 ] || die 'usage: link <KEY> <goal>'
-  local was
-  was=$(cmd_get "$1" | jq -r '.parent // "inbox"') || die "link: no open facts for $1"
-  cmd_record "$1" "$(jq -nc --arg g "$2" '{parent: $g}')"
-  printf 'crew: %s serves %s (was %s)\n' "$1" "$2" "$was" >&2
+  [ $# -eq 2 ] || [ $# -eq 3 ] || die 'usage: link <ref> <goal> [<json>: title, session, cwd, refs]'
+  local ref=$1 goal=$2 more=${3:-'{}'} was bad hits t id n
+  need_jq
+  fold_old
+  case "$ref" in
+    ''|*[!A-Za-z0-9._-]*|.*) ;;
+    *) if was=$(cmd_get "$ref"); then
+         [ $# -eq 2 ] || die "link: $ref is an open ticket; its facts change by record"
+         cmd_record "$ref" "$(jq -nc --arg g "$goal" '{parent: $g}')"
+         printf 'crew: %s serves %s (was %s)\n' "$ref" "$goal" "$(printf '%s' "$was" | jq -r '.parent // "inbox"')" >&2
+         return 0
+       fi ;;
+  esac
+  bad=$(printf '%s' "$more" | jq -r --arg ref "$ref" "$REFS"'
+    if ($ref | canon) == null then "\($ref | tojson) is not a ticket key, a PR or issue url, or owner/repo#n"
+    elif type != "object" then "the third argument must be a JSON object"
+    else [(keys - ["title", "session", "cwd", "refs"])[] | "\(.) is not kept: an entry holds title, session, cwd and refs; the rest is read live"]
+      + [("title", "session", "cwd") as $f | select(has($f) and (.[$f] | type) != "string") | "\($f) must be text"]
+      + (if has("refs") and ((.refs | type) != "array" or any(.refs[]; canon == null)) then ["refs must be a list of refs"] else [] end)
+      | join("; ") end' 2>/dev/null) || die 'link: the third argument must be a JSON object'
+  [ -z "$bad" ] || die "link: $bad"
+  bad=$(live_goal "$goal")
+  [ -z "$bad" ] || die "link: $bad; nothing written"
+  # One line per holder, id<TAB>parent<TAB>ticket key; or "ambiguous".
+  hits=$(reg list --kind small-item | jq -rs --arg ref "$ref" "$REFS"'
+    (map(names[]) + [$ref] | full_refs) as $full
+    | ($ref | canon | fits($full)) as $f
+    | if ($f | length) > 1 then "ambiguous" else ($f[0] // ($ref | canon)) as $r
+      | [.[] | select(refs($full) | any(. == $r))] | (map(select(has("key"))) | if length > 0 then . else null end) // .
+      | .[] | [.id, .parent // "inbox", .key // ""] | @tsv end') || exit 2
+  [ "$hits" != ambiguous ] || die "link: $ref fits more than one thing on the register; give its url"
+  t=$(printf '%s\n' "$hits" | cut -f3 | grep -v '^$' | head -1)
+  if [ -n "$t" ]; then
+    [ $# -eq 2 ] || die "link: $ref is the open ticket $t's; its facts change by record"
+    cmd_link "$t" "$goal"; return 0
+  fi
+  if [ -n "$hits" ]; then
+    printf '%s\n' "$hits" | while IFS="$(printf '\t')" read -r id was _; do
+      reg get "$id" | jq -c --arg g "$goal" --slurpfile m <(printf '%s' "$more") \
+        '{parent: $g} + $m[0] + {refs: ((.refs // []) + ($m[0].refs // []) | reduce .[] as $r ([]; if index([$r]) then . else . + [$r] end))}' \
+        | reg add "$id" - || exit 2
+      printf 'crew: %s serves %s (was %s)\n' "$ref" "$goal" "$was" >&2
+    done || exit 2
+    return 0
+  fi
+  [ "$goal" != inbox ] || die "link: $ref is linked to no goal"
+  # Its id: the ref in a file name's letters, behind `ref-`, so it is never a ticket key's.
+  t=$(jq -nr --arg ref "$ref" "$REFS"'"ref-" + ($ref | canon | ltrimstr("//") | gsub("[^a-z0-9._-]"; "-") | .[:180])')
+  id=$t; n=1
+  while reg get "$id" >/dev/null 2>&1; do n=$((n + 1)); id="$t-$n"; done
+  # An id used before starts open again (reference/register.md, Finished entries).
+  if [ -n "$(reg log read --entry "$id" --kind decision | head -1)" ]; then
+    reg log append "$(jq -nc --arg k "$id" '{kind: "decision", entry: $k, state: "open"}')" || exit 2
+  fi
+  printf '%s' "$more" | jq -c --arg g "$goal" --arg ref "$ref" \
+    '{kind: "small-item", parent: $g, title: $ref} + . + {refs: ([$ref] + ((.refs // []) - [$ref]))}' | reg add "$id" - || exit 2
+  printf 'crew: %s serves %s (was %s)\n' "$ref" "$goal" 'not linked' >&2
 }
 
 # batch-report <did> [<skipped>]: the coordinator is a recurring job (hi/reference/job.md): its entry
@@ -747,7 +866,33 @@ CLOSED_FACTS='select(.crew == "closed" and (.facts | type) == "object") | .facts
 # facts_put <KEY> <json>: merge into the ticket's open entry, or start it, a small item under the
 # inbox unless the fields name a parent. A key closed before starts with only its new fields, and an
 # `open` decision first, so its computed state is not the old `closed`.
+# Work linked before its worker started (or before its PR was known) is the same small item: its
+# entry's goal, when the ticket names none, and its refs go to the ticket, and the entry leaves.
 facts_put() {
+  local add=$2 now e='' ids='' id
+  now=$(reg get "$1" 2>/dev/null) || now='{}'
+  if [ "$now" = '{}' ] || printf '%s' "$2" | jq -e '.url or .pr or .refs' >/dev/null 2>&1; then
+    e=$(linked_entries)
+  fi
+  if [ -n "$e" ]; then
+    e=$(printf '%s\n' "$e" | jq -cs --slurpfile now <(printf '%s' "$now") --slurpfile add <(printf '%s' "$2") --arg key "$1" "$REFS"'
+      ({key: $key} + $now[0] + $add[0]) as $t
+      | (map(names[]) + ($t | names) | full_refs) as $full
+      | ($t | refs($full)) as $r
+      | map(select(meets(refs($full); $r))) | select(length > 0)
+      | (map(.parent) | map(select(. != "inbox")) | first) as $g
+      | {ids: map(.id), add: ($add[0]
+          + (if $g != null and ($add[0] | has("parent") | not) and ($now[0].parent // "inbox") == "inbox" then {parent: $g} else {} end)
+          + {refs: (($t.refs // []) + map(.refs // [] | .[]) | unique)})}')
+    [ -z "$e" ] || { add=$(printf '%s' "$e" | jq -c .add); ids=$(printf '%s' "$e" | jq -r '.ids[]'); }
+  fi
+  facts_write "$1" "$add" || return 1
+  for id in $ids; do
+    reg finish "$id" "$(jq -nc --arg k "$1" '{state: "joined", ticket: $k}')" || warn "$1: the linked entry $id stays beside it"
+  done
+  return 0
+}
+facts_write() {
   if reg get "$1" >/dev/null 2>&1; then
     printf '%s' "$2" | reg add "$1" - || die "record: could not write $1's facts to the register"
     return 0

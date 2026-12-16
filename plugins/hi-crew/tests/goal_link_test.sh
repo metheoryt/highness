@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A ticket serves a goal: its entry's parent. A new ticket sits under the inbox; record and link set a
 # parent only to a live goal (open, driven or parked), never to another ticket, a missing id or a goal
-# done or dropped; link re-links an open ticket in one command and refuses a key with no open facts;
+# done or dropped; link re-links an open ticket in one command and never opens facts for a key;
 # goals lists the goals a ticket can serve.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -64,11 +64,13 @@ check 'link: the other facts stay' "$(bash "$C" get A-1 | jq -r .title)" one
 bash "$C" link A-1 inbox 2>/dev/null
 check 'link inbox: unlinked again' "$(parent A-1)" inbox
 refused 'link to a done goal' 'goal old' bash "$C" link A-1 old
-refused 'link an unknown key' 'no open facts for Z-9' bash "$C" link Z-9 ship
-check 'no entry Z-9 was made' "$(bash "$C" get Z-9 >/dev/null 2>&1 && echo made || echo none)" none
+echo '--- a key with no open facts is linked as work with no worker (goal_refs_test.sh), never a ticket'
+bash "$C" link Z-9 ship 2>/dev/null
+check 'no facts Z-9 were made' "$(bash "$C" get Z-9 >/dev/null 2>&1 && echo made || echo none)" none
 bash "$C" record B-2 '{"retro_at":"x"}'
 bash "$C" close B-2 2>/dev/null
-refused 'link a closed ticket' 'no open facts for B-2' bash "$C" link B-2 ship
+bash "$C" link B-2 ship 2>/dev/null
+check 'a closed ticket stays closed' "$(bash "$C" get B-2 >/dev/null 2>&1 && echo open || echo closed)" closed
 refused 'link: usage' 'usage: link' bash "$C" link A-1
 
 exit $fail

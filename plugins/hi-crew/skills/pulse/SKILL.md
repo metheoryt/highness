@@ -25,15 +25,21 @@ this skill" printed above, two levels up.
    Facts with a `worker_kind` (not a ticket: a worker `crew.sh dispatch` started, such as a deep review)
    have no PR of their own and no ticket: show them by their title and what they wait on, skip
    step 6 for them, and read their asks and reports as the file their `guide` names says.
-   **The goals**: `bash "$C" groups` — the pulse's groups in the order shown, one JSON object per
-   line: the live goal (`id`, `done_criterion` or `bar`, `state`), its `group` (`driven`,
+   **The goals, and every section line under them**: `bash "$C" sections | bash "$C" groups -`,
+   once (it asks the forge and the tracker: give it a few minutes' timeout) — the pulse's groups
+   in the order shown, one JSON object per line: the live goal (`id`, `done_criterion` or `bar`, `state`), its `group` (`driven`,
    `past-bar`: a standing goal whose last report says it is past its bar, `goals`: the other live
    goals, `inbox`, always last), `tickets`, the keys of the open tickets it holds, and `risen`:
    what rose to the person under that goal (hi's reference/register.md, Rise), one object each —
    `id`, `kind`, `title` when it has one, `why` (`missed`: its report is owed since `owed_at`,
    `missed` dues over; `undecided`: a small item in the inbox no one decided for `undecided` dues
    past its due), `level`. Only facts rise; nothing else ranks an item there.
-   **The team's sections**: `bash "$C" sections` — what the team set under `pulse.sections` in
+   **`items`** is the work under that goal, each piece once, whoever names it: `lines` are its
+   section lines (below), a live source's first, a thread's note last. `key`: an open ticket's,
+   its worker carries it. `entry`: work linked with no worker, with its `refs` and `title`; with
+   empty `lines`, no source lists it now. Neither, always under the inbox: linked to nothing, `ref`
+   being what links it (absent: the line names no ticket or PR).
+   **The team's sections** — what the team set under `pulse.sections` in
    `.claude/highness.json` (its tracker and forge: the person's tickets, PRs, reviews waiting),
    one JSON object per line: `section`, `group` (`you` waits on the person, `others` waits on
    someone else, `sprint` not started but in the current sprint, `later` not started yet, the
@@ -62,8 +68,8 @@ this skill" printed above, two levels up.
    `next` saying why. An open one carries `live`, what the check found ("repo#12 merged; AB-3 In
    Review"): when it contradicts `next` (the PR to merge is merged), word the item from `live`.
    `stale` is a thread with no PR and no ticket left untouched for days: nothing can check it.
-   A thread whose PR or ticket a team section also lists shows once, by the section's line (it is
-   live), with the thread's open items under it.
+   A thread in one item with a live line shows once, worded by the live line, with the thread's
+   open items under it.
    **What moved since the last read**: an item with `mark` `new` (not there last time) or
    `changed` (its next step, group or state moved) is what moved since the person last read the
    pulse; no `mark` is as they last saw it. The first read marks nothing.
@@ -143,10 +149,13 @@ this skill" printed above, two levels up.
 
 **Grouped by goal**, in `groups` order: a heading per goal (its id, then its done criterion or
 bar, and its state when it is not `open`), and under it the list below, holding only that goal's
-items. An item belongs to the goal whose `tickets` has its key: a worker's asks, dialogs, reports
-and events, its PR, and a thread or section line that shows once under a worker. Everything with
-no ticket key — threads, the team's and the forge's sections, preferences, authority, agents on
-a dialog with no key — goes under the inbox, the last group, until those are linked to goals.
+items. A worker's asks, dialogs, reports and events, and its PR, belong to the goal whose `tickets`
+has its key; a section line to the goal whose `items` holds it, and all the lines of one item show
+as one, in the words of its first line. The driven goals come first, the inbox last: it holds
+what is linked to nothing, and agents on a dialog with no key. An `entry` with no `lines` is one
+short line by its `title` ("no source lists it now: done, or not yours?"); done or dropped on
+their word: `bash "${CLAUDE_PLUGIN_ROOT}/lib/register.sh" finish <entry> '{"state":"done"}'`
+(or `"dropped"`).
 A held autostart's line comes before the groups: it holds every goal's work. A driven goal, or
 one past its bar, shows even with nothing under it ("nothing waiting"); other goals with nothing
 under them are one closing line ("and 2 more goals with nothing waiting: …"). The inbox always
@@ -184,7 +193,17 @@ Within each section, the items with a `mark` come first, each tagged with one wo
 the backlog, 3 new"). No other words go to the marks.
 
 Then `bash "$C" events --ack` and `bash "$C" sections --ack`: the person has read both. The next
-pulse marks what moved since this one. Then propose where to start, and go one topic at a time.
+pulse marks what moved since this one.
+
+**Links to offer.** Inbox items with a `ref` that clearly belong to a driven goal (its done criterion
+or plan names them, or their epic, or they continue its work): one question for all of them, the
+items and their goals listed, never one question each; unsure about one, leave it out. On the yes,
+for each: `bash "$C" link <ref> <goal> '{"title": "<title>"}'`, adding the thread's `session` and
+`cwd` when the item has a thread line, and `"refs": ["<other ref>"]` when another item is the same
+piece of work (a ticket and its PR). The same command moves a link; `link <ref> inbox` unlinks.
+It keeps no status or next step: those are read live.
+
+Then propose where to start, and go one topic at a time.
 
 ## 3. Work through it
 

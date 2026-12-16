@@ -89,6 +89,9 @@ TR_LINKS='def links: [((.pr // "") | [scan("https?://[A-Za-z0-9_.~:/-]+/(?:pull|
                                          (gsub("[A-Za-z0-9_./-]+#[0-9]+"; "") | scan("[A-Za-z][A-Za-z0-9_]*-[0-9]+"))]
                        | unique | .[] | {kind: "ticket", id: .})];'
 
+# The same as plain words, unparsed: whoever compares them knows what is a ref (hi-crew's groups).
+TR_REFS='[(.ticket // ""), (.pr // "") | splits("[ ,;]+") | select(. != "")]'
+
 # th_check [--all | --project <dir>] [--ttl S] [--wait]: the live check. A thread is a model's
 # notes, so a PR it names may have merged and a ticket closed since the note was written. The check
 # asks the forge and the tracker through the team's own commands, from the config at the thread's
@@ -203,7 +206,7 @@ _tr_q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 # the open ones. `resume` is the line that reopens the session the thread was last worked in;
 # `live` what the check found ("repo#12 merged; AB-3 In Review"); `stale` is true for a thread with
 # no PR and no ticket untouched for threads.check.stale_days days (default 3), which a digest
-# folds into one count.
+# folds into one count. `refs` are the PRs and tickets the thread names, each as the journal holds it.
 th_pulse() {
   local proj closed days
   proj=$(th_project "$PWD")
@@ -214,7 +217,7 @@ th_pulse() {
     jq -c --arg ids "$closed" '($ids | split("\n")) as $ids | .threads[] | select(.id | IN($ids[])) | {
       group: "done",
       title: (.title + (if (.ticket // "") != "" then " (" + .ticket + ")" else "" end)),
-      next: (.history[-1].note // ""), id, status, url: (.pr // ""), since: .updated}' "$LEDGER"
+      next: (.history[-1].note // ""), id, status, url: (.pr // ""), refs: '"$TR_REFS"', since: .updated}' "$LEDGER"
   fi
   th_list --project "$proj" --json | jq -c --argjson now "$(date +%s)" --argjson days "$days" '{
     group: (if .waits_on == "person" or .status == "paused" then "you"
@@ -225,7 +228,7 @@ th_pulse() {
     id, open_items, status, waits_on,
     live: ([.check.links[]? | "\(.id) \(.state)"] | join("; ")),
     stale: ((.pr // "") == "" and (.ticket // "") == "" and (.updated_epoch // 0) < ($now - $days * 86400)),
-    url: (.pr // ""), since: .updated,
+    url: (.pr // ""), refs: '"$TR_REFS"', since: .updated,
     session: (.last_session // ""), cwd: (.last_cwd // ""),
     resume: (if (.last_session // "") != "" and (.last_cwd // "") != ""
              then "cd \(.last_cwd | @sh) && claude --resume \(.last_session)" else "" end)}'
