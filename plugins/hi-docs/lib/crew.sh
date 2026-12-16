@@ -3362,12 +3362,14 @@ proc_env() { # <pid> <NAME>
 # empty field would vanish in `IFS=<TAB> read`, tab being IFS whitespace)<TAB>config dir
 # (physical). Claude Code keeps sessions/<pid>.json in its config dir while the process runs.
 live_sessions() {
-  local dir f row pid h seen=''
+  local dir f row pid h d seen=()
   while IFS= read -r dir; do
     [ -n "$dir" ] && [ -d "$dir/sessions" ] || continue
     dir=$(cd -P "$dir" 2>/dev/null && pwd -P) || continue
-    case "$NL$seen$NL" in *"$NL$dir$NL"*) continue ;; esac
-    seen="$seen$NL$dir"
+    # By identity, not by spelling: on macOS …/orca and …/Orca are one directory, and `pwd -P`
+    # keeps the case it was given (highness#357).
+    for d in ${seen[@]+"${seen[@]}"}; do [ "$d" -ef "$dir" ] && continue 2; done
+    seen+=("$dir")
     for f in "$dir"/sessions/*.json; do
       [ -f "$f" ] || continue
       row=$(jq -r 'select((.sessionId | type) == "string") | [.pid, .sessionId] | @tsv' "$f" 2>/dev/null) || continue
@@ -3468,7 +3470,7 @@ EOF
   # beside a live session is no answer either.
   if [ -n "$pid" ]; then
     acct=$(as_account 2>/dev/null) && acct=$(cd -P "$acct" 2>/dev/null && pwd -P) || acct=''
-    [ -z "$acct" ] || [ "$acct" = "$cd" ] \
+    [ -z "$acct" ] || [ "$acct" -ef "$cd" ] \
       || die "resume: $key's session still runs in its pane $pane, but on the account at $cd, not $acct which workers run on: move it first (hi's /hi:account, or account.sh move --only $pane), then run resume again"
   fi
   if [ -z "$pid" ]; then

@@ -319,6 +319,20 @@ has 'other account: says move it first' "$err" 'move it first'
 [ -s "$FAKE_LOG" ] && no 'other account: started nothing' || ok 'other account: started nothing'
 check 'other account: facts unchanged' "$(bash "$C" get AB-1 | jq -r .dispatch)" ctx_old
 
+# Its account's dir listed in a second letter case, as macOS lets Orca's data dir be (orca, Orca):
+# the same account, so the Dispatch goes in (highness#357). Needs a case-insensitive volume.
+if [ "$T/cfg" -ef "$T/CFG" ]; then
+  for names in 'cfg CFG' 'CFG cfg' CFG; do
+    dirs=$(for n in $names; do printf '%s\n' "$T/$n"; done)
+    fresh; transcripts; rm -f "$FAKE_LOG.send"; running 4242 sid1 term_pane
+    out=$(HI_CLAUDE_DIRS=$dirs FAKE_PANE=term_pane bash "$C" resume AB-1 2>&1); rc=$?
+    check "account dir in two cases ($names): exit 0" "$rc" 0
+    has "account dir in two cases ($names): the Dispatch goes into that pane" "$(cat "$FAKE_LOG" 2>/dev/null)" '--terminal term_pane'
+  done
+else
+  echo '  skip: account dir in two cases (a case-sensitive volume)'
+fi
+
 # A dialog open in the pane: the Dispatch would answer it.
 fresh; transcripts; rm -f "$FAKE_LOG.send"; running 4242 sid1 term_pane
 err=$(FAKE_PANE=term_pane FAKE_DIALOG=1 bash "$C" resume AB-1 2>&1) && no 'dialog: exit 0'
