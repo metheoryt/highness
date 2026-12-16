@@ -97,6 +97,14 @@ echo '== lost'
 assert_eq 'connectors the new account lacks' "Meetings
 Google Docs" "$(bash "$ACC" lost "$A" "$B")"
 assert_eq 'nothing lost the other way' '' "$(bash "$ACC" lost "$B" "$A")"
+# The system account runs with no CLAUDE_CONFIG_DIR, so its state is in ~/.claude.json; a file
+# inside ~/.claude is another config, which it never reads (highness#342).
+printf '%s\n' '{"claudeAiMcpEverConnected":["claude.ai Gmail","claude.ai Slack"]}' >"$HOME/.claude.json"
+printf '%s\n' '{"claudeAiMcpEverConnected":["claude.ai Decoy","claude.ai Meetings","claude.ai Google Docs"]}' >"$SYS/.claude.json"
+assert_eq 'from the system account: its connectors are in ~/.claude.json' Slack "$(bash "$ACC" lost "$SYS" "$B")"
+assert_eq 'to the system account: the same file' "Meetings
+Google Docs" "$(bash "$ACC" lost "$A" "$SYS/")"
+rm -f "$SYS/.claude.json" "$HOME/.claude.json"
 
 echo '== move --dry-run'
 out=$(bash "$ACC" move --dry-run --only term_1)
@@ -150,7 +158,7 @@ assert_status 'macOS: refused: exit 1' 1 "$rc"
 assert_eq 'macOS: refused: nothing typed, the session runs on' '' "$(grep 'terminal send' "$LOG")"
 rm -rf "$HI_PROC/111" "$A/sessions/111.json" "$SHIM/ps"
 # From the system account to another one (highness#325): the note names them in that order.
-printf '%s\n' '{"claudeAiMcpEverConnected":["claude.ai Gmail","claude.ai Slack"]}' >"$SYS/.claude.json"
+printf '%s\n' '{"claudeAiMcpEverConnected":["claude.ai Gmail","claude.ai Slack"]}' >"$HOME/.claude.json"
 session "$SYS" 112 s-sys idle term_sys ptr --model haiku
 out=$(bash "$ACC" move --dry-run --only term_sys)
 assert_contains 'from the system account: the note says from it to the selected one' "$out" \
@@ -162,7 +170,7 @@ out=$(HI_PS="$SHIM/ps" bash "$ACC" move --dry-run --only term_sys)
 assert_not_contains 'macOS: the earlier note, reversed, is not carried over' "$out" 'b@x to sys@x'
 assert_contains 'macOS: the new note goes from the system account to the selected one' "$out" \
   "--model haiku --name x --append-system-prompt 'This session moved from the Claude account sys@x to b@x."
-rm -rf "$HI_PROC/112" "$SYS/sessions/112.json" "$SHIM/ps" "$SYS/.claude.json"
+rm -rf "$HI_PROC/112" "$SYS/sessions/112.json" "$SHIM/ps" "$HOME/.claude.json"
 assert_not_contains 'a session already on the target is left' "$(bash "$ACC" move --dry-run)" term_3
 assert_eq 'dry-run types nothing' '' "$(grep 'terminal send' "$LOG")"
 
