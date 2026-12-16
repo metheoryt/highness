@@ -1145,10 +1145,11 @@ $body"
     $r[0] as $r | $a[0] as $a
     | ($a.payload // "{}" | fromjson? // {}) as $p
     | ($a.body // $p.question // $a.subject // "") as $q | "\($a.id)-\($now)-\($n)" as $answer
-    | {key: $key, at: $now, ask: $a.id, run: $a.run_id, dispatch: $a.dispatch, asked_at: $a.created_at,
+    # In parentheses: jq 1.7 binds `as` to the last term of a sum alone.
+    | ({key: $key, at: $now, ask: $a.id, run: $a.run_id, dispatch: $a.dispatch, asked_at: $a.created_at,
        ask_body: ($a.body // $p.question // ""), sent: $sent, answer: $answer}
       + (if $aid != "" then {action: $aid} else {} end)
-      + (if $prev != "" then {supersedes: $prev} else {} end) as $base
+      + (if $prev != "" then {supersedes: $prev} else {} end)) as $base
     | [(if ($r.points // []) == [] then [{question: null, took: null}]
        elif ($r.reply // "") == "" then $r.points
        else $r.points | map(if has("reply") then .
