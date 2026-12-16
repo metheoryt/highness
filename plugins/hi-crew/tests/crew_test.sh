@@ -65,7 +65,6 @@ if [ "$2" = worker-show ]; then
   exit 0
 fi
 if [ "$2" = reply ]; then
-  [ -z "${FAKE_REPLY_FAIL:-}" ] || { echo '{"ok":false,"error":{"code":"dispatch_inactive"}}'; exit 1; }
   if [ "$5" = --body-file ]; then body=$(cat "$6"); else body=$6; fi
   printf '%s|%s\n' "$4" "$body" >>"$FAKE_SENT"; echo '{"ok":true,"result":{}}'; exit 0
 fi
@@ -153,11 +152,11 @@ check 'asks: a stop notice keeps its columns' \
 bash "$C" record ABC-155 '{"run":"run_abc123","dispatch":"ctx_r"}'
 check 'gaps: Orca'"'"'s release notice is no answer sent without relay' \
   "$(FAKE_INBOX="$T/inbox-stops.json" bash "$C" choices --gaps | grep -c 'msg_q[rw]')" 0
+check 'stranded: a released ask whose worker is gone is unanswered, not unheard' \
+  "$(FAKE_INBOX="$T/inbox-stops.json" FAKE_GONE=ctx_r bash "$C" stranded | jq -r 'select(.key == "ABC-155") | .what + " " + .ask')" 'unanswered msg_qr'
 : >"$T/sent-r"; printf '{"body":"The person: A.","points":[]}' >"$T/r-r"
 check 'relay: with no --id, finds the ask Orca released' \
   "$(FAKE_INBOX="$T/inbox-stops.json" FAKE_SENT="$T/sent-r" bash "$C" relay ABC-155 "$T/r-r" >/dev/null 2>&1; cut -d'|' -f1 "$T/sent-r")" 'msg_qr'
-check 'stranded: a released ask whose worker is gone is unanswered, not unheard' \
-  "$(FAKE_INBOX="$T/inbox-stops.json" FAKE_GONE=ctx_r bash "$C" stranded | jq -r 'select(.key == "ABC-155") | .what + " " + .ask')" 'unanswered msg_qr'
 bash "$C" close ABC-155
 
 # --- relay: the reply and its choice lines in one step; --gaps: answers sent any other way
@@ -175,16 +174,19 @@ if bash "$C" relay ABC-2 "$T/r-bad" 2>/dev/null; then no 'relay refuses a reply 
 printf '{"body":"yes","points":[]}' >"$T/r-min"
 if bash "$C" relay ABC-2 --id msg_e1 "$T/r-min" 2>/dev/null; then no 'relay refuses an escalation'; else ok 'relay refuses an escalation'; fi
 check 'relay: nothing sent or recorded on a refusal' "$(wc -c <"$FAKE_SENT" | tr -d ' ') $(lines)" "0 $n0"
-case "$(FAKE_REPLY_FAIL=1 bash "$C" relay ABC-2 "$T/r-min" 2>&1; echo "exit $?")" in
-  *'was not sent (kept'*'exit 2') ok 'relay fails when the reply fails' ;; *) no 'relay fails when the reply fails' ;; esac
-check 'relay: a failed send sends nothing, keeps the reply, records the choice undelivered' \
-  "$(wc -c <"$FAKE_SENT" | tr -d ' ') $(jq -r '[.ask, .dispatch, .body, .question] | join("|")' "$HIGHNESS_STATE/crew/unsent/ABC-2.jsonl") $(stored | tail -1 | jq -r .undelivered)" \
-  "0 msg_q2|ctx_b|yes|Open one? true"
+# The worker gone: the answer is kept, its choice recorded once (deliver_test.sh has the rest).
+bash "$C" record ABC-156 '{"run":"run_abc123","dispatch":"ctx_b"}'
+case "$(FAKE_GONE=ctx_b bash "$C" relay ABC-156 --id msg_q2 "$T/r-min" 2>&1; echo "exit $?")" in
+  *'was not sent (kept'*'exit 2') ok 'relay fails when the worker is gone' ;; *) no 'relay fails when the worker is gone' ;; esac
+check 'relay: nothing sent, the reply kept, the choice recorded' \
+  "$(wc -c <"$FAKE_SENT" | tr -d ' ') $(jq -r '[.ask, .asked_by, .body, .question, .status] | join("|")' "$HIGHNESS_STATE/crew/answers/ABC-156.jsonl") $(( $(lines) - n0 ))" \
+  "0 msg_q2|ctx_b|yes|Open one?|kept 1"
+bash "$C" close ABC-156
 n0=$(lines)
 jq -n '{body: "The person'"'"'s decisions:\n(1) A.\n(2) their own: C.",
   points: [{question: "first", options: [{name: "A", loses: "x", leans_on: "no rule: x vs y"}], took: "option", picked: "A", reply: "A"},
            {question: "second", took: "own", picked: "C", reply: "neither: C"}]}' >"$T/r-two"
-check 'relay: after an undelivered try, the ask still counts as unanswered, and success is one line' \
+check 'relay: finds the one open ask, and success is one line' \
   "$(bash "$C" relay ABC-2 "$T/r-two" || no 'relay finds the ticket'"'"'s one open ask')" 'relayed ABC-2 A, C → ctx_b'
 check 'relay: the reply went to that ask, body verbatim' "$(head -1 "$FAKE_SENT")" "msg_q2|$(jq -r .body "$T/r-two" | head -1)"
 check 'relay: one choice line per point' "$(( $(lines) - n0 ))" 2
@@ -368,9 +370,9 @@ printf 'echo ran >>"%s"\nexit 3\n' "$T/ran" >"$T/fail.sh"; a=$(bash "$C" action 
 bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" --head "$(git -C "$W" rev-parse HEAD)" "$T/r-min" >/dev/null || no 'relay --action of a failing step'
 case "$(cat "$FAKE_SENT")" in *'FAILED (exit 3)'*) ok 'relay --action: a failure is told, not retried' ;; *) no 'relay --action: a failure is told' ;; esac
 a=$(bash "$C" action ABC-2 "$T/step.sh"); rm -f "$T/ran"
-FAKE_REPLY_FAIL=1 bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" --head "$(git -C "$W" rev-parse HEAD)" "$T/r-min" 2>/dev/null && no 'relay --action: a failed send exits non-zero'
+FAKE_GONE=ctx_b bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" --head "$(git -C "$W" rev-parse HEAD)" "$T/r-min" 2>/dev/null && no 'relay --action: a failed send exits non-zero'
 check 'relay --action, send failed: the action ran, the outcome is kept, not delivered' \
-  "$(cat "$T/ran") $(tail -1 "$HIGHNESS_STATE/crew/unsent/ABC-2.jsonl" | jq -r '.action + " " + (.body | split("\n")[0] | .[0:14])') $(jq -r .delivered "$HIGHNESS_STATE/crew/actions/ABC-2/$a.json")" \
+  "$(cat "$T/ran") $(tail -1 "$HIGHNESS_STATE/crew/answers/ABC-2.jsonl" | jq -r '.action + " " + (.body | split("\n")[0] | .[0:14])') $(jq -r .delivered "$HIGHNESS_STATE/crew/actions/ABC-2/$a.json")" \
   "ran $a hi-crew ran ac false"
 # An action whose output is one line over every argv limit (128 KiB per argument on Linux, about
 # 1 MiB in all on macOS): the outcome and the reply carrying it reach jq and Orca through files and
@@ -384,18 +386,18 @@ check 'relay --action, output over the argv limit: recorded whole, delivered' \
   "$(stored | tail -1 | jq -r "$longest(.sent)") $(jq -r '"\(.tail | length) \(.delivered)"' "$HIGHNESS_STATE/crew/actions/ABC-2/$a.json")" \
   "$big $big true"
 a=$(bash "$C" action ABC-2 "$T/big.sh")
-out=$(LC_ALL=C FAKE_REPLY_FAIL=1 bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" --head "$(git -C "$W" rev-parse HEAD)" "$T/r-min" 2>&1)
+out=$(LC_ALL=C FAKE_GONE=ctx_b bash "$C" relay ABC-2 --id msg_q2 --again --action "$a" --head "$(git -C "$W" rev-parse HEAD)" "$T/r-min" 2>&1)
 check 'relay --action, output over the argv limit, send failed: kept whole' \
-  "$(printf '%s' "$out" | grep -c 'Argument list too long') $(tail -1 "$HIGHNESS_STATE/crew/unsent/ABC-2.jsonl" | jq -r "$longest(.body)")" "0 $big"
+  "$(printf '%s' "$out" | grep -c 'Argument list too long') $(tail -1 "$HIGHNESS_STATE/crew/answers/ABC-2.jsonl" | jq -r "$longest(.body)")" "0 $big"
 check 'relay --action, output over the argv limit: stranded shows the kept reply' \
-  "$(bash "$C" stranded 2>&1 | jq -r "select(.what == \"unsent\") | $longest(.body)" 2>&1 | sort -n | tail -1)" "$big"
+  "$(bash "$C" stranded 2>&1 | jq -r "select(.what == \"undelivered\") | $longest(.body)" 2>&1 | sort -n | tail -1)" "$big"
 unset HI_GUARD
 
 # --- stranded: answers no worker will act on
 check 'stranded: a kept reply, with its workspace' \
   "$(bash "$C" stranded | jq -r '[.key, .ask, .dispatch, .question, .workspace, .session] | join("|")' | sort -u)" "ABC-2|msg_q2|ctx_b|Open one?|$W|"
 check 'stranded: a gone worker'"'"'s question with a kept reply is not also unanswered' \
-  "$(FAKE_GONE=ctx_b bash "$C" stranded | jq -r .what | sort -u)" unsent
+  "$(FAKE_GONE=ctx_b bash "$C" stranded | jq -r .what | sort -u)" undelivered
 bash "$C" record ABC-8 '{"run":"run_def456","dispatch":"ctx_d"}'
 check 'stranded: a gone worker'"'"'s gate is unanswered' \
   "$(FAKE_GONE=ctx_d bash "$C" stranded | jq -r 'select(.key == "ABC-8") | [.what, .ask, .since, .question] | join("|")')" \
@@ -406,7 +408,7 @@ bash "$C" record ABC-7 '{"run":"run_abc123","dispatch":"ctx_a"}'
 check 'stranded: answered, then nothing from the settled worker: unheard' \
   "$(FAKE_SETTLED=ctx_a bash "$C" stranded | jq -r 'select(.key == "ABC-7") | [.what, .ask, .since] | join("|")')" 'unheard|msg_q1|2026-01-01T10:05:00Z'
 bash "$C" record ABC-2 '{"dispatch":"ctx_new"}'
-check 'stranded: a new round retires the kept replies' "$(bash "$C" stranded | jq -r 'select(.key == "ABC-2") | .what')" ''
+check 'stranded: a new round is sent the kept reply, which retires it' "$(bash "$C" stranded | jq -r 'select(.key == "ABC-2") | .what')" ''
 bash "$C" close ABC-7
 unset ORCA_CLI_COMMAND
 

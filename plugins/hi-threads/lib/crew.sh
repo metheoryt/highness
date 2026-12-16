@@ -54,8 +54,9 @@
 #                                     so a person's choices can be read back over many tickets
 #   crew.sh relay <KEY> [--id <message_id>] [--action <action_id> --head <sha>] [--again] <reply-file>
 #                                     THE way to answer a worker's question or decision gate: sends
-#                                     the reply (orchestration reply) and appends its choices in the
-#                                     same step. --id may be left out when <KEY> has one open ask.
+#                                     the reply and appends its choices in the same step; one that
+#                                     cannot go out yet is kept (deliver). --id may be left out when
+#                                     <KEY> has one open ask.
 #                                     Safe to repeat: an ask already answered is not sent again
 #                                     ("already relayed <when>", exit 0); --again sends a second
 #                                     answer (the person changed their mind), recorded as superseding.
@@ -68,8 +69,12 @@
 #                                     exact commands; the coordinator shows it verbatim with the
 #                                     HEAD now and runs it with relay --action --head
 #                                     (lib/action.sh)
-#   crew.sh stranded                  answers no worker will act on (the worker is gone, or a reply
-#                                     Orca refused), one JSON object per line, with the live session
+#   crew.sh deliver <KEY>             send the answers relay kept and the ticket's worker has not got
+#                                     (lib/answers.sh); safe to repeat, records no choice. Exit 1:
+#                                     one still waits, stderr says why. relay ends with it, and
+#                                     recording a dispatch runs it, so every new worker gets them
+#   crew.sh stranded                  the tickets' undelivered answers, and the questions whose
+#                                     worker is gone, one JSON object per line, with the live session
 #                                     in the workspace if any; the pulse asks "resume it?"
 #   crew.sh resume <KEY>              a worker lost without reporting (a usage limit, an account
 #                                     switch): when its Orca pane is still open and its Claude
@@ -122,8 +127,8 @@
 # reframed | null), picked, reply (the person's words, verbatim), recommended (the option name
 # the asker recommended, null when the ask made no recommendation; absent on lines written
 # before it was recorded). relay adds ask (the message id), run, dispatch, asked_at, ask_body
-# (the ask verbatim: its options are usually prose in it) and sent (the body relayed); a line
-# relay --again wrote adds supersedes (the `at` of the answer it replaces); covered (true) marks a
+# (the ask verbatim: its options are usually prose in it), sent (the body relayed) and answer (the
+# id of the kept answer, lib/answers.sh); a line relay --again wrote adds supersedes (the `at` of the answer it replaces); covered (true) marks a
 # point one shared reply answered, not a reply of its own (cmd_relay). Lines written before
 # replies were split may bundle several points in one line. New
 # fields may be added; these keep their names and meaning. `choices` adds as_recommended, not
@@ -510,6 +515,36 @@ orca_call() {
   OC_ERR=$(cat "$ef"); rm -f "$ef"
   return $rc
 }
+# orca_bound <run> <args…>: orca_call for what only the Run's coordinator may do. Refused with
+# consumer_fenced (a fresh session, or one after an account switch: the Run is bound to another),
+# it binds <run> to this session once and tries once more. Only for a session that is someone's: the
+# watch runs in none (HI_NO_BIND, or no terminal and no chat of its own), so it takes no Run away.
+orca_bound() {
+  local run=$1 rc a skip='' args=() why=''; shift
+  orca_call "$@"; rc=$?
+  [ "$(oc_code)" = consumer_fenced ] || return $rc
+  case "$run" in run_*) ;; *) return $rc ;; esac
+  if [ -z "${HI_NO_BIND:-}" ] && [ -n "${ORCA_TERMINAL_HANDLE:-}${ORCA_AGENT_SESSION_ID:-}" ]; then
+    local out=$OC_OUT err=$OC_ERR
+    orca_call orchestration run-use --id "$run"
+    if oc_ok; then
+      keep_handle "$run"
+      warn "$run is bound to this session now: Orca wakes it, not the one before, for that Run's workers"
+      # A chat has no terminal: a kept coordinator handle in --from would speak for another session.
+      for a in "$@"; do
+        [ -z "$skip" ] || { skip=''; continue; }
+        [ -n "${ORCA_TERMINAL_HANDLE:-}" ] || [ "$a" != --from ] || { skip=1; continue; }
+        args+=("$a")
+      done
+      orca_call "${args[@]}"; rc=$?
+      [ "$(oc_code)" = consumer_fenced ] || return $rc
+    else why=" (tried: $(oc_why))"; OC_OUT=$out OC_ERR=$err
+    fi
+  fi
+  OC_ERR="${OC_ERR:+$OC_ERR$NL}this session does not coordinate $run: bind it with $(orca_cmd) orchestration run-use --id $run, then run the same command again$why"
+  return $rc
+}
+oc_code() { printf '%s' "$OC_OUT" | jq -r '.error.code? // empty' 2>/dev/null; }
 oc_ok() { [ "$(printf '%s' "$OC_OUT" | jq -r '.ok // false' 2>/dev/null)" = true ]; }
 # All Orca said, for an error a person reads: the answer, then its stderr.
 oc_said() { printf '%s' "$OC_OUT"; [ -z "$OC_ERR" ] || printf '%s%s' "${OC_OUT:+$NL}" "$OC_ERR"; }
@@ -526,8 +561,9 @@ oc_why() {
 # (typed, no turn seen; a dialog may have taken it), `starting` (Orca still holds it), or a
 # receipt that does not say. Exit 1: no Dispatch. The receipt is OC_OUT.
 worker_start() {
-  local OC_DIR=$1 rc; shift
-  orca_call orchestration worker-start "$@"; rc=$?
+  local OC_DIR=$1 rc run='' a prev=''; shift
+  for a in "$@"; do [ "$prev" != --run ] || run=$a; prev=$a; done
+  orca_bound "$run" orchestration worker-start "$@"; rc=$?
   [ $rc -eq 0 ] && oc_ok || return 1
   [ "$(printf '%s' "$OC_OUT" | jq -r '.result.state // ""' 2>/dev/null)" = ready ] || return 5
 }
@@ -576,6 +612,9 @@ cmd_record() {
     [ -z "$bad" ] || die "record: $bad; $1's facts are unchanged"
   fi
   facts_put "$1" "$2"
+  # A dispatch recorded is a worker the ticket has now: it gets the answers the one before it
+  # missed (answers.sh). Their trouble is said, and never fails the record.
+  if [ -z "${DELIVERING:-}" ] && printf '%s' "$2" | jq -e 'has("dispatch")' >/dev/null; then deliver "$1" >&2 || :; fi
 }
 
 # live_goal <id>: nothing when <id> is a goal a ticket can serve (an entry of kind goal, open, driven
@@ -1117,9 +1156,8 @@ choice_lines() {
 }
 
 # relayed_last <KEY> <jq filter> <value>: the filter's output ($v is <value>) for the last of
-# <KEY>'s delivered answers to an ask, empty when none matches. A line marked undelivered (Orca
-# refused the reply) is no answer the worker got; one recorded by hand with `choice` after relay
-# said "sent but not recorded" carries the ask id and counts.
+# <KEY>'s recorded answers to an ask, empty when none matches. A line marked undelivered (written
+# before answers.sh: Orca refused the reply) is no answer the worker got.
 relayed_last() {
   choice_lines "$1" | jq -r --arg key "$1" --arg v "$3" "select(.key == \$key and (.ask // \"\") != \"\" and (.undelivered | not)) | $2" \
     2>/dev/null | tail -1
@@ -1154,16 +1192,18 @@ BARE_NO_RULE='def bare_no_rule: (. // "") | tostring
 # shown to them at HEAD <sha> (action-show prints it). It runs once, here, before the reply goes
 # out, only while the workspace's HEAD and the PR's head are <sha>, and the reply starts with its
 # outcome; the body follows as the person's words. A head that moved runs and sends nothing, and
-# the action stays prepared, to be shown again. A reply Orca refuses (the worker is gone) is kept for `stranded`, and its
-# choice lines are still written, marked undelivered: the person decided all the same.
+# the action stays prepared, to be shown again.
+# The answer is kept (lib/answers.sh), its choice lines written once, then `deliver` sends it. One
+# that cannot go out now (the worker is gone) stays kept, and goes to the ticket's next worker when
+# its dispatch is recorded: exit 2, and nothing is to be relayed again.
 # Idempotent per ask: a coordinator can be handed one answer twice (its session resumed again,
-# say). When an answer to this ask is already delivered, relay sends, runs and writes nothing,
-# prints "already relayed <when>" and exits 0. An undelivered line does not count, so a retry
-# after a refused send still goes out. --again sends all the same, for the person's deliberate
-# second answer; its lines carry supersedes, the `at` of the answer they replace.
+# say). A repeat writes no second choice and runs nothing: a kept answer is tried again, as it was
+# first given; a delivered one prints "already relayed <when>", exit 0. --again gives the
+# person's deliberate second answer: it replaces the first, which is never sent if it still waits;
+# its lines carry supersedes, the `at` of the answer they replace.
 # On success it prints one line: relayed <KEY> <what was picked> → <dispatch>.
 cmd_relay() {
-  local key='' id='' file='' aid='' ahead='' again='' ask reply recs out body outcome prev
+  local key='' id='' file='' aid='' ahead='' again='' ask reply line out body outcome prev rc=''
   local usage='usage: relay <KEY> [--id <message_id>] [--action <action_id> --head <sha>] [--again] <reply-file>'
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -1202,6 +1242,8 @@ cmd_relay() {
     [ -n "$d" ] || die "relay: no dispatch recorded for $key; pass --id <message_id>"
     ids=$(cmd_asks | awk -F'\t' -v d="$d" '($2 == "question" || $2 == "decision_gate") && $4 == d { print $1 }')
     if [ -z "$ids" ] && [ -z "$again" ]; then
+      # Answered while its worker was gone: the same relay sends what is kept.
+      if ans_kept "$key"; then deliver "$key"; return; fi
       # An answered ask leaves the open ones: a repeat with no --id finds none. The last answer
       # this Dispatch was delivered says it is a repeat, not a mistake.
       prev=$(relayed_last "$key" 'select(.dispatch == $v) | "\(.at) (\(.ask))"' "$d")
@@ -1215,12 +1257,21 @@ cmd_relay() {
   ask=$(inbox | jq -ce --arg id "$id" 'map(select(.id == $id)) | first
         | select(.type == "question" or .type == "decision_gate")') \
     || die "relay: $id is not a question or decision gate in a hi-crew Run"
-  prev=$(relayed_last "$key" 'select(.ask == $v) | .at' "$id")
+  mkdir -p "$DIR" && [ -w "$DIR" ] && [ -w "${DIR%/*}" ] || die "relay: cannot write $DIR"
+  # From here on one session at a time answers this ticket: two would each find it unanswered.
+  ans_lock "$key" || die "relay: nothing sent"
+  line=$(ans_of "$key" "$id")
+  if [ -n "$line" ]; then prev=$(printf '%s' "$line" | jq -r .at)
+  else prev=$(relayed_last "$key" 'select(.ask == $v) | .at' "$id"); fi
   if [ -n "$prev" ] && [ -z "$again" ]; then
+    if [ -n "$line" ]; then
+      # A crash after the answer was kept may have left its choices unwritten.
+      ans_choices "$key" "$line" || die "relay: the answer of $prev is kept, but its choices could not be written to the log; run the same relay again"
+      if [ "$(printf '%s' "$line" | jq -r .status)" = kept ]; then relay_send "$key" "$line"; return; fi
+    fi
     printf 'already relayed %s (%s %s); nothing sent. --again sends a second answer\n' "$prev" "$key" "$id"
     return 0
   fi
-  mkdir -p "$DIR" && [ -w "$DIR" ] && [ -w "${DIR%/*}" ] || die "relay: cannot write $DIR"
   body=$(printf '%s' "$reply" | jq -r .body)
   if [ -n "$aid" ]; then
     out=$(act_meta "$key" "$aid")
@@ -1228,6 +1279,7 @@ cmd_relay() {
     [ "$(jq -r .status "$out")" = prepared ] \
       || die "relay: action $aid was run already ($(jq -r .status "$out")); nothing sent. The worker prepares a new one"
     outcome=$(act_run "$key" "$aid" "$ahead") || die "relay: action $aid was not run; nothing sent"
+    act_set "$out" '{"delivered": false}'
     body="$outcome
 
 The person's reply, for context (the step above is done; do not run it yourself):
@@ -1235,49 +1287,47 @@ $body"
   fi
   # The reply, the ask and the body (an action's whole output) go to jq and Orca through pipes,
   # never as arguments: see cmd_record.
-  recs=$(jq -nc --slurpfile r <(printf '%s' "$reply") --slurpfile a <(printf '%s' "$ask") --arg key "$key" \
+  line=$(jq -nc --slurpfile r <(printf '%s' "$reply") --slurpfile a <(printf '%s' "$ask") --arg key "$key" --arg n "$$" \
       --rawfile sent <(printf '%s' "$body") --arg aid "$aid" --arg prev "$prev" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
     $r[0] as $r | $a[0] as $a
     | ($a.payload // "{}" | fromjson? // {}) as $p
-    | {key: $key, at: $now, ask: $a.id, run: $a.run_id, dispatch: $a.dispatch, asked_at: $a.created_at,
-       ask_body: ($a.body // $p.question // ""), sent: $sent}
+    | ($a.body // $p.question // $a.subject // "") as $q | "\($a.id)-\($now)-\($n)" as $answer
+    # In parentheses: jq 1.7 binds `as` to the last term of a sum alone.
+    | ({key: $key, at: $now, ask: $a.id, run: $a.run_id, dispatch: $a.dispatch, asked_at: $a.created_at,
+       ask_body: ($a.body // $p.question // ""), sent: $sent, answer: $answer}
       + (if $aid != "" then {action: $aid} else {} end)
-      + (if $prev != "" then {supersedes: $prev} else {} end) as $base
-    | (if ($r.points // []) == [] then [{question: null, took: null}]
+      + (if $prev != "" then {supersedes: $prev} else {} end)) as $base
+    | [(if ($r.points // []) == [] then [{question: null, took: null}]
        elif ($r.reply // "") == "" then $r.points
        else $r.points | map(if has("reply") then .
          else {took: "option"} + . | {picked: .recommended} + . + {reply: $r.reply, covered: true} end) end)[]
     | {key: $key, at: $now, question: null, recommended: null}
       + (if (($p.options // []) | length) > 0 then {options: $p.options} else {} end)
-      + . + $base') || die 'relay: could not build the choice lines'
-  orca_call orchestration reply --id "$id" --body-file - < <(printf '%s' "$body")
-  if ! oc_ok; then
-    out=$(oc_said)
-    keep_unsent "$key" "$(jq -nc --arg key "$key" --slurpfile a <(printf '%s' "$ask") --rawfile body <(printf '%s' "$body") \
-      --rawfile err <(printf '%s' "$out") --arg aid "$aid" \
-      --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '$a[0] as $a | {key: $key, at: $now, ask: $a.id, dispatch: $a.dispatch,
-        question: (($a.body // $a.subject // "") | split("\n")[0]), body: $body, error: $err}
-        + (if $aid != "" then {action: $aid} else {} end)')"
-    printf '%s\n' "$recs" | jq -c '. + {undelivered: true}' | choices_append
-    [ -z "$aid" ] || act_set "$(act_meta "$key" "$aid")" '{"delivered": false}'
-    die "relay: the reply was not sent (kept: crew.sh stranded shows it, to send by a new round)${aid:+; action $aid DID run, its outcome is in the kept reply}: $out"
+      + . + $base] as $choices
+    | {id: $answer, key: $key, at: $now, ask: $a.id, asked_by: $a.dispatch, run: $a.run_id,
+       question: ($q | split("\n")[0] // ""), ask_body: $q, body: $sent, choices: $choices, status: "kept"}
+      + (if $aid != "" then {action: $aid} else {} end)') || die 'relay: could not build the answer'
+  # Kept before its choices are written: a crash between the two leaves an answer a repeat
+  # completes, never a recorded choice whose answer is gone.
+  ans_put "$key" "$line" || die "relay: could not keep the answer in $(ans_file "$key"); nothing sent${aid:+, though action $aid DID run}"
+  ans_choices "$key" "$line" || rc=1
+  relay_send "$key" "$line"
+  [ -z "$rc" ] || die "relay: its choices could not all be written to the log; run the same relay again to write them"
+}
+
+# relay_send <KEY> <answer>: deliver it, and say in one line what the person picked and where it went.
+relay_send() {
+  local err
+  err=$(deliver "$1" 2>&1 >/dev/null)
+  set -- "$1" "$(ans_of "$1" "$(printf '%s' "$2" | jq -r .ask)")"
+  if [ "$(printf '%s' "$2" | jq -r .status)" != delivered ]; then
+    die "relay: the reply was not sent (kept, its choice recorded: crew.sh stranded shows it)$(printf '%s' "$2" | jq -r 'if .action then "; action \(.action) DID run, its outcome is in the kept reply" else "" end'): $err"
   fi
-  [ -z "$aid" ] || act_set "$(act_meta "$key" "$aid")" '{"delivered": true}'
-  # The ask answered, a report on the ticket's dues. Orca took the reply, but this session wrote
-  # it, so the report claims no confirmed result.
-  ticket_report "$key" "$(printf '%s' "$ask" | jq -c --arg aid "$aid" '{crew: "relay", ask: .id, dispatch: .dispatch,
-    did: ("the person'"'"'s answer was relayed to the worker: " + ((.body // .subject // "") | split("\n")[0]))}
-    + (if $aid != "" then {action: $aid} else {} end)')"
-  if printf '%s\n' "$recs" | choices_append; then
-    printf 'relayed %s %s → %s\n' "$key" \
-      "$(printf '%s\n' "$recs" | jq -rs 'if .[0].question == null and .[0].took == null and length == 1 then "(no points)"
-        else map(.picked // .took // "?" | tostring) | join(", ") end')$([ -z "$prev" ] || printf ' (again, supersedes %s)' "$prev")" \
-      "$(printf '%s' "$ask" | jq -r '.dispatch // "?"')"
-    return 0
-  fi
-  printf 'crew: relay: the reply WAS sent, but its choices could not all be written to the log; record each line missing from crew.sh choices %s with crew.sh choice %s <line>:\n%s\n' \
-    "$key" "$key" "$recs" >&2
-  exit 2
+  [ -z "$err" ] || printf '%s\n' "$err" >&2
+  printf 'relayed %s %s → %s\n' "$1" "$(printf '%s' "$2" | jq -r '.choices
+    | (if .[0].question == null and .[0].took == null and length == 1 then "(no points)"
+       else map(.picked // .took // "?" | tostring) | join(", ") end)
+      + (if .[0].supersedes then " (again, supersedes \(.[0].supersedes))" else "" end)')" "$(printf '%s' "$2" | jq -r .to)"
 }
 
 # choices --gaps: the answers to hi-crew asks that no choice line names (sent without relay), TSV:
@@ -1443,17 +1493,28 @@ terminal_open() {
 # inactive (reply: dispatch_inactive), so asks drops it: a settled, stopped or vanished worker
 # asks nothing any more. A Dispatch Orca cannot be asked about (no id, an error other than
 # not-found) counts as live, so a question is never hidden on a guess.
-dispatch_live() {
-  [ -n "$1" ] || return 0
-  local out
-  out=$("$(orca_cmd)" orchestration worker-show --dispatch "$1" --json 2>/dev/null)
-  printf '%s' "$out" | jq -e '
-    if .ok == false then (.error.code // "") != "dispatch_not_found"
+dispatch_live() { [ "$(dispatch_end "$1")" = live ]; }
+
+# dispatch_end <dispatch>: live (above); done: its worker reported (worker_done, either outcome), so
+# a message to it starts a follow-up; lost: anything else, and a message to it could start an agent
+# that has neither the chat nor the spec.
+dispatch_end() {
+  local out e
+  [ -n "$1" ] || { echo live; return 0; }
+  out=$("$(orca_cmd)" orchestration worker-show --dispatch "$1" --json 2>/dev/null </dev/null)
+  e=$(printf '%s' "$out" | jq -r '
+    if .ok == false then (if (.error.code // "") == "dispatch_not_found" then "lost" else "live" end)
     else (.result.stage // "") as $s | (.result.state // "") as $t
-      | ($s | test("^(settled|terminal_missing)$") | not)
-        and ($t | test("^(succeeded|failed|cancelled|canceled|abandoned|stopped)$") | not)
-    end' >/dev/null 2>&1
-  [ $? -ne 1 ]   # 1 is jq's false; no output or unreadable JSON leaves it live
+      | if $t == "succeeded" then "done"
+        elif $t == "failed" and $s == "settled" then "failed"
+        elif ($s | test("^(settled|terminal_missing)$")) or ($t | test("^(failed|cancelled|canceled|abandoned|stopped)$")) then "lost"
+        else "live" end
+    end' 2>/dev/null) || e=live
+  if [ "$e" = failed ]; then
+    e=lost
+    ! inbox 2>/dev/null </dev/null | jq -e --arg d "$1" 'any(.[]; .type == "worker_done" and .dispatch == $d)' >/dev/null 2>&1 || e=done
+  fi
+  printf '%s\n' "${e:-live}"
 }
 
 cmd_reports() {
@@ -2321,6 +2382,8 @@ pr_unread() { # <facts> <key> <run> <pr>
 
 cmd_watch() {
   need_jq
+  HI_NO_BIND=1   # it acts for no session: it never takes a Run from the one that coordinates it
+  export HI_NO_BIND
   local w="$DIR/watch" lock="$DIR/watch/lock" t key pr run now snap what hit since tool kind tk hs ap to fp ip wp ws dlg told age bq held
   local msgs d m mid st seen
   mkdir -p "$w"
@@ -3815,14 +3878,15 @@ cmd_resume() {
   title=$(printf '%s' "$facts" | jq -r '.title // empty'); [ -n "$title" ] || title=$key
   branch=$(git -C "$ws" branch --show-current 2>/dev/null) || branch=''
   handle=${ORCA_TERMINAL_HANDLE:-$(cat "$DIR/handles/$run" 2>/dev/null)}
-  # The earlier worker's stranded asks: recording the new dispatch retires them from `stranded`,
-  # so they go into the note, the person's answer verbatim where there is one.
+  # The earlier worker's asks that nothing else carries over: one with no answer, and an answer not
+  # kept in answers.sh (sent by hand, or kept by an older hi-crew), verbatim. Those kept there
+  # are delivered when the new dispatch is recorded.
   # The inbox goes through a file: as an argument it can pass the kernel's limit on one.
   m=$(mktemp "${TMPDIR:-/tmp}/hi-crew-inbox.XXXXXX") || die 'resume: no temp file'
   inbox >"$m" 2>/dev/null && [ -s "$m" ] || echo '[]' >"$m"
   asked=$(cmd_stranded 2>/dev/null | jq -rs --arg k "$key" --slurpfile mm "$m" "$JQ_ANSWER"'
     $mm[0] as $m
-    | map(select(.key == $k)) | unique_by(.ask)[]
+    | map(select(.key == $k and .what != "undelivered" and (.kept | not))) | unique_by(.ask)[]
     | (if .what == "unsent" then .body
        elif .what == "unheard" then (.ask as $a | [$m[] | select(answers({id: $a}))] | min_by(.created_at) | .body // "")
        else "" end) as $ans
@@ -4076,6 +4140,7 @@ cmd_dispatch() {
 }
 
 . "$HERE/action.sh"
+. "$HERE/answers.sh"
 
 # A state written by a newer highness: refused, never misread (the SessionStart reentry hook shows
 # the reason at the session's start).
@@ -4087,6 +4152,7 @@ case "$sub" in
   action) cmd_action "$@" ;;
   action-show) cmd_action_show "$@" ;;
   stranded) cmd_stranded ;;
+  deliver) cmd_deliver "$@" ;;
   resume) cmd_resume "$@" ;;
   adopt) cmd_adopt "$@" ;;
   dispatch) cmd_dispatch "$@" ;;
