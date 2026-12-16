@@ -149,6 +149,11 @@ In the chat's language, plain words, no identifiers the person did not use:
    each, numbered after the items, with the file and line, what goes wrong and the fix.
 4. One closing line: answer by number, or skip any.
 
+When the message already numbers something else the person can answer (a `/hi-crew:pulse` list),
+label the items and the defects with letters (A, B, C) instead, and close with "answer by letter":
+one message never uses a label twice. The journal below still takes the item's place as a number
+(A is 1).
+
 ## 7. The answers and the journal
 
 Talk each item through as the person wants. Log an item's outcome as soon as it is clear, one call

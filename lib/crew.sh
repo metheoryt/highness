@@ -83,7 +83,8 @@
 #                                     the pane, relaunched there first (`claude --resume`) when it
 #                                     is no longer running; it keeps its chat (`resumed_in`: the
 #                                     pane, `session`). Otherwise a new worker in its recorded
-#                                     workspace and Run, on the spec copy under a "resuming" note,
+#                                     workspace and Run, on the spec copy under a "resuming" note
+#                                     (with what was decided and the binding rules as they are now),
 #                                     the noted spec recorded as `resumed_spec` (<state dir>/specs/
 #                                     <KEY>.resumed.md, for that dispatch: `resumed_for`). Either
 #                                     way the new dispatch and task are recorded. Refuses when the
@@ -185,6 +186,8 @@
 #                                     brief says otherwise); with no list, the asks it always had.
 #                                     {{CREW}} in the template becomes this crew.sh as a command,
 #                                     for the worker's own `record <KEY> '{"pr":…}'`.
+#                                     A ticket with recorded choices or approved actions gets them as
+#                                     "Already decided", not to be asked again (decided).
 #                                     The person's preference files (prefs.sh paths) are cited in
 #                                     the Asking part by path, never inlined; none, no line.
 #                                     A copy is kept at <state dir>/specs/<KEY>.md (the last spec
@@ -204,12 +207,15 @@
 #                                     merge the base in on a conflict, wait for QA. No second PR;
 #                                     the ticket's status and draft/ready stay as they are. Each
 #                                     X (a journal, a chat) is listed as background only
-#   crew.sh reentry                   SessionStart(compact) hook, payload on stdin: in the session
-#                                     of an open ticket's worker (its cwd in the ticket's
-#                                     `workspace`), one context line naming the ticket and its spec
-#                                     (the facts' `resumed_spec` while its worker is the recorded
-#                                     dispatch, else `spec`)
-#                                     to re-read; anywhere else nothing. Never fails a start
+#   crew.sh reentry                   SessionStart(compact) hook, payload on stdin. In the session
+#                                     of a ticket's worker (its cwd in the ticket's `workspace`; once
+#                                     the ticket is closed, only the session that worked it): the
+#                                     ticket, its PR and Dispatch, the rules on merging, marking and
+#                                     asking as they are now, and the spec's path for the rest (the
+#                                     facts' `resumed_spec` while its worker is the recorded
+#                                     dispatch, else `spec`). In a coordinator's: its Run, the Run's
+#                                     open tickets, the driven goals. Anywhere else nothing. Never
+#                                     fails a start
 #   crew.sh branch --key K --title T [--type X] [--slug S] [--root R] [--repo SEL]
 #                                     the worker's branch name from the team's crew.branch template,
 #                                     read at R (default: `crew.sh root`); exit 1, printing nothing,
@@ -1580,8 +1586,129 @@ cmd_reports() {
     | [ .run_id, .dispatch, .created_at, ((.payload // "{}" | fromjson? // {}) .outcome // ""), (.subject // "") ] | @tsv'
 }
 
+# spec_rules <root>: what the template's rules take from the context, into R_MERGE, R_ASK, R_MARKER,
+# R_PREFS and R_CREW. Dies on an invalid authority list or crew.merge.
+R_MERGE='' R_ASK='' R_MARKER='' R_PREFS='' R_CREW=''
+spec_rules() {
+  local root=$1
+  # The merge line and the Asking lines come from the context's authority list (lib/authority.sh):
+  # its merge rung, derived from crew.merge when no list sets one; with no list, the asks the spec
+  # always had. An invalid list or crew.merge refuses the spec, as a bad crew.merge always did.
+  local merge ask
+  R_MARKER=$(cd "$root" && bash "$CONFIG" get '.crew.marker') || R_MARKER='(agent)'
+  merge=$(bash "$HERE/authority.sh" --root "$root" merge 2>&1) || die "${merge#authority: }"
+  case "$merge" in
+    person) merge="Never merge. That is a person's call." ;;
+    pick) merge="Never merge yourself. Once the pull request is ready for review and its checks pass, prepare the merge as a step only a person's yes allows (below) and ask." ;;
+    alone) merge="Merge your own pull request once it is ready for review and its checks pass, the way the team's process below says. If your brief says merging is the person's call, it is: then never merge." ;;
+    veto) merge="Merge your own pull request once it is ready for review and its checks pass, the way the team's process below says, and say in your worker_done that you merged, so a person can revert it. If your brief says merging is the person's call, it is: then never merge." ;;
+  esac
+  ask=$(bash "$HERE/authority.sh" --root "$root" ask 2>&1) || die "${ask#authority: }"
+  # The person's preference files, cited by path (never inlined: such stores can be large).
+  R_PREFS=$(bash "$HERE/prefs.sh" --root "$root" paths 2>/dev/null | awk '
+    NR == 1 { print "- The person'"'"'s own preferences are in these files (the ones" }
+    NR == 1 { print "  `preferences` in their highness config names); read the headings that bear on the question,"; print "  and cite one by file and heading in `leans on:`:" }
+    { print "  - `" $0 "`" }')
+  # {{CREW}}: this crew.sh as one command, so the worker records facts (its PR) where the watch
+  # reads them; a state dir set by HIGHNESS_STATE is carried, since the worker's shell may not have it.
+  R_CREW="bash $(q "$HERE/crew.sh")"
+  [ -z "${HIGHNESS_STATE:-}" ] || R_CREW="HIGHNESS_STATE=$(q "$HIGHNESS_STATE") $R_CREW"
+  R_MERGE=$merge R_ASK=$ask
+}
+
+# spec_render: the worker spec from the template, its placeholders replaced in a fixed order by awk
+# with literal strings (no regex, no &), from the environment and spec_rules' variables.
+# {{#FRESH}}…{{/FRESH}}, {{#HANDOVER}}…{{/HANDOVER}} and {{#TASK}}…{{/TASK}} (each on a line of its
+# own, never nested) keep only the mode's own blocks: a handover replaces the fresh-ticket steps,
+# never contradicts them. {{#TICKET}} blocks are FRESH and HANDOVER's shared ones.
+# RULES=1 prints only the rules a session must never work without: the bullets marked {{!}} and the
+# Asking part. So what a compaction or a resume restates is the template's own text, never a second
+# copy of it.
+spec_render() {
+  PREFS=$R_PREFS ASK=$R_ASK MARKER=$R_MARKER MERGE=$R_MERGE CREW=$R_CREW awk '
+    function rep(s, ph, val,   out, i) {
+      out = ""
+      while ((i = index(s, ph)) > 0) { out = out substr(s, 1, i - 1) val; s = substr(s, i + length(ph)) }
+      return out s
+    }
+    function block(s, open) { return substr(s, 1, 3) == (open ? "{{#" : "{{/") && substr(s, length(s) - 1) == "}}" }
+    block($0, 1) { n = substr($0, 4, length($0) - 5)
+      skip = !(n == ENVIRON["MODE"] || (n == "TICKET" && ENVIRON["MODE"] != "TASK")); next }
+    block($0, 0) { skip = 0; next }
+    skip { next }
+    { line = $0
+      marked = substr(line, 1, 5) == "{{!}}"
+      if (marked) line = substr(line, 6)
+      if (ENVIRON["RULES"] != "") {
+        if (substr(line, 1, 3) == "## ") { asking = line == "## Asking"; keep = asking; if (asking) print "" }
+        else if (!asking && (marked || line == "" || substr(line, 1, 2) == "- ")) keep = marked
+        if (!keep) next
+      }
+      if (line == "{{TASK}}") { print ENVIRON["TASK"]; next }
+      if (line == "{{TAKE}}") { print ENVIRON["TAKE"]; next }
+      if (line == "{{ASK}}") { print ENVIRON["ASK"]; next }
+      if (line == "{{STANDS}}") { print ENVIRON["STANDS"]; next }
+      if (line == "{{WATCHES}}") { print ENVIRON["WATCHES"]; next }
+      if (line == "{{BACKGROUND}}") { if (ENVIRON["BACKGROUND"] != "") printf "%s", ENVIRON["BACKGROUND"]; next }
+      if (line == "{{DECIDED}}") { if (ENVIRON["DECIDED"] != "") print "\n" ENVIRON["DECIDED"]; next }
+      line = rep(line, "{{PR}}", ENVIRON["PR"])
+      line = rep(line, "{{BRANCH}}", ENVIRON["BRANCH"])
+      line = rep(line, "{{BASE}}", ENVIRON["BASE"])
+      line = rep(line, "{{KEY}}", ENVIRON["KEY"])
+      line = rep(line, "{{TITLE}}", ENVIRON["TITLE"])
+      line = rep(line, "{{MARKER}}", ENVIRON["MARKER"])
+      line = rep(line, "{{MERGE}}", ENVIRON["MERGE"])
+      line = rep(line, "{{CREW}}", ENVIRON["CREW"])
+      if (line == "{{BRIEF}}") { print ENVIRON["BRIEF"]; next }
+      if (line == "{{PREFERENCES}}") { if (ENVIRON["PREFS"] != "") print ENVIRON["PREFS"]; next }
+      if (line == "{{PROCESS}}") {
+        print rep(rep(rep(ENVIRON["PROCESS"], "{{ROOT}}", ENVIRON["ROOT"]), "{{TRACKER}}", ENVIRON["TRACKER"]), "{{KEY}}", ENVIRON["KEY"])
+        next }
+      print line }' "$TEMPLATE"
+}
+
+# decided <KEY>: the "Already decided" part of a ticket worker's spec: what the person answered on
+# it (the recorded choices, a superseded answer left out) and the actions they approved. Nothing
+# recorded: prints nothing. Never for a task worker: a second review round asks its own verdict anew.
+decided() {
+  local c a f
+  c=$(fold_old; choice_lines "$1" | jq -rs '
+    def line($n): tostring | gsub("\\s+"; " ") | if length > $n then .[:$n] + "…" else . end;
+    . as $all
+    | map(select(.took != null and (.question // "") != ""))
+    | map(. as $c | select(any($all[]; .supersedes != null and .supersedes == $c.at and .ask == $c.ask) | not))
+    | group_by([.ask // .at, .question]) | map(last) | sort_by(.at)[]
+    | "- \(.question | line(300)) → \(if .picked != null then (.picked | line(200)) elif .took == "reframed" then "they reframed the question" else "their own answer" end) (\(.at[:10]))"
+      + (if (.reply // "") != "" then ". Their words: \"\(.reply | line(400))\"" else "" end)') || c=''
+  a=$(for f in "$(act_dir "$1")"/*.json; do
+    [ -f "$f" ] || continue
+    jq -r 'select(.status != "prepared")
+      | "- Action \(.id), approved \((.approved.at // .ran_at // .prepared_at)[:10]): "
+        + ({applied: "it ran and succeeded; never prepare it again",
+            running: "it runs now, its outcome comes to you",
+            interrupted: "its outcome is unknown: check what it did before anything else"}[.status]
+           // "it did not go through (\(.status)): still needed, prepare a new one and ask for that one")' "$f"
+  done)
+  [ -n "$c$a" ] || return 0
+  printf '## Already decided\n\nThe person already settled this on this ticket. It binds you: never ask it again. Only a new fact\nthat changes one of these makes a new question, which names the decision it reopens. The whole asks:\n`%s choices %s`; an action: `%s action-show %s <id>`.\n\n' \
+    "$R_CREW" "$1" "$R_CREW" "$1"
+  printf '%s\n' "$c" "$a" | sed '/^$/d'
+}
+
+# rules_now <KEY> <root> <mode>: for a resumed worker, whose spec was rendered when it first started:
+# what was decided since, and the binding rules (the same ones a compaction restates) as the
+# template and the settings say them today.
+# A context that cannot be read leaves the old spec to bind, and says so.
+rules_now() {
+  local out d=''
+  out=$(spec_rules "$2"; [ "$3" = TASK ] || { d=$(decided "$1"); [ -z "$d" ] || printf '%s\n\n' "$d"; }
+    printf '## The rules as they are now\n\nThey replace the same rules and the Asking part in the spec you started from.\n\n'
+    MODE=$3 KEY=$1 RULES=1 spec_render) || { warn "resume: $1: the current rules could not be read; its first spec binds as it was"; return 0; }
+  printf '%s\n\n' "$out"
+}
+
 cmd_spec() {
-  local key='' title='' brief_file='' brief='' process marker merge ask crew root='' prefs copy no_profile='' take
+  local key='' title='' brief_file='' brief='' process root='' copy no_profile='' take decided=''
   local handover='' pr='' ws='' bg='' view='' stands='' branch='' base='' mode=FRESH task_file='' task='' watches
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -1640,7 +1767,6 @@ $bg"
     fi
     process='(none configured: use the tracker and forge tools you have, and say in the PR how you checked the work)'
   fi
-  marker=$(cd "$root" && bash "$CONFIG" get '.crew.marker') || marker='(agent)'
   # The take step: the worker's own, unless the coordinator takes the ticket at its start (take).
   # Its last line runs on into the template's next one ("the person or the coordinator binds…").
   if take_how "$root" >/dev/null; then
@@ -1654,22 +1780,7 @@ $bg"
     take='- Read the ticket in full, comments included, then check it is not already done (below) before
   you take it, plan, branch or change anything. Then take it per the team process. A comment from'
   fi
-  # The merge line and the Asking lines come from the context's authority list (lib/authority.sh):
-  # its merge rung, derived from crew.merge when no list sets one; with no list, the asks the spec
-  # always had. An invalid list or crew.merge refuses the spec, as a bad crew.merge always did.
-  merge=$(bash "$HERE/authority.sh" --root "$root" merge 2>&1) || die "${merge#authority: }"
-  case "$merge" in
-    person) merge="Never merge. That is a person's call." ;;
-    pick) merge="Never merge yourself. Once the pull request is ready for review and its checks pass, prepare the merge as a step only a person's yes allows (below) and ask." ;;
-    alone) merge="Merge your own pull request once it is ready for review and its checks pass, the way the team's process below says. If your brief says merging is the person's call, it is: then never merge." ;;
-    veto) merge="Merge your own pull request once it is ready for review and its checks pass, the way the team's process below says, and say in your worker_done that you merged, so a person can revert it. If your brief says merging is the person's call, it is: then never merge." ;;
-  esac
-  ask=$(bash "$HERE/authority.sh" --root "$root" ask 2>&1) || die "${ask#authority: }"
-  # The person's preference files, cited by path (never inlined: such stores can be large).
-  prefs=$(bash "$HERE/prefs.sh" --root "$root" paths 2>/dev/null | awk '
-    NR == 1 { print "- The person'"'"'s own preferences are in these files; read the headings that bear on" }
-    NR == 1 { print "  the question, and cite one by file and heading in `leans on:`:" }
-    { print "  - `" $0 "`" }')
+  spec_rules "$root"
   # {{WATCHES}}: what the watch can tell of this PR (pr_state): all of it through gh or the team's own
   # crew.pr_state, little on another forge. A fresh ticket's PR does not exist yet: both are said.
   watches='The watch tells of its CI, reviews and merge.'
@@ -1684,90 +1795,110 @@ before you end a turn.' ;;
   after each push and before you end a turn.' ;;
     esac
   elif [ "$mode" != HANDOVER ]; then watches="  $watches"; fi
-  # {{CREW}}: this crew.sh as one command, so the worker records facts (its PR) where the watch
-  # reads them; a state dir set by HIGHNESS_STATE is carried, since the worker's shell may not have it.
-  crew="bash $(q "$HERE/crew.sh")"
-  [ -z "${HIGHNESS_STATE:-}" ] || crew="HIGHNESS_STATE=$(q "$HIGHNESS_STATE") $crew"
   # The copy the facts' `spec` names: written beside the output, never in its way (a state dir
   # that cannot be written still prints the spec).
   copy="$DIR/specs/$key.md"
   mkdir -p "$DIR/specs" 2>/dev/null
-  # Placeholders are replaced in a fixed order by awk with literal strings (no regex, no &).
-  # {{#FRESH}}…{{/FRESH}}, {{#HANDOVER}}…{{/HANDOVER}} and {{#TASK}}…{{/TASK}} (each on a line of
-  # its own, never nested) keep only the mode's own blocks: a handover replaces the fresh-ticket
-  # steps, never contradicts them. {{#TICKET}} blocks are FRESH and HANDOVER's shared ones.
-  MODE=$mode PR=$pr BRANCH=$branch BASE=$base STANDS=$stands WATCHES=$watches BACKGROUND=$bg TASK=$task TAKE=$take \
-  PREFS=$prefs ASK=$ask KEY=$key TITLE=$title BRIEF=$brief PROCESS=$process MARKER=$marker MERGE=$merge CREW=$crew ROOT=$root TRACKER=$(tracker_cmd "$root") awk '
-    function rep(s, ph, val,   out, i) {
-      out = ""
-      while ((i = index(s, ph)) > 0) { out = out substr(s, 1, i - 1) val; s = substr(s, i + length(ph)) }
-      return out s
-    }
-    function block(s, open) { return substr(s, 1, 3) == (open ? "{{#" : "{{/") && substr(s, length(s) - 1) == "}}" }
-    block($0, 1) { n = substr($0, 4, length($0) - 5)
-      skip = !(n == ENVIRON["MODE"] || (n == "TICKET" && ENVIRON["MODE"] != "TASK")); next }
-    block($0, 0) { skip = 0; next }
-    skip { next }
-    { line = $0
-      if (line == "{{TASK}}") { print ENVIRON["TASK"]; next }
-      if (line == "{{TAKE}}") { print ENVIRON["TAKE"]; next }
-      if (line == "{{ASK}}") { print ENVIRON["ASK"]; next }
-      if (line == "{{STANDS}}") { print ENVIRON["STANDS"]; next }
-      if (line == "{{WATCHES}}") { print ENVIRON["WATCHES"]; next }
-      if (line == "{{BACKGROUND}}") { if (ENVIRON["BACKGROUND"] != "") printf "%s", ENVIRON["BACKGROUND"]; next }
-      line = rep(line, "{{PR}}", ENVIRON["PR"])
-      line = rep(line, "{{BRANCH}}", ENVIRON["BRANCH"])
-      line = rep(line, "{{BASE}}", ENVIRON["BASE"])
-      line = rep(line, "{{KEY}}", ENVIRON["KEY"])
-      line = rep(line, "{{TITLE}}", ENVIRON["TITLE"])
-      line = rep(line, "{{MARKER}}", ENVIRON["MARKER"])
-      line = rep(line, "{{MERGE}}", ENVIRON["MERGE"])
-      line = rep(line, "{{CREW}}", ENVIRON["CREW"])
-      if (line == "{{BRIEF}}") { print ENVIRON["BRIEF"]; next }
-      if (line == "{{PREFERENCES}}") { if (ENVIRON["PREFS"] != "") print ENVIRON["PREFS"]; next }
-      if (line == "{{PROCESS}}") {
-        print rep(rep(rep(ENVIRON["PROCESS"], "{{ROOT}}", ENVIRON["ROOT"]), "{{TRACKER}}", ENVIRON["TRACKER"]), "{{KEY}}", ENVIRON["KEY"])
-        next }
-      print line }' "$TEMPLATE" | tee "$copy.tmp.$$" 2>/dev/null
+  [ "$mode" = TASK ] || decided=$(decided "$key")
+  MODE=$mode PR=$pr BRANCH=$branch BASE=$base STANDS=$stands WATCHES=$watches BACKGROUND=$bg TASK=$task TAKE=$take DECIDED=$decided \
+  KEY=$key TITLE=$title BRIEF=$brief PROCESS=$process ROOT=$root TRACKER=$(tracker_cmd "$root") \
+    spec_render | tee "$copy.tmp.$$" 2>/dev/null
   local rc=${PIPESTATUS[0]}   # awk's: a copy that could not be written does not fail the spec
   if [ "$rc" -eq 0 ] && [ -f "$copy.tmp.$$" ]; then mv -f "$copy.tmp.$$" "$copy" 2>/dev/null; else rm -f "$copy.tmp.$$" 2>/dev/null; fi
   return "$rc"
 }
 
-# SessionStart(compact): a compaction keeps what happened, not the spec's rules (asking, merging,
-# markers, the team process), and nothing else points the worker back at them. In an open
-# ticket's workspace this prints one context line naming the spec to re-read: after a resume the
-# copy with the resume note (`resumed_spec`), unless a later start recorded another dispatch. The
-# spec itself is never inlined (it is long). Every error is silence: a session start must never
-# fail on it.
+# The spec mode of a worker, from its facts.
+spec_mode() {
+  printf '%s' "$1" | jq -r 'if (.worker_kind // "ticket") != "ticket" then "TASK" elif .handover == true then "HANDOVER" else "FRESH" end'
+}
+
+# SessionStart(compact): a compaction keeps what happened, not the rules, and a worker told only to
+# re-read its spec mostly did not (3 of 11, highness#365). So the rules themselves go into the context:
+# - in a ticket's workspace: the ticket, its PR and Dispatch, the rules spec_render marks and its
+#   Asking part, and the path of the spec for the rest: after a resume the copy with the resume note
+#   (`resumed_spec`), unless a later start recorded another dispatch;
+# - the same once the ticket is closed, for the session that worked it (its transcript carries the
+#   Dispatch): an idle session is compacted up to an hour after its last turn, when the coordinator
+#   has often closed the ticket, and a person can still give it another round;
+# - elsewhere, when this session coordinates a Run with open tickets: the Run, them, the goals driven.
+# Every error is silence: a session start must never fail on it.
 cmd_reentry() {
-  local in cwd real f row="" key title spec pr msg kind
+  local in cwd real t='' tr msg
   in=$(head -c 16384 2>/dev/null); cat >/dev/null 2>&1
   command -v jq >/dev/null 2>&1 || return 0
   cwd=$(printf '%s' "$in" | jq -r '.cwd // empty' 2>/dev/null)
+  tr=$(printf '%s' "$in" | jq -r '.transcript_path // empty' 2>/dev/null)
   [ -n "$cwd" ] || cwd=$PWD
   real=$(cd "$cwd" 2>/dev/null && pwd -P) || real=$cwd
-  # The open tickets, in a subshell: a list that cannot be read (no hi plugin) is silence.
-  row=$( (cmd_list) 2>/dev/null | jq -r --arg a "$cwd" --arg b "$real" '
-      ('"$WS_PATH"') as $w | select($w != "")
-      | select([$a, $b] | any(. == $w or startswith($w + "/")))
-      | (if (.resumed_spec // "") != "" and .resumed_for == .dispatch then .resumed_spec else (.spec // "") end) as $s
-      | [.key, (.title // ""), $s, (.worker_kind // "ticket"), (.pr // "")] | @tsv' 2>/dev/null | head -1)
-  [ -n "$row" ] || return 0
-  IFS="$(printf '\t')" read -r key title spec kind pr <<EOF
-$row
-EOF
-  [ -n "$spec" ] || spec="$DIR/specs/$key.md"
-  local what='the ticket, the rules on asking, merging and markers, the team process'
-  [ "$kind" = ticket ] || what="the task, the rules on asking and on steps only a person's yes allows"
-  if [ -f "$spec" ]; then
-    msg="hi-crew: this session is the $kind worker for $key${title:+ ($title)}, and the compaction kept only a summary of your spec: $what. Re-read it before your next step: $spec"
-  else
-    msg="hi-crew: this session is the $kind worker for $key${title:+ ($title)}, and the compaction kept only a summary of your spec: $what. No copy of it was saved; re-read it from the first prompt of this session's transcript before your next step."
+  t=$( (cmd_list) 2>/dev/null | ws_facts "$cwd" "$real" | head -1)
+  if [ -n "$t" ]; then msg=$(reentry_worker "$t" '' 2>/dev/null)
+  elif t=$(reentry_closed "$cwd" "$real" "$tr" 2>/dev/null) && [ -n "$t" ]; then msg=$(reentry_worker "$t" closed 2>/dev/null)
+  else msg=$(reentry_coordinator 2>/dev/null)
   fi
-  [ -z "$pr" ] || msg="$msg Your PR: $pr."
-  jq -n -c --arg m "$msg" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $m}}' 2>/dev/null
+  [ -n "$msg" ] || return 0
+  # Past 10,000 characters Claude Code puts a preview in the context instead: cut before that, on a
+  # line, in bytes (never fewer than the characters).
+  printf '%s\n' "$msg" | LC_ALL=C awk -v max="${HI_REENTRY_MAX:-9000}" '
+    { n += length($0) + 1; if (n > max) { print "(Cut here: the rest is in the file named at the top.)"; exit } print }' \
+    | jq -Rsc '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: sub("\n+$"; "")}}' 2>/dev/null
   return 0
+}
+
+# ws_facts <cwd> <physical cwd>: of the facts on stdin, those whose workspace holds that directory.
+ws_facts() {
+  jq -c --arg a "$1" --arg b "$2" '. as $t | ('"$WS_PATH"') as $w | select($w != "")
+    | select([$a, $b] | any(. == $w or startswith($w + "/"))) | $t' 2>/dev/null
+}
+
+# reentry_closed <cwd> <physical cwd> <transcript>: the facts of the last ticket closed in this
+# workspace, when this session worked it.
+reentry_closed() {
+  local t d
+  [ -f "$3" ] || return 1
+  t=$(reg log read --kind decision | jq -c 'select(.crew == "closed" and (.facts | type) == "object") | .facts' \
+    | ws_facts "$1" "$2" | tail -1)
+  [ -n "$t" ] || return 1
+  for d in $(printf '%s' "$t" | jq -r '(.dispatch // empty), (.resumed // [])[]'); do
+    grep -qF -e "--dispatch-id $d" "$3" && { printf '%s\n' "$t"; return 0; }
+  done
+  return 1
+}
+
+reentry_worker() { # <facts json> <closed | ''>
+  local key title kind spec pr rules
+  key=$(printf '%s' "$1" | jq -r .key)
+  title=$(printf '%s' "$1" | jq -r '.title // "" | gsub("\\s+"; " ") | .[:200]')
+  kind=$(printf '%s' "$1" | jq -r '.worker_kind // "ticket"')
+  pr=$(printf '%s' "$1" | jq -r '.pr // empty')
+  spec=$(printf '%s' "$1" | jq -r 'if (.resumed_spec // "") != "" and .resumed_for == .dispatch then .resumed_spec else (.spec // "") end')
+  [ -n "$spec" ] || spec="$DIR/specs/$key.md"
+  printf 'hi-crew: this session is the %s worker for %s%s, and the compaction kept only a summary of your spec.\n' "$kind" "$key" "${title:+ ($title)}"
+  [ -z "$2" ] || printf 'The ticket is closed since: nothing is left to do on it. The rules below bind any further round a person gives you.\n'
+  if [ -f "$spec" ]; then printf 'The whole spec, for everything else: %s\n' "$spec"
+  else printf "No copy of the spec was saved; it is the first prompt of this session's transcript.\n"; fi
+  printf '%s' "$1" | jq -r '(select(.url) | "Ticket: \(.url)"), (select(.pr) | "Your PR: \(.pr)"),
+    (select(.dispatch) | "Your Task and Dispatch, for ask and worker_done: \(.task // "?"), \(.dispatch)")'
+  # In a subshell: a root or an authority list that cannot be read leaves the lines above.
+  rules=$(spec_rules "$(facts_root "$1")"; MODE=$(spec_mode "$1") KEY=$key PR=$pr RULES=1 spec_render
+    [ "$kind" != ticket ] || [ -z "$(decided "$key")" ] \
+      || printf -- '\nThe person already decided some points on this ticket; never ask them again: `%s choices %s`\n' "$R_CREW" "$key") || return 0
+  printf '\nThese rules bind you, as they are now:\n\n%s\n' "$rules"
+}
+
+reentry_coordinator() {
+  local run t g
+  run=$(cmd_run) || return 0
+  t=$(cmd_list | jq -r --arg r "$run" 'select(.run == $r)
+    | "- \(.key)\(if .title then ": " + (.title | gsub("\\s+"; " ") | .[:120]) else "" end)\(if .pr then " — " + .pr else "" end)"')
+  [ -n "$t" ] || return 0
+  printf 'hi-crew: this session coordinates the Run %s, and the compaction kept only a summary of it.\n' "$run"
+  printf 'Its open tickets (`bash %s get <KEY>` for the facts, `asks` for the open questions):\n%s\n' "$(q "$HERE/crew.sh")" "$(printf '%s\n' "$t" | head -30)"
+  [ "$(printf '%s\n' "$t" | wc -l)" -le 30 ] || printf '… and more: `bash %s list`\n' "$(q "$HERE/crew.sh")"
+  g=$(cmd_goals | jq -r 'select(.state == "driven" and .id != "inbox")
+    | "- \(.id)\(if .title then ": " + (.title | .[:120]) else "" end)\(if (.plan // "") == "" then " (no plan recorded)" else ". Plan: " + (.plan | gsub("\\s+"; " ") | if length > 200 then .[:200] + "…" else . end) end)"' | head -10)
+  [ -z "$g" ] || printf 'The goals driven now (a whole plan is the `plan` field of `bash %s goals`):\n%s\n' "$(q "$HERE/crew.sh")" "$g"
+  printf "A worker's question waits for the person: show it, and send their answer only with \`crew.sh relay\`. Before you handle Orca's mail, read \"When Orca wakes you\" in the /hi-crew:start skill.\n"
 }
 
 # A slug from free text: lowercase ASCII words joined by "-", at most 5 words and 40 characters.
@@ -3880,6 +4011,7 @@ EOF
     printf 'a new Task and Dispatch: from now on use the Task ID and Dispatch ID in this message for every\n'
     printf 'ask, escalation and worker_done, never the earlier ones. Your spec still binds.\n\n'
     [ -z "$asked" ] || printf 'Questions you asked under the lost Dispatch whose answer never reached you:\n\n%s\n\n' "$asked"
+    rules_now "$key" "$(facts_root "$facts")" "$(spec_mode "$facts")"
     printf 'Continue where you stopped.\n'
   } >"$sf"
   worker_start "$(facts_root "$facts")" --spec-file "$sf" \
@@ -4039,11 +4171,13 @@ cmd_resume() {
     printf 'Then continue from there, under the spec below. That pull request is yours: do not open a\n'
     if printf '%s' "$facts" | jq -e '.handover == true' >/dev/null 2>&1; then
       printf 'second one, and do not redo committed work. The "where it stands" in the spec is as it was\n'
-      printf 'when the earlier worker started: read the PR again for what is open now.\n\n---\n\n'
+      printf 'when the earlier worker started: read the PR again for what is open now.\n\n'
     else
       printf 'second one, and do not redo committed work. The spec'"'"'s "Already done?" check is about this\n'
-      printf 'ticket landing elsewhere, not about the earlier worker'"'"'s progress here.\n\n---\n\n'
+      printf 'ticket landing elsewhere, not about the earlier worker'"'"'s progress here.\n\n'
     fi
+    rules_now "$key" "$root" "$(spec_mode "$facts")"
+    printf -- '---\n\n'
     cat "$spec"
   } >"$sf"
   worker_start "$root" --spec-file "$sf" --task-title "$key: $title (resumed)" \

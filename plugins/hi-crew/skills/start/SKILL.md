@@ -117,6 +117,12 @@ Below, `$O` stands for that executable.
    more could: ask the user, with those goals and the inbox as the options and your pick first,
    together with any folder-trust question of step 3 (one question for the whole request), or
    alone when there is none.
+   **Then the design the ticket prescribes.** When the ticket says how to build it (a mechanism, a
+   data shape, a rule, not only the need) and `/hi:reflect` is among your skills, run it before the
+   spec: the need behind the ticket as the problem, the ticket's design as the proposal. Handle the
+   verdict as in "A design the person proposes" below. A worker started on an unchecked design
+   ships it, and each later change of it is a full review round. Not for a small, obvious change,
+   nor when the ticket says the design was already checked this way.
 3. **Pick the repo** the work belongs to. Ask the user only when the ticket does not say. It must be
    an Orca project: `$O repo list --json`; add a missing clone with `$O repo add --path <path> --json`.
    **Then its folder trust:** `bash "$C" trust id:<repo-id>`. A worker's new workspace is
@@ -132,7 +138,7 @@ Below, `$O` stands for that executable.
    **Then whether its workers load hi-crew**, once per repo: `bash "$C" loads id:<repo-id>`. Exit 0
    prints nothing. Otherwise show its line as a warning in what you say, and start anyway: it
    never stops a manual start and never becomes a question. Exit 1 means no hi-crew hook runs in
-   that worker (its dialogs, its state and the pointer back to its spec after a compaction are
+   that worker (its dialogs, its state and its rules restated after a compaction are
    lost); offer `/hi:setup` for it.
 4. **This session's Run.** `bash "$C" run` prints it when this session already has one; use it.
    None yet: `$O orchestration run-create --objective "hi-crew" --json`, then
@@ -183,8 +189,9 @@ Below, `$O` stands for that executable.
    until the worker records its PR, the digest and the watch find the PR by it):
    `bash "$C" record <KEY> '{"title":…,"parent":…,"repo":…,"workspace":…,"branch":…,"dispatch":…,"task":…,"run":…,"agent":…,"model":…,"root":…,"spec":…}'`,
    where `parent` is the goal from step 2 (left out, the ticket sits under the inbox), `root` is the coordinator root (`bash "$C" root`), never re-derived from the cwd: the watch
-   reads the team's settings there; `spec` is the copy step 5 kept. After a compaction the
-   worker's session is pointed back at it (`crew.sh reentry`), and the retro reads it.
+   reads the team's settings there; `spec` is the copy step 5 kept. After a compaction
+   `crew.sh reentry` puts its binding rules back into the worker's context and names it for the
+   rest, and the retro reads it. This session gets its Run, open tickets and driven goals the same way.
    When the ticket must wait for another pull request to merge first (its links name one, a note
    on merge order, the same migration number taken twice), add `"waits_on":["<PR url>",…]`: the
    watch tells the worker once each one merges or closes, so no one has to ask a person when it
@@ -328,7 +335,7 @@ so no retro.
   `on_green`), and so does a PR the ticket waits on (`waits_on`) merging or closing; they reach
   you only when no worker Dispatch took them. A waited-on PR merging or closing (`a PR it waits on
   was …`) is not the ticket settling: never close its facts or run its retro for it; tell the
-  user, and offer a round to the worker to rebase and carry on. Then
+  user, and offer a round to the worker to merge the trunk in and carry on. Then
   `bash "$C" events --ack`, and handle it as `hi-crew:pulse` does: the ticket's own PR merged or
   closed → offer to close the facts; a person's comment, an approval, or a worker event that fell back to you →
   read it, show it with your read, and send the worker a round only on the user's decision.

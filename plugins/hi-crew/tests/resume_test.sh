@@ -132,6 +132,7 @@ check 'before: Orca'"'"'s lost notice does not hide an unheard answer' \
   "$(bash "$C" stranded | jq -r '.what + ":" + .ask' | sort | tr '\n' ' ')" 'unanswered:q_open unheard:q_heard unsent:q_kept '
 
 # --- resume
+bash "$C" choice AB-1 '{"at":"2026-01-01T00:10:00Z","question":"Split the table?","took":"option","picked":"no split","reply":"leave it whole"}'
 out=$(bash "$C" resume AB-1 2>&1); rc=$?
 check 'resume: exit 0' "$rc" 0
 has 'resume: prints the receipt' "$out" '"dispatchId":"ctx_new"'
@@ -150,6 +151,10 @@ has 'resume: no second PR' "$spec" 'do not open a'
 has 'resume: an unheard answer, verbatim' "$spec" "$(printf -- '- It asked: Which flag?\n  The person answered (it never reached that worker; act on it):\n\n  > Take B\n  > and say so')"
 has 'resume: a kept reply, verbatim' "$spec" "$(printf -- '- It asked: Rename it?\n  The person answered (it never reached that worker; act on it):\n\n  > Yes, rename it')"
 has 'resume: an unanswered ask, to ask again' "$spec" "$(printf -- '- It asked: Deploy?\n  No answer came before it stopped.')"
+has 'resume: what was decided' "$spec" '- Split the table? → no split (2026-01-01). Their words: "leave it whole"'
+has 'resume: the rules as they are now' "$spec" '## The rules as they are now'
+has 'resume: the current asking rule' "$spec" 'An open ask blocks the decision it asks about'
+has 'resume: the current merge rule' "$spec" "- Never merge. That is a person's call."
 check 'after: stranded retired' "$(bash "$C" stranded)" ''
 check 'resume: the spec copy follows, whole' "$(printf '%s\n' "$spec" | tail -1)" 'THE SPEC BODY'
 check 'resume: the copy itself is unchanged' "$(cat "$S/specs/AB-1.md")" 'THE SPEC BODY'
@@ -165,11 +170,11 @@ check 'resume: the noted copy is what the worker got' "$(cat "$noted" 2>/dev/nul
 check 'resume: spec stays the original copy' "$(bash "$C" get AB-1 | jq -r .spec)" "$S/specs/AB-1.md"
 ctx=$(printf '{"hook_event_name":"SessionStart","source":"compact","cwd":"%s"}' "$T/ws" | bash "$C" reentry \
   | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null)
-has 'reentry after resume: names the noted spec' "$ctx" "Re-read it before your next step: $S/specs/AB-1.resumed.md Your PR"
+has 'reentry after resume: names the noted spec' "$ctx" "$S/specs/AB-1.resumed.md"
 # A fresh start later records its own dispatch onto the open facts: its worker got no note.
 bash "$C" record AB-1 '{"dispatch":"ctx_fresh","task":"task_fresh"}'
 ctx=$(printf '{"cwd":"%s"}' "$T/ws" | bash "$C" reentry | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null)
-has 'reentry after a fresh start: back to the original spec' "$ctx" "Re-read it before your next step: $S/specs/AB-1.md Your PR"
+has 'reentry after a fresh start: back to the original spec' "$ctx" "$S/specs/AB-1.md"
 bash "$C" record AB-1 '{"dispatch":"ctx_new","task":"task_new"}'
 
 # --- a second resume carries the earlier ones
@@ -297,6 +302,7 @@ spec=$(cat "$FAKE_LOG.spec" 2>/dev/null)
 has 'pane: the note says the chat is kept' "$spec" 'this
 is the same Claude session'
 has 'pane: the note names the lost Dispatch' "$spec" 'AB-1 (ctx_old) was lost'
+has 'pane: the note carries the rules as they are now' "$spec" '## The rules as they are now'
 has 'pane: a kept reply, verbatim' "$spec" '  > Yes, rename it'
 case "$spec" in *'THE SPEC BODY'*) no 'pane: the spec is not sent again';; *) ok 'pane: the spec is not sent again';; esac
 has 'pane: says which way it went' "$out" 'in its own pane, its chat kept'

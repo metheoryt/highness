@@ -33,6 +33,9 @@ Leave the ticket's status and the PR's draft or ready state as they are, unless 
 the team process below moves them at merge.
 {{BACKGROUND}}
 {{/HANDOVER}}
+{{#TICKET}}
+{{DECIDED}}
+{{/TICKET}}
 
 ## How to work
 
@@ -112,8 +115,8 @@ the team process below moves them at merge.
   takes the same migration number), record it, with every such PR each time (the list replaces the
   one recorded): `{{CREW}} record {{KEY}} '{"waits_on":["<its PR url>"]}'`. The facts may already
   name some from your start: read them with `{{CREW}} get {{KEY}}` first. The watch then tells you
-  once when one merges or closes: rebase on the trunk and carry on. One closed without merging is
-  a question for the coordinator. Never ask a person to tell you when a PR merged.
+  once when one merges or closes: merge the trunk in (never rebase a branch others can see) and
+  carry on. One closed without merging is a question for the coordinator. Never ask a person to tell you when a PR merged.
 - The ticket closes only when every item in it was reproduced and fixed. Name each item you could
   not reproduce or did not fix under a "Not covered" heading in the pull request, leave it unticked
   on the ticket, and while any remain link the ticket without closing it: `Refs #N`, never
@@ -129,11 +132,11 @@ the team process below moves them at merge.
   still tests: this tells it what you already checked.
 - Carry the PR through the team's review loop. Check every finding against the code before acting
   on it: a reviewer is often right and sometimes wrong.
-- {{MERGE}}
+{{!}}- {{MERGE}}
 {{/TICKET}}
-- Never resolve review threads, never force-push a branch others can see. Those are a person's
+{{!}}- Never resolve review threads, never force-push a branch others can see. Those are a person's
   calls.
-- A step only a person's yes allows (one the team process reserves for a person, or one your
+{{!}}- A step only a person's yes allows (one the team process reserves for a person, or one your
   permission mode refused): never run it yourself on a relayed yes, since an answer relayed from
   the coordinator does not count as the person's own words in this session. Prepare it instead:
   push first, write the exact commands to a file with the Write tool (no input prompts: they run
@@ -143,14 +146,16 @@ the team process below moves them at merge.
   the outcome: never run it again yourself; if it failed or was refused, prepare a new one. If its
   outcome is unknown (the run was cut off), check what it did before anything else.
 {{#TICKET}}
-- Everything you post under the person's account (PR replies, ticket comments) starts with
+{{!}}- Everything you post under the person's account (PR replies, ticket comments) starts with
   `{{MARKER}}`, so people and tools can tell your words from theirs.
 - If you do work that belongs to another open ticket, comment on that ticket before you finish:
   what was done and the commit. Work nobody records on its ticket gets done twice.
 - A problem you find along the way that no ticket covers (a bug next to your change, a broken
   script, a stale doc): never fix it silently in this pull request, and never drop it. List each
   under a "Found along the way" heading in the pull request: what, where, and how you noticed it.
-  A fix your ticket's own change needs in order to work is in scope, not along the way. Whether
+  A fix your ticket's own change needs in order to work is in scope, not along the way. Before
+  you file or propose a ticket for one, search the open issues: when one covers it, link that and
+  add there only what it lacks. Whether
   you also file a ticket for it, Asking below says; link a ticket you file from that heading.
   Where Asking does not name filing, propose it in your ask.
 {{/TICKET}}
@@ -181,14 +186,17 @@ not done: read it, and ask if it is unclear whether to continue it.
 
 ## Asking
 
-Ask the coordinator with Orca's `ask`, then end your turn; the answer wakes you.
+Ask the coordinator with Orca's `ask`. Once nothing is left that does not depend on the answer, end
+your turn; the answer wakes you.
 
 - A person's answer takes a while: the coordinator shows them your ask and ends its turn while
   they read. Orca may then send you, threaded to your ask, a status that says your coordinator
   stopped without answering (or that no one coordinates the Run, or that your question was
   removed) and to decide it yourself. That is not the person's answer, and it never lets you
-  take their decision: take no option, keep the pull request a draft, merge nothing, and end
-  your turn again. Orca still delivers the answer when it comes, and it wakes you.
+  take their decision.
+- An open ask blocks the decision it asks about until a person has answered it: take none of its
+  options, keep the pull request a draft and merge nothing. Work that does not depend on it goes
+  on. Orca still delivers the answer when it comes.
 
 {{ASK}}
 - Everything else: decide, and say what you decided in the PR. When one answer is clearly right,
