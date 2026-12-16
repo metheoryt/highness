@@ -749,8 +749,8 @@ linked_entries() { reg list --kind small-item | jq -c 'select(has("key") | not)'
 # from a url (a GitLab merge request's "!12", apart from issue 12), "owner/repo#12", "repo#12" or
 # "ab#3" (a key, AB-3 or repo-12) from a short name; null for anything else, a bare "#12" included:
 # the repo it counts in is not known, and the session's directory is often another one. A short name
-# stands for a full one only when exactly one full ref among those at hand fits it: work wrongly
-# joined is worse than work shown twice.
+# stands for a longer one (a url, or a name with its owner) only when exactly one thing among those
+# at hand fits it: work wrongly joined is worse than work shown twice.
 REFS='
   def canon: if type != "string" then null else
       gsub("^[\\s(\\[]+|[\\s)\\],;:.]+$"; "") | ascii_downcase
@@ -765,8 +765,10 @@ REFS='
   # The names an entry, a ticket or a section line gives its work. A key only where there is no url:
   # two repos of one name give their issues the same key.
   def names: [(if (.url | canon) then .url else .key end), .pr, (.refs // [])[]] | map(select(type == "string"));
-  def full_refs: map(select(test("^https?://")) | canon | select(. != null)) | unique;
-  def fits($full): . as $c | [$full[] | select(. == $c or endswith("/" + $c))];
+  def full_refs: map(. as $n | canon | select(. != null and (contains("/") or ($n | test("^https?://"))))) | unique;
+  # The longest names that end in this one: of a url and the owner/repo#12 in it, the url.
+  def fits($full): . as $c | [$full[] | select(. == $c or endswith("/" + $c))] as $f
+    | [$f[] | . as $x | select((contains("/") | not) or ($f | any(endswith("/" + $x)) | not))];
   def refs($full): reduce (names[] | canon | select(. != null)) as $c ([];
     ($c | fits($full) | if length == 1 then .[0] else $c end) as $f | if index([$f]) then . else . + [$f] end);
   def meets($a; $b): any($a[]; . as $x | any($b[]; . == $x));

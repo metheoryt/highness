@@ -103,6 +103,32 @@ cat >"$T/lines" <<L
 L
 check 'apart' "$(items "$T/lines")" 'inbox[short|acme|other|suffix|mr|issue|k acme|k other] '
 
+echo '--- longer and shorter names of one thing are one thing, with no url about'
+fresh
+link 'acme/web#7' ship '{"title":"seven"}'
+echo '{"section":"threads","title":"short","refs":["web#7"]}' >"$T/lines"
+check 'linked long, named short' "$(items "$T/lines")" 'ship[short] '
+link 'web#7' docs
+check 'link by the short name moves it' "$(entries)" 'docs:acme/web#7 '
+fresh
+link 'web#7' ship '{"title":"seven"}'
+echo '{"section":"threads","title":"long","refs":["acme/web#7"]}' >"$T/lines"
+check 'linked short, named long' "$(items "$T/lines")" 'ship[long] '
+cat >>"$T/lines" <<L
+{"section":"threads","title":"short","refs":["web-7"]}
+{"section":"tickets","title":"url","url":"$F/web/issues/7"}
+L
+check 'url, long and short: one' "$(items "$T/lines")" 'ship[url+long+short] '
+echo '{"section":"threads","title":"another owner","refs":["other/web#7"]}' >>"$T/lines"
+check 'two owners: the short name is neither' "$(items "$T/lines")" 'ship[short] inbox[url+long|another owner] '
+fresh
+link AB-3 ship
+cat >"$T/lines" <<L
+{"section":"tickets","title":"tracker","url":"https://jira.example/browse/AB-3"}
+{"section":"my PRs","title":"repo ab","url":"$F/ab/pulls/3"}
+L
+check 'a tracker key is not the repo of that name' "$(items "$T/lines")" 'ship[tracker] inbox[repo ab] '
+
 echo '--- a worker ticket: its lines under its key, in its goal'
 fresh
 bash "$C" record api-5 "{\"title\":\"five\",\"parent\":\"ship\",\"url\":\"$F/api/issues/5\",\"pr\":\"$F/api/pulls/6\"}"
