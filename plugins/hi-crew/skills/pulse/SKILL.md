@@ -97,9 +97,10 @@ this skill" printed above, two levels up.
    worker's terminal is gone: a worker idle on its ask is waiting on the person, not lost.
    `$O orchestration inbox --limit 100 --full --json` gives the full text.
    **Answers no worker will act on**: `bash "$C" stranded` — one JSON object per line, `what`:
-   `unanswered` (asked, and the worker is gone), `unheard` (answered, and the worker stopped
-   without a word after it), `unsent` (relay kept a reply Orca refused; `body` is it, and with an
-   `action` the step already ran). `session` names a live session in the workspace, if any.
+   `undelivered` (answered, and the worker has not got it yet: kept, `body` is it, and with an
+   `action` the step already ran), `unanswered` (asked, and the worker is gone), `unheard` (answered,
+   and the worker stopped without a word after it), `unsent` (a reply an older hi-crew kept; it may
+   have been sent by hand since). `session` names a live session in the workspace, if any.
    **Workers on a dialog**: `bash "$C" prompts` (TSV: key, run, since, tool, kind, workspace,
    terminal — kind `permission`, `input` for an MCP server's input dialog, `question` for a
    question form, `dialog` for an MCP tool's dialog Orca cannot tell apart, or Orca's own reason
@@ -197,7 +198,11 @@ and say in one line that Orca now wakes this session, not the other one, for tha
   the choices in one step (the reply file as `hi-crew:start` says), never with
   `orchestration reply` directly.
 - **A stranded answer** (`stranded`): show it as "answered, but the worker is gone: resume it?"
-  (or "asked, and the worker is gone"). On a yes, carry the answer (`body` for `unsent`, the
+  (or "asked, and the worker is gone"). `undelivered`, or a line with `kept` true: never send it
+  yourself and never ask the person again. On a yes, `bash "$C" resume <KEY>`: the new worker is sent
+  the answer when its dispatch is recorded. When the worker is not gone (a send Orca refused),
+  `bash "$C" deliver <KEY>` sends it; it is safe to repeat, and says on stderr why one still waits.
+  Any other line, on a yes, carry the answer (`body` for `unsent`, the
   person's decision otherwise): with a `session`, through `threads-read.sh relay <workspace>
   <session> <brief file>` as for a thread below; without one, as a new round,
   `$O orchestration send --to dispatch:<dispatch> --subject … --body …`, and record the new

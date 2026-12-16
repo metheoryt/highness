@@ -232,16 +232,17 @@ cmd_stranded() {
     key=$(printf '%s' "$t" | jq -r .key); d=$(printf '%s' "$t" | jq -r '.dispatch // empty')
     ws=$(printf '%s' "$t" | jq -r "$WS_PATH")
     sess=''; if [ -n "$ws" ] && [ -d "$ws" ]; then sess=$(bash "$SESSION_STATE" get "$ws" 2>/dev/null | cut -f3); fi
+    mine='[]'; f=$(ans_file "$key")
+    [ ! -f "$f" ] || mine=$(jq -sc 'map(select(.status != "superseded") | .ask)' "$f") || mine='[]'
     f="$DIR/unsent/$key.jsonl"; kept='[]'
     if [ -f "$f" ]; then
-      kept=$(jq -sc --arg d "$d" 'map(select($d == "" or .dispatch == $d))' "$f") || kept='[]'
+      kept=$(jq -sc --arg d "$d" --argjson mine "$mine" 'map(select(($d == "" or .dispatch == $d) and (.ask as $a | $mine | index($a) | not)))' "$f") || kept='[]'
       printf '%s' "$kept" | jq -c --arg ws "$ws" --arg s "$sess" '.[]
         | {key, what: "unsent", ask, dispatch, since: .at, question: (.question // ""), workspace: $ws, session: $s, body}
           + (if .action then {action} else {} end)'
     fi
-    mine='[]'; f=$(ans_file "$key")
+    f=$(ans_file "$key")
     if [ -f "$f" ]; then
-      mine=$(jq -sc 'map(select(.status != "superseded") | .ask)' "$f") || mine='[]'
       jq -c --arg ws "$ws" --arg s "$sess" 'select(.status == "kept")
         | {key, what: "undelivered", ask, dispatch: .asked_by, since: .at, question, workspace: $ws, session: $s, body}
           + (if .action then {action} else {} end)' "$f"

@@ -295,9 +295,10 @@ so no retro.
   do not send it another way. Only when the user deliberately changes an answer already sent,
   relay again with `--again`: the worker gets the second answer, recorded as superseding the
   first. If relay says the reply
-  was sent but not recorded, record each line it prints with `bash "$C" choice <KEY> '<line>'`.
-  If it says the reply was not sent (the worker is gone), it kept it: offer the round below
-  (`bash "$C" stranded` shows the kept body).
+  was not sent, the choice is recorded and the answer kept: never send it by hand or record it
+  again. When the worker is gone, offer `bash "$C" resume <KEY>`; whichever worker the ticket gets
+  next is sent the answer when its dispatch is recorded. Otherwise, once the cause it names is fixed,
+  `bash "$C" deliver <KEY>` sends it.
 - **A question that names an action** (the worker prepared a step only a person's yes allows):
   `bash "$C" action-show <KEY> <id>` and show the user its script verbatim, with its `HEAD now`
   line and, when it prints one, its `HEAD moved since it was prepared` line (the commits the
@@ -345,7 +346,8 @@ so no retro.
   arrives as a follow-up Task in the same workspace and chat; record the new dispatch id
   (`bash "$C" record <KEY> '{"dispatch":"<.result.dispatchId>"}'`) only when the send answered
   `.ok` true: a failed send has none, and `record` refuses a dispatch that is not a `ctx_` id.
-  Show a failed send to the user instead; `consumer_fenced` means this session still coordinates
+  Show a failed send to the user instead; `consumer_fenced` (relay, deliver and resume bind the Run
+  themselves) means this session still coordinates
   another Run: `$O orchestration run-use --id <the ticket's run>`, then send again. Never a
   new `worker-start` for a round: that is a second worker on the whole spec. The body is only
   the delta: what the person decided, what to change, how to reply. The worker has its spec and

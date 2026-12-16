@@ -47,8 +47,9 @@
 #                                     so a person's choices can be read back over many tickets
 #   crew.sh relay <KEY> [--id <message_id>] [--action <action_id> --head <sha>] [--again] <reply-file>
 #                                     THE way to answer a worker's question or decision gate: sends
-#                                     the reply and appends its choices in the
-#                                     same step; one that cannot go out yet is kept (deliver). --id may be left out when <KEY> has one open ask.
+#                                     the reply and appends its choices in the same step; one that
+#                                     cannot go out yet is kept (deliver). --id may be left out when
+#                                     <KEY> has one open ask.
 #                                     Safe to repeat: an ask already answered is not sent again
 #                                     ("already relayed <when>", exit 0); --again sends a second
 #                                     answer (the person changed their mind), recorded as superseding.
@@ -120,8 +121,7 @@
 # the asker recommended, null when the ask made no recommendation; absent on lines written
 # before it was recorded). relay adds ask (the message id), run, dispatch, asked_at, ask_body
 # (the ask verbatim: its options are usually prose in it), sent (the body relayed) and answer (the
-# id of the kept answer, lib/answers.sh); a line
-# relay --again wrote adds supersedes (the `at` of the answer it replaces); covered (true) marks a
+# id of the kept answer, lib/answers.sh); a line relay --again wrote adds supersedes (the `at` of the answer it replaces); covered (true) marks a
 # point one shared reply answered, not a reply of its own (cmd_relay). Lines written before
 # replies were split may bundle several points in one line. New
 # fields may be added; these keep their names and meaning. `choices` adds as_recommended, not
