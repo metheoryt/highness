@@ -107,7 +107,7 @@ fj 10 closed true feat/x aaaa
 assert_eq "facts' PR elsewhere, merged: safe" 'merged#10 yes' "$(s=$(row "$U" "$W"); echo "$(col "$s" 14) $(col "$s" 17)")"
 # the PR's clone made inside the workspace, where the umbrella ignores it: git status here never
 # shows it, and its work would go with the tree
-git clone -q "$FX_FORGE/team/api.git" "$W/api" 2>/dev/null
+git clone -q -b main "$FX_FORGE/team/api.git" "$W/api"
 assert_eq "merged elsewhere, a clean nested clone: safe" yes "$(col "$(row "$U" "$W")" 17)"
 work "$W/api" inner
 out=$(bash "$WT" remove-if-safe "$W" 2>/dev/null); rc=$?
