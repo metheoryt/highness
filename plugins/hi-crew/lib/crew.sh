@@ -444,8 +444,10 @@
 # users and Bot accounts (Apps) are not on it: their plain comments are CI summaries rewritten on
 # every push, and an App's review findings already come as findings. A change to the list fires
 # nothing on the next pass.
-# Unset, a github.com PR is read with gh. The command runs from an automation, outside any
-# terminal, so it must find its own credentials; the precheck runs it in a login interactive shell.
+# Unset, a github.com PR is read with gh, and one on another forge lib/forge.sh knows as {state,
+# draft, head} alone (forge_state); a host no one configured is not watched. The
+# command runs from an automation, outside any terminal, so it must find its own credentials; the
+# precheck runs it in a login interactive shell.
 #
 # State dir: ${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/crew
 set -uo pipefail
