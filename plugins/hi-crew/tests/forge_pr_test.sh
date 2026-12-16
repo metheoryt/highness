@@ -206,7 +206,7 @@ has 'no token: names the config key' "$(cat "$T/err")" 'forges."git.example.com"
 
 for u in https://git.example.com@evil.example/acme/widgets/pulls/5 https://git.example.com/acme/widgets/issues/5 acme/widgets#5 'https://git.example.com/a/../pulls/5' '' \
          $'https://git.example.com/acme/widgets/pulls/5\nx'; do
-  run pr view "$u" >/dev/null; check "not a PR url: [$(printf %s "$u" | tr '\n' ' ')] → exit 3" "$?" 3
+  run pr view "$u" >/dev/null; rc=$?; check "not a PR url: [${u%%$'\n'*}] → exit 3" "$rc" 3
 done
 
 # ---------------------------------------------------------------- a team's own command
