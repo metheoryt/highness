@@ -140,7 +140,8 @@ the team process below moves them at merge.
   with no terminal, under `bash -e`), store it with `{{CREW}} action {{KEY}} <file>`, which prints
   its id, and ask with that id and what it does. You may keep working while you wait, pushing each commit: the person
   is shown the commits you add, and their yes covers the HEAD they were shown. On a yes the coordinator runs it once in this workspace and you hear
-  the outcome: never run it again yourself; if it failed or was refused, prepare a new one.
+  the outcome: never run it again yourself; if it failed or was refused, prepare a new one. If its
+  outcome is unknown (the run was cut off), check what it did before anything else.
 {{#TICKET}}
 - Everything you post under the person's account (PR replies, ticket comments) starts with
   `{{MARKER}}`, so people and tools can tell your words from theirs.

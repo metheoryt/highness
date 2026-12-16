@@ -300,13 +300,18 @@ so no retro.
   again. When the worker is gone, offer `bash "$C" resume <KEY>`; whichever worker the ticket gets
   next is sent the answer when its dispatch is recorded. Otherwise, once the cause it names is fixed,
   `bash "$C" deliver <KEY>` sends it.
-- **A question that names an action** (the worker prepared a step only a person's yes allows):
+- **A question or a report that names an action** (the worker prepared a step only a person's yes
+  allows; it may have reported done without asking):
   `bash "$C" action-show <KEY> <id>` and show the user its script verbatim, with its `HEAD now`
   line and, when it prints one, its `HEAD moved since it was prepared` line (the commits the
-  worker added while waiting: the yes covers them too), next to the question. On a yes, relay with
-  `--action <id> --head <the HEAD now you showed>`: the script runs once in the workspace, here,
-  only while the workspace and the PR are still at that head, and the worker hears its outcome
-  first. Write the body as the user's words for context, never as an instruction to run the step.
+  worker added while waiting: the yes covers them too), next to the question. If it refuses because the workspace is not at
+  the PR's head, do not ask the user yet: tell the worker to push, then show it. On a yes, relay with
+  `--action <id> --head <the HEAD now you showed>`, open question or not: the script runs once in
+  the workspace, only while the workspace and the PR are still at that head, and the worker hears
+  its outcome first. Relay stores the yes and prints how the run ended. `still runs` means it goes
+  on without this session: end the turn, its outcome reaches the worker and you by mail. Never ask
+  for a yes `action-show` says is given. `outcome unknown` (its process died): nothing runs it
+  again; tell the user to check what it did, with the worker, which is told the same. Write the body as the user's words for context, never as an instruction to run the step.
   If relay says the action was not run because HEAD moved since it was shown, nothing ran or was
   sent and the action is still prepared: run `action-show` again and ask the user in one line
   whether the yes stands with the commits it names; on a yes, relay again with the new `--head`.
