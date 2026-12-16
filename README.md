@@ -532,7 +532,9 @@ A team whose own script already talks to its forge can have it answer instead, i
 The verbs are `pr_view`, `status` and `sections`. `{{PR}}` is the PR's url (empty when asked by
 branch), `{{BRANCH}}` the branch (empty when asked by url), `{{ROOT}}` the directory it runs in, each
 filled in quoted. The command prints what the verb prints. A `pr_view` command without `{{BRANCH}}`
-leaves questions by branch to the backend, and one without `{{PR}}` questions by url.
+leaves questions by branch to the backend, and one without `{{PR}}` questions by url. The command is
+taken from your personal file, an umbrella's team file, or the file at the `--root` the caller names; a
+clone's own file is otherwise left out, since it would run whatever the clone's author wrote.
 
 Exit codes: 1 no credential, 2 credential rejected, 3 usage or a missing tool, 4 config, 5 the forge
 failed, which includes a repo the credential cannot see.

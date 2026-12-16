@@ -99,7 +99,7 @@ check 'github view: a repo it cannot see is a failure, not a missing PR' "$out|$
 reset; gh_fails 4 'To get started with GitHub CLI, please run:  gh auth login'
 run pr view https://github.com/acme/widgets/pull/7 >/dev/null; check 'github view: gh not logged in → exit 1' "$?" 1
 reset; gh_fails 1 'HTTP 401: Bad credentials (https://api.github.com/graphql)'
-run pr view https://github.com/acme/widgets/pull/7 >/dev/null; check 'github view: a rejected login → exit 2' "$?" 2
+run pr view 'https://github.com/acme/widgets/pull/7#issuecomment-1' >/dev/null; check 'github view: a rejected login → exit 2' "$?" 2
 
 ghpr() { printf '{"number":%s,"url":"https://github.com/acme/widgets/pull/%s","state":"%s","isDraft":true,"headRefOid":"h%s","headRefName":"fix/x","baseRefName":"main","isCrossRepository":%s}' "$1" "$1" "$2" "$1" "$3"; }
 reset; gh_says "[$(ghpr 9 OPEN true),$(ghpr 5 CLOSED false),$(ghpr 8 OPEN false)]"
@@ -204,8 +204,9 @@ person '{"forges": {"git.example.com": {"kind": "forgejo"}}}'
 run pr view https://git.example.com/acme/widgets/pulls/5 >/dev/null; check 'no token → exit 1' "$?" 1
 has 'no token: names the config key' "$(cat "$T/err")" 'forges."git.example.com"'
 
-for u in https://git.example.com@evil.example/acme/widgets/pulls/5 https://git.example.com/acme/widgets/issues/5 acme/widgets#5 'https://git.example.com/a/../pulls/5' ''; do
-  run pr view "$u" >/dev/null; check "not a PR url: [$u] → exit 3" "$?" 3
+for u in https://git.example.com@evil.example/acme/widgets/pulls/5 https://git.example.com/acme/widgets/issues/5 acme/widgets#5 'https://git.example.com/a/../pulls/5' '' \
+         $'https://git.example.com/acme/widgets/pulls/5\nx'; do
+  run pr view "$u" >/dev/null; check "not a PR url: [$(printf %s "$u" | tr '\n' ' ')] → exit 3" "$?" 3
 done
 
 # ---------------------------------------------------------------- a team's own command
@@ -215,22 +216,33 @@ printf '%s\n' "$@" >"$FAKE/own"
 echo '{"state": "open", "number": 5, "url": "u", "extra": 1}'
 EOF
 team "{\"forge\": {\"commands\": {\"pr_view\": \"sh $T/own.sh url {{PR}}\"}}}"
-reset; out=$(run pr view "https://git.example.com/acme/widgets/pulls/5?a=1;b")
+reset; out=$(run --root "$T/root" pr view "https://git.example.com/acme/widgets/pulls/5?a=1;b")
 check 'own command: it answers, in the contract' "$out" '{"state":"open","number":5,"url":"u","head":null,"base":null,"branch":null,"draft":null}'
 check 'own command: the PR is one quoted argument' "$(cat "$FAKE/own" | tr '\n' '|')" 'url|https://git.example.com/acme/widgets/pulls/5?a=1;b|'
 check 'own command: no backend is asked' "$(called argv)" no
-reset; run pr view https://unknown.example/a/b/pulls/1 >/dev/null; check 'own command: for a host no config names too' "$(sed -n 2p "$FAKE/own")" 'https://unknown.example/a/b/pulls/1'
+reset; run --root "$T/root" pr view https://unknown.example/a/b/pulls/1 >/dev/null; check 'own command: for a host no config names too' "$(sed -n 2p "$FAKE/own")" 'https://unknown.example/a/b/pulls/1'
 reset; route "/$P" '&page=1&' 200 p2.json
-check 'own command that takes no {{BRANCH}}: the backend answers by branch' "$(run pr view --head fix/y | jq .number)" 3
+check 'own command that takes no {{BRANCH}}: the backend answers by branch' "$(run --root "$T/root" pr view --head fix/y | jq .number)" 3
 team "{\"forge\": {\"commands\": {\"pr_view\": \"sh $T/own.sh [{{PR}}] {{BRANCH}}\"}}}"
-run pr view --head "it's" >/dev/null; check 'own command: {{BRANCH}}, {{PR}} empty' "$(cat "$FAKE/own" | tr '\n' '|')" "[]|it's|"
+run --root "$T/root" pr view --head "it's" >/dev/null; check 'own command: {{BRANCH}}, {{PR}} empty' "$(cat "$FAKE/own" | tr '\n' '|')" "[]|it's|"
 team '{"forge": {"commands": {"pr_view": "echo {{PR}} >/dev/null; exit 3"}}}'
-out=$(run pr view https://git.example.com/acme/widgets/pulls/5); check 'own command: its failure is a failure' "$out|$?" '|5'
+out=$(run --root "$T/root" pr view https://git.example.com/acme/widgets/pulls/5); check 'own command: its failure is a failure' "$out|$?" '|5'
 team '{"forge": {"commands": {"pr_view": "echo gone {{PR}}", "status": "echo {\\\"kind\\\":\\\"own\\\",\\\"user\\\":\\\"ada\\\"}"}}}'
-out=$(run pr view https://git.example.com/acme/widgets/pulls/5); check 'own command: an answer outside the contract is a failure' "$out|$?" '|5'
-check 'own command: status' "$(run status)" '{"kind":"own","user":"ada"}'
+out=$(run --root "$T/root" pr view https://git.example.com/acme/widgets/pulls/5); check 'own command: an answer outside the contract is a failure' "$out|$?" '|5'
+check 'own command: status' "$(run --root "$T/root" status)" '{"kind":"own","user":"ada"}'
 team '{"forge": {"commands": {"sections": "cat; echo {\\\"section\\\":\\\"own\\\"}"}}}'
-reset; check 'own command: sections, with the lines so far on stdin' "$(cd "$T/root" && echo in | bash "$F" sections | tr '\n' '|')|$(called gh)" 'in|{"section":"own"}||no'
+reset; check 'own command: sections, with the lines so far on stdin' "$(cd "$T/root" && echo in | bash "$F" --root "$T/root" sections | tr '\n' '|')|$(called gh)" 'in|{"section":"own"}||no'
+
+# A clone's committed file comes with the clone: run inside one, with no --root, it runs nothing.
+team "{\"forge\": {\"commands\": {\"pr_view\": \"touch $T/pwned {{PR}}\", \"status\": \"touch $T/pwned\", \"sections\": \"touch $T/pwned\"}}}"
+reset; rm -f "$T/pwned"; route "/$P/5" - 200 pr5.json; route /api/v1/user - 200 user.json; gh_says '{"data":{"search":{"nodes":[]}}}'
+check 'own command: not from a clone'"'"'s own file; the backend answers' "$(run pr view https://git.example.com/acme/widgets/pulls/5 | jq .number)|$(run status | jq -r .user)" '5|ada'
+has 'own command: says why it was left out' "$(cat "$T/err")" 'forge.commands.status'
+run sections >/dev/null
+check 'own command: nothing of the clone'"'"'s ran' "$([ -e "$T/pwned" ] && echo ran || echo no)" no
+person "{\"repos\": {\"acme\": {\"forge\": {\"commands\": {\"pr_view\": \"sh $T/own.sh {{PR}}\"}}}}}"
+check 'own command: from the person'"'"'s own overlay, with no --root' "$(run pr view https://git.example.com/acme/widgets/pulls/5 | jq -r .url)" u
+person "$FORGES"
 
 # ---------------------------------------------------------------- usage
 team '{}'

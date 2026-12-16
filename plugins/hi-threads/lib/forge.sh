@@ -33,6 +33,9 @@
 # verbs status, pr_view, sections), a shell command run at the root, with {{PR}} (the url, empty by
 # branch), {{BRANCH}} (empty by url) and {{ROOT}} filled in, quoted. It prints what the verb prints.
 # A pr_view command without the placeholder for what was asked leaves that question to the backend.
+# It is read from the person's file, an umbrella's team file, or the file at a --root the caller
+# names; never from the clone the cwd happens to be in. So pass --root the coordinator's root, as
+# crew.sh does, never a workspace whose branch someone else wrote.
 #
 # Exit: 0 an answer · 1 no credential · 2 credential rejected · 3 usage, or a tool is missing ·
 # 4 no or bad config · 5 forge error (network, HTTP, an answer that makes no sense). The reason is
@@ -45,18 +48,32 @@ CONFIG="$HERE/config.sh"
 die() { printf 'forge: %s\n' "$2" >&2; exit "$1"; }
 usage() { die 3 'usage: forge.sh [--root DIR] status | pr view <url> | pr view --head <branch> | sections'; }
 
-ROOT_BAD=''
+ROOT_BAD='' NAMED=''
 if [ "${1:-}" = --root ]; then
   [ $# -ge 2 ] || usage
   cd "$2" 2>/dev/null || ROOT_BAD=$2
+  NAMED=1
   shift 2
 fi
 VERB=${1:-}; [ $# -gt 0 ] && shift
 
-# The command of forge.commands.<verb>, its placeholders filled from PR, BRANCH and the cwd.
+# forge.commands.<verb> as configured. A clone's own committed file does not count unless the caller
+# named that root: the cwd may be any clone, and its file would run a command of its choosing.
+own_template() { # <verb>
+  local p=".forge.commands.$1 | strings" t
+  if [ -n "$NAMED" ] || bash "$CONFIG" trusted 2>/dev/null; then
+    bash "$CONFIG" get "$p" 2>/dev/null; return
+  fi
+  t=$(bash "$CONFIG" get --personal "$p" 2>/dev/null) && { printf '%s\n' "$t"; return 0; }
+  ! bash "$CONFIG" get "$p" >/dev/null 2>&1 \
+    || printf 'forge: forge.commands.%s in this clone'"'"'s own .claude/highness.json is left out (name the root with --root to use it)\n' "$1" >&2
+  return 1
+}
+
+# The same with its placeholders filled from PR, BRANCH and the cwd.
 own_command() { # <verb>
   local t
-  t=$(bash "$CONFIG" get ".forge.commands.$1 | strings" 2>/dev/null) && [ -n "$t" ] || return 1
+  t=$(own_template "$1") && [ -n "$t" ] || return 1
   printf '%s\n' "$t" | PR=$(q "$PR") BRANCH=$(q "$BRANCH") ROOT=$(q "$PWD") awk '
     function rep(s, ph, val,   out, i) {
       out = ""
@@ -104,9 +121,10 @@ command -v jq >/dev/null 2>&1 || die 3 'jq is required'
 # is the only thing that can be read as one.
 NUM=''
 if [ -n "$PR" ]; then
+  case "$PR" in *$'\n'*) die 3 'a pull request url is one line' ;; esac
   printf '%s\n' "$PR" | grep -Eq '^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)*/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pulls?/[0-9]+([/?#].*)?$' \
     || die 3 "'$PR' is not a pull request url"
-  rest=$(printf '%s\n' "$PR" | sed -E 's#^https?://##; s#(/pulls?/[0-9]+)[/?\#].*$#\1#')
+  rest=$(printf '%s\n' "$PR" | sed -E 's,^https?://,,; s,(/pulls?/[0-9]+)[/?#].*$,\1,')
   URL_HOST=${rest%%/*}
   NUM=${rest##*/}
   SLUG=$(printf '%s\n' "$rest" | awk -F/ '{ print $(NF-3) "/" $(NF-2) }')
@@ -125,7 +143,7 @@ VIEW='{state, number, url, head, base, branch, draft}'
 if [ "$VERB" = status ]; then
   run_own status 'select(type == "object" and (.kind | type) == "string")'
 else
-  t=$(bash "$CONFIG" get '.forge.commands.pr_view | strings' 2>/dev/null) || t=''
+  t=$(own_template pr_view) || t=''
   [ -n "$PR" ] && want='{{PR}}' || want='{{BRANCH}}'
   case "$t" in *"$want"*)
     run_own pr_view "select(type == \"object\") | .state as \$s
