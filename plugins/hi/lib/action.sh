@@ -21,20 +21,31 @@
 #   crew.sh action-show <KEY> [<id>]     with <id>: the action, the workspace's HEAD now (to pass
 #                                        to relay --head) and the commits since it was prepared,
 #                                        then the script verbatim after a `---` line. Changes
-#                                        nothing. Without: one line per action, TSV: id, status,
+#                                        nothing. Refused (exit 2) while the action is prepared
+#                                        and that HEAD is not the PR's head: a yes to it could not
+#                                        run. Without: one line per action, TSV: id, status,
 #                                        prepared_at, head
 #
-# Store: $DIR/actions/<KEY>/<id>.sh (the script) and <id>.json:
+# Store: $DIR/actions/<KEY>/<id>.sh (the script), <id>.json.out (its output) and <id>.json:
 #   {id, key, workspace, head, pr, sha256, prepared_at, ran_head,
-#    status: prepared | running | applied | failed | refused, rc, ran_at, reason, tail, delivered}
-# head is where it was prepared; ran_head the head the person's yes named.
-# A run happens at most once: status leaves `prepared` under a mkdir lock before the script
-# starts, so a crash mid-run reads `running` and is never run again. A workspace HEAD, or a PR head
-# (when the ticket has a PR and its state can be read), that is not the head the yes named stops
-# the run before that, under the lock: nothing runs, nothing changes, and relay says why.
-# Then, in order: the stored script still has its sha256; and hi-guard, when installed beside
-# this plugin, does not deny the script as a Bash command. A check that fails refuses the action:
-# nothing runs, and the worker hears why.
+#    status: prepared | running | applied | failed | refused | interrupted,
+#    approved: {head, at}, answer, pid, rc, ran_at, reason, tail, delivered}
+# head is where it was prepared; approved the person's yes: the head it named (ran_head too) and
+# when. answer is that yes as answers.sh keeps it, without the outcome. delivered: absent while the
+# run is not settled, false once its outcome is a kept answer, true once the worker got it.
+#
+# A run: relay holds the ticket's answer lock (ans_lock), checks the workspace's HEAD and the PR's
+# head against the yes (not them: nothing runs, nothing changes, and relay says why), and writes
+# the yes with status `running`. Then it starts `crew.sh action-run`, detached: a session that ends
+# or a tool call that is killed takes the wait down, not the run. The runner claims the record with
+# its pid, once, then checks: the stored script still has its sha256; the HEAD; and hi-guard, when
+# enabled, does not deny the script as a Bash command. A check that fails refuses the action.
+# act_settle is how every run ends: the outcome and the person's words become a kept answer, its
+# choices are written, for `deliver` to send. Relay calls it when it still waits, the runner when
+# relay is gone, and the watch (act_sweep) when both are.
+# A run happens at most once: only `prepared` is ever started, and only an unclaimed `running` is
+# ever run. `running` with no process left is `interrupted`: the outcome is unknown, it is never
+# run again, and the worker and the coordinator are told to check it.
 
 act_dir() { printf '%s/actions/%s\n' "$DIR" "$1"; }
 
@@ -88,12 +99,19 @@ cmd_action_show() {
     return 0
   fi
   m=$(act_meta "$1" "$2"); [ -f "$m" ] || die "action-show: $1 has no action $2"
-  local ws prep now
+  local ws prep now out
   ws=$(jq -r .workspace "$m"); prep=$(jq -r .head "$m")
   now=$(git -C "$ws" rev-parse HEAD 2>/dev/null) || now=''
+  if [ "$(jq -r .status "$m")" = prepared ] && [ -n "$now" ] && out=$(act_unpushed "$1" "$m" "$now"); then
+    die "action-show: $2 cannot run yet: $out. Do not ask the person: their yes could not run. Once the worker has pushed, show it again"
+  fi
   jq -r '"action \(.id) of \(.key): \(.status)", "workspace \(.workspace)", "prepared at HEAD \(.head)",
          (if .pr != "" then "PR \(.pr) (its head must be the same)" else empty end),
-         "sha256 \(.sha256)", "prepared \(.prepared_at)"' "$m"
+         "sha256 \(.sha256)", "prepared \(.prepared_at)",
+         (if .approved then "approved \(.approved.at) at HEAD \(.approved.head): the yes is given, do not ask for it again" else empty end),
+         (if .status == "interrupted" then "outcome unknown: \(.reason)" else empty end)' "$m"
+  [ "$(jq -r .status "$m")" != running ] || act_alive "$m" \
+    || echo 'its process is gone: outcome unknown; the watch (or the same relay again) reports it'
   if [ -z "$now" ]; then
     printf 'HEAD now: unreadable (%s)\n' "$ws"
   else
@@ -102,6 +120,22 @@ cmd_action_show() {
   fi
   echo '---'
   cat "${m%.json}.sh"
+}
+
+# act_unpushed <KEY> <meta> <head>: exit 0, saying why, when the ticket's PR is not at <head>: a
+# deploy or a merge acts on what was pushed. No PR, or one whose head cannot be read: exit 1.
+act_unpushed() {
+  local ws facts pr
+  [ "$(jq -r '.pr // ""' "$2")" != '' ] && facts=$(cmd_get "$1" 2>/dev/null) || return 1
+  pr=$(pr_state "$facts" | jq -r '.head // empty' 2>/dev/null) || return 1
+  [ -n "$pr" ] && [ "$pr" != "$3" ] || return 1
+  ws=$(jq -r .workspace "$2")
+  if git -C "$ws" merge-base --is-ancestor "$pr" "$3" 2>/dev/null; then
+    printf 'the PR head is %s, and the workspace is %s commit(s) ahead of it at %s, not pushed: push first' \
+      "${pr:0:12}" "$(git -C "$ws" rev-list --count "$pr..$3")" "${3:0:12}"
+  else
+    printf 'the PR head is %s, not the workspace HEAD %s: push first, or bring the workspace to the PR head' "${pr:0:12}" "${3:0:12}"
+  fi
 }
 
 # What moved HEAD from <from> to <to>, on one line: the commits and their diffstat, or that <to>
@@ -143,69 +177,210 @@ act_guard() { # <script> <workspace>; prints the reason and exit 1 on a deny
   return 1
 }
 
-# Run one action once, at the head the person's yes named; print the outcome as the worker should
-# hear it. Exit 0 once the action is settled (applied, failed or refused); exit 2, with nothing run
-# and nothing changed, when it cannot be (no such action, already run, another run holds it, the
-# head moved after the person saw it).
-act_run() { # <KEY> <id> <head the person was shown>
-  local key=$1 id=$2 head=$3 m s ws now pr facts st reason='' out rc tail
-  m=$(act_meta "$key" "$id"); s=${m%.json}.sh
-  [ -f "$m" ] && [ -f "$s" ] || { printf 'crew: relay: %s has no action %s\n' "$key" "$id" >&2; return 2; }
-  mkdir "$m.lock" 2>/dev/null || { printf 'crew: relay: action %s is being run already\n' "$id" >&2; return 2; }
-  st=$(jq -r .status "$m")
-  if [ "$st" != prepared ]; then
-    rmdir "$m.lock"
-    printf 'crew: relay: action %s was run already (%s); an action runs once: the worker prepares a new one\n' "$id" "$st" >&2
-    return 2
-  fi
-  ws=$(jq -r .workspace "$m"); pr=$(jq -r '.pr // ""' "$m")
+# The record's own short lock, around a status change. A holder that died is taken over.
+act_lock() { # <meta>
+  local n=0
+  until mkdir "$1.lock" 2>/dev/null; do
+    [ -z "$(find "$1.lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] || { rmdir "$1.lock" 2>/dev/null; continue; }
+    n=$((n + 1)); [ "$n" -le 50 ] || return 1
+    sleep 0.1
+  done
+}
+act_unlock() { rmdir "$1.lock" 2>/dev/null; }
+
+# Whether <pid> is the runner of <id>: its arguments name it, so a reused pid is not taken for it.
+act_is_runner() { # <pid> <id>
+  case "$1" in ''|*[!0-9]*) return 1 ;; esac
+  case "$(ps -ww -p "$1" -o args= 2>/dev/null)" in *action-run*"$2"*) return 0 ;; esac
+  return 1
+}
+
+# Whether a run still goes on: its runner, or the script itself, which can outlive a killed runner
+# (and is all there is to see of a run an older hi-crew started).
+act_alive() { # <meta>
+  local id; id=$(jq -r .id "$1")
+  act_is_runner "$(jq -r '.pid // ""' "$1")" "$id" && return 0
+  ps -A -ww -o args= 2>/dev/null | grep -F -- "bash -e " | grep -F -- "/$id.sh" | grep -Fvq 'grep -F'
+}
+
+# act_approve <KEY> <id> <head the person was shown> <answer json>: write the yes on the action and
+# mark it running. Exit 2, with nothing changed, when it cannot run: no such action, run already, or
+# the head moved after the person saw it.
+act_approve() {
+  local key=$1 id=$2 head=$3 m ws now st out
+  m=$(act_meta "$key" "$id")
+  [ -f "$m" ] && [ -f "${m%.json}.sh" ] || { warn "relay: $key has no action $id"; return 2; }
+  ws=$(jq -r .workspace "$m")
   # The head as the person was shown it, in full (action-show prints it whole; a prefix resolves).
   if [ -d "$ws" ] && out=$(git -C "$ws" rev-parse --verify --quiet "$head^{commit}" 2>/dev/null); then head=$out; fi
   # HEAD moved after the person was shown the action (the worker kept working): their yes does not
   # cover the new commits. Nothing runs and the action stays prepared, to be shown again.
   if [ -d "$ws" ] && now=$(git -C "$ws" rev-parse HEAD 2>/dev/null) && [ "$now" != "$head" ]; then
-    rmdir "$m.lock"
-    printf 'crew: relay: action %s not run: HEAD moved since it was shown at %s: %s. It is still prepared: show it again (crew.sh action-show %s %s), ask the person in one line, and relay with the new --head\n' \
-      "$id" "${head:0:12}" "$(act_moved "$ws" "$head" "$now")" "$key" "$id" >&2
+    warn "relay: action $id not run: HEAD moved since it was shown at ${head:0:12}: $(act_moved "$ws" "$head" "$now"). It is still prepared: show it again (crew.sh action-show $key $id), ask the person in one line, and relay with the new --head"
     return 2
   fi
-  # The PR's head (when the ticket has a PR and its state can be read) must be it too: a deploy or
-  # a merge acts on what was pushed. Not pushed yet: nothing runs, it stays prepared.
-  if [ -n "$pr" ] && facts=$(cmd_get "$key" 2>/dev/null) && out=$(pr_state "$facts") \
-     && out=$(printf '%s' "$out" | jq -r '.head // empty' 2>/dev/null) && [ -n "$out" ] && [ "$out" != "$head" ]; then
-    rmdir "$m.lock"
-    printf 'crew: relay: action %s not run: the PR head is %s, not the shown head %s (the worker has not pushed it). It is still prepared: once it is pushed, relay it again\n' \
-      "$id" "${out:0:12}" "${head:0:12}" >&2
+  if out=$(act_unpushed "$key" "$m" "$head"); then
+    warn "relay: action $id not run: $out. It is still prepared: once it is pushed, relay it again"
     return 2
   fi
-  now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  act_set "$m" "$(jq -nc --arg now "$now" --arg h "$head" '{status: "running", ran_at: $now, ran_head: $h}')" || { rmdir "$m.lock"; return 2; }
-  rmdir "$m.lock"
+  act_lock "$m" || { warn "relay: action $id is being run already"; return 2; }
+  st=$(jq -r .status "$m")
+  if [ "$st" != prepared ]; then
+    act_unlock "$m"
+    warn "relay: action $id was run already ($st); an action runs once: the worker prepares a new one"
+    return 2
+  fi
+  act_set "$m" "$(printf '%s' "$4" | jq -c --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg h "$head" \
+    '{status: "running", ran_at: $now, ran_head: $h, approved: {head: $h, at: $now}, answer: .}')" || { act_unlock "$m"; return 2; }
+  act_unlock "$m"
+}
+
+# act_start <KEY> <id>: start the runner, detached: in a session (or, with no setsid, a process
+# group) of its own and no child of this shell, so whatever ends the caller leaves it. Prints its pid.
+act_start() {
+  (
+    if [ "${HI_ACTION_SETSID:-1}" != 0 ] && command -v setsid >/dev/null 2>&1; then
+      setsid nohup bash "$HERE/crew.sh" action-run "$1" "$2" "$$" </dev/null >/dev/null 2>&1 &
+    else
+      set -m 2>/dev/null
+      nohup bash "$HERE/crew.sh" action-run "$1" "$2" "$$" </dev/null >/dev/null 2>&1 &
+    fi
+    printf '%s\n' "$!"
+  )
+}
+
+# action-run <KEY> <id> <relay's pid>: the runner; only act_start calls it. It runs nothing unless
+# it is the first to claim a `running` record.
+cmd_action_run() {
+  [ $# -eq 3 ] || die 'action-run is started by relay --action'
+  local key=$1 id=$2 m s ws head reason='' rc
+  m=$(act_meta "$key" "$id"); s=${m%.json}.sh
+  act_lock "$m" || exit 1
+  jq -e '.status == "running" and .approved != null and .pid == null' "$m" >/dev/null 2>&1 \
+    && act_set "$m" "{\"pid\": $$}" || { act_unlock "$m"; exit 1; }
+  act_unlock "$m"
+  ws=$(jq -r .workspace "$m"); head=$(jq -r .approved.head "$m")
   if [ "$(act_sha "$s")" != "$(jq -r .sha256 "$m")" ]; then
     reason='the stored script changed after it was prepared'
   elif [ ! -d "$ws" ]; then
     reason="the workspace $ws is gone"
-  elif [ "$(git -C "$ws" rev-parse HEAD 2>/dev/null)" != "$head" ]; then
-    reason="the workspace moved from the shown head ${head:0:12} to $(git -C "$ws" rev-parse --short=12 HEAD 2>/dev/null)"
   else
     reason=$(act_guard "$s" "$ws") && reason=''
+    [ -n "$reason" ] || [ "$(git -C "$ws" rev-parse HEAD 2>/dev/null)" = "$head" ] \
+      || reason="the workspace moved from the shown head ${head:0:12} to $(git -C "$ws" rev-parse --short=12 HEAD 2>/dev/null)"
   fi
   if [ -n "$reason" ]; then
     act_set "$m" "$(jq -nc --arg r "$reason" '{status: "refused", reason: $r}')"
-    printf 'hi-crew did NOT run action %s: %s. Nothing ran. If the step is still needed, prepare it again (crew.sh action) and ask again.\n' "$id" "$reason"
-    return 0
-  fi
-  out="$m.out"
-  (cd "$ws" && bash -e "$s" </dev/null >"$out" 2>&1); rc=$?
-  tail=$(tail -n 20 "$out" 2>/dev/null)
-  act_set "$m" "$(jq -nc --argjson rc "$rc" --rawfile t <(printf '%s' "$tail") --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-    '{status: (if $rc == 0 then "applied" else "failed" end), rc: $rc, ran_at: $now, tail: $t}')"
-  if [ "$rc" -eq 0 ]; then
-    printf 'hi-crew ran action %s once, in this workspace, on the person'"'"'s yes: it succeeded (exit 0). Do not run it again.\n' "$id"
   else
-    printf 'hi-crew ran action %s once, in this workspace, on the person'"'"'s yes: it FAILED (exit %s). It is not retried; do not run it yourself. Ask again with a new action if the step is still needed.\n' "$id" "$rc"
+    (cd "$ws" && bash -e "$s" </dev/null >"$m.out" 2>&1); rc=$?
+    act_set "$m" "$(jq -nc --argjson rc "$rc" --rawfile t <(act_tail "$m") --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      '{status: (if $rc == 0 then "applied" else "failed" end), rc: $rc, ran_at: $now, tail: $t}')"
   fi
-  [ -z "$tail" ] || printf 'Its output, last lines:\n%s\n' "$tail"
+  # Relay still waits: it settles the run, in the session where the person said yes.
+  ! kill -0 "$3" 2>/dev/null || exit 0
+  # It is gone, and its terminal may be too: speak from the coordinator's kept one, as the watch does.
+  unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID
+  export HI_NO_BIND=1
+  act_settle "$key" "$id" && act_tell "$key" "$id"
+}
+
+act_tail() { printf '%s' "$(tail -n 20 "$1.out" 2>/dev/null)"; } # <meta>
+
+# The outcome, as the worker should hear it.
+act_outcome() { # <meta>
+  jq -r 'def once: "hi-crew ran action \(.id) once, in this workspace, on the person'"'"'s yes: ";
+    (if .status == "applied" then once + "it succeeded (exit 0). Do not run it again."
+     elif .status == "failed" then once + "it FAILED (exit \(.rc)). It is not retried; do not run it yourself. Ask again with a new action if the step is still needed."
+     elif .status == "refused" then "hi-crew did NOT run action \(.id): \(.reason). Nothing ran. If the step is still needed, prepare it again (crew.sh action) and ask again."
+     else "OUTCOME UNKNOWN: hi-crew started action \(.id) at \(.ran_at) on the person'"'"'s yes, and \(.reason). It may have taken effect in full, in part or not at all. Check what it did before anything else; never run it again yourself. Prepare a new action only for what your check shows is still needed."
+     end),
+    (if (.tail // "") != "" then "Its output, last lines:\n\(.tail)" else empty end)' "$1"
+}
+
+act_unsettled='(.status == "running" or (.approved != null and .delivered == null))'
+
+# act_pending [<KEY>]: the actions with a yes whose outcome is not a kept answer yet, TSV: key, id,
+# the ask the yes answered (the action's id when there was none).
+act_pending() {
+  local f
+  for f in "$DIR"/actions/${1:-*}/*.json; do
+    [ -f "$f" ] && jq -r "select($act_unsettled)"' | [.key, .id, .answer.ask // .id] | @tsv' "$f" 2>/dev/null
+  done
+  return 0
+}
+
+# act_settle <KEY> <id>: turn a run that ended into a kept answer, for `deliver` to send. Exit 3 while it
+# still goes on; 0 once its outcome is kept; 4 when it was before; 1 when that failed (call it again).
+# Safe to repeat. An action run by an older hi-crew has no yes stored: its worker gets the outcome
+# alone, and a ticket closed since gets nothing.
+act_settle() (
+  key=$1 id=$2; m=$(act_meta "$key" "$id")
+  ans_lock "$key" || exit 1
+  if [ "$(jq -r .status "$m")" = running ]; then
+    ! act_alive "$m" || exit 3
+    act_lock "$m" || exit 1
+    # The runner can have ended, or claimed the record, since: only what is still so is interrupted.
+    if [ "$(jq -r .status "$m")" = running ]; then
+      if act_alive "$m"; then act_unlock "$m"; exit 3; fi
+      act_set "$m" "$(jq -nc --rawfile t <(act_tail "$m") \
+        '{status: "interrupted", reason: "its process is gone without recording a result", tail: $t}')" || { act_unlock "$m"; exit 1; }
+    fi
+    act_unlock "$m"
+  fi
+  jq -e "$act_unsettled or (.status == \"interrupted\" and .delivered == null)" "$m" >/dev/null || exit 4
+  if jq -e '.answer == null' "$m" >/dev/null && ! cmd_get "$key" >/dev/null 2>&1; then
+    act_set "$m" '{"delivered": false}'; exit
+  fi
+  line=$(jq -c --rawfile o <(act_outcome "$m") '
+    (.answer // {id: "\(.id)-\(.ran_at)", key, at: .ran_at, ask: .id, action: .id, body: "", choices: [],
+                 question: "the outcome of action \(.id)", ask_body: "", status: "kept"})
+    | .body = ($o | sub("\n$"; "")) + (if .body == "" then "" else
+        "\n\nThe person'"'"'s reply, for context (the step above is done with; do not run it yourself):\n" + .body end)
+    | .body as $b | .choices |= map(.sent = $b)' "$m") || exit 1
+  # Kept before its choices are written, as in relay; each step is skipped when it was done.
+  [ -f "$(ans_file "$key")" ] && jq -e --arg i "$(printf '%s' "$line" | jq -r .id)" 'select(.id == $i)' "$(ans_file "$key")" >/dev/null \
+    || ans_put "$key" "$line" || exit 1
+  ans_choices "$key" "$line" || exit 1
+  act_set "$m" '{"delivered": false}'
+)
+
+# One line on how a run ended, for the person.
+act_said() { # <meta>
+  jq -r '"action \(.id) " + (if .status == "applied" then "ran: it succeeded"
+    elif .status == "failed" then "ran: it FAILED (exit \(.rc))"
+    elif .status == "refused" then "was not run: \(.reason)"
+    else "was cut off: outcome unknown, check what it did; it is not run again" end)' "$1"
+}
+
+# Send the outcome of a run no session waited for, and tell the coordinator.
+act_tell() { # <KEY> <id>
+  local m; m=$(act_meta "$1" "$2")
+  deliver "$1"
+  event "$1" "$(jq -r '.answer.run // ""' "$m" | grep . || cmd_get --any "$1" 2>/dev/null | jq -r '.run // empty')" \
+    "$(jq -r .workspace "$m")" "$(act_said "$m")"
+}
+
+# The watch's part: settle what neither relay nor the runner did. It never runs an action.
+act_sweep() {
+  local key id ask
+  act_pending | while IFS="$TAB" read -r key id ask; do
+    ! act_alive "$(act_meta "$key" "$id")" || continue
+    act_settle "$key" "$id" </dev/null && act_tell "$key" "$id" </dev/null
+  done
+}
+
+# act_wait <KEY> <id> <pid>: wait for the runner, at most HI_ACTION_WAIT seconds (default 100, under
+# a tool call's default limit). Exit 3 when it still runs.
+act_wait() {
+  local end=$((SECONDS + ${HI_ACTION_WAIT:-100})) m; m=$(act_meta "$1" "$2")
+  while kill -0 "$3" 2>/dev/null; do
+    # Claimed, and no longer the runner: ended, its pid reused or not reaped yet.
+    ! jq -e '.pid != null' "$m" >/dev/null 2>&1 || act_is_runner "$3" "$2" || return 0
+    if [ "$SECONDS" -ge "$end" ]; then
+      [ "$(jq -r .status "$m")" = running ] && return 3
+    fi
+    sleep 0.1
+  done
   return 0
 }
 
