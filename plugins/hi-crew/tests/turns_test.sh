@@ -97,8 +97,12 @@ check 'a duplicate of an open item is not added' "$(items length)" 3
 echo '--- which sessions'
 reply "$NONE"
 u 50 'headless' sdk-cli >"$P/h.jsonl"; quiet h 45
-{ u 50 'Please carry out this task from my Orca coordinator by following the brief'; a 49 'Done.'; } >"$P/w.jsonl"; quiet w 45
-bash "$TU" run; check 'headless, and a worker nobody spoke to: no call' "$(calls)" 2
+{ u 50 'Please carry out this task from my Orca coordinator by following the brief'; a 49 'Done.'
+  # What Orca and the hi-crew scripts type into a worker, and a file it read that quotes a refusal.
+  u 49 '──── From: run:run_1 (status) ────'
+  u 49 'The pause is over: the plan budget is back under its line'
+  rej 49 'x' | jq -c '.message.content[0].content |= "12: grep \(.)"'; } >"$P/w.jsonl"; quiet w 45
+bash "$TU" run; check 'headless, and a worker only programs typed into: no call' "$(calls)" 2
 u 48 'stop, wrong file' >>"$P/w.jsonl"; quiet w 44
 bash "$TU" run; check 'a worker the person spoke to is read' "$(calls)" 3
 on ',"max_sessions":2,"quiet_minutes":10'

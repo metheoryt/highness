@@ -283,8 +283,9 @@ things that would otherwise be lost:
 
 The Stop hook and the watch start it, one run at a time, at most `turns.max_sessions` (5) calls in
 a run, on `turns.model` (`sonnet`). It starts from the moment it is turned on.
-`bash lib/turns.sh rescan --days N` goes back; each call costs a few cents of your plan, so start
-with a small N. A worker's session is read only when you typed into it yourself. Each call leaves
+`bash lib/turns.sh rescan --days N` goes back; a call over a whole long session cost about
+$0.06–0.13 at API prices when measured, and the plan's budget line does not hold it back, so
+start with a small N. A worker's session is read only when you typed into it yourself. Each call leaves
 a line in `<state>/turns/parts.jsonl`: what came of it and what it cost. All `turns` keys are read
 from your own config only.
 
