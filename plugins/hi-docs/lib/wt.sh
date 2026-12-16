@@ -1028,7 +1028,7 @@ EOF
 # imports is copied — the branch can import files the person never approved.
 # Otherwise the session asks, and dispatch reports the dialog. The write is _config_write's.
 _pretrust() {
-  local w f c keys k tw='' imp=null ans srcs MAIN=$MAINP
+  local w f c keys k tw='' srcs MAIN=$MAINP
   w=$(cd "$1" 2>/dev/null && pwd -P) || return 0
   f=$(_claude_json "$2")
   [ -f "$f" ] || { say "dispatch: no Claude Code config at $f — the session may stop on the folder-trust dialog"; return 0; }
@@ -1046,39 +1046,64 @@ $srcs
 EOF
     [ -n "$tw" ] || say "dispatch: this repo is not trusted in $f — the session will ask whether to trust $w"
   fi
-  if [ -z "$(_imports_answer "$f")" ]; then
-    ans=$(while IFS= read -r c; do [ -n "$c" ] && _imports_answer "$c"; done <<EOF | sort -u
-$srcs
+  if [ -n "$tw" ]; then
+    if _config_write "$f" '.projects[$w] = ((.projects[$w] // {}) + {hasTrustDialogAccepted: true})' --arg w "$tw"; then
+      say "dispatch: trusted $w in $f, as its repo already is"
+    elif [ "$_CW_ERR" = locked ]; then
+      say "dispatch: $f.lock is held — $w not prepared; the session may ask"
+    else
+      say "dispatch: could not write $f — $w not prepared; the session may ask"
+    fi
+  fi
+  _imports_copy dispatch "$f" "$srcs" "${3:-}"
+  return 0
+}
+
+# _imports_copy <verb> <config file> <config files to copy from> <kind>: put the person's answer to
+# the external-imports dialog for $MAIN into that config, by the rules _pretrust's header gives.
+# Both that start a session use it: a dispatch, and `trust --here` for one relaunched on another
+# account. <verb> opens what it says.
+_imports_copy() {
+  local f=$2 c ans imp
+  [ -z "$(_imports_answer "$f")" ] || return 0
+  ans=$(while IFS= read -r c; do [ -n "$c" ] && _imports_answer "$c"; done <<EOF | sort -u
+$3
 EOF
 )
-    case "$ans" in
-      yes) if [ "${3:-}" = review ]; then
-             say "dispatch: external CLAUDE.md imports are approved for $MAIN, but not copied for a review tree — the session may ask"
-           else imp=true; fi ;;
-      no) imp=false ;;
-      ?*) say "dispatch: Claude Code configs disagree on external CLAUDE.md imports for $MAIN — not copied; the session may ask" ;;
-    esac
-  fi
-  [ -n "$tw" ] || [ "$imp" != null ] || return 0
+  case "$ans" in
+    yes) if [ "$4" = review ]; then
+           say "$1: external CLAUDE.md imports are approved for $MAIN, but not copied for a review tree — the session may ask"
+           return 0
+         fi
+         imp=true ;;
+    no) imp=false ;;
+    '') return 0 ;;
+    *) say "$1: Claude Code configs disagree on external CLAUDE.md imports for $MAIN — not copied; the session may ask"
+       return 0 ;;
+  esac
   # A main checkout key Claude Code has not written yet starts from its own defaults, so the
   # entry has the shape it expects; keys already there win, and trust is never touched there.
-  if _config_write "$f" '
-       if $w != "" then .projects[$w] = ((.projects[$w] // {}) + {hasTrustDialogAccepted: true}) else . end
-       | if $imp != null then .projects[$m] = ($defaults + {hasTrustDialogAccepted: false}
-             + (.projects[$m] // {})
-             + {hasClaudeMdExternalIncludesApproved: $imp, hasClaudeMdExternalIncludesWarningShown: true})
-         else . end' --arg w "$tw" --arg m "$MAIN" --argjson imp "$imp"; then
-    [ -n "$tw" ] && say "dispatch: trusted $w in $f, as its repo already is"
-    case "$imp" in
-      true) say "dispatch: allowed external CLAUDE.md imports for $MAIN in $f, as already allowed there" ;;
-      false) say "dispatch: declined external CLAUDE.md imports for $MAIN in $f, as already declined there" ;;
-    esac
+  if _config_write "$f" '.projects[$m] = ($defaults + {hasTrustDialogAccepted: false} + (.projects[$m] // {})
+         + {hasClaudeMdExternalIncludesApproved: $imp, hasClaudeMdExternalIncludesWarningShown: true})' \
+       --arg m "$MAIN" --argjson imp "$imp"; then
+    say "$1: $([ "$imp" = true ] && echo allowed || echo declined) external CLAUDE.md imports for $MAIN in $f, as the person already answered"
   elif [ "$_CW_ERR" = locked ]; then
-    say "dispatch: $f.lock is held — $w not prepared; the session may ask"
+    say "$1: $f.lock is held — the answer on external CLAUDE.md imports not copied; the session may ask"
   else
-    say "dispatch: could not write $f — $w not prepared; the session may ask"
+    say "$1: could not write $f — the answer on external CLAUDE.md imports not copied; the session may ask"
   fi
-  return 0
+}
+
+# _imports_here <config dir> <old config dir>: the same for the directory of `trust --here`. Outside
+# git there is no main checkout that keeps the answer, so nothing is copied.
+_imports_here() {
+  local f p kind
+  f=$(_claude_json "$1")
+  [ -n "$MAIN" ] && [ -f "$f" ] || return 0
+  p=$(hi_path "$(git rev-parse --show-toplevel 2>/dev/null)") || return 0
+  kind=$(_rec_index | awk -F'\t' -v p="$p" '$1 == p { print $2; exit }')
+  [ -n "$kind" ] || kind=$(_col "$(_infer "$p" '')" 1)
+  _imports_copy trust "$f" "$([ -z "$2" ] || { _claude_json "$2"; echo; }; _claude_configs "$f")" "$kind"
 }
 
 # _config_write <config file> <jq program> [jq options…]: apply the program to a Claude Code config
@@ -1132,9 +1157,10 @@ _config_write() {
 # trust the person gave it (highness#324). The folder counts as trusted through the directory, its
 # work tree or the main checkout; the first of them that is trusted in the session's old config D1
 # or another of the person's configs is copied as that same key. Never made: no --grant here, and
-# a trusted sibling workspace is not an answer about this one. Same row and exits.
+# a trusted sibling workspace is not an answer about this one. Same row and exits. Whatever the
+# trust, the person's answer on external CLAUDE.md imports is copied too (_imports_copy, highness#353).
 cmd_trust() {
-  local d='' grant='' here='' from='' f m c src='' tree MAIN=${MAINP:-}
+  local d='' grant='' here='' from='' f m c src='' tree rc MAIN=${MAINP:-}
   while [ $# -gt 0 ]; do
     case "$1" in
       --config-dir) d=${2:-}; shift 2 ;;
@@ -1145,7 +1171,11 @@ cmd_trust() {
     esac
   done
   [ -z "$here" ] || [ -z "$grant" ] || { say 'trust: --here only copies; it takes no --grant'; return 2; }
-  [ -z "$here" ] || { _trust_here "$d" "$from"; return; }
+  if [ -n "$here" ]; then
+    _trust_here "$d" "$from"; rc=$?
+    _imports_here "$d" "$from"
+    return $rc
+  fi
   f=$(_claude_json "$d")
   [ -f "$f" ] || { say "trust: no Claude Code config at $f — a session there starts on Claude Code's first-run screens"; return 1; }
   m=$(jq -cn --arg m "$MAIN" '[$m]')

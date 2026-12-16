@@ -346,6 +346,17 @@ clean; session "$A" 411 s-dry idle term_dry ptr
 jq --arg c "$W/tree" '.cwd = $c' "$A/sessions/411.json" >"$A/t" && mv "$A/t" "$A/sessions/411.json"
 bash "$ACC" move --dry-run >/dev/null 2>&1
 assert_eq 'trust: dry-run writes nothing' "$before" "$(cat "$B/.claude.json")"
+# So does the answer to "Allow external CLAUDE.md file imports?", kept on the main checkout (highness#353).
+imports() { jq -c --arg m "$W/repo" '.projects[$m] // {} | [.hasClaudeMdExternalIncludesApproved, .hasClaudeMdExternalIncludesWarningShown]' "$1"; }
+for a in 'true true [true,true]' 'false true [false,true]' 'false false [null,null]'; do
+  read -r ok shown want <<<"$a"
+  trusts "$A/.claude.json" "$W/tree"; trusts "$B/.claude.json"
+  jq --arg m "$W/repo" --argjson o "$ok" --argjson s "$shown" '.projects[$m] = {hasClaudeMdExternalIncludesApproved: $o, hasClaudeMdExternalIncludesWarningShown: $s}' \
+    "$A/.claude.json" >"$A/t" && mv "$A/t" "$A/.claude.json"
+  from_dir "$W/tree"
+  assert_eq "imports: approved $ok, shown $shown, after the move" "$want" "$(imports "$B/.claude.json")"
+done
+trusts "$A/.claude.json" "$W/tree"
 # To the system account: its config is ~/.claude.json, not one inside ~/.claude.
 accounts system; trusts "$HOME/.claude.json"
 from_dir "$W/tree"

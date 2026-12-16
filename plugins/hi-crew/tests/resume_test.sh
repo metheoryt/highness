@@ -534,6 +534,16 @@ if command -v git >/dev/null; then
   echo '{"projects":{}}' >"$T/cfg/.claude.json"; echo '{"projects":{}}' >"$T/cfg2/.claude.json"
   inpane FAKE_START=1 CLAUDE_CONFIG_DIR="$T/cfg2" HOME="$T/home"
   check 'relaunch: trust nobody gave is not made' "$(jq -c .projects "$T/cfg/.claude.json")" '{}'
+  # The answer to "Allow external CLAUDE.md file imports?" too, yes, no or none (highness#353).
+  for a in 'true true [true,true]' 'false true [false,true]' 'false false [null,null]'; do
+    read -r yes shown want <<<"$a"
+    echo '{"projects":{}}' >"$T/cfg/.claude.json"
+    jq -n --arg k "$wsp" --argjson y "$yes" --argjson s "$shown" \
+      '{projects: {($k): {hasClaudeMdExternalIncludesApproved: $y, hasClaudeMdExternalIncludesWarningShown: $s}}}' >"$T/cfg2/.claude.json"
+    inpane FAKE_START=1 CLAUDE_CONFIG_DIR="$T/cfg2" HOME="$T/home"
+    check "relaunch: imports approved $yes, shown $shown" \
+      "$(jq -c --arg k "$wsp" '.projects[$k] // {} | [.hasClaudeMdExternalIncludesApproved, .hasClaudeMdExternalIncludesWarningShown]' "$T/cfg/.claude.json")" "$want"
+  done
 fi
 
 # Orca counts the worker running and sees no agent in its orphaned workspace, but a Claude still
