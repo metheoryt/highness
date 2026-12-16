@@ -53,6 +53,7 @@ Render one table. A child (its col 8 is another row's col 1) goes right under it
 - The state column is col 18 in plain words: `cwd` you are in it · `pr-open` PR open · `pr-unknown`
   PR state unknown (its forge did not answer, or its host is not in the config's `forges`) · `no-pr` no PR, nothing of its own in trunk yet · `pr-stale` an old PR on this
   branch, new work since · `dirty` uncommitted changes · `unpushed` HEAD not on any remote ·
+  `nested` a clone made inside it holds work that is nowhere else ·
   `memory` a gitignored file under `.claude/memory` is a copy, not a link to the main checkout's ·
   `busy` an agent (an Orca terminal or chat) is busy there · `open-window` its tmux window is open.
   Empty: col 15 (`idle` → "Claude idle").

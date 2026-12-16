@@ -105,6 +105,17 @@ assert_eq "unreadable elsewhere, HEAD in this trunk: still unknown" 'unknown no'
 rm "$FX/fj.down"
 fj 10 closed true feat/x aaaa
 assert_eq "facts' PR elsewhere, merged: safe" 'merged#10 yes' "$(s=$(row "$U" "$W"); echo "$(col "$s" 14) $(col "$s" 17)")"
+# the PR's clone made inside the workspace, where the umbrella ignores it: git status here never
+# shows it, and its work would go with the tree
+git clone -q "$FX_FORGE/team/api.git" "$W/api" 2>/dev/null
+assert_eq "merged elsewhere, a clean nested clone: safe" yes "$(col "$(row "$U" "$W")" 17)"
+work "$W/api" inner
+out=$(bash "$WT" remove-if-safe "$W" 2>/dev/null); rc=$?
+assert_status "merged elsewhere, an unpushed commit in a nested clone: refused" 3 "$rc"
+assert_contains "merged elsewhere, an unpushed commit in a nested clone: names it" "$out" "unsafe	nested	$W/api"
+git -C "$W/api" reset -q --hard origin/main; echo x > "$W/api/new"
+assert_eq "merged elsewhere, a dirty nested clone: not safe" nested "$(col "$(row "$U" "$W")" 18)"
+rm -rf "$W/api"
 echo x > "$W/new"
 assert_eq "merged elsewhere, dirty: not safe" dirty "$(col "$(row "$U" "$W")" 18)"
 rm "$W/new"; work "$W" own

@@ -1619,6 +1619,24 @@ _elsewhere() {
   [ -n "$u" ] && [ "$u" != "$(printf '%s\n' "$o" | awk -F/ 'NF >= 2 { print tolower($(NF-1) "/" $NF) }')" ]
 }
 
+# _nested_work <workspace>: the first git tree inside it with uncommitted changes or commits on no
+# remote; exit 1 when there is none. Asked when the PR is in another repo: its clone may have been
+# made in here, where this repo ignores it, and removing the workspace would take its work along.
+_nested_work() {
+  local g d
+  while IFS= read -r g; do
+    [ -n "$g" ] || continue
+    d=${g%/.git}
+    if [ -n "$(git -C "$d" status --porcelain 2>&1)" ] ||
+       [ -n "$(git -C "$d" log -1 --format=%h HEAD --branches --not --remotes -- 2>&1)" ]; then
+      printf '%s\n' "$d"; return 0
+    fi
+  done <<EOF
+$(find "$1" -mindepth 2 -maxdepth 4 -name .git -prune 2>/dev/null)
+EOF
+  return 1
+}
+
 # _ask_pr <forge.sh arguments…>: the forge's answer as _pr prints it. Whatever cannot be read (no
 # credential, a host no one configured, the network) is unknown, never none.
 _ask_pr() {
@@ -1853,6 +1871,7 @@ _state() {
                        ! _landed_past "$oid" "$h" && ! _squashed_in "$h" &&
                        ! _behind_pr "$oid" "$h" && ! _merged_back "$oid" "$h" && reasons="$reasons;pr-stale" ;;
   esac
+  [ -n "$away" ] && _nested_work "$p" >/dev/null && reasons="$reasons;nested"
   [ "$memory" = unique ] && reasons="$reasons;memory"
   case "$term" in busy) reasons="$reasons;busy" ;; open) reasons="$reasons;open-window" ;; esac
   reasons=${reasons#;}
@@ -1883,6 +1902,7 @@ _reason_text() {
     dirty)       echo 'uncommitted changes' ;;
     unpushed)    echo "HEAD $(_col "$2" 4 | cut -c1-8) is neither the PR's final head nor on any remote branch" ;;
     memory)      echo ".claude/memory has a file that is not a link to the main checkout's copy: $(_memory_bad "$(_col "$2" 1)")" ;;
+    nested)      echo "$(_nested_work "$(_col "$2" 1)") inside it has uncommitted changes or commits on no remote" ;;
     busy)        echo 'an agent here is busy (a terminal or a chat)' ;;
     open-window) echo "its tmux window (hi:$(_col "$2" 7)) is still open" ;;
     live)        echo 'an agent session is open here (idle): it may be another session'"'"'s, and removing would close it' ;;
