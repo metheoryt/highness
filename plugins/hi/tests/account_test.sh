@@ -150,6 +150,10 @@ refused 'words after the note' "claude $NOTE hello" 'the text after --append-sys
 refused 'an empty argument' 'claude --tools  --model haiku' 'an argument is empty or holds a double space'
 refused 'an empty argument at the end' 'claude --model haiku --tools ' 'an argument is empty or holds a double space'
 refused 'a newline in an argument' 'claude --name a\012b' 'an argument holds a newline or another control character'
+# Outside a UTF-8 locale macOS `ps` shows Russian text as M-x escapes: it is asked under one.
+session "$A" 111 s-mac idle term_mac ptr; rm -f "$HI_PROC/111/cmdline"
+printf '#!/bin/sh\ncase "$LC_ALL" in *.UTF-8) echo "claude --name тест" ;; *) echo "claude --name M-QM^B" ;; esac\n' >"$SHIM/ps"; chmod +x "$SHIM/ps"
+assert_contains 'macOS: a Russian name comes through' "$(LC_ALL=C HI_PS="$SHIM/ps" bash "$ACC" move --dry-run --only term_mac)" "--name 'тест'"
 refused 'no line at all' '' 'it shows none'
 : >"$LOG"; session "$A" 111 s-mac idle term_mac ptr; rm -f "$HI_PROC/111/cmdline"
 printf '#!/bin/sh\necho "claude --name two words"\n' >"$SHIM/ps"; chmod +x "$SHIM/ps"
