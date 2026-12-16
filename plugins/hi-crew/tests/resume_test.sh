@@ -302,6 +302,7 @@ spec=$(cat "$FAKE_LOG.spec" 2>/dev/null)
 has 'pane: the note says the chat is kept' "$spec" 'this
 is the same Claude session'
 has 'pane: the note names the lost Dispatch' "$spec" 'AB-1 (ctx_old) was lost'
+has 'pane: the note carries the rules as they are now' "$spec" '## The rules as they are now'
 has 'pane: a kept reply, verbatim' "$spec" '  > Yes, rename it'
 case "$spec" in *'THE SPEC BODY'*) no 'pane: the spec is not sent again';; *) ok 'pane: the spec is not sent again';; esac
 has 'pane: says which way it went' "$out" 'in its own pane, its chat kept'
