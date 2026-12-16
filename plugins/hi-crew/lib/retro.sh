@@ -28,7 +28,7 @@
 # {{TICKET}} {{BODY_FILE}} {{ROOT}} replaced by shell-quoted values; exit 0 means posted. Else
 # tracker.sh comment: the root's tracker when tracker.kind or tracker.commands.comment (a tracker
 # no built-in kind covers, through the team's own script) is set there; else the same of the clone
-# the facts' "repo" names (repo_origin), whose config may come from another umbrella or the person's
+# the facts' "repo" names (repo_origin; a workspace already removed: the repo of the facts' "pr"), whose config may come from another umbrella or the person's
 # repos.<owner>; else, with that clone's origin on GitHub, its issue <repo>-<number>. A repo on
 # another forge with no tracker set is refused, saying what to set.
 #
@@ -93,9 +93,10 @@ dir_origin() { # <dir>
 # coordinator may record for a clone: path:<dir> (autostart, adopt) or a bare /dir; id:…, name:…, a
 # bare Orca repo id or a short clone name, asked of Orca, then a short name of the umbrella at
 # <root>. The prefixes are matched before */*: path:/a/b has a slash too. An owner/repo says no
-# host: it is the workspace's when that is a clone of it, else GitHub's. With no checkout of it
-# here the last field is empty. Nothing (exit 1) for a value naming no repo.
-repo_origin() { # <value> [<root>] [<workspace>]
+# host: it is the workspace's when that is a clone of it, else the PR's when that is in it, else that
+# of the one Orca repo of that name, else GitHub's. With no checkout of it here the last field is
+# empty. Nothing (exit 1) for a value naming no repo.
+repo_origin() { # <value> [<root>] [<workspace>] [<pr url>]
   local v=$1 p o
   case "$v" in
     '') return 1 ;;
@@ -107,6 +108,8 @@ repo_origin() { # <value> [<root>] [<workspace>]
         *:*|*/*/*|*/|/*) return 1 ;;
         *)
           o=$(dir_origin "${3:-}") && [ "$(lower "$(printf '%s' "$o" | cut -f3)")" = "$(lower "$v")" ] && { printf '%s\n' "$o"; return 0; }
+          o=$(pr_origin "${4:-}") && [ "$(lower "$(printf '%s' "$o" | cut -f3)")" = "$(lower "$v")" ] && { printf '%s\n' "$o"; return 0; }
+          o=$(orca_clone "/$v") && { printf '%s\n' "$o"; return 0; }
           printf 'github\tgithub.com\t%s\t\n' "$v"; return 0 ;;
       esac
       orca_origin "$v" ;;
@@ -116,6 +119,28 @@ repo_origin() { # <value> [<root>] [<workspace>]
       [ -n "${2:-}" ] && p=$(cd "$2" 2>/dev/null && bash "$HERE/umbrella.sh" resolve --issue "$v#1" 2>/dev/null </dev/null) \
         && dir_origin "$p" ;;
   esac
+}
+# The same for the repo a PR url is in: what is left to go by once the workspace is removed.
+pr_origin() { # <pr url>
+  local r
+  printf '%s\n' "${1:-}" | grep -Eq '^https?://[^/]+/([^/]+/)*[^/]+/[^/]+/pulls?/[0-9]+' || return 1
+  r=$(printf '%s\n' "$1" | sed -E 's#^https?://##; s#/pulls?/[0-9].*$##' | awk -F/ '{ print $1 "/" $(NF-1) "/" $NF }')
+  orca_clone "$r" && return 0
+  case "$r" in
+    github.com/*) printf 'github\tgithub.com\t%s\t\n' "${r#*/}" ;;
+    *) printf 'unknown\t%s\t%s\t\n' "${r%%/*}" "${r#*/}" ;;
+  esac
+}
+# The same for the one Orca repo whose origin is <host>/<owner>/<repo>, or ends in /<owner>/<repo>.
+# Exit 1 when there is none here, or several.
+orca_clone() { # <host/owner/repo | /owner/repo>
+  local o p
+  o=$(bash "$CREW" orca 2>/dev/null) && [ -n "$o" ] || return 1
+  p=$("$o" repo list --json 2>/dev/null </dev/null | jq -er --arg r "$(lower "$1")" '
+    [.result.repos[]? | select(.gitRemoteIdentity.canonicalKey // "" | ascii_downcase
+       | . == $r or (($r | startswith("/")) and endswith($r))) | .path // empty]
+    | if length == 1 then .[0] else empty end' 2>/dev/null) || return 1
+  dir_origin "$p"
 }
 # Whether tracker.sh has somewhere to comment at <dir>: a kind, or the team's own command. With
 # <named> the dir is the coordinator's root; without it a clone's own committed command is left out,
@@ -140,7 +165,7 @@ orca_origin() { # <repo selector>
 }
 
 # owner/repo of such a value on github.com; exit 1 for any other.
-repo_slug() { # <value> [<root>] [<workspace>]
+repo_slug() { # <value> [<root>] [<workspace>] [<pr url>]
   local o
   o=$(repo_origin "$@") || return 1
   [ "$(printf '%s' "$o" | cut -f1,2 | tr '\t' ' ')" = 'github github.com' ] && printf '%s' "$o" | cut -f3
@@ -367,7 +392,7 @@ cmd_comment() {
     printf '%s\n' "$msg" | bash "$HERE/tracker.sh" --root "$root" comment "$key"; rc=$?
   else
     ws=$(printf '%s' "$f" | jq -r "$WS_PATH")
-    o=$(repo_origin "$(fact "$f" repo)" "$root" "$ws") || o=$(dir_origin "$ws") \
+    o=$(repo_origin "$(fact "$f" repo)" "$root" "$ws" "$(fact "$f" pr)") || o=$(dir_origin "$ws") || o=$(pr_origin "$(fact "$f" pr)") \
       || die "comment: no tracker configured at $root, and the facts' repo '$(fact "$f" repo)' names no GitHub owner/repo: no clone of it was found"
     IFS="$(printf '\t')" read -r kind host repo clone <<<"$o"
     if has_tracker "$clone"; then

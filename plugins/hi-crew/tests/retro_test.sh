@@ -191,10 +191,12 @@ comments() { # <name> <repo value> [<workspace>]: clone-11, whose facts hold tha
 }
 comments 'comment: path: repo resolved to its origin' "path:$CLONE"
 comments 'comment: owner/repo' team/clone
-UUID=0fcb5661-4e97-4d86-87e7-193f307f0ab0
+UUID=11111111-2222-4333-8444-555555555555
 cat >"$T/bin/orca-fake" <<EOF
 #!/bin/sh
-case "\$*" in *"--repo $UUID "*|*"--repo clone "*) printf '%s\n' '{"result":{"repo":{"path":"$CLONE"}}}' ;; *) exit 1 ;; esac
+case "\$*" in
+  "repo list"*) printf '%s\n' '{"result":{"repos":[{"path":"$CLONE","gitRemoteIdentity":{"canonicalKey":"github.com/Team/clone"}},{"path":"$T/fjclone","gitRemoteIdentity":{"canonicalKey":"git.example.com/team/fjclone"}}]}}' ;;
+  *"--repo $UUID "*|*"--repo clone "*) printf '%s\n' '{"result":{"repo":{"path":"$CLONE"}}}' ;; *) exit 1 ;; esac
 EOF
 export ORCA_CLI_COMMAND="$T/bin/orca-fake"
 comments 'comment: a bare Orca repo id' "$UUID"
@@ -218,6 +220,22 @@ for v in "path:$FJC" team/fjclone; do
   check "comment: a Forgejo clone with no tracker fails (${v%%:*})" "$rc|$(grep -c . "$GH_LOG")" '2|0'
   has '... and names what to set' "$out" 'git.example.com, not GitHub, and no tracker is configured'
 done
+# The workspace is removed once the PR merged, often before the retro: the PR, or the one Orca repo of
+# that name, says where the repo is.
+gone() { # <repo> <pr> <orca> <key>
+  : >"$GH_LOG"
+  bash "$C" record "$4" "$(jq -nc --arg r "$1" --arg p "$2" --arg w "$T/removed" --arg o "$ROOT" '{title: "Gone", repo: $r, pr: $p, workspace: $w, root: $o}')"
+  out=$(ORCA_CLI_COMMAND="$3" bash "$R" comment "$4" 2>&1); rc=$?
+}
+gone "path:$T/removed" https://github.com/team/clone/pull/4 "$T/no-orca" clone-12
+check 'comment: the workspace is gone, the PR names the repo' "$rc|$(tail -1 "$GH_LOG")" '0|comment issue comment 12 -R team/clone --body-file -'
+gone team/fjclone https://git.example.com/team/fjclone/pulls/4 "$T/no-orca" fjclone-6
+check 'comment: owner/repo on Forgejo by its PR, never asked of GitHub' "$rc|$(grep -c . "$GH_LOG")" '2|0'
+has '... says the host' "$out" 'git.example.com, not GitHub'
+gone team/fjclone '' "$T/bin/orca-fake" fjclone-7
+check 'comment: owner/repo on Forgejo by the one Orca repo of that name' "$rc|$(grep -c . "$GH_LOG")" '2|0'
+gone "path:$T/removed" '' "$T/no-orca" clone-13
+has 'comment: nothing left to go by is said' "$out" "names no GitHub owner/repo"
 tracker_comment() { jq -nc --arg c "$1" '{tracker: {commands: {comment: $c}}}'; }
 tracker_comment "touch '$T/pwned'" >"$FJC/.claude/highness.json"
 bash "$R" comment fjclone-5 >/dev/null 2>&1
