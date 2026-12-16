@@ -191,7 +191,8 @@ pargv() {
   if [ -r "$p/$1/cmdline" ]; then
     tr '\0' '\n' <"$p/$1/cmdline"
   elif [ -z "${HI_PROC:-}" ] || [ -n "${HI_PS:-}" ]; then
-    "${HI_PS:-ps}" -ww -o args= -p "$1" 2>/dev/null | head -1 | rejoin
+    # A UTF-8 locale: under C, macOS `ps` writes non-ASCII text as M-x escapes.
+    LC_ALL=en_US.UTF-8 "${HI_PS:-ps}" -ww -o args= -p "$1" 2>/dev/null | head -1 | rejoin
   fi
 }
 
