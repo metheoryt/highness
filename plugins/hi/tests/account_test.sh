@@ -108,15 +108,46 @@ out=$(bash "$ACC" move --dry-run --only term_again)
 assert_eq 'a second move drops the earlier note, keeps another prompt' 1 "$(printf '%s' "$out" | grep -o 'This session moved' | wc -l | tr -d ' ')"
 assert_contains 'the other appended prompt stays' "$out" "--append-system-prompt 'keep me'"
 rm -rf "$HI_PROC/110" "$A/sessions/110.json"
-# macOS: no cmdline, only `ps -o args=`, the arguments joined by spaces (highness#325). A plugin
-# dir under "Application Support" is one argument again, quoted whole on the relaunch line.
+# macOS: no cmdline, only `ps -o args=`, the arguments joined by spaces (highness#325, #341).
+# mac <line>: the dry-run row of a session whose `ps` line that is.
+mac() {
+  session "$A" 111 s-mac idle term_mac ptr
+  rm -f "$HI_PROC/111/cmdline"
+  printf '%s\n' "$1" >"$SANDBOX/ps-line"
+  printf '#!/bin/sh\ncat "%s"\n' "$SANDBOX/ps-line" >"$SHIM/ps"; chmod +x "$SHIM/ps"
+  HI_PS="$SHIM/ps" bash "$ACC" move --dry-run --only term_mac
+  rm -rf "$HI_PROC/111" "$A/sessions/111.json" "$SHIM/ps"
+}
+# moves <what> <ps line> <the flags the relaunch line must carry>: the note about connectors follows.
+moves() { assert_contains "macOS: $1" "$(mac "$2")" "would-move	term_mac	s-mac	claude --resume s-mac$3 --append-system-prompt 'This session moved from the Claude account a@x to b@x."; }
+refused() { assert_contains "macOS: $1: refused, says why" "$(mac "$2")" "skipped	term_mac	s-mac	macOS shows its arguments as one text, and $3"; }
 PD="$SANDBOX/Library/Application Support/orca/agent view"; mkdir -p "$PD"
-session "$A" 111 s-mac idle term_mac ptr
-rm -f "$HI_PROC/111/cmdline"
-printf '#!/bin/sh\necho "claude --plugin-dir %s --model haiku --name two words"\n' "$PD" >"$SHIM/ps"; chmod +x "$SHIM/ps"
-out=$(HI_PS="$SHIM/ps" bash "$ACC" move --dry-run --only term_mac)
-assert_contains 'macOS: a plugin dir with spaces stays one argument' "$out" \
-  "claude --resume s-mac --plugin-dir '$PD' --model haiku --name two words"
+NOTE='--append-system-prompt This session moved from the Claude account b@x to a@x. The claude.ai connectors Gmail, Google Docs are not available on this account; say so if a task needs one.'
+moves 'a plugin dir with spaces stays one argument' "claude --plugin-dir $PD --dangerously-skip-permissions --model haiku" \
+  " --plugin-dir '$PD' --dangerously-skip-permissions --model haiku"
+moves 'an earlier resume and note are dropped' "claude --resume old-id --plugin-dir $PD --model haiku $NOTE" " --plugin-dir '$PD' --model haiku"
+moves 'flags after the note are kept' "claude $NOTE --model haiku" ' --model haiku'
+moves 'no flags at all' 'claude' ''
+moves 'a one-word prompt' 'claude --dangerously-skip-permissions /hi:where' ' --dangerously-skip-permissions /hi:where'
+refused 'a name with a space' 'claude --model haiku --name two words' 'after --name it cannot be told whether "two words" is one argument or several'
+refused 'a value and a prompt' 'claude --name x Read it --model haiku' 'after --name'
+refused 'a dash inside a name' 'claude --name a - b' 'after --name'
+refused 'a joined value with a space' 'claude --name=two words' 'after --name=two'
+refused 'a path with a word after it' "claude --plugin-dir $PD hello" 'after --plugin-dir'
+mkdir -p "$SANDBOX/p one" "$SANDBOX/p"
+refused 'a path whose first word is a path too' "claude --plugin-dir $SANDBOX/p one" 'after --plugin-dir'
+refused 'an appended prompt: prose can hold a flag' 'claude --append-system-prompt Use --verbose' 'the text after --append-system-prompt'
+refused 'a system prompt' 'claude --system-prompt brief --model haiku' 'the text after --system-prompt'
+refused 'words after the note' "claude $NOTE hello" 'the text after --append-system-prompt'
+refused 'an empty argument' 'claude --tools  --model haiku' 'an argument is empty or holds a double space'
+refused 'an empty argument at the end' 'claude --model haiku --tools ' 'an argument is empty or holds a double space'
+refused 'a newline in an argument' 'claude --name a\012b' 'an argument holds a newline or another control character'
+refused 'no line at all' '' 'it shows none'
+: >"$LOG"; session "$A" 111 s-mac idle term_mac ptr; rm -f "$HI_PROC/111/cmdline"
+printf '#!/bin/sh\necho "claude --name two words"\n' >"$SHIM/ps"; chmod +x "$SHIM/ps"
+HI_PS="$SHIM/ps" bash "$ACC" move --only term_mac --wait 0 >/dev/null; rc=$?
+assert_status 'macOS: refused: exit 1' 1 "$rc"
+assert_eq 'macOS: refused: nothing typed, the session runs on' '' "$(grep 'terminal send' "$LOG")"
 rm -rf "$HI_PROC/111" "$A/sessions/111.json" "$SHIM/ps"
 # From the system account to another one (highness#325): the note names them in that order.
 printf '%s\n' '{"claudeAiMcpEverConnected":["claude.ai Gmail","claude.ai Slack"]}' >"$SYS/.claude.json"
@@ -124,15 +155,13 @@ session "$SYS" 112 s-sys idle term_sys ptr --model haiku
 out=$(bash "$ACC" move --dry-run --only term_sys)
 assert_contains 'from the system account: the note says from it to the selected one' "$out" \
   "This session moved from the Claude account sys@x to b@x. The claude.ai connectors Slack are not available"
-# macOS again: the note of an earlier move the other way comes back from `ps` split into words.
-# It is dropped whole; another appended prompt stays one argument.
+# macOS again: the note of an earlier move the other way is dropped whole.
 rm -f "$HI_PROC/112/cmdline"
-printf '#!/bin/sh\necho "claude --model haiku --append-system-prompt This session moved from the Claude account b@x to sys@x. The claude.ai connectors Gmail are not available on this account; say so if a task needs one. --append-system-prompt keep me --name x"\n' >"$SHIM/ps"; chmod +x "$SHIM/ps"
+printf '#!/bin/sh\necho "claude --model haiku --append-system-prompt This session moved from the Claude account b@x to sys@x. The claude.ai connectors Gmail are not available on this account; say so if a task needs one. --name x"\n' >"$SHIM/ps"; chmod +x "$SHIM/ps"
 out=$(HI_PS="$SHIM/ps" bash "$ACC" move --dry-run --only term_sys)
 assert_not_contains 'macOS: the earlier note, reversed, is not carried over' "$out" 'b@x to sys@x'
 assert_contains 'macOS: the new note goes from the system account to the selected one' "$out" \
-  "--append-system-prompt 'This session moved from the Claude account sys@x to b@x."
-assert_contains 'macOS: another appended prompt stays one argument' "$out" "--model haiku --append-system-prompt 'keep me' --name x"
+  "--model haiku --name x --append-system-prompt 'This session moved from the Claude account sys@x to b@x."
 rm -rf "$HI_PROC/112" "$SYS/sessions/112.json" "$SHIM/ps" "$SYS/.claude.json"
 assert_not_contains 'a session already on the target is left' "$(bash "$ACC" move --dry-run)" term_3
 assert_eq 'dry-run types nothing' '' "$(grep 'terminal send' "$LOG")"
