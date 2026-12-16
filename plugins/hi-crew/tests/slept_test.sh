@@ -10,6 +10,8 @@ T=$(mktemp -d); T=$(cd "$T" && pwd -P); trap 'rm -rf "$T"' EXIT
 export HIGHNESS_STATE="$T/state" HIGHNESS_CONFIG="$T/user.json" XDG_CONFIG_HOME="$T/xdg"
 export HI_WT_SH="$T/no-wt.sh" HI_CLAUDE_DIRS="$T/cfg"
 unset ORCA_TERMINAL_HANDLE
+# The watch's budget pass: its own account dir and a canned answer, never the caller's account.
+export CLAUDE_CONFIG_DIR="$T/acct" HI_BUDGET_RESPONSE=fail HI_BUDGET_REFRESH=0; mkdir -p "$T/acct"
 fail=0
 ok() { echo "  ok   $1"; }
 no() { echo "  FAIL $1"; fail=1; }
