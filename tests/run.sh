@@ -47,6 +47,9 @@ if [ "${HI_RUN_PATHS:-}" != plain ] && [ "${HI_RUN_PATHS:-}" != set ]; then
   mkdir -p "$base/home dir" "$base/tmp real" && ln -s "$base/tmp real" "$base/tmp link" || exit 1
   export HOME="$base/home dir" TMPDIR="$base/tmp link" HI_RUN_PATHS=set
 fi
+# An agent's session names its account in CLAUDE_CONFIG_DIR, and a test that runs the watch wrote a
+# budget pause there: real workers on that account stopped. The suite never sees the caller's.
+unset CLAUDE_CONFIG_DIR
 printf 'bash %s (%s), %s (%s)\n' "$BASH_VERSION" "$(command -v bash)" "$(jq --version 2>/dev/null)" "$(command -v jq)"
 [ "${HI_RUN_PATHS:-}" = set ] && printf 'HOME=%s TMPDIR=%s\n' "$HOME" "$TMPDIR"
 # A test writes only under its own temp dirs. One that wrote to a relative path left files in the
