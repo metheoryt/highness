@@ -14,13 +14,16 @@
 #   threads-read.sh pulse      one JSON line per thread, as hi-crew pulse.sections print, after
 #                              a live check of the PRs and tickets the threads name (th_check)
 #   threads-read.sh check [--all | --project <dir>] [--ttl S] [--wait]
-#                              the live check alone: closes the threads whose work landed
+#                              the live check alone: closes the threads whose work landed, and
+#                              finishes the register's linked work whose refs all settled
+#   threads-read.sh ask pr|ticket <ref>   the check's answer from GitHub, when no command is set
 #   threads-read.sh project [<dir>]
 #   threads-read.sh relay <cwd> <session> <brief file>   give a thread's own session the brief
 set -uo pipefail
 TR_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TH_DIR="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/threads"
 LEDGER="$TH_DIR/threads.json"
+TR_REG="${TH_DIR%/threads}/register"
 
 # The project: the nearest directory with a repos.txt above the main checkout (an umbrella of
 # nested clones), else the main checkout, else the directory itself.
@@ -92,6 +95,31 @@ TR_LINKS='def links: [((.pr // "") | [scan("https?://[A-Za-z0-9_.~:/-]+/(?:pull|
 # The same as plain words, unparsed: whoever compares them knows what is a ref (hi-crew's groups).
 TR_REFS='[(.ticket // ""), (.pr // "") | splits("[ ,;]+") | select(. != "")]'
 
+# The links of a register entry's refs, one per ref: {ref, kind, id}, kind null for a ref no command
+# takes. An issue url on a host other than github.com is such a ref: as owner/repo#4 it could name
+# another repo on GitHub.
+TR_REF_LINKS='def ref_links: [.refs[] | tostring | . as $ref | gsub("^[\\s(\\[]+|[\\s)\\],;:.]+$"; "")
+    | ((capture("^(?<id>https?://[A-Za-z0-9_.~:/-]+/(pulls?|merge_requests)/[0-9]+)([/?#].*)?$") | {kind: "pr", id})
+       // (capture("^(?<id>https?://(www[.])?github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[0-9]+)([/?#].*)?$"; "i") | {kind: "ticket", id})
+       // (capture("^https?://.*/(browse|issue)/(?<id>[A-Za-z][A-Za-z0-9_]*-[0-9]+)([/?#].*)?$") | {kind: "ticket", id})
+       // (capture("^(?<id>[A-Za-z0-9_][A-Za-z0-9_./-]*#[0-9]+|[A-Za-z][A-Za-z0-9_.-]*-[0-9]+)$") | {kind: "ticket", id})
+       // {kind: null, id: null}) + {ref: $ref}];'
+
+# _tr_linked <project>: the register's linked work, one JSON line each: the small items with refs and
+# no `key` (a worker's ticket closes through crew.sh close), with their `links` and `project`: the
+# one it came from (its cwd), else the one given. Nothing when the machine keeps no register.
+_tr_linked() {
+  local e c p
+  ls "$TR_REG"/*.json >/dev/null 2>&1 || return 0
+  bash "$TR_HERE/register.sh" list --kind small-item 2>/dev/null \
+    | jq -c 'select((has("key") | not) and (.refs | type) == "array" and (.refs | length) > 0)' 2>/dev/null \
+    | while IFS= read -r e; do
+        c=$(printf '%s' "$e" | jq -r '.cwd // "" | strings'); p=$1
+        [ -z "$c" ] || [ ! -d "$c" ] || p=$(th_project "$c")
+        printf '%s' "$e" | jq -c --arg p "$p" "$TR_REF_LINKS"'{id, title, refs, project: $p, links: ref_links}'
+      done
+}
+
 # th_check [--all | --project <dir>] [--ttl S] [--wait]: the live check. A thread is a model's
 # notes, so a PR it names may have merged and a ticket closed since the note was written. The check
 # asks the forge and the tracker through the team's own commands, from the config at the thread's
@@ -106,21 +134,27 @@ TR_REFS='[(.ticket // ""), (.pr // "") | splits("[ ,;]+") | select(. != "")]'
 # such object or runs past HI_THREADS_CHECK_TIMEOUT seconds (default 20) leaves its link
 # unchecked, and a thread with an unchecked link stays open. One check at a time: without --wait
 # it gives up when another runs. Prints the ids it closed.
+#
+# The register's linked work (_tr_linked) is checked in the same pass, every project's, and with no
+# journal too: _tr_settle. With a command not set, GitHub is asked in its place (th_ask), for both.
 th_check() {
-  local all=0 proj='' ttl=300 tries=1 now iso links kind id p cmd memo m key f n=0 res closed
+  local all=0 proj='' ttl=300 tries=1 now iso links kind id p cmd memo m key f n=0 res closed linked arg own
   while [ $# -gt 0 ]; do
     case "$1" in --all) all=1 ;; --project) proj=$2; shift ;; --ttl) ttl=$2; shift ;; --wait) tries=150 ;; esac
     shift
   done
-  [ -f "$LEDGER" ] || return 0
   command -v jq >/dev/null 2>&1 || return 0
+  linked=$(_tr_linked "${proj:-$(th_project "$PWD")}")
+  [ -n "$linked" ] || rm -f "$TH_DIR/check/unread"
+  [ -f "$LEDGER" ] || [ -n "$linked" ] || return 0
   [ "$all" = 1 ] || [ -n "$proj" ] || proj=$(th_project "$PWD")
   _lock check "$tries" || return 0
   mkdir -p "$TH_DIR/check"
   memo=$(mktemp -d)   # the commands, looked up once per project and kind
   now=$(date +%s)
   if [ "$all" = 1 ]; then links=$(th_list --all --json); else links=$(th_list --project "$proj" --json); fi
-  links=$(printf '%s\n' "$links" | jq -r "$TR_LINKS"' .project as $p | links[] | [.kind, .id, $p] | @tsv' 2>/dev/null | sort -u)
+  links=$({ printf '%s\n' "$links" | jq -r "$TR_LINKS"' .project as $p | links[] | [.kind, .id, $p] | @tsv' 2>/dev/null
+            printf '%s\n' "$linked" | jq -r '.project as $p | .links[] | select(.kind) | [.kind, .id, $p] | @tsv'; } | sort -u)
   while IFS= read -r key; do
     [ -n "$key" ] || continue
     kind=$(printf '%s' "$key" | cut -f1); id=$(printf '%s' "$key" | cut -f2); p=$(printf '%s' "$key" | cut -f3)
@@ -129,8 +163,16 @@ th_check() {
     m="$memo/$(printf '%s' "$p|$kind" | cksum | cut -d' ' -f1)"
     [ -f "$m" ] || { (cd "$p" 2>/dev/null && bash "$TR_HERE/config.sh" get ".threads.check.$kind") >"$m" 2>/dev/null || :; }
     cmd=$(cat "$m")
-    [ -n "$cmd" ] && [ -d "$p" ] || continue
-    _tr_run "$f" "$p" "$kind" "$id" "$cmd" &
+    [ -d "$p" ] || continue
+    arg=$id own=1
+    if [ -n "$cmd" ]; then
+      # The ticket command takes a key or repo#4: a GitHub issue's url goes to it as owner/repo#4.
+      case "$kind:$id" in ticket:http*) arg=$(_tr_issue "$id") ;; esac
+    else
+      case "$kind:$id" in pr:http*|ticket:http*|ticket:*/*'#'*) ;; *) continue ;; esac
+      cmd="bash $(_tr_q "$TR_HERE/threads-read.sh") ask $kind {{KEY}}" own=''
+    fi
+    _tr_run "$f" "$p" "$kind" "$id" "$cmd" "$arg" "$own" &
     n=$((n + 1)); [ "$n" -lt "${HI_THREADS_CHECK_JOBS:-8}" ] || { wait; n=0; }
   done <<EOF
 $links
@@ -140,6 +182,8 @@ EOF
   res=$(cat "$TH_DIR"/check/*.json 2>/dev/null | jq -s -c --argjson since $((now - ttl - 60)) '
     map(select(.at >= $since) | {key: "\(.kind)|\(.project)|\(.id)", value: .r}) | from_entries' 2>/dev/null)
   [ -n "$res" ] || res='{}'
+  [ -z "$linked" ] || _tr_settle "$linked" "$res"
+  [ -f "$LEDGER" ] || { _unlock check; return 0; }
   iso=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
   if ! _lock journal; then _unlock check; return 0; fi
   jq --argjson res "$res" --argjson all "$all" --arg proj "$proj" --argjson now "$now" --arg iso "$iso" "$TR_LINKS"'
@@ -171,11 +215,64 @@ EOF
   [ -z "$closed" ] || printf '%s\n' $closed
 }
 
+# _tr_settle <linked work> <results>: an entry whose every ref is settled finishes (`done`), and a
+# report names each ref's state, confirmed by the forge (a PR among them) or the tracker. Settled is
+# a PR merged or closed, a ticket resolved, or an issue reference that turned out a merged PR. The
+# finish goes first: one refused, or that another session got to, leaves no report behind. The
+# refs that could not be read are kept in check/unread for the pulse. Prints the ids it finished.
+_tr_settle() {
+  local row id refs
+  printf '%s\n' "$1" | jq -c --slurpfile res <(printf '%s' "$2") '
+    .project as $p
+    | [.links[] | . + {r: (if .kind then $res[0]["\(.kind)|\($p)|\(.id)"] else null end)}] as $c
+    | {id, title, refs,
+       unread: [$c[] | select(.r == null) | .ref],
+       settled: all($c[]; .r != null and ((.r.state // "" | tostring | ascii_downcase) as $s
+         | if .kind == "pr" then ($s | IN("merged", "closed"))
+           else .r.resolved == true or ($s == "merged" and (.id | test("#|/issues/"))) end)),
+       by: (if any($c[]; .kind == "pr") then "forge" else "tracker" end),
+       result: ([$c[] | "\(.id) \(.r.state)"] | join(", "))}' >"$TH_DIR/check/linked"
+  jq -c 'select(.settled | not) | {id, title, refs, unread}' "$TH_DIR/check/linked" >"$TH_DIR/check/unread"
+  jq -c 'select(.settled)' "$TH_DIR/check/linked" | while IFS= read -r row; do
+    id=$(printf '%s' "$row" | jq -r .id)
+    # Linked to more, or taken by a worker, while the answers came: left for the next check.
+    refs=$(bash "$TR_HERE/register.sh" get "$id" 2>/dev/null | jq -c 'select(has("key") | not) | .refs')
+    [ "$refs" = "$(printf '%s' "$row" | jq -c .refs)" ] || continue
+    bash "$TR_HERE/register.sh" finish "$id" "$(printf '%s' "$row" | jq -c '{state: "done", result}')" || continue
+    printf '%s' "$row" | jq -c '{kind: "report", entry: .id, did: "finished by the live check: every ref settled", result, confirmed_by: .by}' \
+      | bash "$TR_HERE/register.sh" log append -
+    printf '%s\n' "$id"
+  done
+  rm -f "$TH_DIR/check/linked"
+}
+
+_tr_issue() { printf '%s\n' "$1" | sed -E 's,^[^/]*//[^/]+/(.+)/issues/([0-9]+)$,\1#\2,'; }
+
+# th_ask pr|ticket <ref>: the check's answer when its threads.check.* command is not set. A PR's url
+# goes to forge.sh; a github.com issue, or owner/repo#4 in a project whose origin is there, to gh.
+# Prints the object th_check reads; exits 1 on anything but a plain open, merged or closed.
+th_ask() {
+  local slug
+  case "${1:-}:${2:-}" in
+    pr:http*)
+      bash "$TR_HERE/forge.sh" pr view "$2" | jq -ce 'select(.state | IN("open", "merged", "closed")) | {state}' ;;
+    ticket:http*|ticket:*/*'#'*)
+      case "$2" in
+        http*) slug=$(_tr_issue "$2") ;;
+        *) slug=$2; [ "$(bash "$TR_HERE/forge.sh" repo | jq -r .host)" = github.com ] || return 1 ;;
+      esac
+      gh api --hostname github.com "repos/${slug%#*}/issues/${slug##*#}" | jq -ce 'select(.state | IN("open", "closed"))
+        | {state: (if .pull_request.merged_at then "merged" else .state end), resolved: (.state == "closed")}' ;;
+    *) return 1 ;;
+  esac
+}
+
 # One link's command, with a watchdog; the result lands in <file> only when it is a JSON object
-# with a state.
-_tr_run() { # <file> <project> <kind> <id> <command>
+# with a state. <arg> is what {{PR}} and {{KEY}} become. <own> is empty for th_ask: its failure is
+# kept too, as no answer, so GitHub is asked again only past the ttl.
+_tr_run() { # <file> <project> <kind> <id> <command> <arg> <own>
   local line pid dog
-  line=$(TR_ROOT=$(_tr_q "$2") TR_PR=$(_tr_q "$4") TR_KEY=$(_tr_q "$4") awk '
+  line=$(TR_ROOT=$(_tr_q "$2") TR_PR=$(_tr_q "$6") TR_KEY=$(_tr_q "$6") awk '
     function rep(s, ph, val,   out, i) {
       out = ""
       while ((i = index(s, ph)) > 0) { out = out substr(s, 1, i - 1) val; s = substr(s, i + length(ph)) }
@@ -194,6 +291,9 @@ EOF
       map(select(type == "object" and has("state"))) | first // empty
       | {at: $at, kind: $k, id: $id, project: $p, r: .}' "$1.tmp" 2>/dev/null >"$1.new" \
       && [ -s "$1.new" ] && mv "$1.new" "$1"
+  elif [ -z "$7" ]; then
+    jq -nc --argjson at "$(date +%s)" --arg k "$3" --arg id "$4" --arg p "$2" \
+      '{at: $at, kind: $k, id: $id, project: $p, r: null}' >"$1.new" && mv "$1.new" "$1"
   fi
   rm -f "$1.tmp" "$1.new"
   kill "$dog" 2>/dev/null
@@ -207,12 +307,23 @@ _tr_q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 # `live` what the check found ("repo#12 merged; AB-3 In Review"); `stale` is true for a thread with
 # no PR and no ticket untouched for threads.check.stale_days days (default 3), which a digest
 # folds into one count. `refs` are the PRs and tickets the thread names, each as the journal holds it.
+# Before them, as section "linked work": the register's entries the check just finished (group
+# "done", with the `goal` each served), and the refs it could not read (_tr_say_unread).
 th_pulse() {
-  local proj closed days
+  local proj closed days id
   proj=$(th_project "$PWD")
   closed=$(th_check --project "$proj" --ttl "${HI_THREADS_PULSE_TTL:-60}" --wait)
   days=$( (cd "$proj" 2>/dev/null && bash "$TR_HERE/config.sh" get '.threads.check.stale_days') 2>/dev/null) || days=''
   case "$days" in ''|*[!0-9]*) days=3 ;; esac
+  if ls "$TR_REG"/*.json >/dev/null 2>&1; then
+    for id in $closed; do
+      bash "$TR_HERE/register.sh" log read --entry "$id" --kind decision 2>/dev/null | tail -1 | jq -c '
+        select(.state == "done" and (.facts.refs | type) == "array")
+        | {section: "linked work", group: "done", title: (.facts.title // .entry), next: "closed by the live check: \(.result)",
+           id: .entry, goal: .facts.parent, refs: .facts.refs, since: .at}'
+    done
+    _tr_say_unread
+  fi
   if [ -n "$closed" ] && [ -f "$LEDGER" ]; then
     jq -c --arg ids "$closed" '($ids | split("\n")) as $ids | .threads[] | select(.id | IN($ids[])) | {
       group: "done",
@@ -232,6 +343,19 @@ th_pulse() {
     session: (.last_session // ""), cwd: (.last_cwd // ""),
     resume: (if (.last_session // "") != "" and (.last_cwd // "") != ""
              then "cd \(.last_cwd | @sh) && claude --resume \(.last_session)" else "" end)}'
+}
+
+# The refs the last check could not read, one line per entry, each ref once: check/said keeps what a
+# pulse has said, until the ref is read or its entry leaves.
+_tr_say_unread() {
+  local u="$TH_DIR/check/unread" s="$TH_DIR/check/said"
+  [ -f "$u" ] || return 0
+  [ -f "$s" ] || : >"$s"
+  jq -c --slurpfile said "$s" '.id as $id | (.unread - [$said[] | select(.id == $id) | .unread[]]) as $new
+    | select($new | length > 0)
+    | {section: "linked work", group: "you", title: (.title // .id),
+       next: "cannot read \($new | join(", ")): the item stays open until it can be read or you close it", id, refs}' "$u"
+  jq -c '{id, unread}' "$u" >"$s.new" && mv "$s.new" "$s"
 }
 
 # _th_session_dirs: the session registries of every Claude config dir on this machine, each once:
@@ -347,8 +471,9 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     list) shift; th_list "$@" ;;
     pulse) th_pulse ;;
     check) shift; th_check "$@" ;;
+    ask) shift; th_ask "$@" ;;
     project) th_project "${2:-$PWD}" ;;
     relay) shift; th_relay "$@" ;;
-    *) sed -n '2,20p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,21p' "$0" >&2; exit 2 ;;
   esac
 fi
