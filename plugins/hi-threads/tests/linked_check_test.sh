@@ -66,7 +66,7 @@ check 'landed: one report, confirmed' "$(report landed)" 'forge: https://github.
 check 'landed: its decision carries the entry' "$(bash "$REG" log read --entry landed --kind decision | jq -r '[.state, .facts.title] | join(" ")')" 'done title of landed'
 check 'prs: merged and closed both settle' "$(there prs)" gone
 check 'issue: an issue url, a browse url and a dashed key are read whole' "$(report issue)" 'tracker: https://github.com/o/svc/issues/8 CLOSED, AB-1 Done, my-repo-12 CLOSED'
-check 'short-pr: a merged PR named owner/repo#n' "$(there short-pr)" gone
+check 'short-pr: a merged PR named owner/repo#n' "$(there short-pr)|$(report short-pr)" 'gone|forge: o/svc#9 MERGED'
 check 'one open ticket keeps it' "$(there half)|$(report half)" 'open|'
 check 'one open PR keeps it' "$(there halfpr)" open
 check 'a tracker status called Merged is not resolved' "$(there status-named-merged)" open

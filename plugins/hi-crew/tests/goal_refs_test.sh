@@ -129,6 +129,17 @@ cat >"$T/lines" <<L
 L
 check 'a tracker key is not the repo of that name' "$(items "$T/lines")" 'ship[tracker] inbox[repo ab] '
 
+echo '--- linked work the check just finished: in the goal it served, with nothing to link again'
+fresh
+cat >"$T/lines" <<L
+{"section":"linked work","group":"done","title":"landed","goal":"ship","refs":["$F/api/pulls/12"]}
+{"section":"linked work","group":"done","title":"old goal","goal":"gone","refs":["$F/api/pulls/14"]}
+{"section":"threads","title":"its note","refs":["$F/api/pulls/12"]}
+{"section":"team","title":"pr 13","url":"$F/api/pulls/13","goal":"ship"}
+L
+check 'its goal, else the inbox; no other section names one' "$(items "$T/lines")" 'ship[landed+its note] inbox[old goal|pr 13] '
+check 'no ref to link by' "$(bash "$C" groups - <"$T/lines" | jq -r '.items[] | select(has("ref")) | .lines[0].title')" 'pr 13'
+
 echo '--- a worker ticket: its lines under its key, in its goal'
 fresh
 bash "$C" record api-5 "{\"title\":\"five\",\"parent\":\"ship\",\"url\":\"$F/api/issues/5\",\"pr\":\"$F/api/pulls/6\"}"

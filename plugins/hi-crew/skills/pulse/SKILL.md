@@ -72,9 +72,8 @@ this skill" printed above, two levels up.
    open items under it.
    **Linked work** (section `linked work`) is the same check over the entries with `refs` and no
    worker, journal or not. Group `done`: every ref settled, so the entry just left the register;
-   show it under Done in the goal its `goal` names, whatever item holds it, and never offer to link
-   it again. Group `you`: a ref the check cannot read, said this one time; the entry stays until it
-   can be read, or the person closes it (Show, the `entry` line) or links it by its url.
+   its item sits under the goal it served. Group `you`: a ref the check cannot read, said this one
+   time; the entry stays until it can be read or the person closes it (Show, the `entry` line).
    **What moved since the last read**: an item with `mark` `new` (not there last time) or
    `changed` (its next step, group or state moved) is what moved since the person last read the
    pulse; no `mark` is as they last saw it. The first read marks nothing.

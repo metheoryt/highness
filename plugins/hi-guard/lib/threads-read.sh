@@ -230,7 +230,7 @@ _tr_settle() {
        settled: all($c[]; .r != null and ((.r.state // "" | tostring | ascii_downcase) as $s
          | if .kind == "pr" then ($s | IN("merged", "closed"))
            else .r.resolved == true or ($s == "merged" and (.id | test("#|/issues/"))) end)),
-       by: (if any($c[]; .kind == "pr") then "forge" else "tracker" end),
+       by: (if any($c[]; .kind == "pr" or (.r.state // "" | tostring | ascii_downcase) == "merged") then "forge" else "tracker" end),
        result: ([$c[] | "\(.id) \(.r.state)"] | join(", "))}' >"$TH_DIR/check/linked"
   jq -c 'select(.settled | not) | {id, title, refs, unread}' "$TH_DIR/check/linked" >"$TH_DIR/check/unread"
   jq -c 'select(.settled)' "$TH_DIR/check/linked" | while IFS= read -r row; do
