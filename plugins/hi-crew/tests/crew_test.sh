@@ -876,6 +876,8 @@ cat >"$W/bin3/gh" <<'EOF'
 printf '%s\n' "$PWD $*" >>"$GH_LOG"
 [ "$1 $2" = "pr list" ] || exit 1
 case " $* " in
+  *' -R '*' --head fork-1 '*) echo '[]' ;;
+  *' --head fork-1 '*) echo '[{"number":12,"url":"https://forge/pr/12"}]' ;;
   *' --head feat-3 '*) echo '[{"number":8,"state":"OPEN","url":"https://forge/pr/8"},{"number":9,"state":"OPEN","url":"https://forge/pr/9"}]' ;;
   *) echo '[]' ;;
 esac
@@ -896,6 +898,13 @@ git -C "$W/ws3" checkout -q -b no-pr-yet
 bash "$C" record W-4 "{\"run\":\"run_w1\",\"root\":\"$WR\",\"workspace\":\"$WS3\"}"
 PATH="$W/bin3:$PATH" bash "$C" watch
 check 'watch: no PR on the branch, none recorded' "$(bash "$C" get W-4 | jq -r '.pr // "none"')" none
+# A fork's clone: the PR is in the upstream repo, which gh picks among the remotes.
+git -C "$W/ws3" checkout -q -b fork-1
+PATH="$W/bin3:$PATH" bash "$C" watch
+check 'watch: one remote, so only its origin is asked' "$(bash "$C" get W-4 | jq -r '.pr // "none"')" none
+git -C "$W/ws3" remote add upstream https://github.com/up/r.git
+PATH="$W/bin3:$PATH" bash "$C" watch
+check 'watch: a PR in the upstream of a fork is found' "$(bash "$C" get W-4 | jq -r '.pr // "none"')" https://forge/pr/12
 bash "$C" close W-4
 # --- waits_on: a PR the ticket waits on, merged or closed, is told once, before the ticket has a PR
 bash "$C" events --ack; : >"$SENT"
