@@ -20,7 +20,8 @@
       {
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/lib/prompt-mark.sh\" hook" },
-          { "type": "command", "command": "HI_AGENT_PID=$PPID bash \"${CLAUDE_PLUGIN_ROOT}/lib/session-state.sh\" hook" }
+          { "type": "command", "command": "HI_AGENT_PID=$PPID bash \"${CLAUDE_PLUGIN_ROOT}/lib/session-state.sh\" hook" },
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/lib/turns.sh\" hook-stop" }
         ]
       }
     ],
