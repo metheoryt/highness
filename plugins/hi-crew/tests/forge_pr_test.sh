@@ -114,7 +114,12 @@ for o in git@github.com:acme/widgets.git ssh://git@github.com:22/acme/widgets ht
   reset; gh_says '[]'; origin "$o"; run pr view --head x >/dev/null
   has "origin form $o" "$(cat "$FAKE/gh" 2>/dev/null)" '-R github.com/acme/widgets '
 done
-reset; gh_says ada; origin https://github.com/acme/widgets.git
+reset; gh_says "$(ghpr 9 OPEN false)"; origin https://github.com/acme/widgets.git
+team '{"forge":{"commands":{"pr_view":"echo no {{PR}}"}}}'
+check 'github number: the PR of the origin, past a command that takes a url' "$(run --root "$T/root" pr view --number 9 | jq .number)" 9
+has 'github number: asked by its url' "$(cat "$FAKE/gh")" 'pr view https://github.com/acme/widgets/pull/9 --json'
+team '{}'; run pr view --number x >/dev/null; check 'number: digits only → exit 3' "$?" 3
+reset; gh_says ada
 check 'github status: who' "$(run status)" '{"kind":"github","host":"github.com","user":"ada"}'
 
 # ---------------------------------------------------------------- Forgejo

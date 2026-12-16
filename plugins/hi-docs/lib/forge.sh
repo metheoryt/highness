@@ -9,6 +9,8 @@
 #                                              the newest PR from that branch in the origin's repo (one
 #                                              from a fork with the same branch name only when the repo
 #                                              itself has none)
+#   forge.sh [--root DIR] pr view --number <n> PR <n> of the origin's repo (always the backend's
+#                                              answer: a team's own pr_view command takes a url)
 #   forge.sh [--root DIR] sections             the pulse's built-in sections, always GitHub's
 #                                              (forge/github.sh, which describes them)
 #
@@ -46,7 +48,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG="$HERE/config.sh"
 
 die() { printf 'forge: %s\n' "$2" >&2; exit "$1"; }
-usage() { die 3 'usage: forge.sh [--root DIR] status | pr view <url> | pr view --head <branch> | sections'; }
+usage() { die 3 'usage: forge.sh [--root DIR] status | pr view <url> | pr view --head <branch> | pr view --number <n> | sections'; }
 
 ROOT_BAD='' NAMED=''
 if [ "${1:-}" = --root ]; then
@@ -104,11 +106,13 @@ fi
 
 # ---- one PR, one forge ----
 
+NUM=''
 case "$VERB" in
   status) [ $# -eq 0 ] || usage ;;
   pr)
     [ "${1:-}" = view ] || usage
     case "${2:-}" in
+      --number) [ $# -eq 3 ] || usage; NUM=$3; case "$NUM" in ''|*[!0-9]*) usage ;; esac ;;
       --head) [ $# -eq 3 ] && [ -n "$3" ] || usage; BRANCH=$3 ;;
       *) [ $# -eq 2 ] && [ -n "$2" ] || usage; PR=$2 ;;
     esac ;;
@@ -119,7 +123,6 @@ command -v jq >/dev/null 2>&1 || die 3 'jq is required'
 
 # A PR url → URL_HOST, SLUG (owner/repo), NUM. A whitelist, as in http.sh: no user info, so the host
 # is the only thing that can be read as one.
-NUM=''
 if [ -n "$PR" ]; then
   case "$PR" in *$'\n'*) die 3 'a pull request url is one line' ;; esac
   printf '%s\n' "$PR" | grep -Eq '^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)*/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pulls?/[0-9]+([/?#].*)?$' \
@@ -142,7 +145,7 @@ run_own() { # <verb> <jq filter that keeps a good answer>
 VIEW='{state, number, url, head, base, branch, draft}'
 if [ "$VERB" = status ]; then
   run_own status 'select(type == "object" and (.kind | type) == "string")'
-else
+elif [ -n "$PR$BRANCH" ]; then
   t=$(own_template pr_view) || t=''
   [ -n "$PR" ] && want='{{PR}}' || want='{{BRANCH}}'
   case "$t" in *"$want"*)
@@ -203,5 +206,5 @@ esac
 . "$HERE/forge/$KIND.sh"
 case "$VERB" in
   status) f_status ;;
-  pr) if [ -n "$PR" ]; then f_view "$SLUG" "$NUM"; else f_head "$SLUG" "$BRANCH"; fi ;;
+  pr) if [ -n "$NUM" ]; then f_view "$SLUG" "$NUM"; else f_head "$SLUG" "$BRANCH"; fi ;;
 esac
