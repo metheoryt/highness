@@ -14,7 +14,8 @@
 # Store: $DIR/answers/<KEY>.jsonl, one answer per line:
 #   {id, key, at, ask, asked_by, run, question, ask_body, body, choices, action?,
 #    status: kept | delivered | superseded, to?, delivered_at?}
-# asked_by is the Dispatch that asked, to the one the answer went to, choices the choice lines of
+# ask is the question's message id, or the action's id for a yes to an action no question asked for
+# (lib/action.sh; it has no asked_by and goes as mail). asked_by is the Dispatch that asked, to the one the answer went to, choices the choice lines of
 # the answer (relay writes those the log lacks). superseded: the person gave another answer to
 # the same question (relay --again); it is never sent.
 # A crash between the send and the mark sends that answer once more: a repeat is harmless, a lost
@@ -145,9 +146,11 @@ EOF
     fi
     if [ -z "$to" ] && { [ "$end" = live ] || [ "$end" = done ]; }; then
       printf '%s' "$a" | jq -j '(if .status == "delivered" then "Sent again: the worker this went to stopped without a word after it. Skip it if you already acted on it.\n\n" else "" end)
-        + "The person'"'"'s answer to a question asked earlier on this ticket:\n\n"
-        + (.ask_body | split("\n") | map("> " + .) | join("\n")) + "\n\n" + .body' >"$bf"
-      orca_bound "$(printf '%s' "$facts" | jq -r --arg r "$run" '.run // $r')" orchestration send --to "dispatch:$cur" --for "$ask" \
+        + (if .ask == .action then "" else "The person'"'"'s answer to a question asked earlier on this ticket:\n\n"
+        + (.ask_body | split("\n") | map("> " + .) | join("\n")) + "\n\n" end) + .body' >"$bf"
+      # A yes to an action no question asked for: its ask is the action, which Orca knows nothing of.
+      for_ask=(--for "$ask"); [ "$ask" != "$aid" ] || for_ask=()
+      orca_bound "$(printf '%s' "$facts" | jq -r --arg r "$run" '.run // $r')" orchestration send --to "dispatch:$cur" ${for_ask[@]+"${for_ask[@]}"} \
         --subject "$key: the person's answer" --body-file "$bf" ${from[@]+"${from[@]}"}
       if oc_ok; then
         to=$(printf '%s' "$OC_OUT" | jq -r '.result.dispatchId // empty | strings | select(test("^ctx_."))')

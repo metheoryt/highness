@@ -61,8 +61,9 @@
 #                                     ("already relayed <when>", exit 0); --again sends a second
 #                                     answer (the person changed their mind), recorded as superseding.
 #                                     --action: the person said yes to the worker's prepared action
-#                                     at --head, the HEAD action-show showed them; it runs once here,
-#                                     only at that head, and the worker hears its outcome.
+#                                     at --head, the HEAD action-show showed them, asked about or
+#                                     not; it runs once, only at that head, goes on when this
+#                                     session ends, and the worker hears its outcome.
 #                                     The reply file and the record are described at cmd_relay
 #   crew.sh action <KEY> <script-file>
 #   crew.sh action-show <KEY> [<id>]  a step that needs a person's yes, prepared by the worker as
@@ -1189,10 +1190,14 @@ BARE_NO_RULE='def bare_no_rule: (. // "") | tostring
 # recommended) refuses the relay. So does an option whose leans_on is a bare `no rule`: it must name
 # the trade-off it decides, `no rule: <what this option favours> vs <what it gives up>`.
 # --action <id> --head <sha>: the person said yes to the worker's prepared action (lib/action.sh),
-# shown to them at HEAD <sha> (action-show prints it). It runs once, here, before the reply goes
-# out, only while the workspace's HEAD and the PR's head are <sha>, and the reply starts with its
-# outcome; the body follows as the person's words. A head that moved runs and sends nothing, and
-# the action stays prepared, to be shown again.
+# shown to them at HEAD <sha> (action-show prints it). With no --id the yes answers the open question
+# that names the action; with none, it stands on its own, its ask the action's id, and goes to the
+# ticket's current Dispatch. The yes is stored on the action and the action runs once, detached from this
+# session, only while the workspace's HEAD and the PR's head are <sha>; the reply goes out when it
+# ends and starts with its outcome, the body following as the person's words. Still running after
+# HI_ACTION_WAIT seconds: said, exit 0, and the outcome goes out without this session. The same
+# relay again never runs it twice: it says it still runs, or sends an outcome no one sent yet. A
+# head that moved runs and sends nothing, and the action stays prepared, to be shown again.
 # The answer is kept (lib/answers.sh), its choice lines written once, then `deliver` sends it. One
 # that cannot go out now (the worker is gone) stays kept, and goes to the ticket's next worker when
 # its dispatch is recorded: exit 2, and nothing is to be relayed again.
@@ -1203,7 +1208,7 @@ BARE_NO_RULE='def bare_no_rule: (. // "") | tostring
 # its lines carry supersedes, the `at` of the answer they replace.
 # On success it prints one line: relayed <KEY> <what was picked> → <dispatch>.
 cmd_relay() {
-  local key='' id='' file='' aid='' ahead='' again='' ask reply line out body outcome prev rc=''
+  local key='' id='' file='' aid='' ahead='' again='' ask reply line out body prev rc=''
   local usage='usage: relay <KEY> [--id <message_id>] [--action <action_id> --head <sha>] [--again] <reply-file>'
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -1236,6 +1241,7 @@ cmd_relay() {
         | (.value.options // []) | select(type == "array") | .[] | select(type == "object" and (.leans_on | bare_no_rule))
         | "point \($n) option \"\(.name // "?")\""] | join(", ")')
   [ -z "$out" ] || die "relay: $out leans on a bare \`no rule\`; write the trade-off it decides: \`no rule: <what this option favours> vs <what it gives up>\` (from the ask's loses: lines, or ask the worker). Nothing sent"
+  if [ -n "$aid" ] && [ -z "$id" ]; then id=$(act_ask "$key" "$aid") || exit 2; fi
   if [ -z "$id" ]; then
     local d ids
     d=$(cmd_get "$key" 2>/dev/null | jq -r '.dispatch // empty')
@@ -1254,12 +1260,19 @@ cmd_relay() {
       || die "relay: $key has several open questions ($(printf '%s' "$ids" | tr '\n' ' ')); pass --id"
     id=$ids
   fi
-  ask=$(inbox | jq -ce --arg id "$id" 'map(select(.id == $id)) | first
+  if [ -n "$aid" ] && [ "$id" = "$aid" ]; then
+    ask=$(cmd_get "$key" | jq -c --arg id "$id" '{id: $id, run_id: (.run // null), dispatch: (.dispatch // null)}')
+    [ -n "$ask" ] || die "relay: no open facts for $key; nothing run"
+  else ask=$(inbox | jq -ce --arg id "$id" 'map(select(.id == $id)) | first
         | select(.type == "question" or .type == "decision_gate")') \
     || die "relay: $id is not a question or decision gate in a hi-crew Run"
+  fi
   mkdir -p "$DIR" && [ -w "$DIR" ] && [ -w "${DIR%/*}" ] || die "relay: cannot write $DIR"
   # From here on one session at a time answers this ticket: two would each find it unanswered.
   ans_lock "$key" || die "relay: nothing sent"
+  # An action whose run is not settled: this relay again, or another answer to the question it runs on.
+  prev=$(act_pending "$key" | awk -F'\t' -v a="$aid" -v i="$id" '$2 == a || $3 == i { print $2; exit }')
+  if [ -n "$prev" ]; then relay_action "$key" "$prev"; return; fi
   line=$(ans_of "$key" "$id")
   if [ -n "$line" ]; then prev=$(printf '%s' "$line" | jq -r .at)
   else prev=$(relayed_last "$key" 'select(.ask == $v) | .at' "$id"); fi
@@ -1278,12 +1291,6 @@ cmd_relay() {
     [ -f "$out" ] || die "relay: $key has no action $aid; nothing sent"
     [ "$(jq -r .status "$out")" = prepared ] \
       || die "relay: action $aid was run already ($(jq -r .status "$out")); nothing sent. The worker prepares a new one"
-    outcome=$(act_run "$key" "$aid" "$ahead") || die "relay: action $aid was not run; nothing sent"
-    act_set "$out" '{"delivered": false}'
-    body="$outcome
-
-The person's reply, for context (the step above is done; do not run it yourself):
-$body"
   fi
   # The reply, the ask and the body (an action's whole output) go to jq and Orca through pipes,
   # never as arguments: see cmd_record.
@@ -1304,15 +1311,51 @@ $body"
     | {key: $key, at: $now, question: null, recommended: null}
       + (if (($p.options // []) | length) > 0 then {options: $p.options} else {} end)
       + . + $base] as $choices
-    | {id: $answer, key: $key, at: $now, ask: $a.id, asked_by: $a.dispatch, run: $a.run_id,
-       question: ($q | split("\n")[0] // ""), ask_body: $q, body: $sent, choices: $choices, status: "kept"}
+    | {id: $answer, key: $key, at: $now, ask: $a.id, asked_by: (if $a.id == $aid then null else $a.dispatch end), run: $a.run_id,
+       question: (if $a.id == $aid then "the person\u0027s yes to action \($aid)" else ($q | split("\n")[0] // "") end), ask_body: $q, body: $sent, choices: $choices, status: "kept"}
       + (if $aid != "" then {action: $aid} else {} end)') || die 'relay: could not build the answer'
+  if [ -n "$aid" ]; then
+    act_approve "$key" "$aid" "$ahead" "$line" || die "relay: action $aid was not run; nothing sent"
+    out=$(act_start "$key" "$aid")
+    act_wait "$key" "$aid" "$out"
+    relay_action "$key" "$aid"; return
+  fi
   # Kept before its choices are written: a crash between the two leaves an answer a repeat
   # completes, never a recorded choice whose answer is gone.
-  ans_put "$key" "$line" || die "relay: could not keep the answer in $(ans_file "$key"); nothing sent${aid:+, though action $aid DID run}"
+  ans_put "$key" "$line" || die "relay: could not keep the answer in $(ans_file "$key"); nothing sent"
   ans_choices "$key" "$line" || rc=1
   relay_send "$key" "$line"
   [ -z "$rc" ] || die "relay: its choices could not all be written to the log; run the same relay again to write them"
+}
+
+# act_ask <KEY> <action id>: what a yes to that action answers: the ask of the yes it has, else the
+# newest question that names it and has no answer yet, else the action's id. A question from a worker gone since counts: its answer goes to the next one.
+act_ask() {
+  local m id
+  id=$(jq -r '.answer.ask // empty' "$(act_meta "$1" "$2")" 2>/dev/null)
+  [ -z "$id" ] || { printf '%s\n' "$id"; return 0; }
+  m=$(inbox) || m='[]'
+  printf '%s' "${m:-[]}" | jq -r --arg a "$2" "$JQ_ANSWER"'. as $m | map(select((.type == "question" or .type == "decision_gate")
+      and ((.body // "") + (.payload // "") | contains($a)))) | map(select(. as $q | any($m[]; answers($q)) | not))
+    | sort_by(.created_at) | reverse | .[].id' \
+    | while IFS= read -r id; do
+        [ -z "$(ans_of "$1" "$id")$(relayed_last "$1" 'select(.ask == $v) | .at' "$id")" ] || continue
+        printf '%s\n' "$id"; break
+      done | grep . || printf '%s\n' "$2"
+}
+
+# relay_action <KEY> <action id>: settle the run the person said yes to, and say how it ended.
+relay_action() {
+  local m rc; m=$(act_meta "$1" "$2")
+  act_settle "$1" "$2"; rc=$?
+  case "$rc" in
+    0|4) ;;
+    3) printf 'action %s still runs, on the yes given %s: do not ask for it again. Nothing is sent yet: it goes on without this session, and its outcome goes to the worker and to the coordinator\n' \
+         "$2" "$(jq -r '.approved.at // .ran_at' "$m")"; return 0 ;;
+    *) die "relay: $(act_said "$m"); its outcome could not be kept: run the same relay again, it runs nothing twice" ;;
+  esac
+  act_said "$m"
+  relay_send "$1" "$(ans_of "$1" "$(jq -r '.answer.ask // .id' "$m")")"
 }
 
 # relay_send <KEY> <answer>: deliver it, and say in one line what the person picked and where it went.
@@ -1321,7 +1364,7 @@ relay_send() {
   err=$(deliver "$1" 2>&1 >/dev/null)
   set -- "$1" "$(ans_of "$1" "$(printf '%s' "$2" | jq -r .ask)")"
   if [ "$(printf '%s' "$2" | jq -r .status)" != delivered ]; then
-    die "relay: the reply was not sent (kept, its choice recorded: crew.sh stranded shows it)$(printf '%s' "$2" | jq -r 'if .action then "; action \(.action) DID run, its outcome is in the kept reply" else "" end'): $err"
+    die "relay: the reply was not sent (kept, its choice recorded: crew.sh stranded shows it)$(printf '%s' "$2" | jq -r 'if .action then "; the outcome of action \(.action) is in the kept reply" else "" end'): $err"
   fi
   [ -z "$err" ] || printf '%s\n' "$err" >&2
   printf 'relayed %s %s → %s\n' "$1" "$(printf '%s' "$2" | jq -r '.choices
@@ -1465,6 +1508,9 @@ cmd_asks() {
         esac
         printf '%s\n' "$line"
       done)
+  # A question the person said yes to, whose action still runs: answered, and not to be asked again.
+  m=$(act_pending | cut -f3 | tr '\n' ' ')
+  [ -z "$m" ] || rows=$(printf '%s\n' "$rows" | awk -F'\t' -v p="$m" 'BEGIN { n = split(p, a, " "); for (i = 1; i <= n; i++) h[a[i]] = 1 } !($1 in h)')
   [ -n "$rows" ] || return 0
   # Orca's "Worker stopped without reporting" (stopReason finished) only says the worker ended a
   # turn with no worker_done. A worker that asked does exactly that, by design, and so does one
@@ -2395,6 +2441,8 @@ cmd_watch() {
   trap "rc=\$?; rmdir '$lock' 2>/dev/null; watch_report \"\$rc\" $(date -u +%s)" EXIT
   # First, so no ticket's trouble below can keep it from running: the rise check and its stamp.
   rise_check
+  # The approved actions whose runner and relay both died: their outcome is told, nothing is run.
+  act_sweep >/dev/null 2>&1 </dev/null || :
   # The open tickets' Runs' messages, read once per pass: the workers' worker_done below.
   msgs=$(inbox 2>/dev/null) && printf '%s' "$msgs" | jq -e 'type == "array"' >/dev/null 2>&1 || msgs='[]'
   cmd_list | while IFS= read -r t; do
@@ -4151,6 +4199,7 @@ case "$sub" in
   dir) printf '%s\n' "$DIR" ;;
   action) cmd_action "$@" ;;
   action-show) cmd_action_show "$@" ;;
+  action-run) cmd_action_run "$@" ;;
   stranded) cmd_stranded ;;
   deliver) cmd_deliver "$@" ;;
   resume) cmd_resume "$@" ;;
