@@ -133,7 +133,8 @@ check 'the watch recorded no pr' "$(bash "$C" get review-o-r-7 | jq -r '.pr // "
 # --- the compaction re-entry names the task, not a ticket.
 re=$(printf '{"cwd":"%s"}' "$T/ws" | bash "$C" reentry)
 has 'reentry: the review worker' "$re" 'the review worker for review-o-r-7'
-hasnt 'reentry: no team process' "$re" 'team process'
+hasnt 'reentry: a task has no merge rule' "$re" 'Never merge'
+has 'reentry: a task has the asking rules' "$re" '## Asking'
 
 # --- a failed start keeps the facts, and the same dispatch runs again.
 mkdir -p "$T/ws2"

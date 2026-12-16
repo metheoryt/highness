@@ -535,25 +535,78 @@ out2=$(cd "$T" && HIGHNESS_STATE="$T/ro" bash -c 'mkdir -p "$HIGHNESS_STATE" && 
 chmod 700 "$T/ro" 2>/dev/null
 check 'spec: an unwritable state dir still prints the spec' "$rc $(printf '%s' "$out2" | head -1)" '0 Ticket ABC-9: Do the thing'
 
-# --- reentry: SessionStart(compact) points a worker back at its spec (highness#54)
+# --- reentry: SessionStart(compact) puts a worker's binding rules back (highness#54, highness#365)
 spec_out=$out   # the spec checks below read it again
 mkdir -p "$T/ws9/sub" "$T/elsewhere"
-bash "$C" record ABC-9 "{\"title\":\"Do the thing\",\"workspace\":\"$T/ws9\",\"spec\":\"$HIGHNESS_STATE/crew/specs/ABC-9.md\",\"pr\":\"https://forge/pr/9\"}"
+bash "$C" record ABC-9 "{\"title\":\"Do the thing\",\"url\":\"https://forge/i/9\",\"workspace\":\"$T/ws9\",\"spec\":\"$HIGHNESS_STATE/crew/specs/ABC-9.md\",\"pr\":\"https://forge/pr/9\",\"task\":\"task_9\",\"dispatch\":\"ctx_9\"}" >/dev/null 2>&1
 ctx() { printf '%s' "$1" | jq -r '.hookSpecificOutput | .hookEventName + "|" + .additionalContext'; }
-out=$(printf '{"hook_event_name":"SessionStart","source":"compact","cwd":"%s"}' "$T/ws9/sub" | bash "$C" reentry); rc=$?
+in_ctx() { case "$out" in *"$2"*) ok "$1" ;; *) no "$1: [$2] not in [$out]" ;; esac; }
+not_ctx() { case "$out" in *"$2"*) no "$1: [$2] in the context" ;; *) ok "$1" ;; esac; }
+raw=$(printf '{"hook_event_name":"SessionStart","source":"compact","cwd":"%s"}' "$T/ws9/sub" | bash "$C" reentry); rc=$?
 check 'reentry: exit 0' "$rc" 0
-case "$(ctx "$out")" in "SessionStart|hi-crew: this session is the ticket worker for ABC-9 (Do the thing)"*"Re-read it before your next step: $HIGHNESS_STATE/crew/specs/ABC-9.md"*"Your PR: https://forge/pr/9."*) ok 'reentry: names the ticket, the spec and the PR' ;; *) no "reentry: names the ticket, the spec and the PR: [$out]" ;; esac
-case "$out" in *'Line one of the brief'*) no 'reentry: the spec is pointed at, not inlined' ;; *) ok 'reentry: the spec is pointed at, not inlined' ;; esac
+out=$(ctx "$raw")
+in_ctx 'reentry: names the ticket' 'SessionStart|hi-crew: this session is the ticket worker for ABC-9 (Do the thing)'
+in_ctx 'reentry: the spec, for the rest' "$HIGHNESS_STATE/crew/specs/ABC-9.md"
+in_ctx 'reentry: the ticket page' 'Ticket: https://forge/i/9'
+in_ctx 'reentry: the PR' 'Your PR: https://forge/pr/9'
+in_ctx 'reentry: the Task and Dispatch' 'task_9, ctx_9'
+in_ctx 'reentry: the merge rule' "- Never merge. That is a person's call."
+in_ctx 'reentry: the marker' 'starts with
+  `(agent)`'
+in_ctx 'reentry: waiting for an answer' 'An open ask blocks the decision it asks about until a person has answered it'
+in_ctx 'reentry: how to ask' '`leans on:`'
+in_ctx 'reentry: a step that needs a yes' ' action ABC-9 <file>'
+not_ctx 'reentry: the brief is not inlined' 'Line one of the brief'
+not_ctx 'reentry: nor the other steps' 'Open the pull request early'
+not_ctx 'reentry: no placeholder or mark left' '{{'
+not_ctx 'reentry: nothing decided, nothing said of it' 'already decided'
+[ "$(printf '%s' "$raw" | wc -c)" -lt 9500 ] && ok 'reentry: under the size a hook may put in the context' || no 'reentry: too long for the context'
+out=$(ctx "$(printf '{"cwd":"%s"}' "$T/ws9" | HI_REENTRY_MAX=900 bash "$C" reentry)")
+[ "$(printf '%s' "$out" | wc -c)" -lt 1000 ] && ok 'reentry: cut at the limit' || no 'reentry: cut at the limit'
+in_ctx 'reentry: a cut says so' '(Cut here'
+bash "$C" choice ABC-9 '{"question":"Which flag?","took":"option","picked":"B"}'
+out=$(ctx "$(printf '{"cwd":"%s"}' "$T/ws9" | bash "$C" reentry)")
+in_ctx 'reentry: names where the decisions are' ' choices ABC-9`'
 out=$(printf '{"cwd":"%s"}' "$T/elsewhere" | bash "$C" reentry); rc=$?
 check 'reentry: outside a workspace, silence' "$rc|$out" '0|'
 out=$(printf '{"cwd":"%s"}' "${T}/ws9x" | bash "$C" reentry)
 check 'reentry: a sibling path with the workspace as prefix is not it' "$out" ''
 bash "$C" record ABC-9 '{"spec":"/nonexistent/spec.md"}'
-case "$(ctx "$(printf '{"cwd":"%s"}' "$T/ws9" | bash "$C" reentry)")" in *'No copy of it was saved'*'first prompt'*) ok 'reentry: a missing spec sends to the first prompt' ;; *) no 'reentry: a missing spec sends to the first prompt' ;; esac
+out=$(ctx "$(printf '{"cwd":"%s"}' "$T/ws9" | bash "$C" reentry)")
+in_ctx 'reentry: a missing spec sends to the first prompt' 'first prompt of this session'
+in_ctx 'reentry: a missing spec still has the rules' "- Never merge. That is a person's call."
 out=$(printf 'not json' | bash "$C" reentry); rc=$?
 check 'reentry: a bad payload is silence' "$rc|$out" '0|'
+# Closed since (an idle session is compacted long after its last turn): only the session that worked it.
 bash "$C" close ABC-9 2>/dev/null
-check 'reentry: a closed ticket is silence' "$(printf '{"cwd":"%s"}' "$T/ws9" | bash "$C" reentry)" ''
+check 'reentry: closed, another session in the workspace: silence' "$(printf '{"cwd":"%s"}' "$T/ws9" | bash "$C" reentry)" ''
+echo '{"message":"worker_done --dispatch-id ctx_other"}' >"$T/tr.jsonl"
+check 'reentry: closed, a transcript without its Dispatch: silence' "$(printf '{"cwd":"%s","transcript_path":"%s"}' "$T/ws9" "$T/tr.jsonl" | bash "$C" reentry)" ''
+echo '{"message":"worker_done --dispatch-id ctx_9 --outcome"}' >>"$T/tr.jsonl"
+out=$(ctx "$(printf '{"cwd":"%s","transcript_path":"%s"}' "$T/ws9" "$T/tr.jsonl" | bash "$C" reentry)")
+in_ctx 'reentry: closed, its own session: says it is closed' 'The ticket is closed since'
+in_ctx 'reentry: closed, its own session: the rules' "- Never merge. That is a person's call."
+# A coordinator: no ticket in the cwd, its terminal's Run has open tickets.
+cat >"$T/coordorca" <<'EOF'
+#!/bin/sh
+case "$1 $2" in "orchestration run-current") echo '{"ok":true,"result":{"runId":"run_c0"}}' ;; *) echo '{"ok":false}'; exit 1 ;; esac
+EOF
+chmod +x "$T/coordorca"
+coord() { printf '{"cwd":"%s"}' "$T/elsewhere" | ORCA_CLI_COMMAND="$T/coordorca" bash "$C" reentry; }
+check 'reentry: a Run hi-crew did not make: silence' "$(coord)" ''
+(cd "$T/elsewhere" && bash "$C" run run_c0)
+check 'reentry: a Run with no open ticket: silence' "$(coord)" ''
+bash "$HERE/../lib/goal.sh" open big '{"title":"The big goal","done_criterion":"it is done","appetite":"a week","plan":"issue 12 holds the plan"}' --drive >/dev/null 2>&1
+bash "$HERE/../lib/goal.sh" open aside '{"title":"Not driven","done_criterion":"x","appetite":"a day"}' >/dev/null 2>&1
+bash "$C" record CO-1 "{\"title\":\"One\",\"workspace\":\"$T/wsc\",\"run\":\"run_c0\",\"pr\":\"https://forge/pr/1\"}" >/dev/null 2>&1
+bash "$C" record CO-2 "{\"title\":\"Two\",\"workspace\":\"$T/wsd\",\"run\":\"run_zz\"}" >/dev/null 2>&1
+out=$(ctx "$(coord)")
+in_ctx 'reentry: the coordinator knows its Run' 'coordinates the Run run_c0'
+in_ctx 'reentry: and its open tickets' '- CO-1: One — https://forge/pr/1'
+not_ctx 'reentry: not another Run'"'"'s' 'CO-2'
+in_ctx 'reentry: and the driven goals with their plan' '- big: The big goal. Plan: issue 12 holds the plan'
+not_ctx 'reentry: only the driven goals' 'Not driven'
+bash "$C" close CO-1 2>/dev/null; bash "$C" close CO-2 2>/dev/null
 if jq -e '.hooks.SessionStart[] | select(.matcher == "compact") | .hooks[] | select(.command | test("crew.sh\\\" reentry"))' "$HERE/../hooks/hooks.json" >/dev/null; then ok 'hooks: SessionStart(compact) runs reentry'; else no 'hooks: SessionStart(compact) runs reentry'; fi
 out=$spec_out
 case "$out" in *'Change files with the Edit/Write tools, never with a python/sed/perl heredoc in Bash.'*) ok 'edit-not-heredoc rule' ;; *) no 'edit-not-heredoc rule' ;; esac

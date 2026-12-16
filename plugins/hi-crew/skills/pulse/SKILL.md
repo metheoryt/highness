@@ -123,7 +123,7 @@ this skill" printed above, two levels up.
    session handled lands here; record what it names (`pr`, `head`).
 4. **What the watch saw**: `bash "$C" events` — PRs merged or closed (a ticket's own, or one it
    waits on: `waits_on` in its facts, said `a PR it waits on was …`, which does not settle the
-   ticket: its worker rebases and carries on), CI failures, review bots'
+   ticket: its worker merges the trunk in and carries on), CI failures, review bots'
    findings, people's new comments and approvals, workers left on a dialog, a tool call open too long (a hung command?), workers the computer's sleep cut off
    (told to continue, or not: then someone must), approved actions that ended with no session waiting
    (`outcome unknown`: the person or the worker checks what it did; the yes is never asked again), since anyone last looked (TSV: time, key, run, pr, what, woken).
@@ -206,6 +206,10 @@ piece of work (a ticket and its PR). The same command moves a link; `link <ref> 
 It keeps no status or next step: those are read live.
 
 Then propose where to start, and go one topic at a time.
+
+**One message, one set of labels.** Whatever the person can answer by label in one message has a
+label used once in it. When a reply of the pulse also carries a `/hi-review:brief`, the pulse keeps
+its numbers and the brief's items and defects get letters (A, B, C).
 
 ## 3. Work through it
 
