@@ -1,9 +1,9 @@
 # forge/github.sh — GitHub through gh (its own login), sourced by forge.sh: one PR, and the pulse's
 # built-in sections.
 
-GH_VIEW=number,url,state,isDraft,headRefOid,headRefName,baseRefName,isCrossRepository
+GH_VIEW=number,url,state,isDraft,headRefOid,headRefName,baseRefName,isCrossRepository,title
 GH_NORM='{state: (.state | ascii_downcase), number, url, head: .headRefOid, base: .baseRefName,
-          branch: .headRefName, draft: .isDraft}'
+          branch: .headRefName, draft: .isDraft, title, fork: (.isCrossRepository == true)}'
 
 # gh's answer → GH_OUT; exit with the reason it failed. What gh says on stderr beside a good answer
 # (an upgrade notice) is not part of it. With `none`, a PR that does not exist is return 1.

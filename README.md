@@ -281,8 +281,9 @@ Findings go to GitHub issues unless the team sets `crew.retro_sink`, a command w
 (`tool`, `brief` or `decision`), `{{TITLE}}`, `{{BODY_FILE}}`, `{{TICKET}}` and `{{ROOT}}`
 filled in shell-quoted, which prints the created key or URL, or `dup <key>`. The comment goes
 through `crew.retro_comment` when set, a command with `{{TICKET}}`, `{{BODY_FILE}}` and `{{ROOT}}`
-that posts the file on the ticket and exits 0 (a tracker the built-in kinds do not cover), else
-through `tracker.kind`, else to the ticket's GitHub issue.
+that posts the file on the ticket and exits 0, else through the root's tracker (`tracker.kind` or
+`tracker.commands.comment`, below), else through the one set for the ticket's own clone, else to its
+GitHub issue `<repo>-<number>` in that clone's origin.
 
 ### Your preferences
 
@@ -454,6 +455,11 @@ the team's file (or an overlay); the credential never does:
 
 - `kind`: `jira` (Cloud, or Data Center), `youtrack` or `github`. `base_url` and `projects` for the
   first two; `repo` (owner/repo) for GitHub, default the origin.
+- `commands.comment`: your own script posts the comments, for a tracker no kind covers (then `kind`
+  is not needed, and only comments work) or in place of one:
+  `{"tracker": {"commands": {"comment": "~/acme/bin/ticket comment {{TICKET}} --file {{BODY_FILE}}"}}}`.
+  `{{TICKET}}`, `{{BODY_FILE}}` and `{{ROOT}}` are filled in quoted, the comment is on stdin too, and
+  exit 0 means posted. Whose file may set it is the rule of `forge.commands`, below.
 - `statuses` maps each status name to a role: `todo`, `active`, `in_review`, `waiting`, `testing`,
   `done`, `bounced`. On GitHub the names are labels. A status left out falls back to Jira's status
   category, YouTrack's resolved flag, or GitHub's open/closed (open with no role label is `todo`).
@@ -509,10 +515,15 @@ One script answers questions about a pull request, whatever forge it is on: `lib
 
 - `pr view <url>`, or `pr view --head <branch>` or `--number <n>` for the origin's repo: one JSON object, `state` (`open`,
   `merged`, `closed`), `number`, `url`, `head` (the head commit), `base`, `branch` (the head branch),
-  `draft`. `{"state": "none"}` means the forge has no such PR; `{"state": "unknown", "reason":
+  `draft`, `title`, `fork` (its branch is in another repo). `{"state": "none"}` means the forge has no such PR; `{"state": "unknown", "reason":
   "unknown forge <host>"}` means nobody told highness what that host is, so it says nothing about the PR.
 - `status`: whether the origin's forge answers, and as whom: `{"kind", "host", "user"}`.
+- `repo`: what the origin is, asking no forge: `{"kind", "host", "repo"}`.
 - `sections`: the pulse's sections, below.
+
+hi-crew reads through it the PR `crew.sh adopt` hands over, the PRs a ticket waits on, and a ticket's
+PR looked up by its branch. CI, reviews and threads it reads on GitHub only: on another forge the
+worker's spec sends it to the PR for them.
 
 `/hi:worktrees` reads every PR state through it: first the PR url in the ticket's facts (hi-crew
 records it; that PR may be in another repo than the workspace), else the branch. A state it cannot
