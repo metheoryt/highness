@@ -53,6 +53,8 @@ the first sign, and the pulse sees it once a full due has been missed.
   another watch holding the lock files nothing.
 - **hi-crew's coordinator** (`crew.sh batch-report <did> [<skipped>]`): once per batch it handles, as
   `coordinator`, due `1d`. These reports are the session's own word, so they carry no `confirmed_by`.
+- **hi-crew's reader over quiet sessions** (`turns.sh run`): as `turns`, due `1d`, after each run that called the
+  model, with its counts and cost, and once an hour when idle.
 - **A systemd unit**: a drop-in that leaves `ExecStart=` and `OnFailure=` as they are:
 
   ```ini

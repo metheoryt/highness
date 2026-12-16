@@ -270,6 +270,25 @@ highness#37. `jobs.sh runs` records each job's own spend. Revisit the cap if the
 about a seventh of the agents' weekly share in a day, which is about 7 points at the default
 reserve of 50.
 
+### Corrections and loose ends
+
+Off by default. `"turns": {"enabled": true}` in your own config turns on a reader over the Claude
+Code sessions on this machine (`lib/turns.sh`). Once a session has been quiet for
+`turns.quiet_minutes` (30), one model call with no tools reads what is new in it and keeps two
+things that would otherwise be lost:
+
+- your corrections of the agents, in your own words, as `feedback` records in the log;
+- loose ends, as small items under the live goal they serve, else in the inbox, where
+  `/hi-crew:pulse` shows them.
+
+The Stop hook and the watch start it, one run at a time, at most `turns.max_sessions` (5) calls in
+a run, on `turns.model` (`sonnet`). It starts from the moment it is turned on.
+`bash lib/turns.sh rescan --days N` goes back; a call over a whole long session cost about
+$0.06–0.13 at API prices when measured, and the plan's budget line does not hold it back, so
+start with a small N. A worker's session is read only when you typed into it yourself. Each call leaves
+a line in `<state>/turns/parts.jsonl`: what came of it and what it cost. All `turns` keys are read
+from your own config only.
+
 ### The retro at close
 
 When a ticket is settled, the coordinator runs a short retro in its own session before

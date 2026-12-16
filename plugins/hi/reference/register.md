@@ -57,6 +57,7 @@ command appends a decision with state `open` first, since `state` reads the last
 | `plan` | goals only: the path of steps and the decisions taken on it, rewritten in place. |
 | `refs` | on a `small-item`: what the work is called where it lives, a list of PR or issue urls, ticket or epic keys (`AB-3`), `owner/repo#12`. Kept as given; hi-crew's `crew.sh` compares them (its `REFS`). An entry with `refs` and no `key` is work linked to a goal with no worker (`crew.sh link`), with a `title` and, when known, the `session` and `cwd` it came from: never a status or a next step, which are read live. When a worker starts on that work, its ticket takes the goal and the refs, and the entry leaves with the state `joined`. |
 | `created_at`, `updated_at` | UTC times, set by `add`. |
+| `source` | `turns` on a loose end: a `small-item` hi-crew's reader over quiet sessions (`lib/turns.sh`) made, with no `key`, the `session` and `cwd` it came from, and `refs` only when settling them would settle it. |
 | anything else | kept as given (hi-crew's ticket facts: `title`, `pr`, `workspace`, `dispatch`…). |
 
 `state`, `reported_at`, `owed_at` and `missed` are refused: they are computed, never written.
@@ -74,6 +75,10 @@ command appends a decision with state `open` first, since `state` reads the last
 | `confirmed_by` | a lowercase word, on a `report` with a `result` only: the source the agent cannot write that confirmed it — `exit` (a job's exit status), `forge` (the PR merged, CI on a protected branch), `orca`, `tracker` (the ticket's state), more as they come. A report without it is filed, and counts for its dues, but its result is **unconfirmed**: an unconfirmed "done" is not done. |
 | `past_bar` | a boolean, on a `report` about a standing goal: whether it is past its bar. The last report decides; hi-crew's pulse ranks a goal past its bar right after the driven ones. Nothing measures a bar yet, so nothing writes it. |
 | anything else | kept as given. |
+
+A `feedback` record is the person's own words correcting the agents: `text`, `tag` (`working-with-him`: how
+agents should work; `highness`: highness itself), `session`, `cwd`, `source` (`turns`: `lib/turns.sh` wrote it),
+`at` the time they said it.
 
 ## State
 
@@ -109,7 +114,7 @@ a result that does not match its report rise too in the model; nothing measures 
 
 | Field | Is |
 |---|---|
-| `missed` | the entry's `missed` (Dues); 0 for a small item with `refs` and no `key`: no worker holds it, so nobody owes its report. |
+| `missed` | the entry's `missed` (Dues); 0 for a small item with no `key` that has `refs` or a `session` (linked work, a loose end): no worker holds it, so nobody owes its report. |
 | `undecided` | for a `small-item` whose parent is still `inbox` only (joined to a goal is decided): whole dues past its `since` + `due`, `since` being its last `decision` with a state, else its `created_at` (never before it). The same arithmetic as `missed`, but a report does not reset it: only a decision does. Else 0. |
 | `level` | the larger of the two; an entry rises when it is 1 or more. |
 | `why` | `missed`, `undecided` or both: the facts that rose. |
