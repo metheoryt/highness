@@ -48,8 +48,9 @@ makes are marked imported: one no live turn touches for `threads.sweep.imported_
 `bash "$TH" sweep` runs the daily sweep now, over every project: it closes the threads whose PRs
 all merged or closed and whose tickets are all resolved (by the team's `threads.check.*`
 commands; a failed or rate-limited answer leaves a thread open) and drops the aged-out imported
-ones. It prints the ids it closed or dropped; say how many. With no `threads.check.*` commands
-set, it closes nothing: say so.
+ones. It prints the ids it closed or dropped, the register's linked work it finished among them; say
+how many. With no `threads.check.*` commands set, it reads only PR urls, github.com's and those of
+the forges in the person's config, and GitHub issues named `owner/repo#4`: say so.
 
 ## 2. Show
 
