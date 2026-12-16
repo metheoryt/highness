@@ -209,54 +209,61 @@ act_run() { # <KEY> <id> <head the person was shown>
   return 0
 }
 
-# Kept replies (relay could not deliver them: the worker is gone), one JSON object per line in
-# $DIR/unsent/<KEY>.jsonl: {key, at, ask, dispatch, body, error, action?}. `stranded` shows them.
-keep_unsent() { # <KEY> <json>
-  mkdir -p "$DIR/unsent" && printf '%s\n' "$2" >>"$DIR/unsent/$1.jsonl"
-}
-
 # stranded: the answers no worker will act on, across the open tickets, one JSON object per line:
 #   {key, what, ask, dispatch, since, question, workspace, session, body?, action?}
 # what is
 #   unanswered  asked, and the worker is gone (its Dispatch is not live): `asks` no longer shows it
-#   unheard     answered, the worker is gone, and nothing came from its Dispatch after the answer
-#   unsent      relay kept the reply: Orca refused it (the worker was gone); body is what to send
+#   unheard     answered, the worker is gone, and nothing came from its Dispatch after the answer;
+#               kept (true) when answers.sh holds it, so the next worker is sent it again
+#   undelivered relay kept the answer (answers.sh): the ticket's next worker is sent it when its
+#               dispatch is recorded, or `deliver` sends it now; body is it
+#   unsent      a reply an older hi-crew kept ($DIR/unsent/<KEY>.jsonl): shown, never sent from here,
+#               since it may have been sent by hand; a resume note carries it
 #               (with an action, its outcome: the action ran, or was refused, already)
 # session is the believed live session in the ticket's workspace (session-state.sh), or "": a
 # person may have resumed the work there by hand, and the answer belongs in that session.
-# Each line belongs to the ticket's recorded dispatch: recording the dispatch of a new round (the
-# answer sent on) is what retires it.
+# Each line but `undelivered` belongs to the ticket's recorded dispatch: recording the dispatch of a
+# new round is what retires it.
 cmd_stranded() {
   need_jq
-  local m t key d ws sess f kept
+  local m t key d ws sess f kept mine
   m=$(inbox) || exit $?
   cmd_list | while IFS= read -r t; do
     key=$(printf '%s' "$t" | jq -r .key); d=$(printf '%s' "$t" | jq -r '.dispatch // empty')
     ws=$(printf '%s' "$t" | jq -r "$WS_PATH")
     sess=''; if [ -n "$ws" ] && [ -d "$ws" ]; then sess=$(bash "$SESSION_STATE" get "$ws" 2>/dev/null | cut -f3); fi
+    mine='[]'; f=$(ans_file "$key")
+    [ ! -f "$f" ] || mine=$(jq -sc 'map(select(.status != "superseded") | .ask)' "$f") || mine='[]'
     f="$DIR/unsent/$key.jsonl"; kept='[]'
     if [ -f "$f" ]; then
-      kept=$(jq -sc --arg d "$d" 'map(select($d == "" or .dispatch == $d))' "$f") || kept='[]'
+      kept=$(jq -sc --arg d "$d" --argjson mine "$mine" 'map(select(($d == "" or .dispatch == $d) and (.ask as $a | $mine | index($a) | not)))' "$f") || kept='[]'
       printf '%s' "$kept" | jq -c --arg ws "$ws" --arg s "$sess" '.[]
         | {key, what: "unsent", ask, dispatch, since: .at, question: (.question // ""), workspace: $ws, session: $s, body}
           + (if .action then {action} else {} end)'
+    fi
+    f=$(ans_file "$key")
+    if [ -f "$f" ]; then
+      jq -c --arg ws "$ws" --arg s "$sess" 'select(.status == "kept")
+        | {key, what: "undelivered", ask, dispatch: .asked_by, since: .at, question, workspace: $ws, session: $s, body}
+          + (if .action then {action} else {} end)' "$f"
     fi
     [ -n "$d" ] || continue
     dispatch_live "$d" && continue
     # Only the kept replies' ids, through a pipe: their bodies can be any size.
     printf '%s' "$m" | jq -c --arg d "$d" --arg key "$key" --arg ws "$ws" --arg s "$sess" \
-        --slurpfile k <(printf '%s' "$kept" | jq -c 'map(.ask)') "$JQ_ANSWER"'
+        --slurpfile k <(printf '%s' "$kept" | jq -c 'map(.ask)') --slurpfile mine <(printf '%s' "$mine") "$JQ_ANSWER"'
       . as $m
-      | $k[0] as $k
+      | $k[0] as $k | $mine[0] as $mine
       | $m[] | select((.type == "question" or .type == "decision_gate") and .dispatch == $d)
       | select(.id as $id | $k | index($id) | not)
       | . as $q
       | ([ $m[] | select(answers($q)) | .created_at ] | min) as $ans
-      | if $ans == null then {what: "unanswered", since: $q.created_at}
+      | if $ans == null and ($mine | index($q.id)) then empty   # kept, or mailed to the worker
+        elif $ans == null then {what: "unanswered", since: $q.created_at}
         # The "lost without reporting" notice Orca sends is not a word from the worker.
         elif ([ $m[] | select(.dispatch == $d and .created_at > $ans and .thread_id != $q.id)
                 | select(((.payload // "{}" | fromjson? // {}) .stopReason // "") != "lost") ] | length) == 0
-          then {what: "unheard", since: $ans}
+          then {what: "unheard", since: $ans} + (if $mine | index($q.id) then {kept: true} else {} end)
         else empty end
       | {key: $key} + . + {ask: $q.id, dispatch: $d, question: (($q.body // $q.subject // "") | split("\n")[0]),
                           workspace: $ws, session: $s}'

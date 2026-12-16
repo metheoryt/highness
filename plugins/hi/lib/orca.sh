@@ -128,8 +128,9 @@ q() {
 
 # The oldest Orca hi drives. Orca nags for updates and the team keeps it current, so hi follows
 # the current CLI and keeps no path for an older one: worktree create --branch (1.4.244), rm
-# that waits for the real outcome (1.4.245) and keeps the branch (1.4.246).
-MIN_VERSION=1.4.246
+# that waits for the real outcome (1.4.245) and keeps the branch (1.4.246), a message to a finished
+# Dispatch that starts its follow-up and names the question it answers (send --for).
+MIN_VERSION=1.4.310
 
 # version_ok <x.y.z>: exit 0 when the version is at least MIN_VERSION. An empty or unparsable
 # version fails: the runtime always reports one.

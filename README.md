@@ -682,7 +682,7 @@ this host but that window does not redraw it.
 
 ## Requirements
 
-bash 3.2+, git, jq 1.7+. Optional: [Orca](https://github.com/stablyai/orca) 1.4.246 or newer. hi follows the current Orca and keeps no path for an older one: with an older Orca, `wt.sh` says to update it and makes plain git worktrees meanwhile.
+bash 3.2+, git, jq 1.7+. Optional: [Orca](https://github.com/stablyai/orca) 1.4.310 or newer. hi follows the current Orca and keeps no path for an older one: with an older Orca, `wt.sh` says to update it and makes plain git worktrees meanwhile.
 
 ## Tests
 

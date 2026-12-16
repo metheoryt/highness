@@ -150,7 +150,7 @@ assert_not_contains "work on a remote-only branch: Orca never called" "$(logged)
 printf '%s\n' '{"ok":true,"result":{"runtime":{"state":"ready","reachable":true,"appVersion":"1.4.200"}}}' > "$FX/status.json"
 out=$(bash "$WT" create --kind work --key oldorca --name oldorca --base main --branch work/oldorca 2>&1 >/dev/null); rc=$?
 assert_status "old Orca: exit 0" 0 "$rc"
-assert_contains "old Orca: says to update" "$out" "Orca 1.4.200 is older than 1.4.246 — update Orca"
+assert_contains "old Orca: says to update" "$out" "Orca 1.4.200 is older than 1.4.310 — update Orca"
 assert_contains "old Orca: used git" "$out" "(git)"
 
 # HI_WT_BACKEND=orca with Orca down: exit 1, never a silent git fallback
