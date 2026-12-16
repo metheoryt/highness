@@ -25,9 +25,12 @@
 #                                         when it is missing
 #
 # Where the comment goes: the config command crew.retro_comment, read at the ticket's root, with
-# {{TICKET}} {{BODY_FILE}} {{ROOT}} replaced by shell-quoted values (a tracker no built-in kind
-# covers, through the team's own script); exit 0 means posted. Else tracker.sh when tracker.kind
-# is set; else the ticket's GitHub issue (<repo>-<number>) through gh.
+# {{TICKET}} {{BODY_FILE}} {{ROOT}} replaced by shell-quoted values; exit 0 means posted. Else
+# tracker.sh comment: the root's tracker when tracker.kind or tracker.commands.comment (a tracker
+# no built-in kind covers, through the team's own script) is set there; else the same of the clone
+# the facts' "repo" names (repo_origin), whose config may come from another umbrella or the person's
+# repos.<owner>; else, with that clone's origin on GitHub, its issue <repo>-<number>. A repo on
+# another forge with no tracker set is refused, saying what to set.
 #
 # Where findings go: the config command crew.retro_sink, read at the ticket's root, with
 # {{KIND}} {{TITLE}} {{BODY_FILE}} {{TICKET}} {{ROOT}} replaced by shell-quoted values. It prints
@@ -79,30 +82,68 @@ gh_slug() { # <dir>
   case "$u" in */*) printf '%s\n' "$u" ;; *) return 1 ;; esac
 }
 
-# owner/repo of a repo value as the facts or a finding hold it: owner/repo itself, or an Orca repo
-# selector, which a coordinator may record (autostart records path:<clone>): path:<dir> or a bare
-# /dir is that clone's origin; id:… and name:… are asked of Orca. The prefixes are matched before
-# */*: path:/a/b has a slash too. Nothing (exit 1) for a value naming no GitHub repo.
-repo_slug() { # <value>
+# What a checkout's origin is, as forge.sh tells it without asking the forge (an ssh alias
+# resolved): <kind><TAB><host><TAB><owner/repo><TAB><dir>, kind github, forgejo or unknown.
+dir_origin() { # <dir>
+  [ -d "$1" ] || return 1
+  (cd "$1" && bash "$HERE/forge.sh" repo 2>/dev/null </dev/null) | jq -er --arg d "$1" '[.kind, .host, .repo, $d] | @tsv' 2>/dev/null
+}
+
+# The same for a repo value as the facts or a finding hold it: owner/repo itself, or what a
+# coordinator may record for a clone: path:<dir> (autostart, adopt) or a bare /dir; id:…, name:…, a
+# bare Orca repo id or a short clone name, asked of Orca, then a short name of the umbrella at
+# <root>. The prefixes are matched before */*: path:/a/b has a slash too. An owner/repo says no
+# host: it is the workspace's when that is a clone of it, else GitHub's. With no checkout of it
+# here the last field is empty. Nothing (exit 1) for a value naming no repo.
+repo_origin() { # <value> [<root>] [<workspace>]
   local v=$1 p o
   case "$v" in
     '') return 1 ;;
-    path:*) gh_slug "${v#path:}" ;;
-    /*) gh_slug "$v" ;;
-    id:*|name:*)
-      # One executable, quoted: its path may hold a space (Windows' Program Files).
-      o=$(bash "$CREW" orca) && [ -n "$o" ] || return 1
-      p=$("$o" repo show --repo "$v" --json 2>/dev/null \
-        | jq -r '.result.repo | (.gitRemoteIdentity.canonicalKey // "" | select(startswith("github.com/")) | ltrimstr("github.com/")), .path // empty' 2>/dev/null)
-      case "$p" in
-        '') return 1 ;;
-        /*) gh_slug "$p" ;;
-        *) printf '%s\n' "$p" | head -1 ;;
-      esac ;;
-    *:*|*/*/*|*/) return 1 ;;
-    */*) printf '%s\n' "$v" ;;
-    *) return 1 ;;
+    path:*) dir_origin "${v#path:}" ;;
+    /*) dir_origin "$v" ;;
+    *:*|*/*)
+      case "$v" in
+        id:*|name:*) ;;
+        *:*|*/*/*|*/|/*) return 1 ;;
+        *)
+          o=$(dir_origin "${3:-}") && [ "$(lower "$(printf '%s' "$o" | cut -f3)")" = "$(lower "$v")" ] && { printf '%s\n' "$o"; return 0; }
+          printf 'github\tgithub.com\t%s\t\n' "$v"; return 0 ;;
+      esac
+      orca_origin "$v" ;;
+    *[!A-Za-z0-9._-]*) return 1 ;;
+    *)
+      orca_origin "$v" && return 0
+      [ -n "${2:-}" ] && p=$(cd "$2" 2>/dev/null && bash "$HERE/umbrella.sh" resolve --issue "$v#1" 2>/dev/null </dev/null) \
+        && dir_origin "$p" ;;
   esac
+}
+# Whether tracker.sh has somewhere to comment at <dir>: a kind, or the team's own command. With
+# <named> the dir is the coordinator's root; without it a clone's own committed command is left out,
+# as tracker.sh leaves it out (own-command.sh).
+has_tracker() { # <dir> [<named>]
+  [ -n "$1" ] && [ -d "$1" ] || return 1
+  (cd "$1" && bash "$CONFIG" get '.tracker.kind' >/dev/null 2>&1) && return 0
+  (cd "$1" && NAMED=${2:-} OWN_MAP=tracker && . "$HERE/own-command.sh" && own_template comment >/dev/null 2>&1)
+}
+lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
+orca_origin() { # <repo selector>
+  local o p
+  # One executable, quoted: its path may hold a space (Windows' Program Files).
+  o=$(bash "$CREW" orca 2>/dev/null) && [ -n "$o" ] || return 1
+  p=$("$o" repo show --repo "$1" --json 2>/dev/null </dev/null \
+    | jq -r '.result.repo | (.gitRemoteIdentity.canonicalKey // "" | select(startswith("github.com/")) | ltrimstr("github.com/")), .path // empty' 2>/dev/null)
+  case "$p" in
+    '') return 1 ;;
+    /*) dir_origin "$p" ;;
+    *) printf 'github\tgithub.com\t%s\t%s\n' "$(printf '%s\n' "$p" | head -1)" "$(printf '%s\n' "$p" | sed -n 2p)" ;;
+  esac
+}
+
+# owner/repo of such a value on github.com; exit 1 for any other.
+repo_slug() { # <value> [<root>] [<workspace>]
+  local o
+  o=$(repo_origin "$@") || return 1
+  [ "$(printf '%s' "$o" | cut -f1,2 | tr '\t' ' ')" = 'github github.com' ] && printf '%s' "$o" | cut -f3
 }
 
 # --- gather
@@ -235,6 +276,7 @@ fill() {
 # The default sink: an open GitHub issue with the same title is a dup; else create one.
 gh_file() { # <repo> <kind> <title> <body file>
   local hit url
+  command -v gh >/dev/null 2>&1 || { echo 'failed: gh is not installed'; return 1; }
   hit=$(gh issue list -R "$1" --state open --search "$3 in:title" --json title,url --limit 30 2>/dev/null \
     | jq -r --arg t "$3" '
         def norm: ascii_downcase | gsub("[^a-z0-9]+"; " ") | ltrimstr(" ") | rtrimstr(" ");
@@ -285,7 +327,7 @@ cmd_file() {
         [ -n "$repo" ] || { res="failed: the finding's repo '$(fact "$x" repo)' names no GitHub owner/repo"; repo=-; }
       fi
       if [ -z "$repo" ] && [ "$kind" = brief ]; then repo=${HI_RETRO_SPEC_REPO:-$(gh_slug "$HERE/..")}; fi
-      [ -n "$repo" ] || repo=$(repo_slug "$(fact "$f" repo)") || repo=$(gh_slug "$root") || repo=''
+      [ -n "$repo" ] || repo=$(repo_slug "$(fact "$f" repo)" "$root" "$(printf '%s' "$f" | jq -r "$WS_PATH")") || repo=$(gh_slug "$root") || repo=''
       if [ "$repo" = - ]; then :
       elif [ -z "$repo" ]; then res='failed: no GitHub repo to file in (set crew.retro_sink, or give the finding a repo)'
       else res=$(gh_file "$repo" "$kind" "$title" "$body"); fi
@@ -302,7 +344,7 @@ cmd_file() {
 
 cmd_comment() {
   [ $# -ge 1 ] && [ $# -le 2 ] || die 'usage: comment <KEY> [<note file>]'
-  local key=$1 f root marker list repo n msg rc cmd body line out
+  local key=$1 f root marker list o ws kind host repo clone msg rc cmd body line out
   f=$(facts "$key") || die "no facts for $key"
   root=$(fact "$f" root); [ -n "$root" ] && [ -d "$root" ] || root=$(pwd -P)
   marker=$(cd "$root" && bash "$CONFIG" get '.crew.marker' 2>/dev/null) || marker='(agent)'
@@ -321,14 +363,22 @@ cmd_comment() {
     line=$(printf '%s\n' "$cmd" | KIND='' TITLE='' BODY_FILE=$(q "$body") TICKET=$(q "$key") ROOT=$(q "$root") fill)
     out=$(cd "$root" && sh -c "$line" </dev/null 2>&1); rc=$?
     [ "$rc" -eq 0 ] || die "comment: crew.retro_comment exit $rc${out:+: $(printf '%s\n' "$out" | grep . | tail -1)}"
-  elif (cd "$root" && bash "$CONFIG" get '.tracker.kind' >/dev/null 2>&1); then
+  elif has_tracker "$root" 1; then
     printf '%s\n' "$msg" | bash "$HERE/tracker.sh" --root "$root" comment "$key"; rc=$?
   else
-    n=${key##*-}
-    repo=$(repo_slug "$(fact "$f" repo)") \
-      || die "comment: no crew.retro_comment or tracker configured at $root, and the facts' repo '$(fact "$f" repo)' names no GitHub owner/repo"
-    case "$n" in ''|*[!0-9]*) die "comment: '$key' is not <repo>-<number>" ;; esac
-    printf '%s\n' "$msg" | gh issue comment "$n" -R "$repo" --body-file -; rc=$?
+    ws=$(printf '%s' "$f" | jq -r "$WS_PATH")
+    o=$(repo_origin "$(fact "$f" repo)" "$root" "$ws") || o=$(dir_origin "$ws") \
+      || die "comment: no tracker configured at $root, and the facts' repo '$(fact "$f" repo)' names no GitHub owner/repo: no clone of it was found"
+    IFS="$(printf '\t')" read -r kind host repo clone <<<"$o"
+    if has_tracker "$clone"; then
+      # No --root: the clone's own file may have come with it.
+      printf '%s\n' "$msg" | (cd "$clone" && bash "$HERE/tracker.sh" comment "$key"); rc=$?
+    elif [ "$kind" = github ]; then
+      [ "$host" = github.com ] || repo="$host/$repo"
+      printf '%s\n' "$msg" | bash "$HERE/tracker.sh" --root "$root" --github "$repo" comment "$key"; rc=$?
+    else
+      die "comment: $key's repo $repo is on $host, not GitHub, and no tracker is configured at $root: set tracker.kind, or tracker.commands.comment to the team's own command"
+    fi
   fi
   [ "$rc" -eq 0 ] || die "comment: posting on $key failed (exit $rc)"
   bash "$CREW" get "$key" >/dev/null 2>&1 && bash "$CREW" record "$key" "{\"retro_at\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"

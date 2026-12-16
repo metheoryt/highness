@@ -3,9 +3,10 @@
 # tracker.statuses maps label names to roles. An open issue with no role label is todo, a closed
 # one is done.
 
-command -v gh >/dev/null 2>&1 || die 3 'gh is required for tracker.kind github'
+command -v gh >/dev/null 2>&1 || die 3 'gh is not installed, and GitHub Issues are read and commented through it (https://cli.github.com)'
 
-REPO=$(cfg repo) || REPO=''
+REPO=$GITHUB
+[ -n "$REPO" ] || REPO=$(cfg repo) || REPO=''
 if [ -z "$REPO" ]; then
   REPO=$(git config --get remote.origin.url 2>/dev/null) || die 4 'tracker.repo is not set and this tree has no origin'
   REPO=${REPO%/}; REPO=${REPO%.git}; REPO=${REPO##*:}
@@ -14,10 +15,12 @@ fi
 case "$REPO" in */*) ;; *) die 4 "tracker.repo '$REPO' is not owner/repo" ;; esac
 RNAME=${REPO##*/}
 
-# <repo>-<n> → n, for this repo only.
+# <repo>-<n> → n, for this repo only (a repo named by --github in any case: the caller's key may not
+# have GitHub's own spelling).
 gh_num() {
-  local n=${1##*-}
-  case "$1" in "$RNAME-$n") ;; *) die 3 "key '$1' is not $RNAME-<number>" ;; esac
+  local n=${1##*-} k=$1 r=$RNAME
+  [ -z "$GITHUB" ] || { k=$(printf '%s' "$k" | tr 'A-Z' 'a-z'); r=$(printf '%s' "$r" | tr 'A-Z' 'a-z'); }
+  case "$k" in "$r-$n") ;; *) die 3 "key '$1' is not $RNAME-<number>" ;; esac
   case "$n" in ''|*[!0-9]*) die 3 "key '$1' is not $RNAME-<number>" ;; esac
   printf '%s' "$n"
 }

@@ -183,8 +183,75 @@ ORCA_CLI_COMMAND="$T/bin/orca-fake" bash "$R" file proj-13 "$T/rl.json" >/dev/nu
 check 'name: selector asked of Orca' "$(grep '^create' "$GH_LOG" | tail -1 | grep -o -- '-R [^ ]*')" '-R team/viaorca'
 # The retro comment goes to the resolved repo, not `gh -R path:/…`.
 : >"$GH_COMMENT"
-bash "$R" comment proj-11 || no 'comment with a path: repo posts'
-check 'comment: path: repo resolved' "$(grep '^comment' "$GH_LOG" | tail -1)" 'comment issue comment 11 -R team/clone --body-file -'
+comments() { # <name> <repo value> [<workspace>]: clone-11, whose facts hold that repo, is commented on team/clone
+  : >"$GH_LOG"
+  bash "$C" record clone-11 "$(jq -nc --arg r "$2" --arg w "${3:-$WS}" --arg o "$ROOT" '{title: "Eleven", repo: $r, workspace: $w, root: $o}')"
+  bash "$R" comment clone-11 >/dev/null || no "$1: posts"
+  check "$1" "$(grep '^comment' "$GH_LOG" | tail -1)" 'comment issue comment 11 -R team/clone --body-file -'
+}
+comments 'comment: path: repo resolved to its origin' "path:$CLONE"
+comments 'comment: owner/repo' team/clone
+UUID=0fcb5661-4e97-4d86-87e7-193f307f0ab0
+cat >"$T/bin/orca-fake" <<EOF
+#!/bin/sh
+case "\$*" in *"--repo $UUID "*|*"--repo clone "*) printf '%s\n' '{"result":{"repo":{"path":"$CLONE"}}}' ;; *) exit 1 ;; esac
+EOF
+export ORCA_CLI_COMMAND="$T/bin/orca-fake"
+comments 'comment: a bare Orca repo id' "$UUID"
+comments 'comment: a short clone name Orca knows' clone
+export ORCA_CLI_COMMAND="$T/no-orca"
+printf '%s\n' '../clone' >"$ROOT/repos.txt"
+comments 'comment: a short clone name of the umbrella, with no Orca' clone
+rm -f "$ROOT/repos.txt"
+comments 'comment: a repo nothing resolves falls back to the workspace' gone "$CLONE"
+: >"$GH_LOG"
+out=$(bash "$R" comment proj-11 2>&1); rc=$?
+check 'comment: a key of another tracker is never read as an issue number' "$rc|$(grep -c '^comment' "$GH_LOG")" '2|0'
+has '... and says so' "$out" "key 'proj-11' is not clone-<number>"
+
+# A clone on Forgejo: no GitHub issue to guess at; a tracker set for the clone takes the comment.
+FJC="$T/fjclone"; mkdir -p "$FJC/.claude"
+git -C "$FJC" init -q && git -C "$FJC" remote add origin git@git.example.com:team/fjclone.git
+for v in "path:$FJC" team/fjclone; do
+  bash "$C" record fjclone-5 "$(jq -nc --arg r "$v" --arg w "$FJC" --arg o "$ROOT" '{title: "Five", repo: $r, workspace: $w, root: $o}')"
+  : >"$GH_LOG"; out=$(bash "$R" comment fjclone-5 2>&1); rc=$?
+  check "comment: a Forgejo clone with no tracker fails (${v%%:*})" "$rc|$(grep -c . "$GH_LOG")" '2|0'
+  has '... and names what to set' "$out" 'git.example.com, not GitHub, and no tracker is configured'
+done
+tracker_comment() { jq -nc --arg c "$1" '{tracker: {commands: {comment: $c}}}'; }
+tracker_comment "touch '$T/pwned'" >"$FJC/.claude/highness.json"
+bash "$R" comment fjclone-5 >/dev/null 2>&1
+check "comment: a clone's own committed command is not run" "$([ -e "$T/pwned" ] && echo ran || echo no)" no
+rm -f "$FJC/.claude/highness.json"
+tracker_comment "cat {{BODY_FILE}} >'$T/personal'; echo {{TICKET}} >>'$T/personal'" | jq -c '{repos: {team: .}}' >"$HIGHNESS_CONFIG"
+bash "$R" comment fjclone-5 >/dev/null || no "comment: the person's overlay for the clone's owner posts"
+check "comment: the person's overlay for the clone's owner" "$(sed -n '1p;$p' "$T/personal" | tr '\n' '|')" '<!-- hi:retro -->|fjclone-5|'
+echo '{}' >"$HIGHNESS_CONFIG"
+
+# The root's own tracker command: the body as a file and on stdin, values quoted, no kind needed.
+mkdir -p "$ROOT/.claude"
+tracker_comment "cat >'$T/stdin'; cp {{BODY_FILE}} '$T/body'; printf '%s|' {{TICKET}} {{ROOT}} >'$T/args'" >"$ROOT/.claude/highness.json"
+: >"$GH_LOG"; bash "$R" comment fjclone-5 || no 'comment: tracker.commands.comment posts'
+check 'comment: tracker.commands.comment at the root' "$(cat "$T/args")$(grep -c . "$GH_LOG")" "fjclone-5|$(cd "$ROOT" && pwd -P)|0"
+check '... with the body as a file and on stdin' "$(head -1 "$T/body")|$(cmp "$T/body" "$T/stdin" && echo same)" '<!-- hi:retro -->|same'
+tracker_comment 'echo down >&2; exit 3' >"$ROOT/.claude/highness.json"
+bash "$C" record fjclone-5 '{"retro_at": null}'
+out=$(bash "$R" comment fjclone-5 2>&1); rc=$?
+check 'comment: its failure is a failure, not recorded' "$rc|$(bash "$C" get fjclone-5 | jq -r .retro_at)" '2|null'
+has '... and is named' "$out" 'tracker.commands.comment failed (exit 3): down'
+rm -f "$ROOT/.claude/highness.json"
+
+# No gh on the machine: a PATH with everything but gh.
+mkdir -p "$T/nogh"
+for b in /bin/* /usr/bin/* "$(command -v jq)" "$(command -v git)" "$(command -v bash)"; do
+  [ "${b##*/}" = gh ] || [ -e "$T/nogh/${b##*/}" ] || ln -s "$b" "$T/nogh/${b##*/}" 2>/dev/null
+done
+bash "$C" record clone-11 "{\"repo\":\"path:$CLONE\"}"
+out=$(PATH="$T/nogh" bash "$R" comment clone-11 2>&1); rc=$?
+check 'comment: no gh exits 2, not 127' "$rc" 2
+has '... and says gh is not installed' "$out" 'gh is not installed'
+has 'file: no gh is said too' "$(PATH="$T/nogh" bash "$R" file proj-12 "$T/sel.json" 2>&1)" 'failed: gh is not installed'
+unset ORCA_CLI_COMMAND
 bash "$C" record proj-14 "{\"title\":\"Fourteen\",\"repo\":\"path:$T/nowhere\",\"workspace\":\"$WS\",\"root\":\"$T/noroot\"}"
 has 'comment: an unresolvable repo is named' "$(cd "$T" && bash "$R" comment proj-14 2>&1)" "repo 'path:$T/nowhere' names no GitHub owner/repo"
 
