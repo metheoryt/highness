@@ -28,7 +28,8 @@
 #     It never types into a running turn, where the keys could answer a permission prompt.
 #     Still busy after --wait seconds (default 600): `busy`, and it is left where it is.
 #   - relaunches it with its own flags (--plugin-dir, the permission mode, --model…) read from
-#     its argv, minus any earlier --resume/--continue/--session-id.
+#     its argv, minus any earlier --resume/--continue/--session-id. macOS gives the argv as one
+#     text: a session whose arguments cannot be told apart there is `skipped`, with the reason.
 #   - claude.ai connectors are per account. One the new account lacks is named in the row and,
 #     through --append-system-prompt, to the session itself, so it does not find out mid-task.
 #   - waits until the session runs again under the new account (`moved`); else `unconfirmed`:
@@ -182,8 +183,8 @@ penv() {
 }
 
 # pargv <pid>: its argv, one argument per line. macOS has only the space-joined command line
-# (`ps -o args=`), so it is split at every space and an argument that held one is put back
-# together: see rejoin.
+# (`ps -o args=`): the arguments when it is certain where each one ends, else exit 1 with the
+# reason in place of them: see rejoin.
 pargv() {
   local p=${HI_PROC:-/proc}
   if [ -r "$p/$1/cmdline" ]; then
@@ -193,46 +194,70 @@ pargv() {
   fi
 }
 
-# rejoin: one space-joined command line on stdin, its words one per line, except that an absolute
-# path that does not exist takes the words after it while the joined text names an existing path.
-# --plugin-dir ~/Library/Application Support/orca/… came out as two arguments, and the relaunch
-# then quoted each half and lost the plugin (highness#325). Only a path is put back: any other
-# argument with a space stays split, as before. Up to 8 words, no flag.
-# The value of --append-system-prompt is prose: it takes every word up to the next one that starts
-# with -. Split, the note of an earlier move was not recognized and dropped, and rode along on the
-# next relaunch line, naming the accounts the other way round (highness#325).
+# The note a moved session gets, by its first and last words: an earlier one is found by them.
+NOTE_HEAD='This session moved from the Claude account'
+NOTE_TAIL='say so if a task needs one.'
+
+# rejoin: one space-joined command line on stdin, its arguments one per line, or, when it cannot be
+# told which words were one argument, the reason and exit 1. It never guesses (highness#341):
+# - no word or one between two flags is certain. Several are one argument only when together they
+#   name a file that exists and no shorter part of them does: `--plugin-dir ~/Library/Application
+#   Support/orca/…` (highness#325);
+# - the note of an earlier move is known by its first and last words, and left out;
+# - another --append-system-prompt or --system-prompt is prose, which can hold words that look like
+#   flags, so it is refused whatever it shows;
+# - `ps` shows an empty argument as a double or trailing space, and a newline as \012 (measured,
+#   macOS 27.2).
+# What is left to assume: in any other argument, a word after a space that looks like a flag is one.
 rejoin() {
-  local line w cand a n asp=0
-  IFS= read -r line || [ -n "$line" ] || return 0
+  local line rest pre w flag='' out='' re='^-([A-Za-z]|-[A-Za-z])'
+  local note=" --append-system-prompt $NOTE_HEAD "
+  IFS= read -r line || [ -n "$line" ] || { printf 'it shows none\n'; return 1; }
+  [ -n "$line" ] || { printf 'it shows none\n'; return 1; }
+  while :; do
+    case "$line" in *"$note"*"$NOTE_TAIL"*) ;; *) break ;; esac
+    pre=${line%%"$note"*}; rest=${line#*"$note"}; rest=${rest#*"$NOTE_TAIL"}
+    case "$rest" in ''|' -'*) line=$pre$rest ;; *) break ;; esac
+  done
+  case "$line" in
+    *'  '*|*' '|' '*) printf 'an argument is empty or holds a double space\n'; return 1 ;;
+    *\\[0-7][0-7][0-7]*) printf 'an argument holds a newline or another control character\n'; return 1 ;;
+  esac
   set -f
   # shellcheck disable=SC2086
   set -- $line
   set +f
-  while [ $# -gt 0 ]; do
-    w=$1; shift
-    if [ "$asp" = 1 ]; then
-      asp=0
-      while [ $# -gt 0 ]; do
-        case "$1" in -*) break ;; esac
-        w="$w $1"; shift
-      done
-      printf '%s\n' "$w"
-      continue
+  case "$1" in /*) ;; *) out=$1; shift ;; esac
+  rest=''
+  for w in "$@" ''; do   # the empty word ends the last run
+    if [ -n "$w" ] && ! [[ $w =~ $re ]]; then rest="$rest${rest:+ }$w"; continue; fi
+    if [ -n "$rest" ]; then
+      one_argument "$flag" "$rest" || {
+        printf 'after %s it cannot be told whether "%s" is one argument or several\n' "${flag:-claude}" "$rest"
+        return 1
+      }
+      out="$out${out:+$NL}$rest"; rest=''
     fi
-    [ "$w" = --append-system-prompt ] && asp=1
     case "$w" in
-      /*)
-        if [ ! -e "$w" ]; then
-          cand=$w; n=0
-          for a in "$@"; do
-            case "$a" in -*) break ;; esac
-            n=$((n + 1)); cand="$cand $a"
-            if [ -e "$cand" ]; then w=$cand; shift "$n"; break; fi
-            [ "$n" -lt 8 ] || break
-          done
-        fi ;;
+      --append-system-prompt|--append-system-prompt=*|--system-prompt|--system-prompt=*)
+        printf 'the text after %s can hold anything, flags too\n' "${w%%=*}"; return 1 ;;
     esac
-    printf '%s\n' "$w"
+    flag=$w
+    [ -z "$w" ] || out="$out${out:+$NL}$w"
+  done
+  printf '%s\n' "$out"
+}
+
+# one_argument <flag before them> <words>: exit 0 when those words are certainly one argument.
+one_argument() {
+  local part
+  case "$1" in *=*) return 1 ;; esac   # --flag=two words: the first word is in the flag
+  case "$2" in *' '*) ;; *) return 0 ;; esac
+  case "$2" in /*) [ -e "$2" ] || return 1 ;; *) return 1 ;; esac
+  part=$2
+  while :; do
+    case "$part" in *' '*) part=${part% *} ;; *) return 0 ;; esac
+    [ ! -e "$part" ] || return 1
   done
 }
 
@@ -376,13 +401,13 @@ self_pid() {
 NL='
 '
 
-# relaunch_args <pid>: the session's flags, without arg0, any earlier resume and the note of an
-# earlier move, one per line.
+# relaunch_args: an argv (pargv) on stdin, the session's flags from it, without arg0, any earlier
+# resume and the note of an earlier move, one per line.
 relaunch_args() {
-  pargv "$1" | awk '
+  NOTE="$NOTE_HEAD" awk '
     NR == 1 { next }
     skip { skip = 0; next }
-    asp { asp = 0; if (index($0, "This session moved from the Claude account") == 1) next
+    asp { asp = 0; if (index($0, ENVIRON["NOTE"]) == 1) next
           print "--append-system-prompt"; print; next }
     $0 == "--append-system-prompt" { asp = 1; next }
     $0 == "--resume" || $0 == "-r" || $0 == "--session-id" { skip = 1; next }
@@ -445,10 +470,15 @@ waiting_panes() {
 
 # move_one <handle> <session> <from dir> <pid> <to dir> <deadline> <dry> <cwd>: prints one result row.
 move_one() {
-  local h=$1 sid=$2 from=$3 pid=$4 to=$5 deadline=$6 dry=$7 cwd=${8:-} lost note line a i k
+  local h=$1 sid=$2 from=$3 pid=$4 to=$5 deadline=$6 dry=$7 cwd=${8:-} lost note line a i k argv
   if k=$(screen_waits "$ORCA" "$h"); then dialog_row "$h" "$sid" "$k"; return 1; fi
   if [ -z "$(penv "$pid" ORCA_CLAUDE_PROFILE_POINTER)" ]; then
     printf 'skipped\t%s\t%s\tits pane has no Orca claude wrapper: restart it there by hand\n' "$h" "$sid"
+    return 1
+  fi
+  if ! argv=$(pargv "$pid"); then
+    printf 'skipped\t%s\t%s\tmacOS shows its arguments as one text, and %s. Restart it in its pane by hand: /exit, then claude --resume %s with the flags it had\n' \
+      "$h" "$sid" "$argv" "$sid"
     return 1
   fi
   lost=$(cmd_lost "$from" "$to" | paste -sd, - | sed 's/,/, /g')
@@ -456,10 +486,10 @@ move_one() {
   while IFS= read -r a; do
     [ -n "$a" ] && line="$line $(_q "$a")"
   done <<EOF
-$(relaunch_args "$pid")
+$(printf '%s\n' "$argv" | relaunch_args)
 EOF
   if [ -n "$lost" ]; then
-    note="This session moved from the Claude account $(email_of "$from") to $(email_of "$to"). The claude.ai connectors $lost are not available on this account; say so if a task needs one."
+    note="$NOTE_HEAD $(email_of "$from") to $(email_of "$to"). The claude.ai connectors $lost are not available on this account; $NOTE_TAIL"
     line="$line --append-system-prompt $(_q "$note")"
   fi
   if [ "$dry" = 1 ]; then
