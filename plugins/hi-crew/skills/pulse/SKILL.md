@@ -155,7 +155,9 @@ as one, in the words of its first line. The driven goals come first, the inbox l
 what is linked to nothing, and agents on a dialog with no key. An `entry` with no `lines` is one
 short line by its `title` ("no source lists it now: done, or not yours?"); done or dropped on
 their word: `bash "${CLAUDE_PLUGIN_ROOT}/lib/register.sh" finish <entry> '{"state":"done"}'`
-(or `"dropped"`).
+(or `"dropped"`). One with no `refs` and an id starting `loose-` is a loose end a past session left
+(`lib/turns.sh`): its `title` is the line, and `register.sh get <entry>` gives the `session` and
+`cwd` to resume; it moves under a goal with `register.sh add <entry> '{"parent":"<goal>"}'`.
 A held autostart's line comes before the groups: it holds every goal's work. A driven goal, or
 one past its bar, shows even with nothing under it ("nothing waiting"); other goals with nothing
 under them are one closing line ("and 2 more goals with nothing waiting: …"). The inbox always
