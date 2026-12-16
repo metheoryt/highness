@@ -43,6 +43,7 @@ ORCA_SH="$HERE/orca.sh"
 # and git and Orca say C:/…, highness#326). MAIN, every row's path and Orca's own are in it, so
 # an equality between two of them holds whoever spelled the path.
 . "$HERE/paths.sh"
+. "$HERE/screen.sh"   # screen_question, screen_say: the confirm form on a screen, and its name
 SS_SH="$HERE/session-state.sh"
 NL='
 '
@@ -822,7 +823,10 @@ _tui_idle() {
 # as _screen_echo describes them, then the rows above the composer (all rows, when there is
 # none). want must not be empty; pass a byte the screen never shows to ask only for the state.
 _screen_awk() {
-  awk -v want="$1" '
+  local rows form
+  rows=$(cat)
+  form=$(printf '%s\n' "$rows" | screen_question)
+  printf '%s\n' "$rows" | awk -v want="$1" -v form="$form" '
       { line[NR] = $0; t = $0; gsub(/[ \t]/, "", t); r = t; gsub(/─/, "", r)
         if (t != "" && r == "") { a = b; b = NR }
         if (t != "") nb[++k] = NR }
@@ -837,9 +841,10 @@ _screen_awk() {
         for (i = 1; i < a; i++) print line[i]
       }
       # What one read says the session is doing: blocked (a dialog waits for an answer),
-      # working (the mode line says a turn runs), else idle. The dialog rules are herdr'"'"'s Claude
+      # working (the mode line says a turn runs), else idle. A confirm form ("enter to confirm")
+      # is screen_question'"'"'s to tell (form). The other dialog rules are herdr'"'"'s Claude
       # Code detection manifest (version 2026.10.11.1, highness#24), cut to what BSD awk can
-      # match byte by byte. A form (its "esc to cancel" footer) is read below the last rule
+      # match byte by byte. Their form (an "esc to cancel" footer) is read below the last rule
       # line, or on the whole screen when there is none; a permission question and the mode
       # line in the last 12 non-blank rows. A dialog wins over a turn, as there. The spinner
       # line is not matched: its words change with Claude Code releases (highness#27), and a
@@ -849,9 +854,8 @@ _screen_awk() {
         for (i = (b ? b + 1 : 1); i <= NR; i++) d = d " " tolower(line[i])
         for (i = (k > 12 ? k - 11 : 1); i <= k; i++) { low = tolower(line[nb[i]]); q = q " " low
           if (low ~ /^[ \t]*(❯[ \t]*)?(1\.[ \t]*)?yes([^a-z]|$)/ || low ~ /^[ \t]*(❯[ \t]*)?[23]\.[ \t]*(yes|no)([^a-z]|$)/) yes = 1 }
-        # Claude Code 2.1.339 asks about a session of another account with "esc to exit" (highness#324).
-        if (index(d, "esc to exit") && index(d, "enter to confirm")) return "blocked"
-        if (index(d, "esc to cancel") && (index(d, "enter to confirm") || (index(d, "enter to select") && index(d, "to navigate")))) return "blocked"
+        if (form != "") return "blocked"
+        if (index(d, "esc to cancel") && index(d, "enter to select") && index(d, "to navigate")) return "blocked"
         if (index(d, "esc to cancel") && (index(d, "requests your input") || index(d, "run a dynamic workflow?"))) return "blocked"
         if (index(q, "do you want to proceed?") && yes) return "blocked"
         if (index(q, "waiting for permission") || index(q, "do you want to allow this connection?")) return "blocked"
@@ -1279,15 +1283,15 @@ _launch_screen() {
 
 # _launch_watch <via> <target>: watch a new session's screen, up to HI_LAUNCH_READS reads
 # (default 10) a second apart. Exit 6 when it shows a dialog: the session waits for an answer
-# nobody gives (highness#9). The screen tail is left in _SEND_SCREEN, and _LAUNCH_TRUST is 1
-# when the dialog is folder trust, imports when it is external CLAUDE.md imports. Exit 0 once a turn runs — the session's hook line
-# (<workspace> <session id>, written at or after <started-at>) says working, or the screen's
-# mode line does — or when no dialog was seen. Folder trust comes before any hook runs, so the
-# screen is read either way.
-_LAUNCH_TRUST=''
+# nobody gives (highness#9). The screen tail is left in _SEND_SCREEN, and the question's kind
+# (screen_question; empty for a dialog that is no confirm form) in _LAUNCH_ASKS. Exit 0 once a
+# turn runs — the session's hook line (<workspace> <session id>, written at or after
+# <started-at>) says working, or the screen's mode line does — or when no dialog was seen.
+# Folder trust comes before any hook runs, so the screen is read either way.
+_LAUNCH_ASKS=''
 _launch_watch() {
   local n=0 reads=${HI_LAUNCH_READS:-10} scr st hs
-  _LAUNCH_TRUST='' _SEND_SCREEN=''
+  _LAUNCH_ASKS='' _SEND_SCREEN=''
   [ -n "$2" ] || return 0
   while [ "$n" -lt "$reads" ]; do
     [ "$n" -gt 0 ] && sleep 1
@@ -1302,10 +1306,7 @@ _launch_watch() {
       working) return 0 ;;
       blocked)
         _SEND_SCREEN=$(printf '%s\n' "$scr" | awk 'NF { l[++k] = $0 } END { for (i = (k > 8 ? k - 7 : 1); i <= k; i++) print l[i] }')
-        printf '%s\n' "$scr" | tr '[:upper:]' '[:lower:]' |
-          grep -Eq 'trust this folder|a project you created or one you trust' && _LAUNCH_TRUST=1
-        printf '%s\n' "$scr" | tr '[:upper:]' '[:lower:]' |
-          grep -q 'allow external claude.md file imports' && _LAUNCH_TRUST=imports
+        _LAUNCH_ASKS=$(printf '%s\n' "$scr" | screen_question)
         return 6 ;;
     esac
   done
@@ -1512,13 +1513,10 @@ EOF
   case "$via" in orca|tmux) ;; *) return 0 ;; esac
   [ "$via" = tmux ] && handle=${wid:-$handle}
   _launch_watch "$via" "$handle" "$wt" "$uuid" "$sent" && return 0
-  if [ "$_LAUNCH_TRUST" = imports ]; then
-    say "dispatch: the new session in $wt stopped on Claude Code's \"Allow external CLAUDE.md file imports\" dialog — nothing runs until someone answers it in that terminal (or answers it once in $MAIN, then dispatches again)"
-  elif [ -n "$_LAUNCH_TRUST" ]; then
-    say "dispatch: the new session in $wt stopped on Claude Code's folder-trust dialog — nothing runs until someone answers it in that terminal (or trusts the repo once, then dispatches again)"
-  else
-    say "dispatch: the new session in $wt opened a dialog and waits for an answer — look at that terminal"
-  fi
+  case "$_LAUNCH_ASKS" in
+    ''|dialog) say "dispatch: the new session in $wt opened a dialog and waits for an answer — look at that terminal" ;;
+    *) say "dispatch: the new session in $wt stopped on $(screen_say "$_LAUNCH_ASKS") — nothing runs until someone answers it in that terminal$(case "$_LAUNCH_ASKS" in (trust) echo ' (or trusts the repo once, then dispatches again)' ;; (imports) echo " (or answers it once in $MAIN, then dispatches again)" ;; esac)" ;;
+  esac
   [ -n "$_SEND_SCREEN" ] && say "  screen tail:" && printf '%s\n' "$_SEND_SCREEN" | sed 's/^/    /' >&2
   return 6
 }

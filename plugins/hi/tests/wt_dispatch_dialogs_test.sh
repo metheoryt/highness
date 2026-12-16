@@ -180,7 +180,7 @@ printf '%s\n%s\n' "$RULE" "$TRUST" > "$FX/tmux-pane"; reset_log
 out=$(bash "$WT" dispatch "$P" --brief "$SANDBOX/brief.md" 2>"$SANDBOX/err"); rc=$?
 assert_status "tmux trust dialog: exit 6" 6 "$rc"
 assert_eq "tmux trust dialog: the row is printed" "$U	tmux	hi:AB-7 trust" "$out"
-assert_contains "tmux trust dialog: names it" "$(cat "$SANDBOX/err")" "stopped on Claude Code's folder-trust dialog"
+assert_contains "tmux trust dialog: names it" "$(cat "$SANDBOX/err")" "stopped on Claude Code's folder-trust question"
 assert_contains "tmux trust dialog: the screen tail" "$(cat "$SANDBOX/err")" "Yes, I trust this folder"
 assert_contains "tmux: the pane is read by window id" "$(logged)" "tmux capture-pane -p -t @7"
 # the external-imports dialog (as Claude Code 2.1.328 draws it): exit 6, named
@@ -190,8 +190,29 @@ printf '%s\n' "$RULE" "  Allow external CLAUDE.md file imports?" \
   "  Enter to confirm · Esc to cancel" > "$FX/tmux-pane"
 bash "$WT" dispatch "$P" --brief "$SANDBOX/brief.md" >/dev/null 2>"$SANDBOX/err"
 assert_status "tmux imports dialog: exit 6" 6 "$?"
-assert_contains "tmux imports dialog: names it" "$(cat "$SANDBOX/err")" "\"Allow external CLAUDE.md file imports\" dialog"
+assert_contains "tmux imports dialog: names it" "$(cat "$SANDBOX/err")" "\"Allow external CLAUDE.md file imports?\""
 assert_contains "tmux imports dialog: the screen tail" "$(cat "$SANDBOX/err")" "Yes, allow external imports"
+# the account and copy questions (highness#324): the same names crew.sh and account.sh give them
+ACCOUNT="  This session belongs to another account
+  ❯ Exit Claude Code
+    Change login
+    Copy to new@x (Org) and continue
+  enter to confirm · esc to exit"
+printf '%s\n%s\n' "$RULE" "$ACCOUNT" > "$FX/tmux-pane"
+bash "$WT" dispatch "$P" --brief "$SANDBOX/brief.md" >/dev/null 2>"$SANDBOX/err"
+assert_status "tmux account question: exit 6" 6 "$?"
+assert_contains "tmux account question: names it" "$(cat "$SANDBOX/err")" "\"This session belongs to another account\""
+printf '%s\n%s\n' "$RULE" "  Copy this session to new@x?
+  ❯ Copy and continue
+    Go back
+  enter to confirm · esc to cancel" > "$FX/tmux-pane"
+bash "$WT" dispatch "$P" --brief "$SANDBOX/brief.md" >/dev/null 2>"$SANDBOX/err"
+assert_status "tmux copy question: exit 6" 6 "$?"
+assert_contains "tmux copy question: names it" "$(cat "$SANDBOX/err")" "\"Copy this session to …?\""
+# one already answered, with a shell prompt under it, waits for nobody
+printf '%s\n%s\n%s\n' "$RULE" "$ACCOUNT" "user@box:~/app\$ " > "$FX/tmux-pane"
+HI_LAUNCH_READS=1 bash "$WT" dispatch "$P" --brief "$SANDBOX/brief.md" >/dev/null 2>"$SANDBOX/err"
+assert_status "tmux account question already answered: exit 0" 0 "$?"
 printf '%s\n%s\n%s\n' "$RULE" " Do you want to proceed?" " ❯ 1. Yes" > "$FX/tmux-pane"
 printf '%s\n' "   2. No" " Esc to cancel" >> "$FX/tmux-pane"
 bash "$WT" dispatch "$P" --brief "$SANDBOX/brief.md" >/dev/null 2>"$SANDBOX/err"
@@ -228,7 +249,7 @@ out=$(bash "$WT" dispatch "$OP" --brief "$SANDBOX/brief.md" 2>"$SANDBOX/err"); r
 assert_status "orca trust dialog: exit 6" 6 "$rc"
 assert_eq "orca trust dialog: the row" "$U	orca	h1" "$out"
 assert_contains "orca: the new terminal is read" "$(logged)" "orca terminal read --terminal h1 --screen --json"
-assert_contains "orca trust dialog: names it" "$(cat "$SANDBOX/err")" "folder-trust dialog"
+assert_contains "orca trust dialog: names it" "$(cat "$SANDBOX/err")" "folder-trust question"
 rm -f "$FX/read.json"; orca_off
 
 # --- extra read-only dirs (highness#22): dispatch.read_dirs, from the user's own file only

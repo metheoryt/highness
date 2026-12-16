@@ -1,4 +1,4 @@
-# lib/screen.sh — sourced by crew.sh and account.sh: which Claude Code question waits on a pane.
+# lib/screen.sh — sourced by crew.sh, account.sh and wt.sh: which Claude Code question waits on a pane.
 #
 # After an account switch Claude Code can stop a session on a question only the person may answer:
 # "This session belongs to another account" (Claude Code 2.1.339), then "Copy this session to …?",
