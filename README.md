@@ -194,13 +194,13 @@ age in every session, dim, or red once it is older than `crew.rise_check.stale_m
 three passes of the default 10-minute watch; set it when your watch runs on another schedule):
 
 ```sh
-rise=$(bash <marketplace clone>/plugins/hi-crew/lib/rise-check.sh status 2>/dev/null)  # e.g. 👁4m
+rise=$(bash <marketplace clone>/plugins/hi-crew/lib/rise-check.sh status 2>/dev/null)  # e.g. 👁  4m
 ```
 
 The same line shows how much parallel work runs, as of the watch's last look: busy worker slots
 over `crew.autostart.max_active` (3 by default; counted whether autostart is on or not), and `+1`
-while a recurring job runs, e.g. `👁 4m ⚙ 2/3+1`. A slot is busy while a ticket's worker works:
-its PR is not merged or closed and it has not reported. The ⚙ part is dropped once older than the
+while a recurring job runs, e.g. `👁  4m ⚙️ 2/3+1`. A slot is busy while a ticket's worker works:
+its PR is not merged or closed and it has not reported. The ⚙️ part is dropped once older than the
 same `stale_min`, so an old count never reads as a live one.
 
 It is one `bash` and starts nothing more on the steady path (bash 4.2 or later), prints nothing on a box where no

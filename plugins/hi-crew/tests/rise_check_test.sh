@@ -44,21 +44,21 @@ told() { local i=0; while [ "$i" -lt 20 ] && [ "$(n_told)" -lt "$1" ]; do sleep 
 echo '--- the age and the red state'
 check 'never stamped: nothing' "$(status 2000000000)" ''
 HI_NOW=2000000000 bash "$RC" stamp 1800
-check 'just stamped: 0m, dim' "$(status 2000000000)" "${DIM}👁 0m${OFF}"
-check '4 min: 4m, dim' "$(status 2000000250)" "${DIM}👁 4m${OFF}"
-check 'exactly its stale-after: still dim' "$(status 2000001800)" "${DIM}👁 30m${OFF}"
-check 'past it: red' "$(status 2000001801)" "${RED}👁 30m${OFF}"
-check 'hours' "$(status 2000007300)" "${RED}👁 2h${OFF}"
-check 'days' "$(status 2000259300)" "${RED}👁 3d${OFF}"
-check 'a clock behind the stamp: 0m' "$(status 1999999000)" "${DIM}👁 0m${OFF}"
+check 'just stamped: 0m, dim' "$(status 2000000000)" "${DIM}👁  0m${OFF}"
+check '4 min: 4m, dim' "$(status 2000000250)" "${DIM}👁  4m${OFF}"
+check 'exactly its stale-after: still dim' "$(status 2000001800)" "${DIM}👁  30m${OFF}"
+check 'past it: red' "$(status 2000001801)" "${RED}👁  30m${OFF}"
+check 'hours' "$(status 2000007300)" "${RED}👁  2h${OFF}"
+check 'days' "$(status 2000259300)" "${RED}👁  3d${OFF}"
+check 'a clock behind the stamp: 0m' "$(status 1999999000)" "${DIM}👁  0m${OFF}"
 check 'a stale stamp notified once' "$(told 1)" 1
 status 2000300000 >/dev/null; status 2000400000 >/dev/null
 check 'and only once' "$(told 2)" 1
 case "$(cat "$TOLD")" in 'highness: the rise check is stale|'*) ok 'the checker-stale notification' ;;
   *) no "the checker-stale notification: [$(cat "$TOLD")]" ;; esac
 HI_NOW=2000500000 bash "$RC" stamp 600
-check 'a fresh stamp: dim again, nothing told' "$(status 2000500100)$(told 2)" "${DIM}👁 1m${OFF}1"
-check 'its own stale-after' "$(status 2000500601)" "${RED}👁 10m${OFF}"
+check 'a fresh stamp: dim again, nothing told' "$(status 2000500100)$(told 2)" "${DIM}👁  1m${OFF}1"
+check 'its own stale-after' "$(status 2000500601)" "${RED}👁  10m${OFF}"
 check 'the next occurrence notifies again' "$(told 2)" 2
 check 'one marker left' "$(ls "$T/state/crew" | grep -c told)" 1
 printf 'junk\n' >"$T/state/crew/rise-check"
@@ -68,17 +68,17 @@ echo '--- the slots: busy/max, +jobs, gone once stale (highness#311)'
 rm -rf "$T/state" "$TOLD"
 check 'no slots stamp: nothing' "$(status 2000000000)" ''
 HI_NOW=2000000000 bash "$RC" slots 1800 2 3 0
-check 'slots alone, no rise stamp' "$(status 2000000060)" "${DIM}⚙ 2/3${OFF}"
+check 'slots alone, no rise stamp' "$(status 2000000060)" "${DIM}⚙️ 2/3${OFF}"
 HI_NOW=2000000000 bash "$RC" stamp 1800
-check 'after the age, dim' "$(status 2000000240)" "${DIM}👁 4m ⚙ 2/3${OFF}"
+check 'after the age, dim' "$(status 2000000240)" "${DIM}👁  4m ⚙️ 2/3${OFF}"
 HI_NOW=2000000000 bash "$RC" slots 1800 1 3 1
-check 'a job running: +1' "$(status 2000000240)" "${DIM}👁 4m ⚙ 1/3+1${OFF}"
+check 'a job running: +1' "$(status 2000000240)" "${DIM}👁  4m ⚙️ 1/3+1${OFF}"
 HI_NOW=2000000100 bash "$RC" stamp 1800
-check 'a stale slots stamp is not shown, a fresh age is' "$(status 2000001850)" "${DIM}👁 29m${OFF}"
+check 'a stale slots stamp is not shown, a fresh age is' "$(status 2000001850)" "${DIM}👁  29m${OFF}"
 HI_NOW=2000000000 bash "$RC" stamp 600; HI_NOW=2000000000 bash "$RC" slots 1800 3 3 0
-check 'a stale age, fresh slots: red age, dim slots' "$(status 2000000700)" "${RED}👁 11m${OFF}${DIM} ⚙ 3/3${OFF}"
+check 'a stale age, fresh slots: red age, dim slots' "$(status 2000000700)" "${RED}👁  11m${OFF}${DIM} ⚙️ 3/3${OFF}"
 printf '2000000000\n1800\n2 x 0\n' >"$T/state/crew/slots"
-check 'a broken slots stamp: not shown' "$(status 2000000100)" "${DIM}👁 1m${OFF}"
+check 'a broken slots stamp: not shown' "$(status 2000000100)" "${DIM}👁  1m${OFF}"
 check 'slots takes numbers only' "$(bash "$RC" slots 1800 a 3 0 2>/dev/null; echo $?)" 2
 rm -rf "$T/state" "$TOLD"
 

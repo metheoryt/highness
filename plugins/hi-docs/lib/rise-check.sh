@@ -15,7 +15,7 @@
 #                                               the parallel work now (highness#311): the watch
 #                                               calls it at the end of every look with the busy
 #                                               worker slots, their max and the recurring jobs
-#                                               running; `status` then adds ⚙ 2/3 (+1 while a job
+#                                               running; `status` then adds ⚙️ 2/3 (+1 while a job
 #                                               runs) after the age, dim, and drops it once the
 #                                               stamp is older than its stale-after: an old count
 #                                               is not shown as a live one
@@ -79,7 +79,7 @@ cmd_slots() {
   printf '%s\n%s\n%s %s %s\n' "$NOW" "$1" "$2" "$3" "$4" >"$SLOTS.$$" && mv -f "$SLOTS.$$" "$SLOTS"
 }
 
-# The ⚙ segment into SEG, empty unless the slots stamp is whole and within its stale-after. NOW
+# The ⚙️ segment into SEG, empty unless the slots stamp is whole and within its stale-after. NOW
 # is read already.
 slots_seg() {
   local at='' after='' busy='' max='' jobs='' age
@@ -89,7 +89,7 @@ slots_seg() {
   for age in "$at" "$after" "$busy" "$max" "$jobs"; do case "$age" in ''|*[!0-9]*) return 0 ;; esac; done
   age=$(( NOW - at )); [ "$age" -ge 0 ] || age=0
   [ "$age" -le "$after" ] || return 0
-  SEG="⚙ $busy/$max"
+  SEG="⚙️ $busy/$max"
   [ "$jobs" -eq 0 ] || SEG="$SEG+$jobs"
 }
 
@@ -116,10 +116,10 @@ cmd_status() {
   age=$(( NOW - at )); [ "$age" -ge 0 ] || age=0
   [ -z "$SEG" ] || SEG=" $SEG"
   if [ "$age" -le "$after" ]; then
-    printf '\033[2m👁 %s%s\033[0m' "$(human "$age")" "$SEG"
+    printf '\033[2m👁  %s%s\033[0m' "$(human "$age")" "$SEG"
     return 0
   fi
-  printf '\033[0;31m👁 %s\033[0m' "$(human "$age")"
+  printf '\033[0;31m👁  %s\033[0m' "$(human "$age")"
   [ -z "$SEG" ] || printf '\033[2m%s\033[0m' "$SEG"
   m="$STAMP.told-$at"
   [ -e "$m" ] && return 0
