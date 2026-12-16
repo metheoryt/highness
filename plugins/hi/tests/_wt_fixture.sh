@@ -99,8 +99,9 @@ case "$1 $2" in
 esac
 SH
 
-# gh: `pr list --head <b>` → $FX/prs/<b with / as _>.json (default []); `pr view <n>` →
-# $FX/prs/view-<n>.json (default: exit 1). $FX/gh.rc forces a failure.
+# gh: `pr list --head <b>` → $FX/prs/<b with / as _>.json (default []); `pr view <url>` →
+# $FX/prs/view-<owner>_<repo>-<n>.json, else view-<n>.json (default: exit 1). $FX/gh.rc forces a
+# failure.
 cat > "$STUB/gh" <<'SH'
 #!/usr/bin/env bash
 printf 'gh %s\n' "$*" >> "$WT_TEST_LOG"
@@ -113,7 +114,9 @@ if [ "$1 $2" = 'pr list' ]; then
   f="$FX/prs/$(printf '%s' "$b" | tr '/' '_').json"
   if [ -f "$f" ]; then cat "$f"; else echo '[]'; fi
 elif [ "$1 $2" = 'pr view' ]; then
-  f="$FX/prs/view-$3.json"; [ -f "$f" ] && cat "$f" || exit 1
+  n=${3##*/}; o=${3%/pull/*}; r=${o##*/}; o=${o%/*}; o=${o##*/}
+  f="$FX/prs/view-${o}_$r-$n.json"; [ -f "$f" ] || f="$FX/prs/view-$n.json"
+  [ -f "$f" ] && cat "$f" || exit 1
 fi
 SH
 
@@ -129,6 +132,16 @@ case "$1" in
 esac
 exit 0
 SH
+
+# A forge's git server: origin git@<host>:<owner>/<repo>.git is the bare repo
+# $SANDBOX/forge/<owner>/<repo>.git, so git works and forge.sh reads a real host from the url.
+cat > "$STUB/git-ssh" <<'SH'
+#!/usr/bin/env bash
+while [ $# -gt 1 ]; do shift; done
+cmd=${1%% *}; p=${1#* }; p=${p#\'}; p=${p%\'}
+exec git "${cmd#git-}" "$FX_FORGE/${p#/}"
+SH
+export FX_FORGE="$SANDBOX/forge" GIT_SSH_COMMAND="'$STUB/git-ssh'" GIT_SSH_VARIANT=ssh
 
 for s in gortex; do
   printf '#!/usr/bin/env bash\nprintf "%s %%s\\n" "$*" >> "$WT_TEST_LOG"\n' "$s" > "$STUB/$s"
@@ -149,12 +162,13 @@ orca_on()  { printf '%s\n' '{"ok":true,"result":{"runtime":{"state":"ready","rea
 orca_off() { rm -f "$FX/status.json"; export HI_WT_BACKEND=git; }
 orca_off
 
-# mk_repo: repo "app" (main branch) with a bare origin and origin/HEAD set. Sets R and UP.
+# mk_repo: repo "app" (main branch) with a bare origin, github.com's acme/app, and origin/HEAD set.
+# Sets R and UP.
 mk_repo() {
-  UP="$SANDBOX/up.git"; git init -q --bare "$UP"
+  UP="$FX_FORGE/acme/app.git"; git init -q --bare "$UP"
   R="$SANDBOX/app"; git init -q -b main "$R"
   git -C "$R" commit -q --allow-empty -m base
-  git -C "$R" remote add origin "$UP"
+  git -C "$R" remote add origin git@github.com:acme/app.git
   git -C "$R" push -q origin main
   git -C "$R" remote set-head origin main >/dev/null
   export FX_REPO="$R"

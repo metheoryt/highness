@@ -343,7 +343,12 @@ lists it), takes the umbrella's file; `config.sh root` names the directory whose
 with every clone, so it may add deny patterns but never switch the guard off or run a program
 (scoping them per repo: the overlays below). One exception:
 `land.test`, the suite `wt.sh land` runs before it lands a branch, is read from the repo's file too —
-it runs the repo's own tests, code any clone already carries.
+it runs the repo's own tests, code any clone already carries. An umbrella's `land.test` tests the
+umbrella's own workspaces only; a clone names its own, or you do in your file.
+
+`"land": {"via": "pr"}` says the trunk is changed only through pull requests: `wt.sh land` then
+refuses before it runs anything and points at the pull request. Set in an umbrella's file it covers
+every clone without a file of its own. Default: `push`.
 
 ```json
 {
@@ -502,12 +507,16 @@ login. `/hi:setup` checks that the token answers.
 
 One script answers questions about a pull request, whatever forge it is on: `lib/forge.sh`.
 
-- `pr view <url>`, or `pr view --head <branch>` for the origin's repo: one JSON object, `state` (`open`,
+- `pr view <url>`, or `pr view --head <branch>` or `--number <n>` for the origin's repo: one JSON object, `state` (`open`,
   `merged`, `closed`), `number`, `url`, `head` (the head commit), `base`, `branch` (the head branch),
   `draft`. `{"state": "none"}` means the forge has no such PR; `{"state": "unknown", "reason":
   "unknown forge <host>"}` means nobody told highness what that host is, so it says nothing about the PR.
 - `status`: whether the origin's forge answers, and as whom: `{"kind", "host", "user"}`.
 - `sections`: the pulse's sections, below.
+
+`/hi:worktrees` reads every PR state through it: first the PR url in the ticket's facts (hi-crew
+records it; that PR may be in another repo than the workspace), else the branch. A state it cannot
+read is `unknown`, and such a workspace is never safe to remove because of its PR.
 
 The host decides: the PR url's, else the origin's. `github.com` goes through `gh`'s own login. Any
 other host is read from your personal file only, at its top level:
