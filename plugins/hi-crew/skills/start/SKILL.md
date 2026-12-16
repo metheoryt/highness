@@ -61,7 +61,9 @@ Below, `$O` stands for that executable.
 - **The watch.** Workers report on their own, but nobody tells the person when a PR is merged,
   CI fails or a person comments while the worker is idle. `bash "$C" watch-install` sets up an
   Orca automation, "hi-crew watch", that looks at every open ticket's PR every 10 minutes and
-  wakes the ticket's coordinator session when one of those happens. Its precheck does the work
+  wakes the ticket's coordinator session when one of those happens. Three consecutive failed
+  reads of a PR's state alert the coordinator once, until the next successful read.
+  Its precheck does the work
   and always exits 1, so no agent run ever starts and the automation costs no tokens; Orca's run
   history shows each look as skipped. Run it once per machine, and again after a highness update
   if the automation's history shows errors. Say in one line that you set it up.
