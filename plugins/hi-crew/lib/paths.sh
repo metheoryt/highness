@@ -6,6 +6,7 @@
 #
 #   . paths.sh               then: hi_path <path> prints its one form
 #   paths.sh <path>          the same, as a command
+# It also holds _claude_json, the path of the config file Claude Code reads for a config dir.
 #
 # The same directory reaches a script in several spellings, and an equality test between two of
 # them fails with no error, as "not found" or "not a workspace":
@@ -33,6 +34,21 @@ hi_path() {
     d=$(cygpath -m "$p" 2>/dev/null) && [ -n "$d" ] && p=$d
   fi
   printf '%s\n' "$p"
+}
+
+# _claude_json <config dir or empty>: the global config file a Claude Code session started with
+# that CLAUDE_CONFIG_DIR reads — where it keeps folder trust. As Claude Code 2.1.322 picks it:
+# <dir>/.config.json (an older layout) when it is a non-empty file, or an empty one with no
+# non-empty .claude.json beside it; else <dir>/.claude.json. With no dir, the first is
+# ~/.claude/.config.json and the second ~/.claude.json. A symlinked file is followed one level,
+# so the write below replaces its target, not the link.
+_claude_json() {
+  local f t c="${1:-$HOME/.claude}/.config.json" j="${1:-$HOME}/.claude.json"
+  if [ -s "$c" ] || { [ -f "$c" ] && [ ! -s "$j" ]; }; then f=$c; else f=$j; fi
+  if [ -L "$f" ] && t=$(readlink "$f"); then
+    case "$t" in /*) f=$t ;; *) f="$(dirname "$f")/$t" ;; esac
+  fi
+  printf '%s' "$f"
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

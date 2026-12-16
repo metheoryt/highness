@@ -100,6 +100,7 @@ ORCA_STATE_NAME=account
 . "$HERE/orca-state.sh"
 . "$HERE/account-health.sh"
 . "$HERE/screen.sh"
+. "$HERE/paths.sh"   # _claude_json: the config file Claude Code reads for an account
 WT_SH="$HERE/wt.sh"
 
 # Orca's default, when the setting was never changed, is ask.
@@ -351,8 +352,8 @@ email_of() {
 
 cmd_lost() {
   [ $# -eq 2 ] || usage
-  jq -rn --slurpfile a <(cat "$1/.claude.json" 2>/dev/null || echo '{}') \
-         --slurpfile b <(cat "$2/.claude.json" 2>/dev/null || echo '{}') '
+  jq -rn --slurpfile a <(cat "$(_claude_json "$(cfg_dir "$1")")" 2>/dev/null || echo '{}') \
+         --slurpfile b <(cat "$(_claude_json "$(cfg_dir "$2")")" 2>/dev/null || echo '{}') '
     (($a[0].claudeAiMcpEverConnected // []) - ($b[0].claudeAiMcpEverConnected // []))[]
     | sub("^claude\\.ai "; "")'
 }
@@ -442,7 +443,7 @@ started() {
   return 1
 }
 
-# cfg_dir <config dir>: that dir as wt.sh takes it. Claude Code's default ~/.claude is no dir at
+# cfg_dir <config dir>: that dir as wt.sh and _claude_json take it. Claude Code's default ~/.claude is no dir at
 # all: run without CLAUDE_CONFIG_DIR, it keeps its config in ~/.claude.json (highness-91).
 cfg_dir() { [ "$(phys "$1")" = "$(phys "$HOME/.claude")" ] || printf '%s' "$1"; }
 

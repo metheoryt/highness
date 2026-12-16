@@ -1006,21 +1006,6 @@ EOF
   printf '{"permissions":{"deny":[%s]}}' "$rules"
 }
 
-# _claude_json <config dir or empty>: the global config file a Claude Code session started with
-# that CLAUDE_CONFIG_DIR reads — where it keeps folder trust. As Claude Code 2.1.322 picks it:
-# <dir>/.config.json (an older layout) when it is a non-empty file, or an empty one with no
-# non-empty .claude.json beside it; else <dir>/.claude.json. With no dir, the first is
-# ~/.claude/.config.json and the second ~/.claude.json. A symlinked file is followed one level,
-# so the write below replaces its target, not the link.
-_claude_json() {
-  local f t c="${1:-$HOME/.claude}/.config.json" j="${1:-$HOME}/.claude.json"
-  if [ -s "$c" ] || { [ -f "$c" ] && [ ! -s "$j" ]; }; then f=$c; else f=$j; fi
-  if [ -L "$f" ] && t=$(readlink "$f"); then
-    case "$t" in /*) f=$t ;; *) f="$(dirname "$f")/$t" ;; esac
-  fi
-  printf '%s' "$f"
-}
-
 # _pretrust <workspace> <config dir or empty> <kind>: make sure the new session there does not stop on
 # a start-up dialog the person has already answered for this repo, since nobody watching a
 # dispatched terminal answers it. Two dialogs, both kept in the config file above (measured on
