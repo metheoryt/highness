@@ -408,4 +408,25 @@ bash "$WT" dispatch "$P" --brief "$SANDBOX/none.md" >/dev/null 2>&1;    assert_s
 bash "$WT" dispatch "$SANDBOX" --brief "$SANDBOX/brief.md" >/dev/null 2>&1; assert_status "not a workspace: 1" 1 "$?"
 bash "$WT" dispatch "$R" --brief "$SANDBOX/brief.md" >/dev/null 2>&1;   assert_status "main checkout: 1" 1 "$?"
 bash "$WT" dispatch '' --brief "$SANDBOX/brief.md" >/dev/null 2>&1;     assert_status "empty path: 2" 2 "$?"
+
+# --resume in the main checkout (highness#265): a new terminal there, never a session already in it
+SID=aaaaaaaa-1111-2222-3333-444444444444
+orca_on; reset_log; rm -f "$FX/read.json" "$FX/read".*.json "$FX/read.n" "$FX/ps.json" "$FX/wait.json"
+jq -n --arg p "$(printf '%s%s' '\\wsl.localhost\d' "$(printf '%s' "$RP" | tr '/' '\\')")" \
+  '{ok:true,result:{terminals:[{handle:"other",connected:true,writable:true,worktreePath:$p,title:"t",agentIdentity:"claude"}]}}' > "$FX/terms.json"
+out=$(bash "$WT" dispatch "$R" --resume "$SID" --brief "$SANDBOX/brief.md" 2>"$SANDBOX/err"); rc=$?
+assert_status "main checkout, --resume: exit 0" 0 "$rc"
+assert_eq "main checkout, --resume: a new terminal" "$SID	orca	h1" "$out"
+assert_contains "main checkout, --resume: it resumes that session" "$(logged)" "--resume $SID"
+assert_contains "main checkout, --resume: in the main checkout" "$(logged)" "terminal create --worktree id:R::"
+assert_not_contains "main checkout, --resume: nothing typed into the other session there" "$(logged)" "terminal send"
+assert_not_contains "main checkout, --resume: it may edit its own tree" "$(logged)" "Edit(/$RP/**)"
+assert_eq "main checkout, --resume: the brief is named after the session" yes "$([ -f "$R/.git/hi/briefs/app-$SID.md" ] && echo yes || echo no)"
+assert_not_contains "main checkout, --resume: no record to complain about" "$(cat "$SANDBOX/err")" "could not record"
+mkdir -p "$SANDBOX/sessions"; printf '{"sessionId":"%s"}\n' "$SID" > "$SANDBOX/sessions/$$.json"; reset_log
+out=$(HI_SESSIONS_DIRS="$SANDBOX/sessions" bash "$WT" dispatch "$R" --resume "$SID" --brief "$SANDBOX/brief.md" 2>/dev/null); rc=$?
+assert_status "main checkout, that session runs: exit 3" 3 "$rc"
+assert_eq "main checkout, that session runs: busy" busy "$(col "$out" 2)"
+assert_not_contains "main checkout, that session runs: not resumed twice" "$(logged)" "terminal create"
+rm -f "$FX/terms.json"; orca_off
 assert_summary
