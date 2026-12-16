@@ -376,7 +376,8 @@ act_wait() {
   while kill -0 "$3" 2>/dev/null; do
     # Claimed, and no longer the runner: ended, its pid reused or not reaped yet.
     ! jq -e '.pid != null' "$m" >/dev/null 2>&1 || act_is_runner "$3" "$2" || return 0
-    if [ "$SECONDS" -ge "$end" ]; then
+    # Not left before the runner claimed the record: with no pid there it would read as dead.
+    if [ "$SECONDS" -ge "$end" ] && { jq -e '.pid != null' "$m" >/dev/null 2>&1 || [ "$SECONDS" -ge $((end + 20)) ]; }; then
       [ "$(jq -r .status "$m")" = running ] && return 3
     fi
     sleep 0.1
