@@ -128,4 +128,44 @@ rmdir "$F.lock"
 assert_eq "here: a held lock: exit 1" 1 "$rc"
 assert_eq "here: a held lock: nothing written" "$before" "$(cat "$F")"
 
+# --- --here carries the person's answer to "Allow external CLAUDE.md file imports?" too, by
+# dispatch's rules: on the main checkout's key, only an answer somebody gave (highness#353)
+# imp <file> <approved> <shown>: that answer, beside what the file already holds
+imp() { jq --arg m "$RP" --argjson a "$2" --argjson s "$3" \
+  '.projects[$m] = ((.projects[$m] // {}) + {hasClaudeMdExternalIncludesApproved: $a, hasClaudeMdExternalIncludesWarningShown: $s})' \
+  "$1" > "$1.t" && mv "$1.t" "$1"; }
+ans() { jq -c --arg m "$RP" '.projects[$m] // {} | [.hasClaudeMdExternalIncludesApproved, .hasClaudeMdExternalIncludesWarningShown]' "$F"; }
+OF="$OLD/.claude.json"
+cfg "$OF" "$O"; imp "$OF" true true; cfg "$F" /elsewhere
+out=$(here "$O" --from "$OLD"); rc=$?
+assert_eq "here imports: the row and exit are trust's" "0 $(printf 'copied\t%s\t%s' "$O" "$F")" "$rc $out"
+assert_eq "here imports: a yes is copied" '[true,true]' "$(ans)"
+assert_eq "here imports: the main checkout's trust is not made" false "$(trusted "$F" "$RP")"
+cfg "$F" "$O"; here "$O" --from "$OLD" >/dev/null
+assert_eq "here imports: copied when the folder was trusted already" '[true,true]' "$(ans)"
+cfg "$OF" /x; imp "$OF" false true; cfg "$F" /elsewhere
+out=$(here "$O" --from "$OLD"); rc=$?
+assert_eq "here imports: untrusted stays untrusted, exit 1" "1 untrusted" "$rc $(col "$out" 1)"
+assert_eq "here imports: a no is copied" '[false,true]' "$(ans)"
+cfg "$OF" "$O"; imp "$OF" false false; cfg "$F" /elsewhere; here "$O" --from "$OLD" >/dev/null
+assert_eq "here imports: nobody was asked, nothing copied" '[null,null]' "$(ans)"
+imp "$OF" true true; cfg "$F" "$O"; imp "$F" false true; here "$O" --from "$OLD" >/dev/null
+assert_eq "here imports: the answer already there is kept" '[false,true]' "$(ans)"
+OPF="$HOME/.config/orca/claude-profiles/p3/home"; mkdir -p "$OPF"; cfg "$OPF/.claude.json"; imp "$OPF/.claude.json" false true
+cfg "$F" "$O"; here "$O" --from "$OLD" >/dev/null
+assert_eq "here imports: the configs disagree, nothing copied" '[null,null]' "$(ans)"
+assert_contains "here imports: disagreement said" "$(cat "$SANDBOX/err")" "disagree on external CLAUDE.md imports"
+rm -rf "$HOME/.config/orca"
+# a review tree holds someone else's branch: only a no
+RV=$(cd "$(col "$(bash "$WT" create --kind review --key 9 --name 'review 9' --detach "$(git -C "$R" rev-parse HEAD)" 2>/dev/null)" 1)" && pwd -P)
+cfg "$F" /elsewhere; here "$RV" --from "$OLD" >/dev/null
+assert_eq "here imports review: a yes is not copied" '[null,null]' "$(ans)"
+assert_contains "here imports review: said" "$(cat "$SANDBOX/err")" "not copied for a review tree"
+imp "$OF" false true; here "$RV" --from "$OLD" >/dev/null
+assert_eq "here imports review: a no is copied" '[false,true]' "$(ans)"
+# outside git there is no main checkout to keep it on: nothing copied, the trust still is
+mkdir -p "$SANDBOX/plain"; PL=$(cd "$SANDBOX/plain" && pwd -P); cfg "$OF" "$PL"; imp "$OF" true true; cfg "$F" /elsewhere
+assert_eq "here imports: outside git, the trust is copied" copied "$(here "$PL" --from "$OLD" | cut -f1)"
+assert_eq "here imports: outside git, no answer is written" '["/elsewhere","'"$PL"'"]' "$(jq -c '.projects | keys | sort' "$F")"
+
 assert_summary

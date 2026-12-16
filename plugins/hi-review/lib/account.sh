@@ -41,7 +41,8 @@
 #     yet because it stopped on folder trust (highness#324).
 #   - copies the folder trust the person already gave the session's directory into the new
 #     account's config first (wt.sh trust --here), so it is not asked again. Trust nobody gave is
-#     not made: that session stops on the question, and is reported.
+#     not made: that session stops on the question, and is reported. The answer they gave to
+#     "Allow external CLAUDE.md file imports?" for its repo goes the same way (highness#353).
 # The session that runs this script is moved last, in the background, once its turn has ended:
 # `self` names it. A session that is not in an Orca pane, or whose pane has no Orca wrapper,
 # cannot be relaunched this way (`skipped`).

@@ -3476,7 +3476,8 @@ EOF
     model=$(printf '%s' "$facts" | jq -r '.model // empty')
     line=$(relaunch_line "$tr" "$sid" "$model")
     # The account it comes back on may lack the folder trust the person gave for this workspace on
-    # another one: copied, so the session does not stop to ask again. Never made (wt.sh trust).
+    # another one, and their answer on external CLAUDE.md imports: copied, so the session does not
+    # stop to ask again. Never made (wt.sh trust).
     acct=$(as_account 2>/dev/null) || acct=''
     [ "${acct%/}" = "$HOME/.claude" ] && acct=''
     [ ! -f "$WT_SH" ] || bash "$WT_SH" --repo "$ws" trust --here --config-dir "$acct" >/dev/null

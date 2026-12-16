@@ -398,7 +398,8 @@ checkout's entry for every worktree of the repo, so the main checkout's yes or n
 when the configs that have one agree; a review workspace gets only a no, since its branch can
 import other files. Trusting a folder that holds the workspaces does not help: Claude Code stops
 at a git repo's root (measured on 2.1.328). A new session that still opens on a dialog makes
-dispatch exit 6 with the screen it shows.
+dispatch exit 6 with the screen it shows. A session relaunched on another account (`account.sh move`,
+`crew.sh resume`) takes along its folder's trust and the imports answer, the latter by the same rules.
 
 For a team repo that cannot carry `.claude/highness.json`, the personal file can set keys per repo,
 by `origin`'s owner or owner/repo (host ignored, keys lowercase): `"repos": {"acme": {"docs":
