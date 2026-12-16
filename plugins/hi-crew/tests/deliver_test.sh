@@ -52,7 +52,7 @@ case "$sub" in
     [ "$(cut -d' ' -f1 "$o/ctx_old")" = running ] || fail dispatch_inactive
     if [ -f "$o/$id.answer" ]; then cmp -s "$bf" "$o/$id.answer" || fail answer_conflict; else cp "$bf" "$o/$id.answer"; fi
     { printf 'reply %s ' "$id"; cat "$bf"; echo; } >>"$o/sent"; echo '{"ok":true,"result":{}}' ;;
-  "orchestration send")
+  "orchestration send") [ ! -e "$o/unverifiable" ] || fail worker_unverifiable 'cannot tell whether the worker still runs'
     { printf 'send %s %s ' "$to" "$ask"; cat "$bf"; echo; } >>"$o/sent"
     case "$(cut -d' ' -f1 "$o/$to")" in
       running) echo '{"ok":true,"result":{"message":{"id":"msg_m"}}}' ;;
@@ -128,7 +128,13 @@ fresh "$DONE"
 check 'finished: relayed as a follow-up' "$(relay "$T/r")" 'relayed K-1 B → ctx_fu'
 check 'finished: the follow-up is recorded' "$(bash "$C" get K-1 | jq -r '.dispatch + " " + .task')" 'ctx_fu task_fu'
 check 'finished: one send, one choice' "$(sent) $(choices)" '1 B'
-fresh 'failed settled'; say '{"id":"w1","run_id":"run_a","type":"worker_done","created_at":"2026-01-01T02:00:00Z","payload":"{\"dispatchId\":\"ctx_old\",\"outcome\":\"failed\"}"}'
+fresh "$DONE"; : >"$T/o/unverifiable"; relay "$T/r" >/dev/null
+out=$(bash "$C" deliver K-1 2>&1); rc=$?
+has 'finished, Orca refuses the send: says why, exit 1' "$rc $out" '1 crew: deliver: K-1: the answer to q1 is not delivered: {"ok":false,"error":{"code":"worker_unverifiable"'
+check 'finished, Orca refuses the send: kept, the dispatch unchanged' \
+  "$(jq -r .status "$S/answers/K-1.jsonl") $(bash "$C" get K-1 | jq -r .dispatch) $(choices)" 'kept ctx_old B'
+rm "$T/o/unverifiable"; check 'and sent once Orca takes it' "$(bash "$C" deliver K-1)" 'delivered K-1 q1 → ctx_fu'
+fresh 'failed settled'; say'{"id":"w1","run_id":"run_a","type":"worker_done","created_at":"2026-01-01T02:00:00Z","payload":"{\"dispatchId\":\"ctx_old\",\"outcome\":\"failed\"}"}'
 check 'reported as failed: still a follow-up' "$(relay "$T/r")" 'relayed K-1 B → ctx_fu'
 fresh 'failed settled'; relay "$T/r" >/dev/null
 check 'failed with no report: lost, nothing sent' "$(sent)" 0
