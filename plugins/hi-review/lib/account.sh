@@ -423,7 +423,7 @@ idle_wait() {
   local st
   while :; do
     st=$(status_of "$2" "$3")
-    if [ "$st" = idle ] && [ "$("$ORCA" terminal wait --terminal "$1" --for tui-idle --timeout-ms 3000 --json 2>/dev/null </dev/null |
+    if [ "$st" = idle ] && [ "$(orca_terminal "$ORCA" wait --terminal "$1" --for tui-idle --timeout-ms 3000 |
           jq -r '.ok // false' 2>/dev/null)" = true ]; then
       # Read once more: a turn may have started between the two looks.
       [ "$(status_of "$2" "$3")" = idle ] && return 0
@@ -459,8 +459,7 @@ dialog_row() {
 waiting_panes() {
   local h k all sid
   all=$(cmd_sessions)
-  "$ORCA" terminal list --limit 10000 --json 2>/dev/null </dev/null \
-    | sed -E 's/\\u[dD][89a-fA-F][0-9a-fA-F]{2}/\\ufffd/g' \
+  orca_terminal "$ORCA" list --limit 10000 \
     | jq -r '.result.terminals[]? | select(.connected == true and ((.agentIdentity // "claude") == "claude")) | .handle' 2>/dev/null \
     | while IFS= read -r h; do
         case "$NL$1$NL" in *"$NL$h$NL"*) continue ;; esac

@@ -1,4 +1,5 @@
-# lib/screen.sh — sourced by crew.sh, account.sh and wt.sh: which Claude Code question waits on a pane.
+# lib/screen.sh — sourced by crew.sh, account.sh, wt.sh and orca.sh: which Claude Code question waits
+# on a pane, and the one read of Orca's terminal JSON (orca_terminal, unsurrogate).
 #
 # After an account switch Claude Code can stop a session on a question only the person may answer:
 # "This session belongs to another account" (Claude Code 2.1.339), then "Copy this session to …?",
@@ -46,12 +47,30 @@ screen_question() {
     }'
 }
 
-# The read keeps only a rendered screen (never the accumulated stream), and mends a lone surrogate
-# escape jq 1.8 rejects (see unsurrogate in orca.sh; a whole emoji becomes two marks here, which no
-# heading holds).
+# Orca's JSON with every lone UTF-16 surrogate escape made U+FFFD. A terminal's `preview` is its
+# output cut to length, and the cut can split an emoji, leaving a high surrogate (`\ud83d`) with no
+# low one. jq 1.8 rejects the whole document for it ("Invalid \uXXXX\uXXXX surrogate pair
+# escape"), so every terminal in it went unseen: `terminals` and `agents` exited 1 with no output
+# while `orca terminal list` showed them, and a removal check read that as no agent. Valid pairs
+# are set aside first under \001, which valid JSON never holds raw, then put back. ERE only
+# (BSD sed). An escaped backslash before `ud83d` text is rewritten too, harmlessly: the text
+# stays valid JSON.
+unsurrogate() {
+  local p; p=$(printf '\001')
+  sed -E "s/\\\\u([dD][89abAB][0-9a-fA-F]{2})\\\\u([dD][c-fC-F][0-9a-fA-F]{2})/${p}\1${p}\2/g
+s/\\\\u[dD][89a-fA-F][0-9a-fA-F]{2}/\\\\ufffd/g
+s/${p}([0-9a-fA-F]{4})${p}([0-9a-fA-F]{4})/\\\\u\1\\\\u\2/g"
+}
+
+# orca_terminal <orca> <args…>: an Orca `terminal` subcommand's JSON, made parseable (unsurrogate).
+orca_terminal() {
+  local orca=$1; shift
+  "$orca" terminal "$@" --json 2>/dev/null </dev/null | unsurrogate
+}
+
+# The read keeps only a rendered screen, never the accumulated stream.
 screen_waits() {
-  "$1" terminal read --terminal "$2" --screen --json 2>/dev/null </dev/null \
-    | sed -E 's/\\u[dD][89a-fA-F][0-9a-fA-F]{2}/\\ufffd/g' \
+  orca_terminal "$1" read --terminal "$2" --screen \
     | jq -r 'select(.result.terminal.source == "screen") | .result.terminal.tail // [] | .[]' 2>/dev/null \
     | screen_question
 }

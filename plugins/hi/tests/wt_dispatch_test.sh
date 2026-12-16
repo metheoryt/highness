@@ -149,6 +149,13 @@ assert_eq "unobserved: typed once, never resent" 1 "$(grep -c 'terminal send' "$
 assert_not_contains "unobserved: no second session" "$(logged)" "terminal create"
 assert_contains "unobserved: says what Orca saw" "$(cat "$SANDBOX/err")" "input_accepted, unsupported"
 assert_contains "unobserved: says to look first" "$(cat "$SANDBOX/err")" "Look at that terminal before sending again"
+# a live session on a dialog, half an emoji on its screen (highness#352): nothing typed into it
+reads_reset
+screen screen "cut @CUT@" "$RULE" " Do you want to proceed?" " ❯ 1. Yes" "   2. No" " Esc to cancel"
+sed 's/@CUT@/\\ud83d/' "$FX/read.json" > "$FX/t" && mv "$FX/t" "$FX/read.json"; reset_log
+bash "$WT" dispatch "$OP" --brief "$SANDBOX/brief.md" >/dev/null 2>"$SANDBOX/err"; rc=$?
+assert_status "a dialog beside half an emoji: exit 3" 3 "$rc"
+assert_not_contains "a dialog beside half an emoji: nothing typed" "$(logged)" "terminal send"
 # a swallowed Enter: the brief still sits in the composer, wrapped over two rows
 HALF=$(printf 'Read %s and follow it.' "$OB" | cut -c1-20); REST=$(printf 'Read %s and follow it.' "$OB" | cut -c21-)
 reads_reset

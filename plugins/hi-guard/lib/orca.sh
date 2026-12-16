@@ -28,6 +28,8 @@
 # HI_CONFIRMED=1; 4 `candidates` could not list origin's branches (unknown, not "none").
 set -uo pipefail
 
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/screen.sh"   # unsurrogate: Orca's JSON made parseable
+
 ORCA=''
 
 # Resolve the Orca binary. HI_ORCA (this plugin's own override and test seam) wins outright;
@@ -77,21 +79,6 @@ short_branch() { printf '%s' "${1#refs/heads/}"; }
 # conversion belongs here rather than in each caller. A UNC path's first two components
 # are host + share; the rest is the path. Non-UNC values pass through untouched.
 JQ_POSIX='def posix: if startswith("\\\\") then (gsub("\\\\"; "/") | sub("^//[^/]+/[^/]+"; "")) else . end;'
-
-# Orca's JSON with every lone UTF-16 surrogate escape made U+FFFD. A terminal's `preview` is its
-# output cut to length, and the cut can split an emoji, leaving a high surrogate (`\ud83d`) with no
-# low one. jq 1.8 rejects the whole document for it ("Invalid \uXXXX\uXXXX surrogate pair
-# escape"), so every terminal in it went unseen: `terminals` and `agents` exited 1 with no output
-# while `orca terminal list` showed them, and a removal check read that as no agent. Valid pairs
-# are set aside first under \001, which valid JSON never holds raw, then put back. ERE only
-# (BSD sed). An escaped backslash before `ud83d` text is rewritten too, harmlessly: the text
-# stays valid JSON.
-unsurrogate() {
-  local p; p=$(printf '\001')
-  sed -E "s/\\\\u([dD][89abAB][0-9a-fA-F]{2})\\\\u([dD][c-fC-F][0-9a-fA-F]{2})/${p}\1${p}\2/g
-s/\\\\u[dD][89a-fA-F][0-9a-fA-F]{2}/\\\\ufffd/g
-s/${p}([0-9a-fA-F]{4})${p}([0-9a-fA-F]{4})/\\\\u\1\\\\u\2/g"
-}
 
 # orca_json <args…>: run Orca with --json appended, its output made parseable (unsurrogate).
 # Exit 1 when Orca fails or does not answer ok:true, with one line on stderr saying so: the

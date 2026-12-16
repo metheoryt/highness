@@ -468,7 +468,7 @@ ticket_report() {
 }
 # WS_PATH: the facts' `workspace` as a path (jq), either form it is recorded in.
 . "$HERE/ws.sh"
-. "$HERE/screen.sh"   # screen_waits, screen_settled, screen_say: the question on a pane
+. "$HERE/screen.sh"   # screen_waits, screen_settled, screen_say: the question on a pane; orca_terminal
 
 die() { printf 'crew: %s\n' "$*" >&2; exit 2; }
 warn() { printf 'crew: %s\n' "$*" >&2; }
@@ -489,20 +489,6 @@ orca_cmd() {
   if [ "$(uname -s)" = Linux ] && [ -z "${ORCA_TERMINAL_HANDLE:-}" ]; then echo orca-ide; return; fi
   echo orca
 }
-
-# Orca's JSON with every lone UTF-16 surrogate escape made U+FFFD (the same filter as hi's
-# orca.sh). A terminal's `preview` is its output cut to length, and the cut can split an emoji;
-# jq 1.8 then rejects the whole answer, so a terminal read as closed, a lost pane as gone and an
-# open dialog as none. Valid pairs are set aside under \001 first. ERE only (BSD sed).
-unsurrogate() {
-  local p; p=$(printf '\001')
-  sed -E "s/\\\\u([dD][89abAB][0-9a-fA-F]{2})\\\\u([dD][c-fC-F][0-9a-fA-F]{2})/${p}\1${p}\2/g
-s/\\\\u[dD][89a-fA-F][0-9a-fA-F]{2}/\\\\ufffd/g
-s/${p}([0-9a-fA-F]{4})${p}([0-9a-fA-F]{4})/\\\\u\1\\\\u\2/g"
-}
-
-# orca_terminal <args…>: an Orca `terminal` subcommand's JSON, made parseable (unsurrogate).
-orca_terminal() { "$(orca_cmd)" terminal "$@" --json 2>/dev/null </dev/null | unsurrogate; }
 
 # orca_call <args…>: run Orca with --json, its answer in OC_OUT and what it says beside it on
 # stderr in OC_ERR, apart: Orca warns there with exit 0 (`warning: turn_start_unobserved: …`), and
@@ -1303,7 +1289,7 @@ cmd_asks() {
 # closed) or no answer is not proven open, so a notice that depends on it stays listed.
 terminal_open() {
   [ -n "$1" ] || return 1
-  orca_terminal show --terminal "$1" | jq -e '.ok == true' >/dev/null 2>&1
+  orca_terminal "$(orca_cmd)" show --terminal "$1" | jq -e '.ok == true' >/dev/null 2>&1
 }
 
 # Whether a worker Dispatch can still take an answer. Orca closes a question whose Dispatch is
@@ -1631,9 +1617,9 @@ ws_policy_waits() { # <repo selector> <workspace path>
 # Whether the runner's command shows in one of the workspace's terminals: Orca types it there.
 ws_runner_typed() { # <workspace path> <runner>
   local h
-  for h in $(orca_terminal list --worktree "path:$1" \
+  for h in $(orca_terminal "$(orca_cmd)" list --worktree "path:$1" \
     | jq -r '.result.terminals[]?.handle // empty' 2>/dev/null); do
-    orca_terminal read --terminal "$h" \
+    orca_terminal "$(orca_cmd)" read --terminal "$h" \
       | jq -r '.result.terminal.tail[]? // empty' 2>/dev/null | grep -Fq "$2" && return 0
   done
   return 1
@@ -2386,7 +2372,7 @@ slept_continue() {
   # stopped, which this very error causes; one without is the worker's.
   ! on_prompt "$t" >/dev/null || return 0
   pane=$(printf '%s' "$show" | jq -r '.result.terminal // empty')
-  if [ -n "$pane" ] && orca_terminal show --terminal "$pane" | jq -e '(.result.terminal.agentWait // null) != null' >/dev/null 2>&1; then
+  if [ -n "$pane" ] && orca_terminal "$(orca_cmd)" show --terminal "$pane" | jq -e '(.result.terminal.agentWait // null) != null' >/dev/null 2>&1; then
     pane_unblocked "$pane" || return 0
   fi
   ! bash "$HERE/hold.sh" held | cut -f1 | grep -qxF -e "$ws" -e "$real" || return 0
@@ -3404,7 +3390,7 @@ lost_pane() {
     | jq -r 'select(.ok == true) | .result | select((.terminalState // "") == "retained") | .terminal // empty' 2>/dev/null)
   [ -n "$h" ] || return 1
   # A closed pane still answers ok, with connected false (measured, Orca 1.4.271).
-  orca_terminal show --terminal "$h" \
+  orca_terminal "$(orca_cmd)" show --terminal "$h" \
     | jq -e '.ok == true and .result.terminal.connected == true and .result.terminal.writable != false
              and ((.result.terminal.status // "running") == "running")' >/dev/null 2>&1 || return 1
   printf '%s\n' "$h"
@@ -3523,7 +3509,7 @@ EOF
   # A dialog open in the pane would take the new Dispatch's text as its answer. Its agentWait
   # outlives Esc on the dialog until the next hook (highness#171): it counts only while the
   # pane's programStatus is not measured as something other than blocked.
-  if orca_terminal show --terminal "$pane" | jq -e '(.result.terminal.agentWait // null) != null' >/dev/null 2>&1 \
+  if orca_terminal "$(orca_cmd)" show --terminal "$pane" | jq -e '(.result.terminal.agentWait // null) != null' >/dev/null 2>&1 \
       && ! pane_unblocked "$pane"; then
     die "resume: $key's session in its pane $pane waits on a dialog: answer it there, then run resume again"
   fi
