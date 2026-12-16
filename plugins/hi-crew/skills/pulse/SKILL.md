@@ -70,6 +70,10 @@ this skill" printed above, two levels up.
    `stale` is a thread with no PR and no ticket left untouched for days: nothing can check it.
    A thread in one item with a live line shows once, worded by the live line, with the thread's
    open items under it.
+   **Linked work** (section `linked work`) is the same check over the entries with `refs` and no
+   worker, journal or not. Group `done`: every ref settled, so the entry just left the register;
+   its item sits under the goal it served. Group `you`: a ref the check cannot read, said this one
+   time; the entry stays until it can be read or the person closes it (Show, the `entry` line).
    **What moved since the last read**: an item with `mark` `new` (not there last time) or
    `changed` (its next step, group or state moved) is what moved since the person last read the
    pulse; no `mark` is as they last saw it. The first read marks nothing.

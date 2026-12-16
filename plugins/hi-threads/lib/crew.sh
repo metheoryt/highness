@@ -737,8 +737,8 @@ rise_check() {
 # `items`: the pieces of work under it, each once. With `-` the section lines (cmd_sections) come on
 # stdin and every one lands in an item: {key, lines} for an open ticket's, {entry, title, refs,
 # lines} for a linked entry's (no lines: no source lists it now), else {ref, lines} under the inbox,
-# `ref` being what link takes (absent: the line names nothing). An item's lines are live sources
-# first, a thread's note last.
+# `ref` being what link takes (absent: the line names nothing). Linked work the check just finished
+# is {lines} under the goal it served. An item's lines are live sources first, a thread's note last.
 cmd_groups() {
   local lines=''
   case "$#:${1:-}" in 0:) ;; 1:-) lines=$(cat) ;; *) die 'usage: groups [-]' ;; esac
@@ -770,8 +770,11 @@ cmd_groups() {
         | (first($held[] | select(meets(.refs; $x.refs))) // null) as $h
         | $x + (if $h then {at: $h.id, goal: $h.goal, show: $h.show}
                 else (first(.refs[] | select(. as $f | $listed | any(. == $f))) // .refs[0]) as $f
-                  | {at: (if $f then "r:" + $f else "l:\(.n)" end), goal: "inbox",
-                     show: (first(.line | names[] | select(canon != null)) // null | if . then {ref: .} else {} end)} end)]
+                  # Linked work just finished (threads-read.sh): its entry is gone, its line names the goal.
+                  | if .line.section == "linked work" and .line.group == "done" then
+                      {at: (if $f then "r:" + $f else "l:\(.n)" end), goal: (.line.goal // "inbox" | home), show: {}}
+                    else {at: (if $f then "r:" + $f else "l:\(.n)" end), goal: "inbox",
+                     show: (first(.line | names[] | select(canon != null)) // null | if . then {ref: .} else {} end)} end end)]
        | sort_by(.thread, .n)) as $placed
     | ([$placed | group_by(.at)[] | {n: (map(.n) | min), goal: .[0].goal, item: (.[0].show + {lines: map(.line)})}] | sort_by(.n)
        + [$held[] | select(.id | startswith("e:")) | select(.id as $i | $placed | any(.at == $i) | not)

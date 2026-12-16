@@ -44,6 +44,12 @@ back from its last finishing decision. An id used again starts a new entry with 
 command appends a decision with state `open` first, since `state` reads the last decision about the id.
 `lib/goal.sh` and hi-crew's `crew.sh close` follow it.
 
+A `small-item` with `refs` and no `key` finishes by itself (`lib/threads-read.sh`, `th_check`: in the pulse,
+and after a turn and daily where hi-threads runs): once every ref is merged, closed or resolved, it finishes
+as `done` with a `result` naming each ref's state, and a report carries the same `result`, `confirmed_by`
+`forge` (a PR among them) or `tracker`. One open ref, or one that cannot be read, leaves it as it is. An issue
+url on a host other than github.com cannot be read; a ticket key can, through `threads.check.ticket`.
+
 ## Entry
 
 | Field | Rule |
