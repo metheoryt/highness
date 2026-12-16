@@ -65,7 +65,7 @@ jira_norm() {
 }
 
 t_status() {
-  load_auth
+  tracker_auth
   http GET rest/api/2/myself; check
   printf 'jira %s as %s\n' "$BASE" "$(printf '%s' "$RESP" | jq -r '.displayName // .name // .accountId // "?"')"
 }
@@ -103,7 +103,7 @@ t_sections() {
     fi
     hnames=$(handoff_names) || exit $?
   fi
-  load_auth
+  tracker_auth
   rest=$(jira_open_clauses)
   local fields=summary,status,updated,created,labels${SPRINT:+,$SPRINT}
   jira_search "assignee = currentUser() AND $rest ORDER BY updated DESC" "$fields" | jira_norm "$SPRINT" \
@@ -132,7 +132,7 @@ t_sections() {
 }
 
 t_candidates() {
-  load_auth
+  tracker_auth
   local jql
   jql=$(jq -rn --argjson p "$PROJECTS" --argjson todo "$(names_for todo)" --arg l "$1" --arg x "$QUERY" "$JQ_JQL"'
     [ (if ($p | length) > 0 then "project in \($p | inlist)" else empty end),
@@ -145,7 +145,7 @@ t_candidates() {
 }
 
 t_read() {
-  jira_key "$1"; load_auth
+  jira_key "$1"; tracker_auth
   http GET "rest/api/2/issue/$1?fields=summary,status,labels,assignee,description,comment,created,updated"; check
   local issue=$RESP me='null'
   # mine: the assignee is the credential's own account, by id (display names repeat); null when
@@ -165,7 +165,7 @@ t_read() {
 }
 
 t_move() { # <KEY> <role>
-  jira_key "$1"; load_auth
+  jira_key "$1"; tracker_auth
   local key=$1 role=$2 cur pick tid
   http GET "rest/api/2/issue/$key?fields=status"; check
   cur=$(printf '%s' "$RESP" | jq -c '{key, fields}' | jira_norm)
@@ -209,7 +209,7 @@ t_move() { # <KEY> <role>
 }
 
 t_comment() { # <KEY> <body>
-  jira_key "$1"; load_auth
+  jira_key "$1"; tracker_auth
   http POST "rest/api/2/issue/$1/comment" "$(jq -nc --arg b "$2" '{body: $b}')"; check
   printf '%s/browse/%s\n' "$BASE" "$1"
 }
