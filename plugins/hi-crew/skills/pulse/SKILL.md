@@ -212,7 +212,12 @@ and say in one line that Orca now wakes this session, not the other one, for tha
   a new worker in the recorded workspace and Run, on the spec copy under a note
   to continue from the branch and its PR (no second PR). Either way it records the new dispatch,
   which retires the escalation. If it says it relaunched the session but did not see it start,
-  look at that pane (a dialog?) before anything else, then run `resume` again. It refuses when the workspace is gone or the PR is merged or closed:
+  look at that pane (a dialog?) before anything else, then run `resume` again. "Nothing started: …
+  waits on …" names a question of Claude Code's only the person may answer (the session belongs to
+  another account, copy it, folder trust) and its pane: give them both, never answer it, and run
+  `resume` again once they have. Exit 5: the new Dispatch exists and is recorded, but Orca did not
+  see the worker take the brief: never say it was delivered and never run `resume` again for it;
+  show what it printed and look at that pane. It refuses when the workspace is gone or the PR is merged or closed:
   say so, and offer `/hi-crew:start` for a fresh attempt or closing the facts. Never Orca's
   `--retry-of` for this: it needs the old Task, whose spec cannot carry the note.
 - **A worker an Orca restart orphaned** (`orphaned`): offer "resume it?" the same way. On a yes,

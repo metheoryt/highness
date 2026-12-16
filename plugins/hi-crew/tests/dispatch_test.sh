@@ -41,8 +41,11 @@ case "$1 $2" in
     printf '%s\n' "$*" >>"$FAKE_T/starts"
     while [ $# -gt 0 ]; do [ "$1" = --spec-file ] && cp "$2" "$FAKE_T/starts.spec"; shift; done
     cat "$HIGHNESS_STATE/register/review-o-r-7.json" >"$FAKE_T/starts.facts" 2>/dev/null
+    [ -z "${FAKE_WARN:-}" ] || echo 'warning: the runtime is busy' >&2
+    [ -z "${FAKE_UNSEEN:-}" ] || { echo 'warning: turn_start_unobserved: task typed in' >&2
+      echo '{"ok":true,"result":{"dispatchId":"ctx_rv","taskId":"task_rv","runId":"run_aaa111","state":"outcome_unknown"}}'; exit 0; }
     [ -z "${FAKE_FAIL:-}" ] || { echo '{"ok":false,"error":{"message":"no such terminal"}}'; exit 1; }
-    echo '{"ok":true,"result":{"dispatchId":"ctx_rv","taskId":"task_rv","runId":"run_aaa111"}}' ;;
+    echo '{"ok":true,"result":{"dispatchId":"ctx_rv","taskId":"task_rv","runId":"run_aaa111","state":"ready"}}' ;;
   *) echo '{"ok":false}'; exit 1 ;;
 esac
 EOF
@@ -139,5 +142,18 @@ check 'a failed worker-start exits 2' "$rc" 2
 has 'failure says to run dispatch again' "$out" 'run the same dispatch again'
 out=$(cd "$T/root" && bash "$C" dispatch review-o-r-8 --kind review --title t --workspace "$T/ws2" --task-file "$T/task.md" 2>&1); rc=$?
 check 'the same dispatch again takes over its facts' "$rc" 0
+
+# --- highness#324: Orca made the Dispatch, but did not see the worker take the brief. It warns on
+# stderr with exit 0; merged into the receipt, that line made a start that worked read as failed.
+mkdir -p "$T/ws3"
+out=$(cd "$T/root" && FAKE_UNSEEN=1 HI_SCREEN_GAP=0 bash "$C" dispatch review-o-r-9 --kind review --title t --workspace "$T/ws3" --task-file "$T/task.md" 2>"$T/err"); rc=$?
+check 'unseen start: exit 0' "$rc" 0
+check 'unseen start: stdout is the receipt' "$(printf '%s' "$out" | jq -r .result.dispatchId)" ctx_rv
+check 'unseen start: recorded' "$(bash "$C" get review-o-r-9 | jq -r .dispatch)" ctx_rv
+has 'unseen start: not called delivered' "$(cat "$T/err")" 'did not see the worker take the brief'
+has 'unseen start: what Orca said' "$(cat "$T/err")" 'turn_start_unobserved'
+out=$(cd "$T/root" && FAKE_FAIL=1 FAKE_WARN=1 bash "$C" dispatch review-o-r-10 --kind review --title t --workspace "$T/ws3" --task-file "$T/task.md" 2>&1)
+has 'a failed start: the error from the answer' "$out" 'no such terminal'
+has 'a failed start: and what Orca said on stderr' "$out" 'warning: the runtime is busy'
 
 exit $fail

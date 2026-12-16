@@ -50,7 +50,9 @@ stayed on the old account), so run step 2 after any switch.
    Say why to the person; `select --force` only on their word, after they heard the reason.
 2. **What would move.** `bash "$L/account.sh" move --dry-run` (add `--only <handle|session>` for
    some of them): `would-move` rows (handle, session, the relaunch line) and `self` for this
-   session. Show the person the sessions as a short list: the workspace (from `account.sh
+   session. `dialog` rows (step 3) can come first, and make it exit 1: a pane already waits on the
+   person, and the rest can still move. It reads every agent pane's screen once, so it takes about
+   10 seconds with 30 panes. Show the person the sessions as a short list: the workspace (from `account.sh
    sessions`, its cwd) and whether it is idle. Moving all of them is the default; ask only
    when they named some.
 3. **Move.** `bash "$L/account.sh" move [--only …] [--wait <seconds>]` (default wait 600). Each
@@ -59,6 +61,13 @@ stayed on the old account), so run step 2 after any switch.
      connectors the new account does not have; the session has been told.
    - `busy`: still mid-turn when the wait ran out. Nothing was typed into it (that could answer
      a permission prompt). Offer to run the move again later.
+   - `dialog`: the pane waits on a question only the person may answer, named in the row: the
+     session belongs to another account, "Copy this session to …?", folder trust, external
+     imports. Nothing was typed into it. Give the person the question and the pane; never answer
+     it yourself. These rows also cover panes the move does not touch: a session already on the
+     new account, or one that stopped before Claude Code listed it (session `-`). A hi-crew worker
+     among them needs `crew.sh resume <KEY>` once the person has answered. The folder trust the
+     person already gave moves with each session; trust nobody gave is asked here.
    - `skipped`: not in an Orca pane with Orca's claude wrapper. The person restarts it by hand.
    - `failed` / `unconfirmed`: what the row says, with the pane to look at. Never retype into a
      pane without looking at it first.

@@ -197,6 +197,12 @@ assert_not_contains "question form on screen: nothing typed" "$(logged)" "termin
 screen screen "earlier output" "$RULE" ' MCP server "docs" requests your input' " ❯ Accept" "   Decline" " Esc to cancel"; reset_log
 bash "$WT" dispatch "$OP" --brief "$SANDBOX/brief.md" >/dev/null 2>&1
 assert_status "MCP input dialog on screen: refused with 3" 3 "$?"
+# Claude Code's account question (2.1.339, highness#324) closes with "esc to exit", not "to cancel"
+screen screen "  This session belongs to another account" "  ❯ Exit Claude Code" "    Change login" \
+  "    Copy to new@x (Org) and continue" "  enter to confirm · esc to exit"; reset_log
+bash "$WT" dispatch "$OP" --brief "$SANDBOX/brief.md" >/dev/null 2>&1
+assert_status "account question on screen: refused with 3" 3 "$?"
+assert_not_contains "account question on screen: nothing typed" "$(logged)" "terminal send"
 screen screen "✻ Musing… (12s · ↑ 1.2k tokens)" "$RULE" "❯ " "$RULE" "  ⏵⏵ accept edits on (shift+tab to cycle) · esc to interrupt"; reset_log
 out=$(bash "$WT" dispatch "$OP" --brief "$SANDBOX/brief.md" 2>"$SANDBOX/err"); rc=$?
 assert_status "a turn running on screen: refused with 3" 3 "$rc"

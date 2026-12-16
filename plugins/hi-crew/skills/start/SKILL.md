@@ -172,6 +172,10 @@ Below, `$O` stands for that executable.
 
    If worker-start fails, do not rerun it: read `failedStage` and load
    `$O skills get orchestration --reference references/recovery-and-cleanup.md`.
+   A receipt whose `.result.state` is not `ready` (Orca warns `turn_start_unobserved` or
+   `agent_not_ready` on stderr, exit 0) is a started worker whose brief is not confirmed: record
+   its facts as below, never start it again, and look at its pane. A question of Claude Code's
+   there (folder trust, the account) is the person's to answer.
 7. **Record the facts** from the receipt, with the branch read from the workspace
    (`git -C <workspace path> branch --show-current`: Orca adds a suffix when the name is taken;
    until the worker records its PR, the digest and the watch find the PR by it):

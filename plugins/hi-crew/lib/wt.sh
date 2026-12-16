@@ -43,6 +43,7 @@ ORCA_SH="$HERE/orca.sh"
 # and git and Orca say C:/…, highness#326). MAIN, every row's path and Orca's own are in it, so
 # an equality between two of them holds whoever spelled the path.
 . "$HERE/paths.sh"
+. "$HERE/screen.sh"   # screen_question, screen_say: the confirm form on a screen, and its name
 SS_SH="$HERE/session-state.sh"
 NL='
 '
@@ -77,6 +78,8 @@ U
        wt.sh trust [--config-dir D] [--grant]   (is the main checkout trusted in D's Claude config,
                     so a new workspace's session opens on no folder-trust dialog? exit 1: no —
                     ask the person; --grant records their yes. See cmd_trust)
+       wt.sh trust --here [--from D1] --config-dir D   (this directory's own trust, copied into D's
+                    config for a session that moves there; never made)
        wt.sh board <path> <column>   (Orca board column: board.sh lists them; prints one row)
        wt.sh board -                 (path<TAB>column lines on stdin; one row each, one listing)
 exit: 0 ok · 1 not found or failed · 2 usage, not in a git work tree, or create in an umbrella
@@ -820,7 +823,10 @@ _tui_idle() {
 # as _screen_echo describes them, then the rows above the composer (all rows, when there is
 # none). want must not be empty; pass a byte the screen never shows to ask only for the state.
 _screen_awk() {
-  awk -v want="$1" '
+  local rows form
+  rows=$(cat)
+  form=$(printf '%s\n' "$rows" | screen_question)
+  printf '%s\n' "$rows" | awk -v want="$1" -v form="$form" '
       { line[NR] = $0; t = $0; gsub(/[ \t]/, "", t); r = t; gsub(/─/, "", r)
         if (t != "" && r == "") { a = b; b = NR }
         if (t != "") nb[++k] = NR }
@@ -835,9 +841,10 @@ _screen_awk() {
         for (i = 1; i < a; i++) print line[i]
       }
       # What one read says the session is doing: blocked (a dialog waits for an answer),
-      # working (the mode line says a turn runs), else idle. The dialog rules are herdr'"'"'s Claude
+      # working (the mode line says a turn runs), else idle. A confirm form ("enter to confirm")
+      # is screen_question'"'"'s to tell (form). The other dialog rules are herdr'"'"'s Claude
       # Code detection manifest (version 2026.10.11.1, highness#24), cut to what BSD awk can
-      # match byte by byte. A form (its "esc to cancel" footer) is read below the last rule
+      # match byte by byte. Their form (an "esc to cancel" footer) is read below the last rule
       # line, or on the whole screen when there is none; a permission question and the mode
       # line in the last 12 non-blank rows. A dialog wins over a turn, as there. The spinner
       # line is not matched: its words change with Claude Code releases (highness#27), and a
@@ -847,7 +854,8 @@ _screen_awk() {
         for (i = (b ? b + 1 : 1); i <= NR; i++) d = d " " tolower(line[i])
         for (i = (k > 12 ? k - 11 : 1); i <= k; i++) { low = tolower(line[nb[i]]); q = q " " low
           if (low ~ /^[ \t]*(❯[ \t]*)?(1\.[ \t]*)?yes([^a-z]|$)/ || low ~ /^[ \t]*(❯[ \t]*)?[23]\.[ \t]*(yes|no)([^a-z]|$)/) yes = 1 }
-        if (index(d, "esc to cancel") && (index(d, "enter to confirm") || (index(d, "enter to select") && index(d, "to navigate")))) return "blocked"
+        if (form != "") return "blocked"
+        if (index(d, "esc to cancel") && index(d, "enter to select") && index(d, "to navigate")) return "blocked"
         if (index(d, "esc to cancel") && (index(d, "requests your input") || index(d, "run a dynamic workflow?"))) return "blocked"
         if (index(q, "do you want to proceed?") && yes) return "blocked"
         if (index(q, "waiting for permission") || index(q, "do you want to allow this connection?")) return "blocked"
@@ -1133,15 +1141,26 @@ _config_write() {
 #   on their yes run it again with --grant;
 # - granted (exit 0): --grant recorded the main checkout as trusted in D's config.
 # Exit 1 also when D has no config file yet, or the write failed (said on stderr, nothing printed).
+#
+# trust --here [--from D1] --config-dir D: the same for a session that already ran in this directory
+# (`--repo <dir>`, a git tree or not) and is relaunched on another account, whose config lacks the
+# trust the person gave it (highness#324). The folder counts as trusted through the directory, its
+# work tree or the main checkout; the first of them that is trusted in the session's old config D1
+# or another of the person's configs is copied as that same key. Never made: no --grant here, and
+# a trusted sibling workspace is not an answer about this one. Same row and exits.
 cmd_trust() {
-  local d='' grant='' f m c src='' tree MAIN=$MAINP
+  local d='' grant='' here='' from='' f m c src='' tree MAIN=${MAINP:-}
   while [ $# -gt 0 ]; do
     case "$1" in
       --config-dir) d=${2:-}; shift 2 ;;
       --grant) grant=1; shift ;;
+      --here) here=1; shift ;;
+      --from) from=${2:-}; shift 2 ;;
       *) say "trust: unknown argument '$1'"; return 2 ;;
     esac
   done
+  [ -z "$here" ] || [ -z "$grant" ] || { say 'trust: --here only copies; it takes no --grant'; return 2; }
+  [ -z "$here" ] || { _trust_here "$d" "$from"; return; }
   f=$(_claude_json "$d")
   [ -f "$f" ] || { say "trust: no Claude Code config at $f — a session there starts on Claude Code's first-run screens"; return 1; }
   m=$(jq -cn --arg m "$MAIN" '[$m]')
@@ -1175,6 +1194,43 @@ EOF
     say "trust: trusted $MAIN in $f, on the person's yes"
     printf 'granted\t%s\t%s\n' "$MAIN" "$f"
   fi
+}
+
+# _trust_here <config dir> <old config dir>: cmd_trust's --here.
+_trust_here() {
+  local f c k w keys src='' key=''
+  w=$(pwd -P)
+  f=$(_claude_json "$1")
+  [ -f "$f" ] || { say "trust: no Claude Code config at $f — a session there starts on Claude Code's first-run screens"; return 1; }
+  keys=$(printf '%s\n' "$w" "$(git rev-parse --show-toplevel 2>/dev/null)" "$MAIN" | awk 'NF && !seen[$0]++')
+  while IFS= read -r k; do
+    if _trust_has "$f" "$(jq -cn --arg k "$k" '[$k]')"; then printf 'trusted\t%s\t%s\n' "$k" "$f"; return 0; fi
+  done <<EOF
+$keys
+EOF
+  while IFS= read -r c; do
+    [ -n "$c" ] && [ -f "$c" ] && [ "$c" != "$f" ] || continue
+    while IFS= read -r k; do
+      _trust_has "$c" "$(jq -cn --arg k "$k" '[$k]')" && { src=$c key=$k; break 2; }
+    done <<EOF
+$keys
+EOF
+  done <<EOF
+$([ -z "$2" ] || _claude_json "$2")
+$(_claude_configs "$f")
+EOF
+  if [ -z "$src" ]; then
+    printf 'untrusted\t%s\t%s\n' "$w" "$f"
+    say "trust: no Claude config of the person's trusts $w — a session there asks; trusting it is their decision"
+    return 1
+  fi
+  if ! _config_write "$f" '.projects[$k] = ($defaults + (.projects[$k] // {}) + {hasTrustDialogAccepted: true})' --arg k "$key"; then
+    if [ "$_CW_ERR" = locked ]; then say "trust: $f.lock is held — $key not trusted there; the session may ask"
+    else say "trust: could not write $f — $key not trusted there; the session may ask"; fi
+    return 1
+  fi
+  say "trust: trusted $key in $f, as it already is in $src"
+  printf 'copied\t%s\t%s\n' "$key" "$f"
 }
 
 # _trust_has <config file> <JSON array of paths>: exit 0 when any of them is trusted there.
@@ -1227,15 +1283,15 @@ _launch_screen() {
 
 # _launch_watch <via> <target>: watch a new session's screen, up to HI_LAUNCH_READS reads
 # (default 10) a second apart. Exit 6 when it shows a dialog: the session waits for an answer
-# nobody gives (highness#9). The screen tail is left in _SEND_SCREEN, and _LAUNCH_TRUST is 1
-# when the dialog is folder trust, imports when it is external CLAUDE.md imports. Exit 0 once a turn runs — the session's hook line
-# (<workspace> <session id>, written at or after <started-at>) says working, or the screen's
-# mode line does — or when no dialog was seen. Folder trust comes before any hook runs, so the
-# screen is read either way.
-_LAUNCH_TRUST=''
+# nobody gives (highness#9). The screen tail is left in _SEND_SCREEN, and the question's kind
+# (screen_question; empty for a dialog that is no confirm form) in _LAUNCH_ASKS. Exit 0 once a
+# turn runs — the session's hook line (<workspace> <session id>, written at or after
+# <started-at>) says working, or the screen's mode line does — or when no dialog was seen.
+# Folder trust comes before any hook runs, so the screen is read either way.
+_LAUNCH_ASKS=''
 _launch_watch() {
   local n=0 reads=${HI_LAUNCH_READS:-10} scr st hs
-  _LAUNCH_TRUST='' _SEND_SCREEN=''
+  _LAUNCH_ASKS='' _SEND_SCREEN=''
   [ -n "$2" ] || return 0
   while [ "$n" -lt "$reads" ]; do
     [ "$n" -gt 0 ] && sleep 1
@@ -1250,10 +1306,7 @@ _launch_watch() {
       working) return 0 ;;
       blocked)
         _SEND_SCREEN=$(printf '%s\n' "$scr" | awk 'NF { l[++k] = $0 } END { for (i = (k > 8 ? k - 7 : 1); i <= k; i++) print l[i] }')
-        printf '%s\n' "$scr" | tr '[:upper:]' '[:lower:]' |
-          grep -Eq 'trust this folder|a project you created or one you trust' && _LAUNCH_TRUST=1
-        printf '%s\n' "$scr" | tr '[:upper:]' '[:lower:]' |
-          grep -q 'allow external claude.md file imports' && _LAUNCH_TRUST=imports
+        _LAUNCH_ASKS=$(printf '%s\n' "$scr" | screen_question)
         return 6 ;;
     esac
   done
@@ -1460,13 +1513,10 @@ EOF
   case "$via" in orca|tmux) ;; *) return 0 ;; esac
   [ "$via" = tmux ] && handle=${wid:-$handle}
   _launch_watch "$via" "$handle" "$wt" "$uuid" "$sent" && return 0
-  if [ "$_LAUNCH_TRUST" = imports ]; then
-    say "dispatch: the new session in $wt stopped on Claude Code's \"Allow external CLAUDE.md file imports\" dialog — nothing runs until someone answers it in that terminal (or answers it once in $MAIN, then dispatches again)"
-  elif [ -n "$_LAUNCH_TRUST" ]; then
-    say "dispatch: the new session in $wt stopped on Claude Code's folder-trust dialog — nothing runs until someone answers it in that terminal (or trusts the repo once, then dispatches again)"
-  else
-    say "dispatch: the new session in $wt opened a dialog and waits for an answer — look at that terminal"
-  fi
+  case "$_LAUNCH_ASKS" in
+    ''|dialog) say "dispatch: the new session in $wt opened a dialog and waits for an answer — look at that terminal" ;;
+    *) say "dispatch: the new session in $wt stopped on $(screen_say "$_LAUNCH_ASKS") — nothing runs until someone answers it in that terminal$(case "$_LAUNCH_ASKS" in (trust) echo ' (or trusts the repo once, then dispatches again)' ;; (imports) echo " (or answers it once in $MAIN, then dispatches again)" ;; esac)" ;;
+  esac
   [ -n "$_SEND_SCREEN" ] && say "  screen tail:" && printf '%s\n' "$_SEND_SCREEN" | sed 's/^/    /' >&2
   return 6
 }
@@ -2161,7 +2211,10 @@ if [ "$verb" = dispatch ] && [ -z "$REPO_FLAG" ] && [ -d "${1:-}" ]; then
     dm=$(git -C "$dp" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p') &&
     [ -n "$dm" ] && cd "$dm" 2>/dev/null && { shift; set -- "$dp" "$@"; }
 fi
-_repo || { say 'not inside a git work tree'; exit 2; }
+if ! _repo; then
+  # A session runs in a plain directory too; its folder trust is still the person's answer.
+  case "$verb $*" in (trust\ *--here*) MAINP='' ;; (*) say 'not inside a git work tree'; exit 2 ;; esac
+fi
 if [ "$verb" = create ] && U=$(bash "$UMBRELLA_SH" root 2>/dev/null); then
   case " $* " in
     *" --umbrella "*|*" -h "*|*" --help "*) ;;

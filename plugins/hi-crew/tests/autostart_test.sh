@@ -54,7 +54,8 @@ case "$1 $2" in
     [ -z "${FAKE_FAIL:-}" ] || { echo '{"ok":false,"error":{"message":"no such terminal"}}'; exit 1; }
     n=$(wc -l <"$FAKE_LOG" | tr -d ' ')
     mkdir -p "$FAKE_WS/w$n"
-    printf '{"ok":true,"result":{"dispatchId":"ctx_new%s","taskId":"task_%s","runId":"run_aaa111","workspace":"repo1::%s/w%s"}}\n' "$n" "$n" "$FAKE_WS" "$n" ;;
+    st=ready; [ -z "${FAKE_UNSEEN:-}" ] || { st=outcome_unknown; echo 'warning: turn_start_unobserved: task typed in' >&2; }
+    printf '{"ok":true,"result":{"dispatchId":"ctx_new%s","taskId":"task_%s","runId":"run_aaa111","state":"%s","workspace":"repo1::%s/w%s"}}\n' "$n" "$n" "$st" "$FAKE_WS" "$n" ;;
   "orchestration inbox")
     echo '{"ok":true,"result":{"messages":[{"id":"m1","run_id":"run_aaa111","type":"worker_done","created_at":"2026-01-01T00:00:00Z","subject":"done","payload":"{\"dispatchId\":\"ctx_done\",\"outcome\":\"succeeded\"}"}]}}' ;;
   "orchestration send") printf 'send %s\n' "$*" >>"$FAKE_LOG.send" ;;
@@ -188,6 +189,13 @@ has 'failed start: logged with the reason' "$out" 'failed	AB-1	worker-start: no 
 check 'failed start: no facts' "$(bash "$C" get AB-1 >/dev/null 2>&1 && echo yes || echo no)" no
 bash "$C" autostart >/dev/null
 check 'failed start: not retried' "$(started_keys)" 'AB-1 AB-2 AB-3 '
+# highness#324: Orca warns on stderr, exit 0, when it did not see the turn start. The ticket is
+# started and recorded, and the coordinator hears the brief is not confirmed.
+reset; cfg '{}'; rm -f "$T/starts.send"
+out=$(FAKE_UNSEEN=1 HI_SCREEN_GAP=0 bash "$C" autostart)
+has 'unseen start: started, not failed' "$out" 'started	AB-1'
+has 'unseen start: recorded' "$(bash "$C" get AB-1 | jq -r .dispatch)" ctx_new
+has 'unseen start: the coordinator is told' "$(cat "$T/starts.send")" 'did not see the worker take the brief'
 
 # --- usage: lib/budget.sh decides (its own rules are budget_test.sh)
 now=$(date +%s)
