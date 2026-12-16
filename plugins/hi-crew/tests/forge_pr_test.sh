@@ -1,0 +1,245 @@
+#!/usr/bin/env bash
+# lib/forge.sh — one answer about a pull request from GitHub (a fake gh) and Forgejo (a fake curl
+# with answers in the shape a live Forgejo gives): the backend picked by host, "no such PR" and
+# "unknown forge" as answers apart from failures, the token kept out of argv and output, and a
+# team's own command in place of a backend. The pulse sections are in forge_test.sh.
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+F="$HERE/../lib/forge.sh"
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+fail=0
+ok() { echo "  ok   $1"; }
+no() { echo "  FAIL $1"; fail=1; }
+check() { if [ "$2" = "$3" ]; then ok "$1"; else no "$1: got [$2] want [$3]"; fi; }
+has() { case "$2" in *"$3"*) ok "$1" ;; *) no "$1: [$3] not in [$2]" ;; esac; }
+hasnt() { case "$2" in *"$3"*) no "$1: [$3] in [$2]" ;; *) ok "$1" ;; esac; }
+command -v jq >/dev/null || { echo '  skip: no jq'; exit 0; }
+
+mkdir -p "$T/bin" "$T/root/.claude" "$T/f"
+export HIGHNESS_CONFIG="$T/user.json" HIGHNESS_STATE="$T/state" PATH="$T/bin:$PATH" FAKE="$T/f"
+git -C "$T/root" init -q; git -C "$T/root" remote add origin x
+origin() { git -C "$T/root" config remote.origin.url "$1"; }
+team() { printf '%s' "$1" >"$T/root/.claude/highness.json"; }
+person() { printf '%s' "$1" >"$HIGHNESS_CONFIG"; }
+
+# Fake curl: logs argv, stdin and "URL query"; routes are "url substring<TAB>query substring (or
+# -)<TAB>code<TAB>body file", first match wins. No route: the network is down.
+cat >"$T/bin/curl" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"$FAKE/argv"
+cat >>"$FAKE/stdin"
+url='' qs=''
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --data-urlencode) qs="$qs&$2"; shift 2 ;;
+    -X|-K|--max-time|-w) shift 2 ;;
+    -*) shift ;;
+    *) url=$1; shift ;;
+  esac
+done
+printf '%s %s\n' "$url" "$qs" >>"$FAKE/req"
+while IFS='	' read -r sub want code body; do
+  case "$url" in *"$sub") ;; *) continue ;; esac
+  [ "$want" = - ] || case "$qs&" in *"$want"*) ;; *) continue ;; esac
+  cat "$FAKE/$body"; printf '\n%s' "$code"; exit 0
+done <"$FAKE/routes"
+exit 7
+EOF
+# Fake gh: logs its arguments, answers from $FAKE/gh.out, $FAKE/gh.err and $FAKE/gh.rc.
+cat >"$T/bin/gh" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"$FAKE/gh"
+[ -f "$FAKE/gh.err" ] && cat "$FAKE/gh.err" >&2
+[ -f "$FAKE/gh.out" ] && cat "$FAKE/gh.out"
+exit "$(cat "$FAKE/gh.rc" 2>/dev/null || echo 0)"
+EOF
+# Fake ssh: -G prints the host name an alias stands for.
+cat >"$T/bin/ssh" <<'EOF'
+#!/bin/sh
+for a; do h=$a; done
+[ "$h" = gh-work ] && h=github.com
+printf 'user git\nhostname %s\nport 22\n' "$h"
+EOF
+chmod +x "$T/bin/"*
+reset() { rm -f "$FAKE"/argv "$FAKE"/stdin "$FAKE"/req "$FAKE"/gh "$FAKE"/gh.*; : >"$FAKE/routes"; }
+route() { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" >>"$FAKE/routes"; }
+gh_says() { printf '%s' "$1" >"$FAKE/gh.out"; }
+gh_fails() { printf '%s\n' "$2" >"$FAKE/gh.err"; echo "$1" >"$FAKE/gh.rc"; }
+run() { (cd "$T/root" && bash "$F" "$@") 2>"$T/err" </dev/null; }
+called() { [ -e "$FAKE/$1" ] && echo yes || echo no; }
+
+export FJ_TOKEN=s3cret-token
+FORGES='{"forges": {"git.example.com": {"kind": "forgejo", "token_env": "FJ_TOKEN"}}}'
+P=repos/acme/widgets/pulls
+# A Forgejo PR: number, state, merged, head.ref, head.label, head repo's full name.
+fj() { jq -cn --argjson n "$1" --arg s "$2" --argjson m "$3" --arg ref "$4" --arg label "$5" --arg r "$6" '{
+  id: 9, url: "https://git.example.com/api/v1/repos/acme/widgets/pulls/\($n)", number: $n, title: "t", state: $s,
+  html_url: "https://git.example.com/acme/widgets/pulls/\($n)", draft: false, merged: $m,
+  base: {label: "main", ref: "main", sha: "b0", repo: {full_name: "acme/widgets"}},
+  head: {label: $label, ref: $ref, sha: "sha\($n)", repo: (if $r == "" then null else {full_name: $r} end)}}'; }
+list() { jq -cs . ; }
+echo '[]' >"$FAKE/empty.json"
+echo '{"full_name":"acme/widgets"}' >"$FAKE/repo.json"
+echo '{"message":"GetUserByName","url":"u","errors":["not found"]}' >"$FAKE/404.json"
+
+# ---------------------------------------------------------------- GitHub
+reset; team '{}'; person '{}'; origin https://github.com/acme/widgets.git
+gh_says '{"number":7,"url":"https://github.com/acme/widgets/pull/7","state":"MERGED","isDraft":false,"headRefOid":"abc","headRefName":"fix/x","baseRefName":"main","isCrossRepository":false}'
+out=$(run pr view https://github.com/acme/widgets/pull/7/files); check 'github view: exit 0' "$?" 0
+check 'github view: the contract' "$out" '{"state":"merged","number":7,"url":"https://github.com/acme/widgets/pull/7","head":"abc","base":"main","branch":"fix/x","draft":false}'
+has 'github view: gh is asked for the plain PR url' "$(cat "$FAKE/gh")" 'pr view https://github.com/acme/widgets/pull/7 --json'
+check 'github view: curl is not used' "$(called argv)" no
+
+reset; gh_fails 1 'GraphQL: Could not resolve to a PullRequest with the number of 99. (repository.pullRequest)'
+out=$(run pr view https://github.com/acme/widgets/pull/99)
+check 'github view: no such PR is an answer' "$out|$?" '{"state":"none"}|0'
+reset; gh_fails 1 "GraphQL: Could not resolve to a Repository with the name 'acme/widgets'. (repository)"
+out=$(run pr view https://github.com/acme/widgets/pull/99)
+check 'github view: a repo it cannot see is a failure, not a missing PR' "$out|$?" '|5'
+reset; gh_fails 4 'To get started with GitHub CLI, please run:  gh auth login'
+run pr view https://github.com/acme/widgets/pull/7 >/dev/null; check 'github view: gh not logged in → exit 1' "$?" 1
+reset; gh_fails 1 'HTTP 401: Bad credentials (https://api.github.com/graphql)'
+run pr view https://github.com/acme/widgets/pull/7 >/dev/null; check 'github view: a rejected login → exit 2' "$?" 2
+
+ghpr() { printf '{"number":%s,"url":"https://github.com/acme/widgets/pull/%s","state":"%s","isDraft":true,"headRefOid":"h%s","headRefName":"fix/x","baseRefName":"main","isCrossRepository":%s}' "$1" "$1" "$2" "$1" "$3"; }
+reset; gh_says "[$(ghpr 9 OPEN true),$(ghpr 5 CLOSED false),$(ghpr 8 OPEN false)]"
+out=$(run pr view --head fix/x)
+check 'github head: the newest PR from the repo itself, before a fork with the same branch name' "$(printf '%s' "$out" | jq -r '[.number, .state, .draft] | join(" ")')" '8 open true'
+has 'github head: every state, in the origin' "$(cat "$FAKE/gh")" 'pr list -R github.com/acme/widgets --head fix/x --state all'
+reset; gh_says "[$(ghpr 9 OPEN true)]"
+check 'github head: a fork PR when there is no other' "$(run pr view --head fix/x | jq .number)" 9
+reset; gh_says '[]'
+out=$(run pr view --head nope); check 'github head: none' "$out|$?" '{"state":"none"}|0'
+for o in git@github.com:acme/widgets.git ssh://git@github.com:22/acme/widgets https://user:pw@GitHub.com/acme/widgets/ git@gh-work:acme/widgets.git; do
+  reset; gh_says '[]'; origin "$o"; run pr view --head x >/dev/null
+  has "origin form $o" "$(cat "$FAKE/gh" 2>/dev/null)" '-R github.com/acme/widgets '
+done
+reset; gh_says ada; origin https://github.com/acme/widgets.git
+check 'github status: who' "$(run status)" '{"kind":"github","host":"github.com","user":"ada"}'
+
+# ---------------------------------------------------------------- Forgejo
+person "$FORGES"; origin git@git.example.com:acme/widgets.git
+reset; fj 5 open false fix/y fix/y acme/widgets >"$FAKE/pr5.json"; route "/api/v1/$P/5" - 200 pr5.json
+out=$(run pr view https://git.example.com/acme/widgets/pulls/5); check 'forgejo view: exit 0' "$?" 0
+check 'forgejo view: the contract' "$out" '{"state":"open","number":5,"url":"https://git.example.com/acme/widgets/pulls/5","head":"sha5","base":"main","branch":"fix/y","draft":false}'
+has 'forgejo: the token is sent the way Forgejo takes it' "$(cat "$FAKE/stdin")" 'Authorization: token s3cret-token'
+hasnt 'forgejo: the token is never in argv' "$(cat "$FAKE/argv")" s3cret
+has 'forgejo: https to the host' "$(cat "$FAKE/req")" 'https://git.example.com/api/v1/'
+
+# A merged PR whose branch was deleted: head.ref is refs/pull/N/head, the name is in the label.
+reset; fj 6 closed true refs/pull/6/head fix/gone acme/widgets >"$FAKE/pr6.json"; route "/$P/6" - 200 pr6.json
+check 'forgejo view: merged, its branch deleted' "$(run pr view https://git.example.com/acme/widgets/pulls/6 | jq -r '[.state, .branch] | join(" ")')" 'merged fix/gone'
+reset; fj 4 closed false a a acme/widgets | jq -c 'del(.draft) | .title = "WIP: a"' >"$FAKE/pr4.json"; route "/$P/4" - 200 pr4.json
+check 'forgejo view: closed unmerged; a draft by its title on a server with no draft field' "$(run pr view https://git.example.com/acme/widgets/pulls/4 | jq -r '[.state, .draft] | join(" ")')" 'closed true'
+
+reset; route "/$P/99" - 404 404.json; route /repos/acme/widgets - 200 repo.json
+out=$(run pr view https://git.example.com/acme/widgets/pulls/99)
+check 'forgejo view: no such PR is an answer' "$out|$?" '{"state":"none"}|0'
+reset; route "/$P/99" - 404 404.json; route /repos/acme/widgets - 404 404.json
+out=$(run pr view https://git.example.com/acme/widgets/pulls/99)
+check 'forgejo view: a repo it cannot see is a failure, not a missing PR' "$out|$?" '|5'
+reset; out=$(run pr view https://git.example.com/acme/widgets/pulls/5)
+check 'forgejo view: no network is a failure' "$out|$?" '|5'
+echo '{"message":"access token does not exist [sha: s3cret-token]"}' >"$FAKE/echo.json"
+reset; route "/$P/5" - 401 echo.json; run pr view https://git.example.com/acme/widgets/pulls/5 >/dev/null
+check 'forgejo view: a rejected token → exit 2' "$?" 2
+reset; route "/$P/5" - 500 echo.json; run pr view https://git.example.com/acme/widgets/pulls/5 >/dev/null
+check 'forgejo view: a server error → exit 5' "$?" 5
+has 'forgejo: the server message is shown' "$(cat "$T/err")" 'access token does not exist'
+hasnt 'forgejo: a token the server quotes back is cut' "$(cat "$T/err")" s3cret
+echo '<html>sign in</html>' >"$FAKE/page.html"
+reset; route "/$P/5" - 200 page.html; out=$(run pr view https://git.example.com/acme/widgets/pulls/5)
+check 'forgejo view: a page in place of JSON is a failure' "$out|$?" '|5'
+
+# By branch. A server that knows no `head` filter lists every PR: only a match counts.
+reset
+{ fj 30 open false other other acme/widgets; fj 29 open false fix/y fix/y fork/widgets
+  fj 28 closed true refs/pull/28/head fix/y acme/widgets; } | list >"$FAKE/p1.json"
+route "/$P" '&page=1&' 200 p1.json; route "/$P" - 200 empty.json
+check 'forgejo head: the match, not the first PR listed, nor a fork'"'"'s' "$(run pr view --head fix/y | jq -r '[.number, .state] | join(" ")')" '28 merged'
+has 'forgejo head: the server is asked to filter' "$(cat "$FAKE/req")" '&head=fix/y'
+reset; fj 30 open false other other acme/widgets | list >"$FAKE/p1.json"; fj 3 open false fix/y fix/y acme/widgets | list >"$FAKE/p2.json"
+route "/$P" '&page=1&' 200 p1.json; route "/$P" '&page=2&' 200 p2.json; route "/$P" - 200 empty.json
+check 'forgejo head: on a later page' "$(run pr view --head fix/y | jq .number)" 3
+out=$(run pr view --head nope); check 'forgejo head: none after the last page' "$out|$?" '{"state":"none"}|0'
+reset; route "/$P" - 200 p1.json
+out=$(run pr view --head nope); check 'forgejo head: more pages than it reads is a failure, never none' "$out|$?" '|5'
+reset; route "/$P" - 404 404.json
+out=$(run pr view --head fix/y); check 'forgejo head: a repo it cannot see is a failure' "$out|$?" '|5'
+
+echo '{"login":"ada","full_name":"Ada"}' >"$FAKE/user.json"
+reset; route /api/v1/user - 200 user.json
+check 'forgejo status: who' "$(run status)" '{"kind":"forgejo","host":"git.example.com","user":"ada"}'
+
+# ---------------------------------------------------------------- the host decides
+origin https://github.com/acme/widgets.git
+reset; route "/$P/5" - 200 pr5.json
+check 'a Forgejo PR url under a GitHub origin' "$(run pr view https://git.example.com/acme/widgets/pulls/5 | jq -r .url)|$(called gh)" 'https://git.example.com/acme/widgets/pulls/5|no'
+origin https://git.example.com/acme/widgets.git
+reset; gh_says "$(ghpr 7 OPEN false)"
+check 'a GitHub PR url under a Forgejo origin' "$(run pr view https://github.com/acme/widgets/pull/7 | jq -r .number)|$(called argv)" '7|no'
+
+reset; out=$(run pr view https://other.example.com/acme/widgets/pulls/5)
+check 'an unknown host is an answer' "$out|$?" '{"state":"unknown","reason":"unknown forge other.example.com"}|0'
+check 'an unknown host: nothing is asked' "$(called gh)|$(called argv)" 'no|no'
+origin git@other.example.com:acme/widgets.git
+check 'an unknown origin, by branch' "$(run pr view --head x)" '{"state":"unknown","reason":"unknown forge other.example.com"}'
+check 'an unknown origin, status' "$(run status)" '{"kind":"unknown","host":"other.example.com","reason":"unknown forge other.example.com"}'
+
+# Only the person's own top level names a forge: not the repo, not an overlay a remote name picks.
+team '{"forges": {"other.example.com": {"kind": "forgejo", "token_env": "FJ_TOKEN"}}}'
+person '{"repos": {"acme": {"forges": {"other.example.com": {"kind": "forgejo", "token_env": "FJ_TOKEN"}}}}}'
+reset; check 'a repo or an overlay cannot name a forge' "$(run status | jq -r .kind)|$(called argv)" 'unknown|no'
+team '{}'
+
+# The token goes to the person's base_url, never to the port or scheme a PR url names.
+person '{"forges": {"git.example.com": {"kind": "forgejo", "token_env": "FJ_TOKEN", "base_url": "https://git.example.com/git"}}}'
+reset; route "/$P/5" - 200 pr5.json; run pr view http://git.example.com:8080/git/acme/widgets/pulls/5 >/dev/null
+check 'base_url: where the request goes' "$(cat "$FAKE/req")" 'https://git.example.com/git/api/v1/repos/acme/widgets/pulls/5 '
+person '{"forges": {"git.example.com": {"kind": "forgejo", "token_env": "FJ_TOKEN", "base_url": "http://git.example.com"}}}'
+reset; run pr view https://git.example.com/acme/widgets/pulls/5 >/dev/null; check 'base_url: plain http needs allow_http' "$?|$(called argv)" '4|no'
+person '{"forges": {"git.example.com": {"kind": "gitlab"}}}'
+run pr view https://git.example.com/acme/widgets/pulls/5 >/dev/null; check 'a kind it does not have → exit 4' "$?" 4
+person '{"forges": {"git.example.com": {"kind": "forgejo"}}}'
+run pr view https://git.example.com/acme/widgets/pulls/5 >/dev/null; check 'no token → exit 1' "$?" 1
+has 'no token: names the config key' "$(cat "$T/err")" 'forges."git.example.com"'
+
+for u in https://git.example.com@evil.example/acme/widgets/pulls/5 https://git.example.com/acme/widgets/issues/5 acme/widgets#5 'https://git.example.com/a/../pulls/5' ''; do
+  run pr view "$u" >/dev/null; check "not a PR url: [$u] → exit 3" "$?" 3
+done
+
+# ---------------------------------------------------------------- a team's own command
+person "$FORGES"; origin https://git.example.com/acme/widgets.git
+cat >"$T/own.sh" <<'EOF'
+printf '%s\n' "$@" >"$FAKE/own"
+echo '{"state": "open", "number": 5, "url": "u", "extra": 1}'
+EOF
+team "{\"forge\": {\"commands\": {\"pr_view\": \"sh $T/own.sh url {{PR}}\"}}}"
+reset; out=$(run pr view "https://git.example.com/acme/widgets/pulls/5?a=1;b")
+check 'own command: it answers, in the contract' "$out" '{"state":"open","number":5,"url":"u","head":null,"base":null,"branch":null,"draft":null}'
+check 'own command: the PR is one quoted argument' "$(cat "$FAKE/own" | tr '\n' '|')" 'url|https://git.example.com/acme/widgets/pulls/5?a=1;b|'
+check 'own command: no backend is asked' "$(called argv)" no
+reset; run pr view https://unknown.example/a/b/pulls/1 >/dev/null; check 'own command: for a host no config names too' "$(sed -n 2p "$FAKE/own")" 'https://unknown.example/a/b/pulls/1'
+reset; route "/$P" '&page=1&' 200 p2.json
+check 'own command that takes no {{BRANCH}}: the backend answers by branch' "$(run pr view --head fix/y | jq .number)" 3
+team "{\"forge\": {\"commands\": {\"pr_view\": \"sh $T/own.sh [{{PR}}] {{BRANCH}}\"}}}"
+run pr view --head "it's" >/dev/null; check 'own command: {{BRANCH}}, {{PR}} empty' "$(cat "$FAKE/own" | tr '\n' '|')" "[]|it's|"
+team '{"forge": {"commands": {"pr_view": "echo {{PR}} >/dev/null; exit 3"}}}'
+out=$(run pr view https://git.example.com/acme/widgets/pulls/5); check 'own command: its failure is a failure' "$out|$?" '|5'
+team '{"forge": {"commands": {"pr_view": "echo gone {{PR}}", "status": "echo {\\\"kind\\\":\\\"own\\\",\\\"user\\\":\\\"ada\\\"}"}}}'
+out=$(run pr view https://git.example.com/acme/widgets/pulls/5); check 'own command: an answer outside the contract is a failure' "$out|$?" '|5'
+check 'own command: status' "$(run status)" '{"kind":"own","user":"ada"}'
+team '{"forge": {"commands": {"sections": "cat; echo {\\\"section\\\":\\\"own\\\"}"}}}'
+reset; check 'own command: sections, with the lines so far on stdin' "$(cd "$T/root" && echo in | bash "$F" sections | tr '\n' '|')|$(called gh)" 'in|{"section":"own"}||no'
+
+# ---------------------------------------------------------------- usage
+team '{}'
+run >/dev/null; check 'no verb → exit 3' "$?" 3
+run pr close 5 >/dev/null; check 'an unknown verb → exit 3' "$?" 3
+run pr view --head '' >/dev/null; check 'an empty branch → exit 3' "$?" 3
+git -C "$T/root" remote remove origin
+run pr view --head x >/dev/null; check 'by branch with no origin → exit 4' "$?" 4
+reset; gh_says "$(ghpr 7 OPEN false)"
+check '--root, from elsewhere' "$(cd / && bash "$F" --root "$T/root" pr view https://github.com/acme/widgets/pull/7 | jq .number)" 7
+
+exit "$fail"
