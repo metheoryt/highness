@@ -11,11 +11,14 @@
 #                                              itself has none)
 #   forge.sh [--root DIR] pr view --number <n> PR <n> of the origin's repo (always the backend's
 #                                              answer: a team's own pr_view command takes a url)
+#   forge.sh [--root DIR] repo                 what the origin is, asking no forge: {kind, host, repo}
+#                                              (kind github | forgejo | unknown, repo owner/name)
 #   forge.sh [--root DIR] sections             the pulse's built-in sections, always GitHub's
 #                                              (forge/github.sh, which describes them)
 #
 # pr view prints one object: state (open | merged | closed), number, url, head (the head commit),
-# base (the base branch), branch (the head branch), draft. Two more states are answers too, exit 0:
+# base (the base branch), branch (the head branch), draft, title, fork (its branch is in another repo;
+# null when the team's own command does not say). Two more states are answers too, exit 0:
 #   {"state": "none"}                          the forge says there is no such PR
 #   {"state": "unknown", "reason": "..."}      a host no one configured ("unknown forge <host>"):
 #                                              nothing was asked, so never read it as gone
@@ -48,7 +51,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG="$HERE/config.sh"
 
 die() { printf 'forge: %s\n' "$2" >&2; exit "$1"; }
-usage() { die 3 'usage: forge.sh [--root DIR] status | pr view <url> | pr view --head <branch> | pr view --number <n> | sections'; }
+usage() { die 3 'usage: forge.sh [--root DIR] status | pr view <url> | pr view --head <branch> | pr view --number <n> | repo | sections'; }
 
 ROOT_BAD='' NAMED=''
 if [ "${1:-}" = --root ]; then
@@ -59,18 +62,9 @@ if [ "${1:-}" = --root ]; then
 fi
 VERB=${1:-}; [ $# -gt 0 ] && shift
 
-# forge.commands.<verb> as configured. A clone's own committed file does not count unless the caller
-# named that root: the cwd may be any clone, and its file would run a command of its choosing.
-own_template() { # <verb>
-  local p=".forge.commands.$1 | strings" t
-  if [ -n "$NAMED" ] || bash "$CONFIG" trusted 2>/dev/null; then
-    bash "$CONFIG" get "$p" 2>/dev/null; return
-  fi
-  t=$(bash "$CONFIG" get --personal "$p" 2>/dev/null) && { printf '%s\n' "$t"; return 0; }
-  ! bash "$CONFIG" get "$p" >/dev/null 2>&1 \
-    || printf 'forge: forge.commands.%s in this clone'"'"'s own .claude/highness.json is left out (name the root with --root to use it)\n' "$1" >&2
-  return 1
-}
+# forge.commands.<verb> as configured: own_template, and q.
+OWN_MAP=forge
+. "$HERE/own-command.sh"
 
 # The same with its placeholders filled from PR, BRANCH and the cwd.
 own_command() { # <verb>
@@ -85,7 +79,6 @@ own_command() { # <verb>
     # One pass per placeholder, the fixed one first: a branch name may hold "{{PR}}".
     { print rep(rep(rep($0, "{{ROOT}}", ENVIRON["ROOT"]), "{{PR}}", ENVIRON["PR"]), "{{BRANCH}}", ENVIRON["BRANCH"]) }'
 }
-q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 PR='' BRANCH=''
 
 # ---- sections: no host, never an error exit (the pulse goes on without them) ----
@@ -108,7 +101,7 @@ fi
 
 NUM=''
 case "$VERB" in
-  status) [ $# -eq 0 ] || usage ;;
+  status|repo) [ $# -eq 0 ] || usage ;;
   pr)
     [ "${1:-}" = view ] || usage
     case "${2:-}" in
@@ -142,7 +135,7 @@ run_own() { # <verb> <jq filter that keeps a good answer>
   printf '%s' "$out" | jq -ce "$2" 2>/dev/null || die 5 "forge.commands.$1 did not print the answer forge.sh documents"
   exit 0
 }
-VIEW='{state, number, url, head, base, branch, draft}'
+VIEW='{state, number, url, head, base, branch, draft, title, fork}'
 if [ "$VERB" = status ]; then
   run_own status 'select(type == "object" and (.kind | type) == "string")'
 elif [ -n "$PR$BRANCH" ]; then
@@ -192,6 +185,10 @@ if ! find_kind && [ -n "${ssh:-}" ] && command -v ssh >/dev/null 2>&1; then
   URL_HOST=$(ssh -G "$alias" 2>/dev/null </dev/null | awk '$1 == "hostname" { print tolower($2); exit }')
   [ "$URL_HOST" != ssh.github.com ] || URL_HOST=github.com
   { [ -n "$URL_HOST" ] && [ "$URL_HOST" != "$alias" ] && find_kind; } || { URL_HOST=$alias KIND=''; }
+fi
+if [ "$VERB" = repo ]; then
+  jq -cn --arg k "${KIND:-unknown}" --arg h "${FHOST:-$URL_HOST}" --arg r "$SLUG" '{kind: $k, host: $h, repo: $r}'
+  exit 0
 fi
 case "$KIND" in
   github|forgejo) ;;

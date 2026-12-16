@@ -21,10 +21,11 @@ below says what to do and how to report; the rules after it say how to ask.
 
 This ticket already has an open pull request, and it is now yours: {{PR}}. Another session drove
 it so far; this workspace is on its branch, `{{BRANCH}}`, and the coordinator has recorded the PR
-and its head, so the watch follows its CI, reviews and merge from the start. As read when you were
-started:
+and its head, so the watch follows it from the start. As read when you were started:
 
 {{STANDS}}
+
+{{WATCHES}}
 
 The work is in the follow-up phase: the ticket is taken and the PR is open. Do not take the
 ticket again, do not check whether it is already done, and never open a second pull request.
@@ -54,7 +55,7 @@ the team process below moves them at merge.
     others can see) and push;
   - push to the PR's branch: `git push origin HEAD:{{BRANCH}}`;
   - once nothing is open and CI is green, wait: for QA, a reviewer or the merge. The watch wakes
-    you when something changes; never poll.
+    you for what it sees, as said above; never poll.
 {{/HANDOVER}}
 {{#FRESH}}
 {{TAKE}}
@@ -105,8 +106,9 @@ the team process below moves them at merge.
 {{#FRESH}}
 - Open the pull request early, as a draft. When the work is done and the checks pass, mark it ready
   for review. Keep it a draft only while a question to a person is open, and say so in that ask.
-  As soon as it exists, record it, so the coordinator's watch follows its CI, reviews and merge
-  from the start: `{{CREW}} record {{KEY}} '{"pr":"<the PR url>"}'`.
+  As soon as it exists, record it, so the coordinator's watch follows it from the start:
+  `{{CREW}} record {{KEY}} '{"pr":"<the PR url>"}'`.
+{{WATCHES}}
 {{/FRESH}}
 {{#TICKET}}
 - When your work must wait for another pull request to merge first (it adds what you build on, or

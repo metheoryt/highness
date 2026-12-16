@@ -922,13 +922,16 @@ unset FAKE_WORKERS
 bash "$C" close W-5 2>/dev/null; bash "$C" events --ack; : >"$SENT"
 # --- no `pr` in the facts: the watch finds the PR by the workspace's branch, and records it
 mkdir -p "$W/bin3" "$W/ws3"; git -C "$W/ws3" init -q; git -C "$W/ws3" checkout -q -b feat-3
+git -C "$W/ws3" remote add origin https://github.com/o/r.git
 WS3=$(cd "$W/ws3" && pwd -P)
 cat >"$W/bin3/gh" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$PWD $*" >>"$GH_LOG"
 [ "$1 $2" = "pr list" ] || exit 1
 case " $* " in
-  *' --head feat-3 '*) echo '[{"number":8,"url":"https://forge/pr/8"},{"number":9,"url":"https://forge/pr/9"}]' ;;
+  *' -R '*' --head fork-1 '*) echo '[]' ;;
+  *' --head fork-1 '*) echo '[{"number":12,"url":"https://forge/pr/12"}]' ;;
+  *' --head feat-3 '*) echo '[{"number":8,"state":"OPEN","url":"https://forge/pr/8"},{"number":9,"state":"OPEN","url":"https://forge/pr/9"}]' ;;
   *) echo '[]' ;;
 esac
 EOF
@@ -938,8 +941,8 @@ echo '{"state":"open","ci":"pending","people":0}' >"$WR/state-9.json"
 bash "$C" record W-3 "{\"run\":\"run_w1\",\"root\":\"$WR\",\"workspace\":\"$WS3\",\"branch\":\"old-name\"}"
 PATH="$W/bin3:$PATH" bash "$C" watch
 check 'watch: a PR found by branch is recorded' "$(bash "$C" get W-3 | jq -r .pr)" https://forge/pr/9
-check 'watch: asked from the workspace, by the branch checked out there' \
-  "$(grep -c "^$WS3 pr list --head feat-3 " "$GH_LOG")" 1
+check 'watch: asked from the workspace, of its origin, by the branch checked out there' \
+  "$(grep -c "^$WS3 pr list -R github.com/o/r --head feat-3 " "$GH_LOG")" 1
 check 'watch: the found PR gets its first look' "$(jq -r .state "$W/state/crew/watch/W-3.json")" open
 check 'watch: a first look at a found PR is no event' "$(bash "$C" events | cut -f2 | grep -c '^W-3$')" 0
 PATH="$W/bin3:$PATH" bash "$C" watch
@@ -948,6 +951,13 @@ git -C "$W/ws3" checkout -q -b no-pr-yet
 bash "$C" record W-4 "{\"run\":\"run_w1\",\"root\":\"$WR\",\"workspace\":\"$WS3\"}"
 PATH="$W/bin3:$PATH" bash "$C" watch
 check 'watch: no PR on the branch, none recorded' "$(bash "$C" get W-4 | jq -r '.pr // "none"')" none
+# A fork's clone: the PR is in the upstream repo, which gh picks among the remotes.
+git -C "$W/ws3" checkout -q -b fork-1
+PATH="$W/bin3:$PATH" bash "$C" watch
+check 'watch: one remote, so only its origin is asked' "$(bash "$C" get W-4 | jq -r '.pr // "none"')" none
+git -C "$W/ws3" remote add upstream https://github.com/up/r.git
+PATH="$W/bin3:$PATH" bash "$C" watch
+check 'watch: a PR in the upstream of a fork is found' "$(bash "$C" get W-4 | jq -r '.pr // "none"')" https://forge/pr/12
 bash "$C" close W-4
 # --- waits_on: a PR the ticket waits on, merged or closed, is told once, before the ticket has a PR
 bash "$C" events --ack; : >"$SENT"

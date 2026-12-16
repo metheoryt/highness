@@ -86,7 +86,7 @@ echo '{"message":"GetUserByName","url":"u","errors":["not found"]}' >"$FAKE/404.
 reset; team '{}'; person '{}'; origin https://github.com/acme/widgets.git
 gh_says '{"number":7,"url":"https://github.com/acme/widgets/pull/7","state":"MERGED","isDraft":false,"headRefOid":"abc","headRefName":"fix/x","baseRefName":"main","isCrossRepository":false}'
 out=$(run pr view https://github.com/acme/widgets/pull/7/files); check 'github view: exit 0' "$?" 0
-check 'github view: the contract' "$out" '{"state":"merged","number":7,"url":"https://github.com/acme/widgets/pull/7","head":"abc","base":"main","branch":"fix/x","draft":false}'
+check 'github view: the contract' "$out" '{"state":"merged","number":7,"url":"https://github.com/acme/widgets/pull/7","head":"abc","base":"main","branch":"fix/x","draft":false,"title":null,"fork":false}'
 has 'github view: gh is asked for the plain PR url' "$(cat "$FAKE/gh")" 'pr view https://github.com/acme/widgets/pull/7 --json'
 check 'github view: curl is not used' "$(called argv)" no
 
@@ -107,7 +107,7 @@ out=$(run pr view --head fix/x)
 check 'github head: the newest PR from the repo itself, before a fork with the same branch name' "$(printf '%s' "$out" | jq -r '[.number, .state, .draft] | join(" ")')" '8 open true'
 has 'github head: every state, in the origin' "$(cat "$FAKE/gh")" 'pr list -R github.com/acme/widgets --head fix/x --state all'
 reset; gh_says "[$(ghpr 9 OPEN true)]"
-check 'github head: a fork PR when there is no other' "$(run pr view --head fix/x | jq .number)" 9
+check 'github head: a fork PR when there is no other, marked as one' "$(run pr view --head fix/x | jq -c '[.number, .fork]')" '[9,true]'
 reset; gh_says '[]'
 out=$(run pr view --head nope); check 'github head: none' "$out|$?" '{"state":"none"}|0'
 for o in git@github.com:acme/widgets.git ssh://git@github.com:22/acme/widgets https://user:pw@GitHub.com/acme/widgets/ git@gh-work:acme/widgets.git; do
@@ -126,10 +126,13 @@ check 'github status: who' "$(run status)" '{"kind":"github","host":"github.com"
 person "$FORGES"; origin git@git.example.com:acme/widgets.git
 reset; fj 5 open false fix/y fix/y acme/widgets >"$FAKE/pr5.json"; route "/api/v1/$P/5" - 200 pr5.json
 out=$(run pr view https://git.example.com/acme/widgets/pulls/5); check 'forgejo view: exit 0' "$?" 0
-check 'forgejo view: the contract' "$out" '{"state":"open","number":5,"url":"https://git.example.com/acme/widgets/pulls/5","head":"sha5","base":"main","branch":"fix/y","draft":false}'
+check 'forgejo view: the contract' "$out" '{"state":"open","number":5,"url":"https://git.example.com/acme/widgets/pulls/5","head":"sha5","base":"main","branch":"fix/y","draft":false,"title":"t","fork":false}'
 has 'forgejo: the token is sent the way Forgejo takes it' "$(cat "$FAKE/stdin")" 'Authorization: token s3cret-token'
 hasnt 'forgejo: the token is never in argv' "$(cat "$FAKE/argv")" s3cret
 has 'forgejo: https to the host' "$(cat "$FAKE/req")" 'https://git.example.com/api/v1/'
+
+reset; fj 8 open false fix/y fix/y fork/widgets >"$FAKE/pr8.json"; route "/$P/8" - 200 pr8.json
+check 'forgejo view: a PR from a fork says so' "$(run pr view https://git.example.com/acme/widgets/pulls/8 | jq .fork)" true
 
 # A merged PR whose branch was deleted: head.ref is refs/pull/N/head, the name is in the label.
 reset; fj 6 closed true refs/pull/6/head fix/gone acme/widgets >"$FAKE/pr6.json"; route "/$P/6" - 200 pr6.json
@@ -191,6 +194,14 @@ origin git@other.example.com:acme/widgets.git
 check 'an unknown origin, by branch' "$(run pr view --head x)" '{"state":"unknown","reason":"unknown forge other.example.com"}'
 check 'an unknown origin, status' "$(run status)" '{"kind":"unknown","host":"other.example.com","reason":"unknown forge other.example.com"}'
 
+# The origin alone, with no forge asked.
+check 'repo: an unknown host' "$(run repo)" '{"kind":"unknown","host":"other.example.com","repo":"acme/widgets"}'
+origin ssh://git@git.example.com:2222/acme/widgets.git
+check 'repo: a forgejo origin' "$(run repo)" '{"kind":"forgejo","host":"git.example.com","repo":"acme/widgets"}'
+origin git@gh-work:acme/widgets.git
+check 'repo: an ssh alias of github.com' "$(run repo)|$(called gh)|$(called argv)" '{"kind":"github","host":"github.com","repo":"acme/widgets"}|no|no'
+origin git@other.example.com:acme/widgets.git
+
 # Only the person's own top level names a forge: not the repo, not an overlay a remote name picks.
 team '{"forges": {"other.example.com": {"kind": "forgejo", "token_env": "FJ_TOKEN"}}}'
 person '{"repos": {"acme": {"forges": {"other.example.com": {"kind": "forgejo", "token_env": "FJ_TOKEN"}}}}}'
@@ -222,7 +233,7 @@ echo '{"state": "open", "number": 5, "url": "u", "extra": 1}'
 EOF
 team '{"forge": {"commands": {"pr_view": "sh \"$FAKE/own.sh\" url {{PR}}"}}}'
 reset; out=$(run --root "$T/root" pr view "https://git.example.com/acme/widgets/pulls/5?a=1;b")
-check 'own command: it answers, in the contract' "$out" '{"state":"open","number":5,"url":"u","head":null,"base":null,"branch":null,"draft":null}'
+check 'own command: it answers, in the contract' "$out" '{"state":"open","number":5,"url":"u","head":null,"base":null,"branch":null,"draft":null,"title":null,"fork":null}'
 check 'own command: the PR is one quoted argument' "$(cat "$FAKE/own" | tr '\n' '|')" 'url|https://git.example.com/acme/widgets/pulls/5?a=1;b|'
 check 'own command: no backend is asked' "$(called argv)" no
 reset; run --root "$T/root" pr view https://unknown.example/a/b/pulls/1 >/dev/null; check 'own command: for a host no config names too' "$(sed -n 2p "$FAKE/own")" 'https://unknown.example/a/b/pulls/1'

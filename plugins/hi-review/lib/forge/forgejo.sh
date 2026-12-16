@@ -14,9 +14,8 @@ fj_auth() {
   load_auth
 }
 
-# PRs (an array or one) → the contract's objects, one per line, with `fork` (from another repo). A
-# PR whose branch was deleted has head.ref refs/pull/<n>/head and its branch's name in the label
-# only. An older server has no `draft`: the title says it.
+# PRs (an array or one) → the contract's objects, one per line. A PR whose
+# branch was deleted has head.ref refs/pull/<n>/head and its branch's name in the label only. An older server has no `draft`: the title says it.
 FJ_NORM='
   (if type == "array" then .[] else . end)
   | select((.number | type) == "number" and (.state | type) == "string")
@@ -24,6 +23,7 @@ FJ_NORM='
      head: .head.sha, base: .base.ref,
      branch: (if (.head.ref // "" | startswith("refs/pull/")) then (.head.label // "" | sub("^[^:]*:"; "")) else .head.ref end),
      draft: (if has("draft") then .draft == true else (.title // "" | test("^(\\[WIP\\]|WIP:)"; "i")) end),
+     title,
      fork: ((.head.repo.full_name // "" | ascii_downcase) != (.base.repo.full_name // "" | ascii_downcase))}'
 
 fj_json() { # <jq type>: RESP is JSON of that type, or exit 5 (a proxy's page, say)
@@ -52,7 +52,7 @@ f_view() { # <owner/repo> <number>
     echo '{"state":"none"}'; return 0
   fi
   check; fj_json object
-  printf '%s' "$RESP" | jq -ce "$FJ_NORM | del(.fork)" || die 5 "forgejo at $BASE answered without a pull request"
+  printf '%s' "$RESP" | jq -ce "$FJ_NORM" || die 5 "forgejo at $BASE answered without a pull request"
 }
 
 # The newest first; `head` narrows the list on a server that knows it, and one that does not lists
@@ -67,8 +67,8 @@ f_head() { # <owner/repo> <branch>
     check; fj_json array
     hit=$(printf '%s' "$RESP" | jq -c --arg b "$2" "[$FJ_NORM | select(.branch == \$b)]
       | {end: false, own: ([.[] | select(.fork | not)] | max_by(.number)), fork: ([.[] | select(.fork)] | max_by(.number))}")
-    if printf '%s' "$hit" | jq -e .own >/dev/null; then printf '%s' "$hit" | jq -c '.own | del(.fork)'; return 0; fi
-    [ -n "$fork" ] || fork=$(printf '%s' "$hit" | jq -c '.fork // empty | del(.fork)')
+    if printf '%s' "$hit" | jq -e .own >/dev/null; then printf '%s' "$hit" | jq -c '.own'; return 0; fi
+    [ -n "$fork" ] || fork=$(printf '%s' "$hit" | jq -c '.fork // empty')
     if [ "$(printf '%s' "$RESP" | jq length)" = 0 ]; then
       [ -n "$fork" ] || fork='{"state":"none"}'
       printf '%s\n' "$fork"; return 0

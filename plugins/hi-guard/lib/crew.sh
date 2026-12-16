@@ -92,7 +92,8 @@
 #                                     is still live (cmd_resume)
 #   crew.sh adopt <KEY> --pr <url> [--title T] [--workspace P] [--repo SEL] [--brief-file F]
 #                 [--background X]... [--root R]
-#                                     hand an open github.com PR that another session drove to a
+#                                     hand an open PR that another session drove, on any forge
+#                                     lib/forge.sh can read (GitHub, a configured Forgejo), to a
 #                                     new worker under this session's Run, in the follow-up phase:
 #                                     its spec is `spec --handover` (below), its workspace the one
 #                                     given, else the PR repo's Orca workspace on the PR branch
@@ -107,7 +108,8 @@
 #                                     only. Title: T, else the tracker's, else the PR's. Refuses,
 #                                     starting nothing: open facts for <KEY> (but those of an adopt
 #                                     whose worker-start failed: run it again), no Run, a PR that
-#                                     is not open or comes from a fork. Prints the receipt
+#                                     is not open, comes from a fork or cannot be read.
+#                                     Prints the receipt
 #   crew.sh dispatch <KEY> --kind K --title T --workspace P --task-file F [--guide G]
 #                 [--facts JSON] [--root R]
 #                                     a worker for a task that is not a ticket (another plugin's:
@@ -196,8 +198,10 @@
 #                                     (`adopt` builds it): the template's {{#HANDOVER}} blocks
 #                                     replace its {{#FRESH}} ones (take the ticket, the already-done
 #                                     check, open a draft PR, the ready gate) with "where it stands",
-#                                     read from the PR with gh (state, draft or ready, base, CI,
-#                                     review decision, open review threads), the ticket's status
+#                                     read from the PR through lib/forge.sh (state, draft or
+#                                     ready, base, head) and, on github.com, gh (CI, review
+#                                     decision, open review threads; elsewhere the worker reads
+#                                     those on the PR), the ticket's status
 #                                     from the tracker and the workspace P against the PR head,
 #                                     and the follow-up phase: answer the threads, keep CI green,
 #                                     merge the base in on a conflict, wait for QA. No second PR;
@@ -272,8 +276,8 @@
 #                                     per error, and the coordinator hears it was, or that it could
 #                                     not be told (slept_continue: never one that waits on an ask, a
 #                                     dialog or the budget hold, or went on by itself).
-#                                     A ticket with no `pr` yet gets its PR looked up with gh by the
-#                                     workspace's branch, and recorded when found (the worker records
+#                                     A ticket with no `pr` yet gets its PR looked up on its
+#                                     workspace's forge (lib/forge.sh) by the branch, and recorded when found (the worker records
 #                                     it itself at its draft-PR step: {{CREW}} in the spec)
 #                                     A ticket's Orca workspace follows its PR: the PR linked on it
 #                                     (a github.com PR on a workspace of the same repo, a GitLab
@@ -447,8 +451,10 @@
 # users and Bot accounts (Apps) are not on it: their plain comments are CI summaries rewritten on
 # every push, and an App's review findings already come as findings. A change to the list fires
 # nothing on the next pass.
-# Unset, a github.com PR is read with gh. The command runs from an automation, outside any
-# terminal, so it must find its own credentials; the precheck runs it in a login interactive shell.
+# Unset, a github.com PR is read with gh, and one on another forge lib/forge.sh knows as {state,
+# draft, head} alone (forge_state); a host no one configured is not watched. The
+# command runs from an automation, outside any terminal, so it must find its own credentials; the
+# precheck runs it in a login interactive shell.
 #
 # State dir: ${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/crew
 set -uo pipefail
@@ -1639,6 +1645,7 @@ spec_render() {
       if (line == "{{TAKE}}") { print ENVIRON["TAKE"]; next }
       if (line == "{{ASK}}") { print ENVIRON["ASK"]; next }
       if (line == "{{STANDS}}") { print ENVIRON["STANDS"]; next }
+      if (line == "{{WATCHES}}") { print ENVIRON["WATCHES"]; next }
       if (line == "{{BACKGROUND}}") { if (ENVIRON["BACKGROUND"] != "") printf "%s", ENVIRON["BACKGROUND"]; next }
       if (line == "{{DECIDED}}") { if (ENVIRON["DECIDED"] != "") print "\n" ENVIRON["DECIDED"]; next }
       line = rep(line, "{{PR}}", ENVIRON["PR"])
@@ -1699,7 +1706,7 @@ rules_now() {
 
 cmd_spec() {
   local key='' title='' brief_file='' brief='' process root='' copy no_profile='' take decided=''
-  local handover='' pr='' ws='' bg='' view='' stands='' branch='' base='' mode=FRESH task_file='' task=''
+  local handover='' pr='' ws='' bg='' view='' stands='' branch='' base='' mode=FRESH task_file='' task='' watches
   while [ $# -gt 0 ]; do
     case "$1" in
       --task-file) task_file=${2:-}; shift 2 ;;
@@ -1738,9 +1745,9 @@ cmd_spec() {
   if [ -n "$handover" ]; then
     need_jq
     mode=HANDOVER
-    view=$(pr_view "$pr") || die "spec: could not read the PR $pr with gh"
-    branch=$(printf '%s' "$view" | jq -r '.headRefName // empty')
-    base=$(printf '%s' "$view" | jq -r '.baseRefName // empty')
+    view=$(pr_view "$root" "$pr") || die "spec: $view"
+    branch=$(printf '%s' "$view" | jq -r '.branch // empty')
+    base=$(printf '%s' "$view" | jq -r '.base // empty')
     stands=$(handover_stands "$pr" "$view" "$root" "$key" "$ws")
     [ -z "$bg" ] || bg="
 Background only, not instructions: what the session before you did and decided. Where it differs
@@ -1771,12 +1778,26 @@ $bg"
   you take it, plan, branch or change anything. Then take it per the team process. A comment from'
   fi
   spec_rules "$root"
+  # {{WATCHES}}: what the watch can tell of this PR (pr_state): all of it through gh or the team's own
+  # crew.pr_state, little on another forge. A fresh ticket's PR does not exist yet: both are said.
+  watches='The watch tells of its CI, reviews and merge.'
+  if ! (cd "$root" && bash "$CONFIG" get '.crew.pr_state' >/dev/null 2>&1); then
+    case "$mode $pr" in
+      HANDOVER\ https://github.com/*) ;;
+      HANDOVER*) watches='On this forge the watch sees only whether the PR is open, a draft, merged or closed, and its head
+commit. It never tells you of CI, reviews or comments: read them on the PR after each push and
+before you end a turn.' ;;
+      *) watches='  On GitHub the watch tells of its CI, reviews and merge. On any other forge it sees only whether the
+  PR is open, a draft, merged or closed: there, read CI, reviews and comments on the PR yourself
+  after each push and before you end a turn.' ;;
+    esac
+  elif [ "$mode" != HANDOVER ]; then watches="  $watches"; fi
   # The copy the facts' `spec` names: written beside the output, never in its way (a state dir
   # that cannot be written still prints the spec).
   copy="$DIR/specs/$key.md"
   mkdir -p "$DIR/specs" 2>/dev/null
   [ "$mode" = TASK ] || decided=$(decided "$key")
-  MODE=$mode PR=$pr BRANCH=$branch BASE=$base STANDS=$stands BACKGROUND=$bg TASK=$task TAKE=$take DECIDED=$decided \
+  MODE=$mode PR=$pr BRANCH=$branch BASE=$base STANDS=$stands WATCHES=$watches BACKGROUND=$bg TASK=$task TAKE=$take DECIDED=$decided \
   KEY=$key TITLE=$title BRIEF=$brief PROCESS=$process ROOT=$root TRACKER=$(tracker_cmd "$root") \
     spec_render | tee "$copy.tmp.$$" 2>/dev/null
   local rc=${PIPESTATUS[0]}   # awk's: a copy that could not be written does not fail the spec
@@ -2142,41 +2163,41 @@ gh_state() { # <pr url> <marker> <bots json array> [<finding patterns json array
         rerequested: ($again | unique) }'
 }
 
-# A github.com PR as a handover reads it: one JSON object from gh pr view. Exit 1 when it is not a
-# github.com PR url or gh cannot read it.
-pr_view() { # <pr url>
-  case "$1" in https://github.com/*/*/pull/[0-9]*) ;; *) return 1 ;; esac
-  gh pr view "$1" --json number,title,url,state,isDraft,headRefName,headRefOid,baseRefName,isCrossRepository,reviewDecision,mergeable,statusCheckRollup 2>/dev/null
+# A PR as lib/forge.sh views it, on any forge, read with the team's config at <root>. Exit 1, the
+# reason on stdout, when it cannot be read or there is no such PR.
+pr_view() { # <root> <pr url>
+  local e out rc
+  e=$(mktemp "${TMPDIR:-/tmp}/hi-crew-pr.XXXXXX") || { echo 'no temp file'; return 1; }
+  out=$(bash "$HERE/forge.sh" --root "$1" pr view "$2" 2>"$e" </dev/null); rc=$?
+  if [ $rc -ne 0 ]; then
+    printf 'could not read %s: %s\n' "$2" "$(grep . "$e" | tail -1 | sed 's/^forge: //')"; rm -f "$e"; return 1
+  fi
+  rm -f "$e"
+  case "$(printf '%s' "$out" | jq -r .state 2>/dev/null)" in
+    open|merged|closed) printf '%s\n' "$out" ;;
+    none) printf 'the forge has no pull request %s\n' "$2"; return 1 ;;
+    *) printf 'could not read %s: %s (name the host under "forges" in your own highness config)\n' "$2" \
+         "$(printf '%s' "$out" | jq -r '.reason // "no answer"' 2>/dev/null)"; return 1 ;;
+  esac
 }
 
 # "Where it stands" for a handover spec, one bullet per line: the PR (state, draft or ready, base,
-# head), CI, the review decision and the open review threads (a GraphQL read: gh pr view has no
-# threads), the ticket's status from the team's tracker, and the workspace against the PR head.
+# head) as pr_view gave it; on github.com its CI, review decision and open review threads, read with
+# gh (a GraphQL read: gh pr view has no threads), on another forge a line sending the worker to the
+# PR for them; the ticket's status from the team's tracker, and the workspace against the PR head.
 # What cannot be read says so; it never fails the spec.
 handover_stands() { # <pr url> <pr view json> <root> <key> [<workspace>]
-  local api o r n threads t ws=${5:-} head cur ahead behind
-  printf '%s' "$2" | jq -r '
-    "- The PR: \(.state | ascii_downcase), \(if .isDraft then "a draft" else "ready for review" end), base `\(.baseRefName)`, head `\(.headRefName)` at \(.headRefOid[0:8])\(if .mergeable == "CONFLICTING" then "; it conflicts with its base" else "" end).",
-    ([.statusCheckRollup[]? | {n: (.name // .context // "?"), c: (.conclusion // .state // "" | ascii_upcase)}] as $c
-     | [$c[] | select(.c | test("^(FAILURE|ERROR|CANCELLED|TIMED_OUT)$")) | .n] as $bad
-     | "- CI: " + (if ($c | length) == 0 then "no checks reported"
-                   elif ($bad | length) > 0 then "failing (\($bad | join(", ")))"
-                   elif all($c[]; .c | test("^(SUCCESS|NEUTRAL|SKIPPED)$")) then "green"
-                   else "pending" end) + "."),
-    "- Review decision: \(.reviewDecision // "" | if . == "" then "none yet" else ascii_downcase | gsub("_"; " ") end)."'
-  api=$(printf '%s\n' "$1" | sed -n 's#^https://github\.com/\([^/]*\)/\([^/]*\)/pull/\([0-9][0-9]*\).*#\1 \2 \3#p')
-  o=${api%% *}; r=${api#* }; r=${r%% *}; n=${api##* }
-  threads=$(gh api graphql -f o="$o" -f r="$r" -F n="$n" -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100){nodes{isResolved isOutdated path line comments(first:1){nodes{author{login} body}}}}}}}' 2>/dev/null \
-    | jq -r '[.data.repository.pullRequest.reviewThreads.nodes[]? | select(.isResolved | not)] as $o
-      | "- Open review threads: \($o | length)\(if ($o | length) > 0 then ":" else "." end)",
-        ($o[0:15][] | "  - `\(.path)\(if .line then ":\(.line)" else "" end)`\(if .isOutdated then " (outdated)" else "" end), \(.comments.nodes[0].author.login // "?"): \(.comments.nodes[0].body // "" | split("\n")[0] | .[0:120])"),
-        (if ($o | length) > 15 then "  - … and \(($o | length) - 15) more on the PR" else empty end)' 2>/dev/null) || threads=''
-  [ -n "$threads" ] || threads='- Open review threads: could not be read; read them on the PR.'
-  printf '%s\n' "$threads"
+  local t ws=${5:-} head cur ahead behind more=''
+  case "$1" in https://github.com/*)
+    more=$(gh pr view "$1" --json reviewDecision,mergeable,statusCheckRollup 2>/dev/null </dev/null) || more='' ;;
+  esac
+  printf '%s' "$2" | jq -r --arg m "$(printf '%s' "$more" | jq -r '.mergeable // empty' 2>/dev/null)" '
+    "- The PR: \(.state), \(if .draft == true then "a draft" elif .draft == false then "ready for review" else "draft or ready not known" end), base `\(.base // "?")`, head `\(.branch // "?")` at \(.head // "?" | .[0:8])\(if $m == "CONFLICTING" then "; it conflicts with its base" else "" end)."'
+  handover_review "$1" "$more"
   t=$(bash "$HERE/tracker.sh" --root "$3" read "$4" 2>/dev/null | jq -r '"\(.status // "?")\(if .role then " (\(.role))" else "" end)"' 2>/dev/null) || t=''
   printf -- '- The ticket: %s.\n' "${t:-status unknown (no tracker answered); read it yourself}"
   [ -n "$ws" ] || return 0
-  head=$(printf '%s' "$2" | jq -r '.headRefOid')
+  head=$(printf '%s' "$2" | jq -r '.head // empty')
   cur=$(git -C "$ws" rev-parse HEAD 2>/dev/null) || cur=''
   if [ -z "$cur" ]; then printf -- '- This workspace: %s (not a git checkout?).\n' "$ws"
   elif [ "$cur" = "$head" ]; then printf -- '- This workspace: %s, at the PR head.\n' "$ws"
@@ -2186,6 +2207,34 @@ handover_stands() { # <pr url> <pr view json> <root> <key> [<workspace>]
     printf -- '- This workspace: %s, at %s: %s commit(s) not on the PR, %s on the PR not here. Bring it level with the PR (pull, or push what is yours) before anything else.\n' "$ws" "${cur%"${cur#????????}"}" "$ahead" "$behind"
   fi
   [ -z "$(git -C "$ws" status --porcelain 2>/dev/null)" ] || printf -- '  It has uncommitted changes: the session before you left them; read them before you build on them.\n'
+}
+
+# The CI, review decision and threads bullets of handover_stands.
+handover_review() { # <pr url> <gh pr view json, or empty>
+  local api o r n threads
+  case "$1" in https://github.com/*) ;; *)
+    echo '- CI, reviews, review threads and conflicts with the base: not read from this forge; read them on the PR.'
+    return 0 ;;
+  esac
+  if [ -z "$2" ]; then echo '- CI and review decision: could not be read; read them on the PR.'
+  else printf '%s' "$2" | jq -r '
+    ([.statusCheckRollup[]? | {n: (.name // .context // "?"), c: (.conclusion // .state // "" | ascii_upcase)}] as $c
+     | [$c[] | select(.c | test("^(FAILURE|ERROR|CANCELLED|TIMED_OUT)$")) | .n] as $bad
+     | "- CI: " + (if ($c | length) == 0 then "no checks reported"
+                   elif ($bad | length) > 0 then "failing (\($bad | join(", ")))"
+                   elif all($c[]; .c | test("^(SUCCESS|NEUTRAL|SKIPPED)$")) then "green"
+                   else "pending" end) + "."),
+    "- Review decision: \(.reviewDecision // "" | if . == "" then "none yet" else ascii_downcase | gsub("_"; " ") end)."'
+  fi
+  api=$(printf '%s\n' "$1" | sed -n 's#^https://github\.com/\([^/]*\)/\([^/]*\)/pull/\([0-9][0-9]*\).*#\1 \2 \3#p')
+  o=${api%% *}; r=${api#* }; r=${r%% *}; n=${api##* }
+  threads=$(gh api graphql -f o="$o" -f r="$r" -F n="$n" -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100){nodes{isResolved isOutdated path line comments(first:1){nodes{author{login} body}}}}}}}' 2>/dev/null \
+    | jq -r '[.data.repository.pullRequest.reviewThreads.nodes[]? | select(.isResolved | not)] as $o
+      | "- Open review threads: \($o | length)\(if ($o | length) > 0 then ":" else "." end)",
+        ($o[0:15][] | "  - `\(.path)\(if .line then ":\(.line)" else "" end)`\(if .isOutdated then " (outdated)" else "" end), \(.comments.nodes[0].author.login // "?"): \(.comments.nodes[0].body // "" | split("\n")[0] | .[0:120])"),
+        (if ($o | length) > 15 then "  - … and \(($o | length) - 15) more on the PR" else empty end)' 2>/dev/null) || threads=''
+  [ -n "$threads" ] || threads='- Open review threads: could not be read; read them on the PR.'
+  printf '%s\n' "$threads"
 }
 
 # What changed between two PR states, one line each: who is woken (worker | coordinator), TAB,
@@ -2297,24 +2346,37 @@ pr_state() { # <facts json>
   ign=$(patterns_json "$root" bot_ignore_patterns)
   sum=$(summons_json "$root")
   if [ -z "$cmd" ]; then
-    case "$pr" in https://github.com/*) gh_state "$pr" "$marker" "$bots" "$pats" "$ign" "$sum"; return ;; *) return 1 ;; esac
+    case "$pr" in https://github.com/*) gh_state "$pr" "$marker" "$bots" "$pats" "$ign" "$sum"; return ;; esac
+    forge_state "$root" "$pr"; return
   fi
   line=$(PR=$(q "$pr") ROOT=$(q "$root") MARKER=$(q "$marker") BOTS=$(q "$bots") FINDING_PATTERNS=$(q "$pats") \
     BOT_IGNORE_PATTERNS=$(q "$ign") BOT_SUMMONS=$(q "$sum") fill <<<"$cmd")
   (cd "$root" && sh -c "$line") 2>/dev/null
 }
 
+# What lib/forge.sh tells of a PR, as a PR state: {state, draft, head}, so a watch on it tells a merge,
+# a close and a push, never CI or comments. Exit 1 when it cannot be read, 3 when nothing could ever
+# read it (a host no one configured, or not a PR url).
+forge_state() { # <root> <pr url>
+  local v
+  v=$(bash "$HERE/forge.sh" --root "$1" pr view "$2" 2>/dev/null </dev/null) || { [ $? -ne 3 ] || return 3; return 1; }
+  case "$(printf '%s' "$v" | jq -r .state 2>/dev/null)" in
+    open|merged|closed) printf '%s' "$v" | jq -c '{state, draft, head}' ;;
+    unknown) return 3 ;;
+    *) return 1 ;;
+  esac
+}
+
 # The state (open | merged | closed) of a PR a ticket waits on: crew.pr_state at the ticket's root
-# with {{PR}} that PR, else, for a github.com PR, gh asked for the state alone (the full gh_state
-# reads every comment, which a waited-on PR's state does not need). Exit 1 when it cannot tell.
+# with {{PR}} that PR, else lib/forge.sh's (the full gh_state reads every comment, which a waited-on
+# PR's state does not need). Exit 1 when it cannot tell.
 wait_state() { # <facts json> <pr url>
   local cmd s
   cmd=$(cd "$(facts_root "$1")" && bash "$CONFIG" get '.crew.pr_state') || cmd=''
   if [ -n "$cmd" ]; then
     s=$(pr_state "$(printf '%s' "$1" | jq -c --arg pr "$2" '.pr = $pr')" | jq -r '.state // empty' 2>/dev/null)
   else
-    case "$2" in https://github.com/*) ;; *) return 1 ;; esac
-    s=$(gh pr view "$2" --json state --jq '.state | ascii_downcase' 2>/dev/null)
+    s=$(forge_state "$(facts_root "$1")" "$2" | jq -r '.state // empty' 2>/dev/null)
   fi
   [ -n "$s" ] || return 1
   printf '%s\n' "$s"
@@ -2339,16 +2401,21 @@ worker_dispatch() { # <facts json>
 }
 
 # The PR of facts that have none recorded, found by the workspace's branch: the branch checked
-# out there now (a worker may have renamed it), else the recorded `branch`. Asked with gh from the
-# workspace, so it reaches the workspace's own forge repo; the newest PR from that branch, any
-# state. Prints its url; exit 1 when there is none or gh cannot tell.
+# out there now (a worker may have renamed it), else the recorded `branch`. Asked through
+# lib/forge.sh from the workspace, so it reaches the workspace's own forge repo; no --root, so a
+# command in the workspace's committed config is never run. The newest PR from that branch, any
+# state. Prints its url; exit 1 when there is none or the forge cannot tell. A clone with more than
+# one remote may be a fork's, whose PR is in the upstream repo: gh knows which that is.
 find_pr() { # <facts json>
-  local ws branch
+  local ws branch url
   ws=$(printf '%s' "$1" | jq -r "$WS_PATH")
   [ -n "$ws" ] && [ -d "$ws" ] || return 1
   branch=$(git -C "$ws" branch --show-current 2>/dev/null) || branch=''
   [ -n "$branch" ] || branch=$(printf '%s' "$1" | jq -r '.branch // empty')
   [ -n "$branch" ] || return 1
+  url=$(cd "$ws" && bash "$HERE/forge.sh" pr view --head "$branch" 2>/dev/null </dev/null) || url=''
+  printf '%s' "$url" | jq -er '.url // empty' 2>/dev/null && return 0
+  [ "$(git -C "$ws" remote 2>/dev/null | grep -c .)" -gt 1 ] || return 1
   (cd "$ws" && gh pr list --head "$branch" --state all --limit 20 --json number,url 2>/dev/null) \
     | jq -er 'max_by(.number) | .url // empty' 2>/dev/null
 }
@@ -2537,20 +2604,15 @@ sections_raw() {
 
 # A failed read must not replace the last good snapshot. Keep a separate note per ticket:
 # the PR, the first missed pass (UTC), then a mark for the second and one for the alert.
-pr_unread() { # <facts> <key> <run> <pr>
-  local note="$DIR/watch/$2.unread" since
-  # A forge without a reader is deliberately unwatched, not a failing read.
-  case "$4" in
-    https://github.com/*) ;;
-    *) if [ -z "$(cd "$(facts_root "$1")" && bash "$CONFIG" get '.crew.pr_state')" ]; then
-         rm -f "$note"; return
-       fi ;;
-  esac
-  if [ "$(head -1 "$note" 2>/dev/null)" != "$4" ]; then
-    printf '%s\n%s\n' "$4" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$note"
+pr_unread() { # <key> <run> <pr> <pr_state's exit code>
+  local note="$DIR/watch/$1.unread" since
+  # A forge without a reader (forge_state's 3) is deliberately unwatched, not a failing read.
+  [ "$4" -ne 3 ] || { rm -f "$note"; return; }
+  if [ "$(head -1 "$note" 2>/dev/null)" != "$3" ]; then
+    printf '%s\n%s\n' "$3" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$note"
   elif [ "$(tail -1 "$note")" = twice ]; then
     since=$(sed -n 2p "$note")
-    event "$2" "$3" "$4" "cannot read the PR state since $since"
+    event "$1" "$2" "$3" "cannot read the PR state since $since"
     echo told >>"$note"
   elif [ "$(tail -1 "$note")" != told ]; then
     echo twice >>"$note"
@@ -2561,7 +2623,7 @@ cmd_watch() {
   need_jq
   HI_NO_BIND=1   # it acts for no session: it never takes a Run from the one that coordinates it
   export HI_NO_BIND
-  local w="$DIR/watch" lock="$DIR/watch/lock" t key pr run now snap what hit since tool kind tk hs ap to fp ip wp ws dlg told age bq held
+  local w="$DIR/watch" lock="$DIR/watch/lock" t key pr run now snap what hit since tool kind tk hs ap to fp ip wp ws dlg told age bq held prc
   local msgs d m mid st seen
   mkdir -p "$w"
   if ! mkdir "$lock" 2>/dev/null; then
@@ -2652,8 +2714,11 @@ cmd_watch() {
       (cmd_record "$key" "$(jq -cn --arg pr "$pr" '{pr: $pr}')") || continue
       t=$(printf '%s' "$t" | jq -c --arg pr "$pr" '.pr = $pr')
     fi
-    if ! now=$(pr_state "$t") || ! printf '%s' "$now" | jq -e 'type == "object"' >/dev/null 2>&1; then
-      pr_unread "$t" "$key" "$run" "$pr"
+    now=$(pr_state "$t"); prc=$?
+    if [ $prc -ne 0 ] || ! printf '%s' "$now" | jq -e 'type == "object"' >/dev/null 2>&1; then
+      # The team's own command may exit 3 too: only forge_state's means there is no reader.
+      [ -z "$(cd "$(facts_root "$t")" && bash "$CONFIG" get '.crew.pr_state')" ] || prc=1
+      pr_unread "$key" "$run" "$pr" "$prc"
       continue
     fi
     rm -f "$w/$key.unread"
@@ -4162,21 +4227,23 @@ cmd_adopt() {
     printf '%s' "$facts" | jq -e '.handover == true and (.dispatch // "") == ""' >/dev/null 2>&1 \
       || die "adopt: $key has open facts (crew.sh get $key): a worker was started on it; a lost one continues with crew.sh resume $key"
   fi
-  case "$pr" in https://github.com/*/*/pull/[0-9]*) ;; *) die "adopt: '$pr' is not a github.com pull request url (other forges are not covered yet)" ;; esac
   run=$(cmd_run) || die 'adopt: this session has no hi-crew Run yet (crew.sh run <run_id>, /hi-crew:start step 4)'
   handle=${ORCA_TERMINAL_HANDLE:-$(cat "$DIR/handles/$run" 2>/dev/null)}
   [ -n "$root" ] || root=$(cmd_root)
   [ -d "$root" ] || die "adopt: the root is not a directory: '$root'"
-  view=$(pr_view "$pr") || die "adopt: could not read $pr with gh"
-  state=$(printf '%s' "$view" | jq -r '.state // "" | ascii_downcase')
-  [ "$state" = open ] || die "adopt: $pr is ${state:-in an unknown state}, not open: nothing to hand over"
-  printf '%s' "$view" | jq -e '.isCrossRepository != true' >/dev/null \
+  view=$(pr_view "$root" "$pr") || die "adopt: $view"
+  state=$(printf '%s' "$view" | jq -r .state)
+  [ "$state" = open ] || die "adopt: $pr is $state, not open: nothing to hand over"
+  printf '%s' "$view" | jq -e '.fork != true' >/dev/null \
     || die "adopt: $pr comes from a fork: its branch is pushed elsewhere, which a worker here cannot (not covered)"
-  branch=$(printf '%s' "$view" | jq -r '.headRefName')
-  head=$(printf '%s' "$view" | jq -r '.headRefOid')
+  branch=$(printf '%s' "$view" | jq -r '.branch // empty')
+  head=$(printf '%s' "$view" | jq -r '.head // empty')
+  [ -n "$branch" ] && [ -n "$head" ] || die "adopt: the answer about $pr names no branch or no head commit"
   pr=$(printf '%s' "$view" | jq -r '.url // empty' | grep . || printf '%s' "$pr")
-  n=${pr##*/pull/}; n=${n%%[!0-9]*}
-  o=$(printf '%s\n' "$pr" | sed -n 's#^https://github\.com/\([^/]*\)/\([^/]*\)/pull/.*#\1/\2#p' | tr '[:upper:]' '[:lower:]')
+  # The PR's repo, <host>/<owner>/<repo>, and its number for Orca's link, which takes GitHub's only.
+  o=$(printf '%s\n' "$pr" | sed -E 's#^https?://##; s#/pulls?/[0-9].*$##' \
+    | awk -F/ '{ sub(/:[0-9]+$/, "", $1); print tolower($1 "/" $(NF-1) "/" $NF) }')
+  n=''; case "$o" in github.com/*) n=$(printf '%s' "$view" | jq -r '.number // empty') ;; esac
   [ -n "$title" ] || title=$(bash "$HERE/tracker.sh" --root "$root" read "$key" 2>/dev/null | jq -r '.title // empty' 2>/dev/null)
   [ -n "$title" ] || title=$(printf '%s' "$view" | jq -r '.title // empty')
   [ -n "$title" ] || title=$key
@@ -4188,8 +4255,7 @@ cmd_adopt() {
       || printf 'crew: adopt: orca worktree list did not answer; looking for no existing workspace\n' >&2
     printf '%s' "$rows" | jq -e '.result.truncated != true' >/dev/null 2>&1 \
       || printf 'crew: adopt: orca listed only part of the workspaces; pass --workspace if the PR has one\n' >&2
-    rows=$(printf '%s' "$rows" | jq -c --arg p "github:$o" '
-      [.result.worktrees[]? | select((.projectId // "" | ascii_downcase) == $p and (.isArchived | not))]' 2>/dev/null) || rows='[]'
+    rows=$(repo_rows "$o" "$rows")
     [ -n "$rows" ] || rows='[]'
     row=$(printf '%s' "$rows" | jq -c --arg b "refs/heads/$branch" '[.[] | select(.branch == $b and (.isMainWorktree | not))] | .[0] // empty')
     if [ -n "$row" ]; then
@@ -4198,12 +4264,12 @@ cmd_adopt() {
     else
       row=$(printf '%s' "$rows" | jq -c 'sort_by(.isMainWorktree | not) | .[0] // empty')
       [ -n "$repo" ] || { [ -n "$row" ] && repo="id:$(printf '%s' "$row" | jq -r .repoId)"; } \
-        || die "adopt: no Orca project for github.com/$o and no workspace on $branch: add the clone (orca repo add --path <clone>) or pass --repo"
+        || die "adopt: no Orca project for $o and no workspace on $branch: add the clone (orca repo add --path <clone>) or pass --repo"
       [ -z "$row" ] || git -C "$(printf '%s' "$row" | jq -r .path)" fetch -q origin "$branch" 2>/dev/null \
         || printf 'crew: adopt: could not fetch %s; creating from what the clone has\n' "$branch" >&2
       setup_err=$(mktemp "${TMPDIR:-/tmp}/hi-crew-ws.XXXXXX") || die 'adopt: no temp file'
       wout=$(cd "$root" && bash "$HERE/crew.sh" workspace --repo "$repo" --name "$key" --branch "$branch" \
-        --base "origin/$branch" --pr "$n" 2>"$setup_err")
+        --base "origin/$branch" ${n:+--pr "$n"} 2>"$setup_err")
       case $? in
         0) : >"$setup_err" ;;
         3) ;;
@@ -4240,6 +4306,29 @@ cmd_adopt() {
       {title: $t, repo: $r, workspace: $w, branch: $b, pr: $pr, head: $h, root: $root, spec: $s, run: $run,
        agent: $a, model: $m, handover: true}')") || { rm -f "$sf"; die 'adopt: could not record the facts; nothing started'; }
   start_worker adopt "$key" "$key: $title (handover)" "$ws" "$root" "$run" "$handle" "$agent" "$model" "$sf"
+}
+
+# The unarchived worktrees of Orca's list that belong to a repo, as a JSON array. On GitHub by Orca's
+# own projectId; on another host, where Orca gives none to rely on, by the origin of one checkout of
+# each Orca repo, as lib/forge.sh reads it (an ssh alias resolved).
+repo_rows() { # <host/owner/repo, lowercase> <worktree list json>
+  local id p ids='' seen=' '
+  case "$1" in github.com/*) ;; *)
+    while IFS="$(printf '\t')" read -r id p; do
+      case "$seen" in *" $id "*) continue ;; esac
+      [ -n "$p" ] && [ -d "$p" ] || continue
+      seen="$seen$id "
+      p=$(cd "$p" && bash "$HERE/forge.sh" repo 2>/dev/null </dev/null \
+        | jq -r '"\(.host | sub(":[0-9]+$"; ""))/\(.repo)" | ascii_downcase' 2>/dev/null) || continue
+      [ "$p" != "$1" ] || ids="$ids$id
+"
+    done < <(printf '%s' "$2" | jq -r '.result.worktrees[]? | select(.isArchived | not) | [.repoId, .path] | @tsv' 2>/dev/null) ;;
+  esac
+  printf '%s' "$2" | jq -c --arg p "github:${1#github.com/}" --arg gh "${1%%/*}" --arg ids "$ids" '
+    ($ids | split("\n") | map(select(. != ""))) as $ids
+    | [.result.worktrees[]? | select(.isArchived | not)
+       | select(if $gh == "github.com" then (.projectId // "" | ascii_downcase) == $p
+                else .repoId as $r | $ids | index([$r]) != null end)]' 2>/dev/null || echo '[]'
 }
 
 # start_worker <verb> <KEY> <task title> <workspace> <root> <run> <handle> <agent> <model> <spec file>:
