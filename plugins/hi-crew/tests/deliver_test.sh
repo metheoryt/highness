@@ -134,7 +134,7 @@ has 'finished, Orca refuses the send: says why, exit 1' "$rc $out" '1 crew: deli
 check 'finished, Orca refuses the send: kept, the dispatch unchanged' \
   "$(jq -r .status "$S/answers/K-1.jsonl") $(bash "$C" get K-1 | jq -r .dispatch) $(choices)" 'kept ctx_old B'
 rm "$T/o/unverifiable"; check 'and sent once Orca takes it' "$(bash "$C" deliver K-1)" 'delivered K-1 q1 → ctx_fu'
-fresh 'failed settled'; say'{"id":"w1","run_id":"run_a","type":"worker_done","created_at":"2026-01-01T02:00:00Z","payload":"{\"dispatchId\":\"ctx_old\",\"outcome\":\"failed\"}"}'
+fresh 'failed settled'; say '{"id":"w1","run_id":"run_a","type":"worker_done","created_at":"2026-01-01T02:00:00Z","payload":"{\"dispatchId\":\"ctx_old\",\"outcome\":\"failed\"}"}'
 check 'reported as failed: still a follow-up' "$(relay "$T/r")" 'relayed K-1 B → ctx_fu'
 fresh 'failed settled'; relay "$T/r" >/dev/null
 check 'failed with no report: lost, nothing sent' "$(sent)" 0
