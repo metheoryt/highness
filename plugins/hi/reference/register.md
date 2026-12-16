@@ -55,6 +55,7 @@ command appends a decision with state `open` first, since `state` reads the last
 | `done_criterion`, `appetite` | a goal with an end only: `done_criterion` is what makes it one. |
 | `bar`, `budget` | a standing goal only: `bar` is what makes it one. A goal carries exactly one of `done_criterion` and `bar`. |
 | `plan` | goals only: the path of steps and the decisions taken on it, rewritten in place. |
+| `refs` | on a `small-item`: what the work is called where it lives, a list of PR or issue urls, ticket or epic keys (`AB-3`), `owner/repo#12`. Kept as given; hi-crew's `crew.sh` compares them (its `REFS`). An entry with `refs` and no `key` is work linked to a goal with no worker (`crew.sh link`), with a `title` and, when known, the `session` and `cwd` it came from: never a status or a next step, which are read live. When a worker starts on that work, its ticket takes the goal and the refs, and the entry leaves with the state `joined`. |
 | `created_at`, `updated_at` | UTC times, set by `add`. |
 | anything else | kept as given (hi-crew's ticket facts: `title`, `pr`, `workspace`, `dispatch`…). |
 
@@ -108,7 +109,7 @@ a result that does not match its report rise too in the model; nothing measures 
 
 | Field | Is |
 |---|---|
-| `missed` | the entry's `missed` (Dues). |
+| `missed` | the entry's `missed` (Dues); 0 for a small item with `refs` and no `key`: no worker holds it, so nobody owes its report. |
 | `undecided` | for a `small-item` whose parent is still `inbox` only (joined to a goal is decided): whole dues past its `since` + `due`, `since` being its last `decision` with a state, else its `created_at` (never before it). The same arithmetic as `missed`, but a report does not reset it: only a decision does. Else 0. |
 | `level` | the larger of the two; an entry rises when it is 1 or more. |
 | `why` | `missed`, `undecided` or both: the facts that rose. |

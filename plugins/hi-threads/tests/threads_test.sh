@@ -309,6 +309,7 @@ check 'check: an answer that is not JSON leaves the link unchecked, the thread o
 check 'check: another project is not touched' "$(jq -r '.threads[] | select(.id == "F") | [.status, (.check // "none")] | @tsv' "$CL")" "waiting	none"
 check 'pulse: the closed thread first, as done' "$(printf '%s\n' "$ag" | head -1 | jq -r '[.group, .title, .next] | @tsv')" "done	landed (AB-1)	closed by the live check: svc#1 merged, AB-1 Done"
 check 'pulse: what the check found on an open thread' "$(printf '%s\n' "$ag" | jq -r 'select(.title == "half (AB-2)") | .live')" 'svc#2 merged; AB-2 In Review'
+check 'pulse: the refs a thread names' "$(printf '%s\n' "$ag" | jq -c 'select(.title == "half (AB-2)") | .refs')" '["AB-2","svc#2"]'
 check 'pulse: an old thread with no links is stale' "$(printf '%s\n' "$ag" | jq -r 'select(.title == "old note") | .stale')" 'true'
 check 'pulse: a fresh one is not' "$(printf '%s\n' "$ag" | jq -r 'select(.title == "new note") | .stale')" 'false'
 check 'pulse: a closed thread is listed once' "$(printf '%s\n' "$ag" | grep -c '"landed (AB-1)"')" '1'
