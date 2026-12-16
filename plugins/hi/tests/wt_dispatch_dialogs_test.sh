@@ -250,6 +250,14 @@ assert_status "orca trust dialog: exit 6" 6 "$rc"
 assert_eq "orca trust dialog: the row" "$U	orca	h1" "$out"
 assert_contains "orca: the new terminal is read" "$(logged)" "orca terminal read --terminal h1 --screen --json"
 assert_contains "orca trust dialog: names it" "$(cat "$SANDBOX/err")" "folder-trust question"
+# The same screen with half an emoji on it, cut at its edge: a lone surrogate escape, which jq 1.8
+# rejects, so the dialog went unseen (highness#352). jq 1.7 takes it: there these cannot fail.
+jq -c '.result.terminal.tail += ["@CUT@"] | .result.terminal.tail |= [.[-1]] + .[:-1]' "$FX/read.json" | sed 's/@CUT@/cut \\ud83d/' > "$FX/t"
+mv "$FX/t" "$FX/read.json"
+assert_contains "orca half an emoji: the fixture holds the escape" "$(cat "$FX/read.json")" 'cut \ud83d"'
+bash "$WT" dispatch "$OP" --brief "$SANDBOX/brief.md" >/dev/null 2>"$SANDBOX/err"; rc=$?
+assert_status "orca half an emoji: the dialog is still seen, exit 6" 6 "$rc"
+assert_contains "orca half an emoji: names it" "$(cat "$SANDBOX/err")" "folder-trust question"
 rm -f "$FX/read.json"; orca_off
 
 # --- extra read-only dirs (highness#22): dispatch.read_dirs, from the user's own file only

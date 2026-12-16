@@ -43,7 +43,7 @@ ORCA_SH="$HERE/orca.sh"
 # and git and Orca say C:/…, highness#326). MAIN, every row's path and Orca's own are in it, so
 # an equality between two of them holds whoever spelled the path.
 . "$HERE/paths.sh"
-. "$HERE/screen.sh"   # screen_question, screen_say: the confirm form on a screen, and its name
+. "$HERE/screen.sh"   # screen_question, screen_say: the confirm form on a screen, and its name; orca_terminal
 SS_SH="$HERE/session-state.sh"
 NL='
 '
@@ -815,7 +815,7 @@ AGENTS
 
 # _tui_idle <handle>: exit 0 when that agent terminal's TUI goes idle within 2 s.
 _tui_idle() {
-  [ "$("$ORCA" terminal wait --terminal "$1" --for tui-idle --timeout-ms 2000 --json 2>/dev/null </dev/null |
+  [ "$(orca_terminal "$ORCA" wait --terminal "$1" --for tui-idle --timeout-ms 2000 |
        jq -r '.ok // false' 2>/dev/null)" = true ]
 }
 
@@ -880,7 +880,7 @@ _screen_echo() {
   local js want out
   _ECHO='none 0 none' _ABOVE=''
   want=$(printf '%s' "$2" | tr -d ' \t\n')
-  js=$("$ORCA" terminal read --terminal "$1" --screen --json 2>/dev/null </dev/null) || return 0
+  js=$(orca_terminal "$ORCA" read --terminal "$1" --screen) || return 0
   # Only a rendered screen counts: an accumulated stream has no composer box to tell apart.
   [ "$(printf '%s' "$js" | jq -r '.result.terminal.source // ""' 2>/dev/null)" = screen ] || return 0
   _SEND_SCREEN=$(printf '%s' "$js" | jq -r '.result.terminal.tail // [] | .[]' 2>/dev/null |
@@ -1260,7 +1260,7 @@ $c
 # Orca terminal's rendered screen (never its accumulated stream), or a tmux pane.
 _launch_screen() {
   case "$1" in
-    orca) "$ORCA" terminal read --terminal "$2" --screen --json 2>/dev/null </dev/null |
+    orca) orca_terminal "$ORCA" read --terminal "$2" --screen |
             jq -r 'select(.result.terminal.source == "screen") | .result.terminal.tail // [] | .[]' 2>/dev/null ;;
     tmux) "${HI_TMUX:-tmux}" capture-pane -p -t "$2" 2>/dev/null </dev/null ;;
   esac
@@ -1398,7 +1398,7 @@ EOF
       return 3
     fi
     sent=$(date +%s)
-    js=$(HI_CONFIRMED=1 bash "$ORCA_SH" send "$handle" "$tmp" 2>/dev/null </dev/null)
+    js=$(HI_CONFIRMED=1 bash "$ORCA_SH" send "$handle" "$tmp" 2>/dev/null </dev/null | unsurrogate)
     rm -f "$tmp"
     if [ "$(printf '%s' "$js" | jq -r 'if .ok == true and .result.send.accepted != false then "y" else "n" end' 2>/dev/null)" = y ]; then
       # Accepted is not taken: a swallowed Enter leaves the brief in the composer (highness#14).
@@ -1469,7 +1469,7 @@ EOF
 
   sent=$(date +%s)
   if [ -n "$sel" ] && [ -n "$ORCA" ]; then
-    js=$("$ORCA" terminal create --worktree "$(_osel "$sel" "$wt")" --title "$name" --command "$line" --json 2>/dev/null)
+    js=$(orca_terminal "$ORCA" create --worktree "$(_osel "$sel" "$wt")" --title "$name" --command "$line")
     if [ "$(printf '%s' "$js" | jq -r '.ok // false' 2>/dev/null)" = true ]; then
       via=orca
       handle=$(printf '%s' "$js" | jq -r '.result.terminal.handle // .result.handle // ""' 2>/dev/null)
