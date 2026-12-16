@@ -35,7 +35,7 @@ yt_norm() {
 yt_projects() { printf '%s' "$PROJECTS" | jq -r 'map(if test(" ") then "{\(.)}" else . end) | if length > 0 then "project: " + join(", ") else empty end'; }
 
 t_status() {
-  load_auth
+  tracker_auth
   http GET 'api/users/me?fields=login,fullName'; check
   printf 'youtrack %s as %s\n' "$BASE" "$(printf '%s' "$RESP" | jq -r '.fullName // .login // "?"')"
 }
@@ -47,7 +47,7 @@ t_sections() {
     [ -n "$hf" ] || die 4 'tracker.handed_off.last_assignee is Jira only: on YouTrack name the developer field (handed_off.field)'
     hnames=$(handoff_names) || exit $?
   fi
-  load_auth
+  tracker_auth
   q="for: me #Unresolved $(yt_projects)${QUERY:+ ($QUERY)} sort by: updated desc"
   mine=$(yt_search "$q") || exit $?
   # The sprint: the keys of the person's issues that also match tracker.sprint's clause.
@@ -68,7 +68,7 @@ t_sections() {
 }
 
 t_candidates() {
-  load_auth
+  tracker_auth
   local todo q
   todo=$(names_for todo | jq -r --arg sf "$SF" '
     map(if test(" ") then "{\(.)}" else . end) | if length > 0 then "\($sf | if test(" ") then "{\(.)}" else . end): " + join(", ") else empty end')
@@ -78,7 +78,7 @@ t_candidates() {
 }
 
 t_read() {
-  yt_key "$1"; load_auth
+  yt_key "$1"; tracker_auth
   http GET "api/issues/$1" '' -G --data-urlencode "fields=$ISSUE_FIELDS,description,comments(text,created,author(login,fullName))"
   check
   local issue=$RESP me='null'
@@ -98,7 +98,7 @@ t_read() {
 }
 
 t_move() { # <KEY> <role>
-  yt_key "$1"; load_auth
+  yt_key "$1"; tracker_auth
   local key=$1 role=$2 cur command to extra
   http GET "api/issues/$key" '' -G --data-urlencode "fields=$ISSUE_FIELDS"; check
   cur=$(printf '%s' "$RESP" | yt_norm)
@@ -120,7 +120,7 @@ t_move() { # <KEY> <role>
 }
 
 t_comment() { # <KEY> <body>
-  yt_key "$1"; load_auth
+  yt_key "$1"; tracker_auth
   http POST "api/issues/$1/comments" "$(jq -nc --arg t "$2" '{text: $t}')"; check
   printf '%s/issue/%s\n' "$BASE" "$1"
 }

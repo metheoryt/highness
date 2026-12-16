@@ -498,6 +498,47 @@ auth (email + API token) unless `"auth": "bearer"` (a personal access token); Yo
 permanent token as bearer. A plain `http://` URL needs `"allow_http": true`. GitHub uses `gh`'s own
 login. `/hi:setup` checks that the token answers.
 
+### Forge
+
+One script answers questions about a pull request, whatever forge it is on: `lib/forge.sh`.
+
+- `pr view <url>`, or `pr view --head <branch>` for the origin's repo: one JSON object, `state` (`open`,
+  `merged`, `closed`), `number`, `url`, `head` (the head commit), `base`, `branch` (the head branch),
+  `draft`. `{"state": "none"}` means the forge has no such PR; `{"state": "unknown", "reason":
+  "unknown forge <host>"}` means nobody told highness what that host is, so it says nothing about the PR.
+- `status`: whether the origin's forge answers, and as whom: `{"kind", "host", "user"}`.
+- `sections`: the pulse's sections, below.
+
+The host decides: the PR url's, else the origin's. `github.com` goes through `gh`'s own login. Any
+other host is read from your personal file only, at its top level:
+
+```json
+{"forges": {"git.example.com": {"kind": "forgejo", "token_command": "secret-tool lookup service forgejo"}}}
+```
+
+- `kind`: `forgejo`, or `github` for a GitHub Enterprise host (`gh`'s own login, no token here).
+- `token_env` (a variable name) is read first, then `token_command` (its first line). The token needs
+  read access to repositories, and to the user for `status`. It is sent only to this entry's host, and
+  never in a command line.
+- `base_url`: where the forge answers when that is not `https://<host>` (a port, a path). A plain
+  `http://` one needs `"allow_http": true`.
+
+A team whose own script already talks to its forge can have it answer instead, in the team's file:
+
+```json
+{"forge": {"commands": {"pr_view": "~/acme/bin/pr view --url={{PR}} --branch={{BRANCH}}"}}}
+```
+
+The verbs are `pr_view`, `status` and `sections`. `{{PR}}` is the PR's url (empty when asked by
+branch), `{{BRANCH}}` the branch (empty when asked by url), `{{ROOT}}` the directory it runs in, each
+filled in quoted. The command prints what the verb prints. A `pr_view` command without `{{BRANCH}}`
+leaves questions by branch to the backend, and one without `{{PR}}` questions by url. The command is
+taken from your personal file, an umbrella's team file, or the file at the `--root` the caller names; a
+clone's own file is otherwise left out, since it would run whatever the clone's author wrote.
+
+Exit codes: 1 no credential, 2 credential rejected, 3 usage or a missing tool, 4 config, 5 the forge
+failed, which includes a repo the credential cannot see.
+
 ### Forge sections
 
 The pulse lists your pull requests and the reviews waiting on you by itself, from GitHub through

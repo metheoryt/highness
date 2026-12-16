@@ -9,7 +9,7 @@ Public Claude Code plugin marketplace: `hi` (workspaces, design rounds and `/hi:
   repo or plugin, installed beside highness. Its settings reach highness only through the config
   `lib/config.sh` reads: the repo's committed `.claude/highness.json`, or a `repos.<owner>` block in
   each person's file for a repo that cannot carry one. Credentials stay in the person's own file
-  (`trackers.<host>`), never in a repo. Test for new code: would another team or a personal repo
+  (`trackers.<host>`, `forges.<host>`), never in a repo. Test for new code: would another team or a personal repo
   use it unchanged? Then it belongs here; if it names a team, its tracker or its rules, it does not.
 - Each plugin is self-contained (installed on its own), and a script reaches only files inside its
   own plugin root: Claude Code installs each plugin alone (`cache/<marketplace>/<plugin>/<version>/`)
