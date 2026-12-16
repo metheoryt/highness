@@ -16,6 +16,10 @@
 #                                              who that is), description, comments [{author, created, body}]
 #   tracker.sh [--root DIR] move <KEY> <role>  move the ticket to a status of that role
 #   tracker.sh [--root DIR] comment <KEY>      comment the ticket with stdin
+#   tracker.sh [--root DIR] --github <owner/repo> comment <KEY>
+#                                              comment that repo's GitHub issue, whatever tracker is
+#                                              configured (retro.sh, for a root with none); the key is
+#                                              <repo>-<number> in any case, another key is refused
 #
 # --root: read the config at DIR's git root rather than the cwd's (a worker runs in another tree).
 # crew.sh fills {{TRACKER}} with this command and --root already set.
@@ -23,6 +27,10 @@
 # Config, under `tracker` in .claude/highness.json or the person's file (lib/config.sh):
 #   kind          jira | youtrack | github (required)
 #   base_url      the tracker's URL (jira, youtrack)
+#   commands      {"comment": "<shell command>"}: the team's own script posts the comment, for a
+#                 tracker no kind covers (then no kind is needed) or in place of one. {{TICKET}},
+#                 {{BODY_FILE}} (the comment, also on stdin) and {{ROOT}} (the cwd it runs in) are
+#                 filled in quoted; exit 0 means posted. Whose file may set it: lib/own-command.sh
 #   projects      project keys the queries keep to (jira, youtrack); default every project
 #   repo          owner/repo (github); default the root's origin
 #   statuses      {"<status or label name>": "<role>"}, roles: todo active in_review waiting
@@ -62,12 +70,19 @@ CONFIG="$HERE/config.sh"
 ROLES='todo active in_review waiting testing done bounced'
 
 die() { printf 'tracker: %s\n' "$2" >&2; exit "$1"; }
-usage() { die 3 'usage: tracker.sh [--root DIR] status | sections | candidates [LABEL] | read KEY | move KEY ROLE | comment KEY'; }
+usage() { die 3 'usage: tracker.sh [--root DIR] status | sections | candidates [LABEL] | read KEY | move KEY ROLE | [--github OWNER/REPO] comment KEY'; }
 command -v jq >/dev/null 2>&1 || die 3 'jq is required'
 
+NAMED='' GITHUB=''
 if [ "${1:-}" = --root ]; then
   [ -n "${2:-}" ] || usage
   cd "$2" 2>/dev/null || die 4 "no such directory: $2"
+  NAMED=1
+  shift 2
+fi
+if [ "${1:-}" = --github ]; then
+  case "${2:-}" in */*) GITHUB=$2 ;; *) usage ;; esac
+  [ "${3:-}" = comment ] || usage
   shift 2
 fi
 VERB=${1:-}; [ $# -gt 0 ] && shift
@@ -76,7 +91,33 @@ case "$VERB" in status|sections|candidates|read|move|comment) ;; *) usage ;; esa
 cfg() { bash "$CONFIG" get ".tracker.$1"; }         # a string, or compact JSON for a list/object
 cfg_json() { local v; v=$(bash "$CONFIG" get ".tracker.$1 | select(. != null) | tojson") && printf '%s' "$v" || printf '%s' "$2"; }
 
-KIND=$(cfg kind) || die 4 'no tracker.kind in .claude/highness.json or the personal config'
+# The comment, and the team's own script for it: that needs no kind.
+BODY=''
+if [ "$VERB" = comment ]; then
+  [ $# -eq 1 ] || usage
+  BODY=$(cat)
+  [ -n "$BODY" ] || die 3 'comment: the body on stdin is empty'
+  OWN_MAP=tracker
+  . "$HERE/own-command.sh"
+  if [ -z "$GITHUB" ] && cmd=$(own_template comment) && [ -n "$cmd" ]; then
+    BODY_FILE=$(mktemp "${TMPDIR:-/tmp}/hi-comment.XXXXXX") || die 5 'no temporary file'
+    trap 'rm -f "$BODY_FILE"' EXIT
+    printf '%s\n' "$BODY" >"$BODY_FILE"
+    cmd=$(printf '%s\n' "$cmd" | T=$(q "$1") B=$(q "$BODY_FILE") R=$(q "$PWD") awk '
+      function rep(s, ph, val,   out, i) {
+        out = ""
+        while ((i = index(s, ph)) > 0) { out = out substr(s, 1, i - 1) val; s = substr(s, i + length(ph)) }
+        return out s
+      }
+      { print rep(rep(rep($0, "{{ROOT}}", ENVIRON["R"]), "{{BODY_FILE}}", ENVIRON["B"]), "{{TICKET}}", ENVIRON["T"]) }')
+    out=$(sh -c "$cmd" <"$BODY_FILE" 2>&1); rc=$?
+    [ "$rc" -eq 0 ] || die 5 "tracker.commands.comment failed (exit $rc)${out:+: $(printf '%s\n' "$out" | grep . | tail -1)}"
+    [ -z "$out" ] || printf '%s\n' "$out"
+    exit 0
+  fi
+fi
+
+if [ -n "$GITHUB" ]; then KIND=github; else KIND=$(cfg kind) || die 4 'no tracker.kind in .claude/highness.json or the personal config'; fi
 case "$KIND" in jira|youtrack|github) ;; *) die 4 "tracker.kind '$KIND' is not jira, youtrack or github" ;; esac
 STATUSES=$(cfg_json statuses '{}')
 TRANSITIONS=$(cfg_json transitions '{}')
@@ -165,9 +206,5 @@ case "$VERB" in
     t_candidates "$label" ;;
   read) [ $# -eq 1 ] || usage; t_read "$1" ;;
   move) [ $# -eq 2 ] || usage; want_role "$2"; t_move "$1" "$2" ;;
-  comment)
-    [ $# -eq 1 ] || usage
-    body=$(cat)
-    [ -n "$body" ] || die 3 'comment: the body on stdin is empty'
-    t_comment "$1" "$body" ;;
+  comment) t_comment "$1" "$BODY" ;;
 esac

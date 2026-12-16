@@ -175,7 +175,8 @@ reset
 prview MERGED; refused 'merged PR' 'is merged, not open' --pr "$PR"
 prview OPEN true; refused 'a fork' 'from a fork' --pr "$PR"
 prview OPEN
-refused 'not a github PR' 'not a github.com pull request' --pr https://forge.example/pr/1
+refused 'not a PR url' 'is not a pull request url' --pr https://forge.example/pr/1
+refused 'a host no one configured' 'unknown forge forge.example (name the host under "forges"' --pr https://forge.example/own/repo/pulls/1
 check 'refusals: no facts recorded' "$(bash "$C" get AB-7 2>/dev/null)" ''
 echo other_run >"$S/run"
 refused 'no Run' 'no hi-crew Run' --pr "$PR"
@@ -221,6 +222,91 @@ if git -C "$T/clone" show-ref -q --verify refs/heads/feat/x-2; then no 'suffixed
 reset
 printf '{"ok":true,"result":{"worktrees":[]}}\n' >"$T/worktrees"
 refused 'no project' 'no Orca project for github.com/own/repo' --pr "$PR"
+
+# --- a PR on Forgejo: read through the forge module, the clone found by its origin (Orca gives it no
+# projectId), no GitHub PR number handed to Orca, and the spec honest about what was not read
+g -C "$T/clone" worktree remove --force "$T/new-AB-7"
+g -C "$T/clone" worktree prune
+g -C "$T/clone" branch -D feat/x
+mkdir -p "$T/forge/own"; ln -s "$T/origin.git" "$T/forge/own/repo.git"
+cat >"$T/bin/fakessh" <<'EOF'
+#!/bin/sh
+for a; do c=$a; done
+cd "$FAKE_T/forge" && exec sh -c "$c"
+EOF
+# Fake curl: the PR in $T/fjpr, by number 42 and in the repo's list.
+cat >"$T/bin/curl" <<'EOF'
+#!/bin/sh
+cat >/dev/null
+for a; do u=$a; done
+case "$u" in
+  https://git.example.com/api/v1/repos/own/repo/pulls/42) cat "$FAKE_T/fjpr"; printf '\n200' ;;
+  https://git.example.com/api/v1/repos/own/repo/pulls) printf '[%s]\n200' "$(cat "$FAKE_T/fjpr")" ;;
+  *) exit 7 ;;
+esac
+EOF
+chmod +x "$T/bin/fakessh" "$T/bin/curl"
+export GIT_SSH_COMMAND="$T/bin/fakessh" FJ_TOKEN=t0ken
+git -C "$T/clone" remote set-url origin git@git.example.com:own/repo.git
+jq '. + {forges: {"git.example.com": {kind: "forgejo", token_env: "FJ_TOKEN"}}}' "$T/user.json" >"$T/user.new" && mv "$T/user.new" "$T/user.json"
+FPR=https://git.example.com/own/repo/pulls/42
+fjpr() { # <state> <head repo> [<merged>]
+  jq -n --arg s "$1" --arg r "$2" --argjson m "${3:-false}" --arg h "$HEADX" --arg u "$FPR" '{number: 42,
+    title: "Forgejo title", html_url: $u, state: $s, draft: false, merged: $m,
+    base: {ref: "release", repo: {full_name: "own/repo"}}, head: {ref: "feat/x", sha: $h, repo: {full_name: $r}}}' >"$T/fjpr"
+}
+# A twin with the same owner/repo on GitHub, already on a branch of that name: never taken for it.
+g init "$T/twin"; git -C "$T/twin" remote add origin https://github.com/own/repo.git
+jq -nc --arg t "$T/twin" --arg c "$T/clone" '{ok: true, result: {worktrees: [
+  {repoId: "twin", projectId: "github:own/repo", path: $t, branch: "refs/heads/feat/x", isMainWorktree: false},
+  {repoId: "repo2", projectId: null, path: $c, branch: "refs/heads/main", isMainWorktree: true}]}}' >"$T/worktrees"
+reset
+fjpr open own/repo
+out=$(bash "$C" adopt AB-7 --pr "$FPR" 2>&1); rc=$?
+check 'forgejo: exit 0' "$rc" 0
+check 'forgejo: created on the PR branch in its own clone, no GitHub PR number' "$(sed 's/ --json.*//' "$T/creates" 2>/dev/null)" \
+  'worktree create --repo id:repo2 --name AB-7 --branch feat/x --base-branch origin/feat/x --no-parent'
+check 'forgejo: pr and head recorded before the start' \
+  "$(jq -r '[.pr, .head, .branch, .handover, .repo] | join("|")' "$T/starts.facts" 2>/dev/null)" "$FPR|$HEADX|feat/x|true|id:repo2"
+has 'forgejo: the title falls back to the PR'"'"'s' "$(cat "$T/starts" 2>/dev/null)" '--task-title AB-7: Forgejo title (handover)'
+spec=$(cat "$T/starts.spec" 2>/dev/null)
+has 'forgejo: the spec says what was read' "$spec" "- The PR: open, ready for review, base \`release\`, head \`feat/x\` at ${HEADX%"${HEADX#????????}"}."
+has 'forgejo: and sends the worker to the PR for the rest' "$spec" \
+  '- CI, reviews, review threads and conflicts with the base: not read from this forge; read them on the PR.'
+has 'forgejo: the watch is not promised more than it sees' "$spec" 'It never tells you of CI, reviews or comments'
+hasnt 'forgejo: no promise of the full watch' "$spec" 'The watch tells of its CI'
+hasnt 'forgejo: no GitHub-only bullet' "$spec" 'Review decision'
+
+# The watch then follows it as far as the module sees: a first look, then the merge.
+bash "$C" watch >/dev/null 2>&1
+check 'forgejo: the watch reads its state' "$(jq -c '{state, draft, head}' "$S/watch/AB-7.json" 2>/dev/null)" \
+  "{\"state\":\"open\",\"draft\":false,\"head\":\"$HEADX\"}"
+check 'forgejo: the first look is no event' "$(bash "$C" events | grep -c AB-7)" 0
+fjpr closed own/repo true
+bash "$C" watch >/dev/null 2>&1
+check 'forgejo: its merge is told' "$(bash "$C" events | grep AB-7 | cut -f5)" 'PR merged'
+
+# A PR another ticket waits on, and a ticket's PR found by its branch, on the same forge.
+bash "$C" record W-1 "{\"run\":\"run_aaa111\",\"root\":\"$T/root\",\"waits_on\":[\"$FPR\",\"https://forge.example/own/repo/pulls/1\"]}"
+bash "$C" record W-2 "{\"run\":\"run_aaa111\",\"root\":\"$T/root\",\"workspace\":\"$T/new-AB-7\"}"
+bash "$C" watch >/dev/null 2>&1
+check 'forgejo: a waited-on PR that merged is told, an unknown forge is skipped' "$(bash "$C" events | grep W-1 | cut -f4,5)" \
+  "$(printf '%s\ta PR it waits on was merged' "$FPR")"
+check 'forgejo: a PR found by the workspace'"'"'s branch is recorded' "$(bash "$C" get W-2 | jq -r .pr)" "$FPR"
+
+# A configured forge that stops answering is a failing read, told on the third pass; a host no one
+# configured is unwatched on purpose.
+bash "$C" record W-3 "{\"run\":\"run_aaa111\",\"root\":\"$T/root\",\"pr\":\"https://git.example.com/own/repo/pulls/99\"}"
+bash "$C" record W-4 "{\"run\":\"run_aaa111\",\"root\":\"$T/root\",\"pr\":\"https://forge.example/own/repo/pulls/1\"}"
+for i in 1 2 3; do bash "$C" watch >/dev/null 2>&1; done
+has 'forgejo: a forge that stops answering is told' "$(bash "$C" events | grep W-3)" 'cannot read the PR state since'
+check 'an unknown forge: no alert' "$(bash "$C" events | grep -c W-4)" 0
+
+reset
+fjpr open someone/repo; refused 'forgejo: a fork' 'from a fork' --pr "$FPR"
+fjpr closed own/repo; refused 'forgejo: a closed PR' 'is closed, not open' --pr "$FPR"
+refused 'forgejo: one it cannot read' \
+  'could not read https://git.example.com/own/repo/pulls/43: forgejo at https://git.example.com did not answer' --pr https://git.example.com/own/repo/pulls/43
 
 # --- the start skill hands an open PR over with adopt
 if grep -q 'crew.sh" adopt <KEY> --pr' "$HERE/../skills/start/SKILL.md" || grep -q '"\$C" adopt <KEY> --pr' "$HERE/../skills/start/SKILL.md"; then
