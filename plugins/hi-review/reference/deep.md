@@ -87,8 +87,8 @@ coordinator).
   4. Relay the answer with hi-crew's relay, the only way a worker is answered
      (`bash "$C" relay "$KEY" --id <message_id> [--action <id> --head <sha>] <reply-file>`, reply
      file as `/hi-crew:start` describes, one point: the verdict). A verdict → `--action` with that
-     verdict's id and `--head` the `HEAD now` its action-show printed: the post runs once, and the
-     worker hears its outcome. `still runs` means it goes on without this session: end the turn,
+     verdict's id and `--head` the `HEAD now` its action-show printed: the post runs once, here,
+     and the worker hears its outcome. `still runs` means it goes on without this session: end the turn,
      never ask for the verdict again. Terminal only or
      edits → no `--action`, the body says which: the worker posts nothing, or re-renders and asks
      again.
