@@ -896,7 +896,7 @@ cmd_close() {
   # again under the same key starts from a first look. Named one by one: a glob on "<KEY>.*"
   # would also take a key that extends this one ("A-1" and "A-1.2").
   rm -f "$DIR/watch/$1.json" "$DIR/watch/$1.prompt" "$DIR/watch/$1.tool" "$DIR/watch/$1.waits" \
-    "$DIR/watch/$1.linked" "$DIR/watch/$1.board"
+    "$DIR/watch/$1.linked" "$DIR/watch/$1.board" "$DIR/watch/$1.unread"
   rm -rf "$DIR/watch/$1.slept"
 }
 
@@ -2150,6 +2150,28 @@ sections_raw() {
   return 0
 }
 
+# A failed read must not replace the last good snapshot. Keep a separate note per ticket:
+# the PR, the first missed pass (UTC), then a mark for the second and one for the alert.
+pr_unread() { # <facts> <key> <run> <pr>
+  local note="$DIR/watch/$2.unread" since
+  # A forge without a reader is deliberately unwatched, not a failing read.
+  case "$4" in
+    https://github.com/*) ;;
+    *) if [ -z "$(cd "$(facts_root "$1")" && bash "$CONFIG" get '.crew.pr_state')" ]; then
+         rm -f "$note"; return
+       fi ;;
+  esac
+  if [ "$(head -1 "$note" 2>/dev/null)" != "$4" ]; then
+    printf '%s\n%s\n' "$4" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$note"
+  elif [ "$(tail -1 "$note")" = twice ]; then
+    since=$(sed -n 2p "$note")
+    event "$2" "$3" "$4" "cannot read the PR state since $since"
+    echo told >>"$note"
+  elif [ "$(tail -1 "$note")" != told ]; then
+    echo twice >>"$note"
+  fi
+}
+
 cmd_watch() {
   need_jq
   local w="$DIR/watch" lock="$DIR/watch/lock" t key pr run now snap what hit since tool kind tk hs ap to fp ip wp ws dlg told age bq held
@@ -2241,7 +2263,11 @@ cmd_watch() {
       (cmd_record "$key" "$(jq -cn --arg pr "$pr" '{pr: $pr}')") || continue
       t=$(printf '%s' "$t" | jq -c --arg pr "$pr" '.pr = $pr')
     fi
-    now=$(pr_state "$t") && printf '%s' "$now" | jq -e 'type == "object"' >/dev/null 2>&1 || continue
+    if ! now=$(pr_state "$t") || ! printf '%s' "$now" | jq -e 'type == "object"' >/dev/null 2>&1; then
+      pr_unread "$t" "$key" "$run" "$pr"
+      continue
+    fi
+    rm -f "$w/$key.unread"
     # The Orca workspace follows the PR: linked, and in its board column (done once merged), in
     # this same pass: once the pulse closes the ticket the watch never looks at it again.
     ws_sync "$t" "$now" </dev/null
