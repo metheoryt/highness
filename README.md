@@ -404,13 +404,24 @@ the logins whose comments count as a bot's (a `[bot]` login always does); lists 
 add up. `review.voice` (personal file only) names a file with the person's own voice for review
 comments, read after the plugin's default and winning where they differ.
 
-`/hi-review:brief` reads two more keys. `review.brief.source` (team file) is a command that prints
+`/hi-review:brief` reads two more keys. `review.brief.source` is a command that prints
 a pull request as one JSON object — `{repo, number, url, title, body, author, state, draft, head,
 base, diff, reviews, threads, comments}`, the full shape in `plugins/hi-review/lib/brief.sh` — with
 `{{PR}}` (the skill's argument) and `{{ROOT}}` filled in, quoted; unset, a GitHub PR is read with
-`gh`. `review.brief.lens` (team file) is a command that prints a person's review lens as text,
+`gh`. `review.brief.lens` is a command that prints a person's review lens as text,
 `{{LOGIN}}` empty for the person themselves; `review.lens` (personal file) is the person's own lens,
-text or a path to a file. Both are shown when both are set. The journal is
+text or a path to a file. Both are shown when both are set. The two commands are taken from your
+personal file or an umbrella's team file; a clone's own file is left out, since it would run whatever
+the clone's author wrote, and the brief says so in one line. A team that commits its adapter in the
+repo itself: each person allows it once, by copying the command into their own file. A command the
+repo's file names later does not run (a script the copied command calls inside the repo still changes
+with the repo):
+
+```json
+{"repos": {"acme/api": {"review": {"brief": {"source": "bash {{ROOT}}/tools/pr.sh {{PR}}"}}}}}
+```
+
+The journal is
 `$XDG_STATE_HOME/highness/review/briefs.jsonl` and never leaves the machine.
 
 `dispatch.read_dirs` (personal file only) lists directories a worker started by `wt.sh dispatch`

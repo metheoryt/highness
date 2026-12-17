@@ -27,6 +27,9 @@
 #    comments: [{author, bot, body, at}]}
 # Unset → gh, for a GitHub PR. The lens command gets {{LOGIN}} (quoted, empty for the person
 # themselves) and {{ROOT}}, and prints the lens as text; empty output means none.
+# Whose file may name the two commands is lib/own-command.sh's rule: the person's own, or an
+# umbrella's team file. A clone's own committed file does not count, and a line on stderr says so;
+# the person allows its command by copying it into their file, under repos.<owner/repo>.
 #
 # Journal: JSON lines at ${HIGHNESS_STATE:-${XDG_STATE_HOME:-~/.local/state}/highness}/review/
 # briefs.jsonl: {at, pr, head, item, kind, outcome, title, note}. It stays on the machine.
@@ -48,12 +51,15 @@ CONFIG="$HERE/config.sh"
 GH="${HI_REVIEW_GH:-gh}"
 STATE="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/review"
 JOURNAL="$STATE/briefs.jsonl"
+ALLOW='to allow it, copy it into your own highness config under repos.<owner/repo>'
 KINDS='lens outside clash bold design finding empty'
 OUTCOMES='discussed ticket change skipped not_interesting'
 
 say() { printf 'brief.sh: %s\n' "$*" >&2; }
 need_jq() { command -v jq >/dev/null || { say 'needs jq'; exit 2; }; }
-q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+# own_key, and q.
+OWN_MAP=brief.sh NAMED=''
+. "$HERE/own-command.sh"
 root() { bash "$CONFIG" root 2>/dev/null || git rev-parse --show-toplevel 2>/dev/null || pwd -P; }
 
 # {{NAME}} → the value of the env var NAME, for the names given; other text untouched.
@@ -118,7 +124,7 @@ cmd_source() {
   local pr="${1:-}" cmd r out rc slug base err
   [ -n "$pr" ] || { say 'source: <pr> is required (a number, a URL, or what the team adapter takes)'; return 2; }
   r=$(root)
-  cmd=$(cd "$r" && bash "$CONFIG" get .review.brief.source 2>/dev/null) || cmd=''
+  cmd=$(cd "$r" && own_key review.brief.source "$ALLOW") || cmd=''
   if [ -n "$cmd" ]; then
     err=$(mktemp) || return 3
     out=$(cd "$r" && sh -c "$(PR=$(q "$pr") ROOT=$(q "$r") fill PR ROOT <<<"$cmd")" 2>"$err"); rc=$?
@@ -151,7 +157,7 @@ cmd_lens() {
     esac
   done
   r=$(root)
-  cmd=$(cd "$r" && bash "$CONFIG" get .review.brief.lens 2>/dev/null) || cmd=''
+  cmd=$(cd "$r" && own_key review.brief.lens "$ALLOW") || cmd=''
   if [ -n "$cmd" ]; then
     err=$(mktemp) || return 2
     # A failing command is said, not taken for "no lens": the brief would quietly run without one.
