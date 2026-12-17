@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # lib/brief.sh: the PR through the team's adapter (its argument quoted, its stderr kept out of the
-# JSON) or through gh, the lens from the team and from the person, and the journal (bad kinds and
-# outcomes refused, the last word on an item wins). No network: a stub gh (HI_REVIEW_GH).
+# JSON) or through gh, the lens from the team and from the person, whose file may name the two
+# commands (never a clone's own), and the journal (bad kinds and outcomes refused, the last word on an
+# item wins). No network: a stub gh (HI_REVIEW_GH).
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 B="$HERE/../lib/brief.sh"
@@ -28,7 +29,7 @@ jq -n --arg n "$1" '{repo: "acme/api", number: 7, title: "T", author: "ann", sta
   diff: "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n", reviews: [{author: "bob", bot: false, state: "COMMENT", body: "hm"}],
   threads: [], comments: []}'
 EOF
-jq -n --arg c "bash '$T/adapter.sh' {{PR}}" '{review: {brief: {source: $c}}}' >.claude/highness.json
+jq -n --arg c "bash '$T/adapter.sh' {{PR}}" '{review: {brief: {source: $c}}}' >"$HIGHNESS_CONFIG"
 out=$(bash "$B" source "7; rm -rf x" 2>"$T/err"); rc=$?
 check 'adapter source exits 0' "$rc" 0
 check 'the argument reaches the adapter as one quoted word' "$(cat "$T/seen")" '7; rm -rf x'
@@ -61,6 +62,7 @@ case "$1 $2" in
 esac
 EOF
 chmod +x "$T/gh"
+echo '{}' >"$HIGHNESS_CONFIG"
 echo '{"review": {"bots": ["lint-helper"]}}' >.claude/highness.json
 out=$(HI_REVIEW_GH="$T/gh" bash "$B" source 3); rc=$?
 check 'gh source exits 0' "$rc" 0
@@ -79,20 +81,49 @@ check 'gh: a large diff is kept whole' "$(wc -l <"$(printf '%s' "$out" | cut -f2
 # --- lens
 echo '{}' >.claude/highness.json
 bash "$B" lens >/dev/null 2>&1; check 'no lens: exit 1' "$?" 1
-jq -n '{review: {brief: {lens: "[ -z {{LOGIN}} ] && echo mine || echo of {{LOGIN}}"}}}' >.claude/highness.json
+jq -n '{review: {brief: {lens: "[ -z {{LOGIN}} ] && echo mine || echo of {{LOGIN}}"}}}' >"$HIGHNESS_CONFIG"
 check 'team lens' "$(bash "$B" lens)" "# source: team
 mine"
 check 'someone else s lens' "$(bash "$B" lens --login bob)" "# source: team
 of bob"
-jq -n '{review: {brief: {lens: "echo NEED_TOKEN >&2; exit 1"}}}' >.claude/highness.json
+jq -n '{review: {brief: {lens: "echo NEED_TOKEN >&2; exit 1"}}}' >"$HIGHNESS_CONFIG"
 bash "$B" lens >/dev/null 2>"$T/err"; check 'failing lens command: exit 1' "$?" 1
 has 'a failing lens command is said' "$(cat "$T/err")" "the team's command failed: NEED_TOKEN"
-jq -n '{review: {brief: {lens: "[ -z {{LOGIN}} ] && echo mine || echo of {{LOGIN}}"}}}' >.claude/highness.json
 printf 'design first\n' >"$HOME/lens.md"
-echo '{"review": {"lens": "~/lens.md"}}' >"$HIGHNESS_CONFIG"
+jq -n '{review: {lens: "~/lens.md", brief: {lens: "[ -z {{LOGIN}} ] && echo mine || echo of {{LOGIN}}"}}}' >"$HIGHNESS_CONFIG"
 has 'personal lens from a file' "$(bash "$B" lens)" "# source: personal
 design first"
 check 'the personal lens is never someone else s' "$(bash "$B" lens --login bob | grep -c personal)" 0
+
+# --- whose file may name a command: a clone's own committed one comes with the clone
+PR='{"repo":"acme/web","number":9,"title":"own","author":"ann","diff":"d"}'
+printf '%s\n' "$PR" >"$T/pr9.json"
+git -C "$T/team" remote add origin git@github.com:acme/web.git
+jq -n --arg s "touch '$T/ran'; cat '$T/pr9.json'" --arg l "touch '$T/ran'; echo cloned" \
+  '{review: {brief: {source: $s, lens: $l}}}' >.claude/highness.json
+echo '{}' >"$HIGHNESS_CONFIG"
+out=$(HI_REVIEW_GH="$T/gh" bash "$B" source 3 2>"$T/err")
+has "a clone's own source: gh answers instead" "$out" 'acme/web#3'
+has "a clone's own source: said" "$(cat "$T/err")" 'review.brief.source in this clone'
+check "a clone's own source: in one line" "$(wc -l <"$T/err" | tr -d ' ')" 1
+bash "$B" lens >/dev/null 2>"$T/err"; check "a clone's own lens: none" "$?" 1
+has "a clone's own lens: said, with what allows it" "$(cat "$T/err")" 'review.brief.lens in this clone'"'"'s own .claude/highness.json is left out (to allow it'
+check "a clone's own file: nothing of it ran" "$([ -e "$T/ran" ] && echo ran || echo no)" no
+# The person's yes: the command copied into their own file, for this repo.
+jq -n --arg s "cat '$T/pr9.json'" '{repos: {"acme/web": {review: {brief: {source: $s, lens: "echo allowed"}}}}}' >"$HIGHNESS_CONFIG"
+has "the person's overlay: its source runs" "$(bash "$B" source 9 2>"$T/err")" 'acme/web#9'
+check "the person's overlay: its lens wins over the clone's" "$(bash "$B" lens 2>>"$T/err")" "# source: team
+allowed"
+check "the person's overlay: nothing said" "$(cat "$T/err")" ''
+check "the person's overlay: the clone's still never ran" "$([ -e "$T/ran" ] && echo ran || echo no)" no
+# An umbrella's file, for a clone it lists that has none of its own.
+git init -q "$T/umb" && mkdir -p "$T/umb/.claude" && git init -q "$T/umb/kid" && printf 'kid\n' >"$T/umb/repos.txt"
+jq -n --arg s "cat '$T/pr9.json'" '{review: {brief: {source: $s, lens: "echo umbrella"}}}' >"$T/umb/.claude/highness.json"
+echo '{}' >"$HIGHNESS_CONFIG"
+has "an umbrella's source runs" "$(cd "$T/umb/kid" && bash "$B" source 9 2>"$T/err")" 'acme/web#9'
+check "an umbrella's lens runs" "$(cd "$T/umb/kid" && bash "$B" lens 2>>"$T/err")" "# source: team
+umbrella"
+check "an umbrella's file: nothing said" "$(cat "$T/err")" ''
 
 # --- journal
 bash "$B" log --pr p#1 --item 1 --kind lens --outcome skipped --title a
