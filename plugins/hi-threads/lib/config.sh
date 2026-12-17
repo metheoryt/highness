@@ -40,6 +40,8 @@
 # worktrees and the clones it lists. Only the person can say it: a clone may commit a repos.txt, so
 # a directory that looks like an umbrella proves nothing (highness#393). Keys that only describe the
 # team (crew.process, docs.conventions) are still taken from an umbrella nobody named.
+# `umbrellas_declined`, the same kind of array, is the person's no: such a root answers 1, as any
+# clone does, so nothing asks about it again.
 #
 # --user reads the user file's top level only. A key that switches a protection off, or runs a
 # command the person did not write for this repo, must be read with it: the repo file comes with
@@ -137,15 +139,16 @@ EOF
   printf '%s\n' "$1"
 }
 
-# Whether the person names the umbrella whose main checkout is <path>: the same directory as an
-# entry (-ef: through symlinks, a trailing slash, another case on macOS), never one under it.
-_named() {
+# Whether the person's array <key> names the umbrella whose main checkout is <path>: the same
+# directory as an entry (-ef: through symlinks, a trailing slash, another case on macOS), never one
+# under it.
+_named() { # <path> <key>
   local e
   while IFS= read -r e; do
     case "$e" in '~/'*) e="$HOME/${e#??}" ;; /*) ;; *) continue ;; esac
     [ "$e" -ef "$1" ] && return 0
   done <<EOF
-$(TEAM=0 OVERLAYS=0; _list .umbrellas)
+$(TEAM=0 OVERLAYS=0; _list "$2")
 EOF
   return 1
 }
@@ -247,6 +250,8 @@ case "${1:-}" in
   trusted) f=$(_team_file) || exit 1; d=$(cd "${f%/.claude/highness.json}" 2>/dev/null && pwd -P) || exit 1
          _is_umbrella "$d" || exit 1
          d=$(_main_checkout "$d")
-         _named "$d" || { _name_it "$d"; exit 3; } ;;
+         _named "$d" .umbrellas && exit 0
+         _named "$d" .umbrellas_declined && exit 1
+         _name_it "$d"; exit 3 ;;
   *) echo "usage: config.sh get|list|has $F <jq-path> | files $F | root | trusted" >&2; exit 2 ;;
 esac

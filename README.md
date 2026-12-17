@@ -374,6 +374,16 @@ left out as a clone's own are, and one line says so with the exact line to add (
 the authority list in the pulse); `/hi:setup` finds the umbrellas in use that you have not named.
 Everything else in its file applies as before.
 
+A session that starts in such an umbrella, or in a clone or worktree that takes its file, is also
+told to ask you about it (a `SessionStart` hook in `hi`, `hi-crew` and `hi-review`, which speaks once
+a session; `lib/umbrella-notice.sh`). A yes lets that folder's file, now and after later changes, run
+commands on your machine and set what agents may do, so say no for a folder you do not know. A no
+goes into `umbrellas_declined` in the same file, and nothing asks about that folder again.
+
+**For a team that works from an umbrella:** nobody changes the team's file. Each person, on each of
+their machines, adds their own checkout's path to `umbrellas`, or says yes when their session asks.
+Until then their agents lack the rights the team's `authority` list gives.
+
 `guard.exempt_commands` and `guard.checks` are read from the personal file only: a repo's file comes
 with every clone, so it may add deny patterns but never switch the guard off or run a program
 (scoping them per repo: the overlays below). One exception:

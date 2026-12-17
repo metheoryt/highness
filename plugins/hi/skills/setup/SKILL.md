@@ -175,7 +175,8 @@ as the whole new JSON before it happens, and keep every key it already has.
   `authority` list do not count. Ask whether it is theirs (anyone can commit a `repos.txt`), one
   question per row, and on a yes add the path the detail gives to `umbrellas` at the top level of
   their file, shown as the whole new file. With two rows, each detail adds only its own path: put
-  both in the one array. `umbrella ok` needs nothing; no row: no umbrella is in use.
+  both in the one array. On a no, add the path to `umbrellas_declined` there instead, so nothing
+  asks about it again. `umbrella ok` needs nothing; no row: no umbrella is in use.
 - `overlay team-file`: the detail names the team file that applies. From a clone with no file of
   its own it is the umbrella's (an umbrella above the clone whose `repos.txt` lists it); nothing
   to fix. When the user expected the umbrella's file and the row says `none`, the umbrella does

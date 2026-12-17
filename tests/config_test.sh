@@ -152,6 +152,11 @@ rm -f "$T/trust.json"
 out=$(HOME=$(cd "$T" && pwd -P) says umb)
 case "$out" in *'"umbrellas": ["~/umb"]'*) got=yes ;; *) got=$out ;; esac
 check 'trusted: under the home the line is short; no file yet' "$got" yes
-trust 'the named root again'           umb          "[\"$U\"]"                0
+# A no, in the same file: from then on it is a clone like any other, with nothing more to say.
+jq -n --arg u "$T/umb-link/" '{umbrellas_declined: [$u]}' >"$T/trust.json"
+out=$(says umb-wt); check 'trusted: declined: a clone, nothing said' "$?|$out" '1|'
+jq -n --arg u "$U" '{umbrellas: [$u], umbrellas_declined: [$u]}' >"$T/trust.json"
+says umb >/dev/null; check 'trusted: named and declined: named' "$?" 0
+trust 'the named root again'          umb          "[\"$U\"]"                0
 check 'trusted: a named root: nothing said' "$(says umb)" ''
 exit $fail
