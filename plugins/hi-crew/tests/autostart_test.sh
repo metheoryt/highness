@@ -60,12 +60,12 @@ case "$1 $2" in
     echo '{"ok":true,"result":{"messages":[{"id":"m1","run_id":"run_aaa111","type":"worker_done","created_at":"2026-01-01T00:00:00Z","subject":"done","payload":"{\"dispatchId\":\"ctx_done\",\"outcome\":\"succeeded\"}"}]}}' ;;
   "orchestration send") printf 'send %s\n' "$*" >>"$FAKE_LOG.send" ;;
   # The Run a terminal is bound to: FAKE_BOUND "<handle> <run>" lines (default term_1 on
-  # run_aaa111); a terminal not listed is not live (Orca: stable_pane_required).
-  "orchestration run-current")
-    h=$(printf '%s\n' "$@" | sed -n '/^--from$/{n;p;}')
-    r=$(printf '%s\n' "${FAKE_BOUND-term_1 run_aaa111}" | awk -v h="$h" '$1 == h { print $2; exit }')
-    [ -n "$r" ] || { echo '{"ok":false,"error":{"code":"stable_pane_required"}}'; exit 1; }
-    printf '{"ok":true,"result":{"runId":"%s"}}\n' "$r" ;;
+  # run_aaa111); a Run not listed has no coordinator (its terminal closed: Orca nulls the handle).
+  "orchestration run-show")
+    r=$(printf '%s\n' "$@" | sed -n '/^--id$/{n;p;}')
+    h=$(printf '%s\n' "${FAKE_BOUND-term_1 run_aaa111}" | awk -v r="$r" '$2 == r { print "\"" $1 "\""; exit }')
+    printf '{"ok":true,"result":{"run":{"id":"%s","coordinator_handle":%s}}}\n' "$r" "${h:-null}" ;;
+  "terminal show") echo '{"ok":true,"result":{"terminal":{"title":"t","connected":true}}}' ;;
   "orchestration worker-stop") printf '%s\n' "$*" >>"$FAKE_LOG.stop"
     [ -z "${FAKE_STOP_FAIL:-}" ] || { echo '{"ok":false,"error":{"message":"stop_unknown"}}'; exit 1; }
     echo '{"ok":true,"result":{"processAction":"closed_agent_terminal"}}' ;;
@@ -165,9 +165,10 @@ check 'no coordinator: nothing starts' "$(starts)" 0
 # started under it, Orca refused every start, and each refusal spent its ticket's single try.
 reset; cfg '{}'
 out=$(FAKE_BOUND='' bash "$C" autostart)
-has 'coordinator not bound in Orca: one skip line' "$out" 'skip	-	no coordinator to start under (Orca has no live coordinator bound'
+has 'coordinator not bound in Orca: one skip line' "$out" 'skip	-	no coordinator to start under: Orca has no live coordinator bound'
 check 'coordinator not bound: nothing starts, no ticket spends its try' "$(starts) $(ls "$S/autostart/tried" 2>/dev/null | wc -l | tr -d ' ')" '0 0'
 has 'coordinator not bound: the pass holds, so the pulse shows it' "$(cut -f2 "$S/autostart/held")" 'no coordinator to start under'
+has 'coordinator not bound: the reason names the Run to take' "$(cut -f2 "$S/autostart/held")" 'run --take run_aaa111'
 FAKE_BOUND='' bash "$C" autostart >/dev/null
 check 'it comes back: the tickets start' "$(bash "$C" autostart >/dev/null; started_keys)" 'AB-1 AB-2 '
 reset; cfg '{}'

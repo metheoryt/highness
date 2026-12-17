@@ -57,8 +57,16 @@ only, since it runs a command and starts agents:
   Unset, it asks the root's tracker (below) for its ready tickets with the label, or, with no
   tracker configured, lists the root's GitHub issues with the label. Other keys: `repo`, `base`, `run`.
   `bash crew.sh` lists them all.
-- Workers join the Run of the coordinator session that last asked for its Run on this machine, so
-  their questions go there. With no such session, nothing starts.
+- A worker joins the Run its repo's tickets belong to, so its questions go to the session that
+  works on that repo. Each Run speaks for the repo most of its tickets are in, those started by hand
+  first; of the Runs that speak for a repo the newest wins, and with none, the one that carried it
+  last. A repo no Run ever carried goes to the only live coordinator session. When the Run has no
+  session (its tab closed), or several are live and none is the repo's, the ticket waits with its
+  one try kept, and `/hi-crew:pulse` says why. `run` names one Run for all of them.
+- **Moving to a fresh session.** Open one and run `/hi-crew:pulse`: it shows which sessions
+  coordinate which tickets, takes over the Run of a closed one by itself when it is the only one,
+  and asks otherwise. `crew.sh run --take <run>` is the same by hand, `crew.sh runs` the table. The
+  old session does not take the Run back: its next command is refused and says where the Run went.
 - A slot is busy while a worker is working: it has not reported on its current round. A worker
   that reported and waits on people (review, merge) holds no slot, so it does not block tickets
   that wait only for one; woken for a new round, it holds one again, and several woken at once can

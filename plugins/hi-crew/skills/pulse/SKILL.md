@@ -80,9 +80,12 @@ this skill" printed above, two levels up.
    **A held autostart**: `bash "$C" held` — one line, "autostart held <N> h: <reason>", when
    autostart has started nothing for over an hour because every pass stopped short (the budget,
    no coordinator, no root). It also prints "autostart skips <KEY, …>: <why>", with no wait, for
-   labelled tickets it does not start because the workers' account does not load hi-crew in their
-   repo: the budget could not pause them there. Offer `/hi:setup`, which enables it; they start on
-   the next pass. Nothing otherwise. Neither starts a worker or makes an event, so these
+   labelled tickets it does not start yet; they start on the pass after the cause is gone. The line
+   says which cause: the workers' account does not load hi-crew in their repo, so the budget could
+   not pause them there: offer `/hi:setup`, which enables it. Or no session can start them: the Run
+   their repo's tickets belong to has no session (take it as step 2 says: the line names it), or
+   none is theirs and several are live (a ticket of that repo started by hand settles it).
+   Nothing otherwise. Neither starts a worker or makes an event, so these
    lines are the only place they show. `bash "$C" account` names the config dir whose budget it reads.
    When the hold is the budget, `bash "${CLAUDE_PLUGIN_ROOT}/lib/budget.sh" room` lists Orca's
    other Claude accounts that are under their line now (email, id, config dir, the check); each
@@ -100,7 +103,22 @@ this skill" printed above, two levels up.
    paused now wait on the new account, which lets them continue.
    No open tickets: skip steps 2–6. No tickets, no sections and no held autostart: say there is
    nothing on the person and stop.
-2. **What blocks a worker**: `bash "$C" asks` — open questions, decision gates, and escalations
+2. **Who coordinates what**: `bash "$C" runs` (TSV: run, holder, its terminal, its tab title, repos,
+   open tickets, open asks). holder: `self` this session, `terminal` another live session, `none` no
+   session (it closed), `unknown` a chat or a bot may hold it, or Orca did not say, `gone` Orca no
+   longer has the Run. A fresh session takes over here, with `bash "$C" run --take <run>`, the only
+   way to take a Run (never `run-use`); it prints the Run's open tickets, goals and questions:
+   - **unasked**, only when this session has no Run (`bash "$C" run` prints nothing) and exactly one
+     row is `none`. Say in one line what this session coordinates now.
+   - Otherwise, when this session has no Run and a row is not `self` or `gone`, or the person wants
+     another one: one question, the rows as choices in words (the repos, tickets and questions, the
+     tab that has it, "not known who" for `unknown`), answered in a word. Never take a `terminal` or
+     `unknown` one without that answer.
+   - This session has a Run: take no other unasked. Orca binds a session to one Run, so taking one
+     leaves its own with none.
+   The session it was taken from is told by its next refused command, so tell the person they can
+   close that tab. Then read the Run's mail as "When Orca wakes you" in `hi-crew:start` says.
+   **What blocks a worker**: `bash "$C" asks` — open questions, decision gates, and escalations
    (a worker that stopped without reporting), across the Runs of all open tickets, each with its
    Run. Orca's "Worker stopped without reporting" (the worker only ended a turn, as it does after
    an ask) is folded into that Dispatch's open ask, and with no open ask it shows only once the
@@ -143,7 +161,7 @@ this skill" printed above, two levels up.
 5. **Workers**: `bash "$C" states` first — each worker's state from its own hooks (TSV: key,
    run, state, since, kind, open tool, minutes that tool has run, minutes the turn has run;
    `unknown` when its session has no hook line). Then `$O orchestration worker-list --run <run>
-   --json` for each of `bash "$C" runs` — which are working, idle, finished — for the `unknown` ones
+   --json` for each Run of step 2 — which are working, idle, finished — for the `unknown` ones
    and for finished.
 6. **Each ticket's PR** (`pr` in the facts; when missing, find it by the `branch` on the forge, and record it): read its state with the team's forge tool (the `crew.process` text
    says which): open, draft or ready, merged or closed; review rounds; CI; and comments from people
@@ -168,6 +186,11 @@ A held autostart's line comes before the groups: it holds every goal's work. A d
 one past its bar, shows even with nothing under it ("nothing waiting"); other goals with nothing
 under them are one closing line ("and 2 more goals with nothing waiting: …"). The inbox always
 has its heading, even when it is the only goal.
+
+**The coordinators**, before the groups, when there is more than this session's own Run: a short
+table of step 2's rows, the repos, tickets, open questions and who has it (the tab title; no run or
+terminal ids unless asked). The questions of a Run another live session holds are shown as that
+session's ("in the tab <title>") and left there: the person answers them in that tab.
 
 Inside each goal, one short list, most urgent first, each item with its next step in words:
 
@@ -219,9 +242,9 @@ its numbers and the brief's items and defects get letters (A, B, C).
 
 ## 3. Work through it
 
-Replying or sending needs the worker's Run bound to this session. When it is another session's
-(`bash "$C" run` prints something else, or nothing), `$O orchestration run-use --id <run>` first,
-and say in one line that Orca now wakes this session, not the other one, for that Run's workers.
+Replying or sending needs the worker's Run held by this session. One another session holds is
+refused, and the refusal says where it went: answer in that tab, or take it on the person's word
+(step 2 of Gather), never with Orca's `run-use`.
 
 - **A question**: show it point by point with your read; get the user's decisions; answer only
   with `bash "$C" relay <KEY> --id <message_id> <reply-file>`, which sends the reply and records

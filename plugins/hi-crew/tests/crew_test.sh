@@ -36,7 +36,7 @@ for bad in '{"dispatch":"null"}' '{"dispatch":null}' '{"dispatch":""}' '{"dispat
 done
 check 'refused: the old dispatch and task are kept, nothing else merged' \
   "$(bash "$C" get ABC-200 | jq -r '[.dispatch, .task, (.pr // "-")] | join(" ")')" 'ctx_real task_real -'
-case "$err" in *'is not a ctx_ id'*'.ok'*'run-use'*) ok 'refused: says why and how to check' ;; *) no "refused: says why: $err" ;; esac
+case "$err" in *'is not a ctx_ id'*'.ok'*'run --take'*) ok 'refused: says why and how to check' ;; *) no "refused: says why: $err" ;; esac
 bash "$C" record ABC-200 '{"dispatch":"ctx_next","task":"task_next"}' || no 'record takes a real dispatch'
 check 'a real dispatch replaces it' "$(bash "$C" get ABC-200 | jq -r '.dispatch + " " + .task')" 'ctx_next task_next'
 bash "$C" close ABC-200
@@ -109,7 +109,7 @@ if bash "$C" run notarun 2>/dev/null; then no 'bad run id refused'; else ok 'bad
 check 'asks: nothing without open tickets in a Run' "$(bash "$C" asks)" ''
 bash "$C" record ABC-2 '{"run":"run_abc123"}'
 bash "$C" record ABC-4 '{"run":"run_def456"}'
-check 'runs: the open tickets'"'"' Runs' "$(bash "$C" runs | tr '\n' ' ')" 'run_abc123 run_def456 '
+check 'runs: the open tickets'"'"' Runs' "$(bash "$C" runs | cut -f1 | tr '\n' ' ')" 'run_abc123 run_def456 '
 check 'asks: open question, live escalation and gate of the open tickets'"'"' Runs only' "$(bash "$C" asks)" "$(printf 'msg_q2\tquestion\trun_abc123\tctx_b\t2026-01-01T11:00:00Z\tOpen one?\nmsg_e1\tescalation\trun_abc123\tctx_c\t2026-01-01T13:00:00Z\tStopped: no token\nmsg_g1\tdecision_gate\trun_def456\tctx_d\t2026-01-01T14:00:00Z\tDeploy to prod?')"
 check 'reports: latest worker_done per dispatch' "$(bash "$C" reports)" "$(printf 'run_abc123\tctx_a\t2026-01-01T09:30:00Z\tsucceeded\tDone A')"
 check 'asks: a settled worker'"'"'s question and gate drop out, its escalation stays' "$(FAKE_SETTLED='ctx_b ctx_c' FAKE_GONE=ctx_d bash "$C" asks | cut -f1 | tr '\n' ' ')" 'msg_e1 '

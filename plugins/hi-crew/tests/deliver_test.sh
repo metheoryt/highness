@@ -45,7 +45,10 @@ esac
 case "$sub" in
   "orchestration run-use") [ ! -e "$o/nobind" ] || fail run_locked 'cannot bind'
     printf '%s' "$ORCA_TERMINAL_HANDLE" >"$o/bound"; echo '{"ok":true,"result":{}}' ;;
-  "orchestration run-current") echo '{"ok":true,"result":{"runId":"run_a"}}' ;;
+  "orchestration run-current") [ "$(cat "$o/bound")" = "$ORCA_TERMINAL_HANDLE" ] && echo '{"ok":true,"result":{"runId":"run_a"}}' || echo '{"ok":true,"result":{"runId":null}}' ;;
+  "orchestration run-show") printf '{"ok":true,"result":{"run":{"coordinator_handle":"%s"}}}\n' "$(cat "$o/bound")" ;;
+  "terminal show") case "$all" in *term_live*) c=true ;; *) c=false ;; esac
+    printf '{"ok":true,"result":{"terminal":{"title":"Other tab","connected":%s}}}\n' "$c" ;;
   "orchestration worker-show") [ -f "$o/$d" ] || fail dispatch_not_found
     read -r st sg <"$o/$d"; printf '{"ok":true,"result":{"state":"%s","stage":"%s"}}\n' "$st" "$sg" ;;
   "orchestration reply")
@@ -162,14 +165,20 @@ bash "$C" resume K-1 >/dev/null 2>&1
 has 'action: the next worker hears the outcome' "$(cat "$T/o/sent")" "hi-crew ran action $a once"
 check 'action: marked told' "$(jq -r .delivered "$S/actions/K-1/$a.json")" true
 
-# --- fenced: the Run is bound to another session
+# --- fenced: another session, still open, holds the Run: it keeps it, and the answer is kept
+fresh "$LIVE"; printf term_live >"$T/o/bound"; out=$(relay "$T/r" 2>&1)
+has 'moved: the refusal says where' "$out" 'run_a moved to another session (tab: Other tab)'
+has 'moved: and how to take it back' "$out" 'run --take run_a'
+check 'moved: never taken, nothing sent' "$(grep -c run-use "$T/o/calls") $(cat "$T/o/bound") $(sent)" '0 term_live 0'
+check 'moved: the answer waits for the session that has it' "$(bash "$C" stranded | jq -r .what)" undelivered
+# --- fenced: the Run is bound to a terminal that closed (a session that came back in a new pane)
 fresh "$LIVE"; echo term_other >"$T/o/bound"
 has 'fenced: binds and goes through' "$(relay "$T/r")" 'relayed K-1 B → ctx_old'
 check 'fenced: bound once, this Run' "$(grep -c 'run-use --id run_a' "$T/o/calls")" 1
 fresh "$DEAD"; echo term_other >"$T/o/bound"; bash "$C" resume K-1 >/dev/null 2>&1
 check 'fenced: resume binds too' "$(bash "$C" get K-1 | jq -r .dispatch)" ctx_new
 fresh "$LIVE"; echo term_other >"$T/o/bound"; : >"$T/o/nobind"
-has 'fenced, cannot bind: names the command' "$(relay "$T/r")" 'orchestration run-use --id run_a'
+has 'fenced, cannot bind: names the command' "$(relay "$T/r")" 'run --take run_a'
 printf term_coord >"$T/o/bound"; check 'fenced, then bound by hand: the same relay sends it' "$(relay "$T/r") $(choices)" 'relayed K-1 B → ctx_old B'
 fresh "$LIVE"; echo term_other >"$T/o/bound"; HI_NO_BIND=1 relay "$T/r" >/dev/null
 check 'fenced in the watch: takes no Run' "$(grep -c run-use "$T/o/calls") $(cat "$T/o/bound")" '0 term_other'

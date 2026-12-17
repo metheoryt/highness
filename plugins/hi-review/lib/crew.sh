@@ -149,9 +149,13 @@
 #                                     not move it; <dir> re-pins it. With no pin: the directory whose
 #                                     team file applies (an umbrella, from a child clone it lists:
 #                                     config.sh root), else the git toplevel, else the cwd
-#   crew.sh runs                      the Runs of the open tickets, one per line. Each coordinator
-#                                     session has its own Run, so Orca wakes each for its own
-#                                     workers; the digest reads them all
+#   crew.sh run --take <run_id>       this session coordinates that Run from now on: the one way to
+#                                     take a Run from another session, or one left with none
+#   crew.sh runs                      the Runs of the open tickets and who holds each, TSV: run,
+#                                     holder (self | terminal | none | unknown | gone), its terminal,
+#                                     its tab title, repos, open tickets, open asks (lib/runs.sh).
+#                                     Each coordinator session has its own Run, so Orca wakes each
+#                                     for its own workers; the digest reads them all
 #   crew.sh asks                      what blocks a worker in those Runs, TSV: message id, type
 #                                     (question | decision_gate | escalation), run id, dispatch id,
 #                                     created_at, first line. A question or gate is open while no
@@ -529,20 +533,23 @@ orca_call() {
   return $rc
 }
 # orca_bound <run> <args…>: orca_call for what only the Run's coordinator may do. Refused with
-# consumer_fenced (a fresh session, or one after an account switch: the Run is bound to another),
-# it binds <run> to this session once and tries once more. Only for a session that is someone's: the
-# watch runs in none (HI_NO_BIND, or no terminal and no chat of its own), so it takes no Run away.
+# consumer_fenced while nobody holds the Run any more (a session that came back in a new pane, or
+# after an account switch), it binds <run> to this session once and tries once more. A Run another
+# session holds is never taken here: the refusal says where it went and names `run --take`
+# (lib/runs.sh), in the answer's error message, which every caller shows. Only for a session that is
+# someone's: the watch runs in none (HI_NO_BIND, or no terminal and no chat of its own), so it takes
+# no Run away.
 orca_bound() {
-  local run=$1 rc a skip='' args=() why=''; shift
+  local run=$1 rc a skip='' args=() why='' who out err; shift
   orca_call "$@"; rc=$?
   [ "$(oc_code)" = consumer_fenced ] || return $rc
   case "$run" in run_*) ;; *) return $rc ;; esac
-  if [ -z "${HI_NO_BIND:-}" ] && [ -n "${ORCA_TERMINAL_HANDLE:-}${ORCA_AGENT_SESSION_ID:-}" ]; then
-    local out=$OC_OUT err=$OC_ERR
+  out=$OC_OUT err=$OC_ERR who=$(run_holder "$run")
+  if [ -z "${HI_NO_BIND:-}" ] && [ -n "${ORCA_TERMINAL_HANDLE:-}${ORCA_AGENT_SESSION_ID:-}" ] && may_bind "$who"; then
     orca_call orchestration run-use --id "$run"
     if oc_ok; then
       keep_handle "$run"
-      warn "$run is bound to this session now: Orca wakes it, not the one before, for that Run's workers"
+      warn "$run is bound to this session now: Orca wakes it for that Run's workers"
       # A chat has no terminal: a kept coordinator handle in --from would speak for another session.
       for a in "$@"; do
         [ -z "$skip" ] || { skip=''; continue; }
@@ -551,10 +558,12 @@ orca_bound() {
       done
       orca_call "${args[@]}"; rc=$?
       [ "$(oc_code)" = consumer_fenced ] || return $rc
-    else why=" (tried: $(oc_why))"; OC_OUT=$out OC_ERR=$err
+      out=$OC_OUT err=$OC_ERR who=$(run_holder "$run")
+    else why=" (tried: $(oc_why))"
     fi
   fi
-  OC_ERR="${OC_ERR:+$OC_ERR$NL}this session does not coordinate $run: bind it with $(orca_cmd) orchestration run-use --id $run, then run the same command again$why"
+  OC_ERR=$err
+  OC_OUT=$(printf '%s' "$out" | jq -c --arg w "$(run_held_why "$run" "$who")$why" '.error.message = $w') || OC_OUT=$out
   return $rc
 }
 oc_code() { printf '%s' "$OC_OUT" | jq -r '.error.code? // empty' 2>/dev/null; }
@@ -616,7 +625,7 @@ cmd_record() {
        then "dispatch \(.dispatch | tojson) is not a ctx_ id" else empty end),
       (if has("task") and ((.task | type) != "string" or (.task | test("^task_.") | not))
        then "task \(.task | tojson) is not a task_ id" else empty end)] | join(", ")')
-  [ -z "$bad" ] || die "record: $bad, so $1's facts are unchanged; did the orchestration send or worker-start fail? Check its .ok first (consumer_fenced: this session coordinates another Run; orchestration run-use --id <run>, then send again)"
+  [ -z "$bad" ] || die "record: $bad, so $1's facts are unchanged; did the orchestration send or worker-start fail? Check its .ok first (consumer_fenced: this session coordinates another Run; crew.sh runs says who holds this one, crew.sh run --take <run> takes it, then send again)"
   bad=$(printf '%s' "$2" | jq -r --arg key "$1" "$FACT_RESERVED")
   [ -z "$bad" ] || die "record: $bad; $1's facts are unchanged"
   fold_old
@@ -1133,8 +1142,9 @@ cmd_release() {
 # The watch has no terminal of its own, and Orca sends only from one; it sends from the terminal
 # of the Run's coordinator, kept fresh in $DIR/handles/<run> each time the coordinator asks for its
 # Run here.
+# A coordinator with no terminal (a chat) has none to keep, and the one kept before speaks for nobody.
 keep_handle() {
-  [ -n "${ORCA_TERMINAL_HANDLE:-}" ] || return 0
+  [ -n "${ORCA_TERMINAL_HANDLE:-}" ] || { [ -z "${ORCA_AGENT_SESSION_ID:-}" ] || rm -f "$DIR/handles/$1"; return 0; }
   mkdir -p "$DIR/handles" && printf '%s\n' "$ORCA_TERMINAL_HANDLE" >"$DIR/handles/$1"
 }
 
@@ -1427,6 +1437,10 @@ CHOICE_AS_RECOMMENDED='def nm: tostring | ascii_downcase | sub("^\\s+"; "") | su
     else (.took == "option" and .picked != null and (.picked | nm) == (.recommended | nm)) end)}'
 
 cmd_run() {
+  if [ "${1:-}" = --take ]; then
+    [ $# -eq 2 ] || die 'usage: run --take <run_id>'
+    cmd_take_run "$2"; return
+  fi
   if [ $# -eq 1 ]; then
     case "$1" in run_*) ;; *) die "not a Run id: '$1'" ;; esac
     mkdir -p "$DIR"
@@ -1469,11 +1483,6 @@ cmd_root() {
   derive_root
 }
 
-cmd_runs() {
-  need_jq
-  cmd_list | jq -r '.run // empty' | sort -u
-}
-
 # jq defs for what answers an ask. Orca's own notice on an ask whose coordinator's turn ended
 # without answering it ("Your coordinator stopped without answering…", "No one coordinates
 # Run…", "Your question was removed…") is threaded to the ask like a reply, but answers nothing:
@@ -1487,7 +1496,7 @@ JQ_ANSWER='def orca_release: (.body // "") | test("Decide it yourself and say wh
 
 inbox() { # [<runs json array>] (default: the open tickets' Runs)
   local runs=${1:-}
-  [ -n "$runs" ] || runs=$(cmd_runs | jq -Rsc 'split("\n") | map(select(. != ""))')
+  [ -n "$runs" ] || runs=$(run_ids | jq -Rsc 'split("\n") | map(select(. != ""))')
   [ "$runs" != '[]' ] || { echo '[]'; return; }
   "$(orca_cmd)" orchestration inbox --limit 500 --json --full 2>/dev/null \
     | jq -c --slurpfile runs <(printf '%s' "$runs") '$runs[0] as $runs
@@ -1887,18 +1896,10 @@ reentry_worker() { # <facts json> <closed | ''>
 }
 
 reentry_coordinator() {
-  local run t g
+  local run brief
   run=$(cmd_run) || return 0
-  t=$(cmd_list | jq -r --arg r "$run" 'select(.run == $r)
-    | "- \(.key)\(if .title then ": " + (.title | gsub("\\s+"; " ") | .[:120]) else "" end)\(if .pr then " — " + .pr else "" end)"')
-  [ -n "$t" ] || return 0
-  printf 'hi-crew: this session coordinates the Run %s, and the compaction kept only a summary of it.\n' "$run"
-  printf 'Its open tickets (`bash %s get <KEY>` for the facts, `asks` for the open questions):\n%s\n' "$(q "$HERE/crew.sh")" "$(printf '%s\n' "$t" | head -30)"
-  [ "$(printf '%s\n' "$t" | wc -l)" -le 30 ] || printf '… and more: `bash %s list`\n' "$(q "$HERE/crew.sh")"
-  g=$(cmd_goals | jq -r 'select(.state == "driven" and .id != "inbox")
-    | "- \(.id)\(if .title then ": " + (.title | .[:120]) else "" end)\(if (.plan // "") == "" then " (no plan recorded)" else ". Plan: " + (.plan | gsub("\\s+"; " ") | if length > 200 then .[:200] + "…" else . end) end)"' | head -10)
-  [ -z "$g" ] || printf 'The goals driven now (a whole plan is the `plan` field of `bash %s goals`):\n%s\n' "$(q "$HERE/crew.sh")" "$g"
-  printf "A worker's question waits for the person: show it, and send their answer only with \`crew.sh relay\`. Before you handle Orca's mail, read \"When Orca wakes you\" in the /hi-crew:start skill.\n"
+  brief=$(run_brief "$run") || return 0
+  printf 'hi-crew: this session coordinates the Run %s, and the compaction kept only a summary of it.\n%s\n' "$run" "$brief"
 }
 
 # A slug from free text: lowercase ASCII words joined by "-", at most 5 words and 40 characters.
@@ -3179,10 +3180,12 @@ cmd_setup_status() {
 #   crew.autostart.repo          Orca repo selector or path for a candidate without "repo"
 #                                (default: the root). A bare path is relative to the root
 #   crew.autostart.base          base branch (default origin/main)
-#   crew.autostart.run           the Run the started workers join (default: the hi-crew Run whose
-#                                coordinator asked for it here most recently and is still bound
-#                                to it in Orca; its terminal sends the start). No bound
-#                                coordinator: the pass holds before any ticket is tried
+#   crew.autostart.run           the Run every started worker joins. Unset, each ticket goes to the
+#                                Run its repo's tickets belong to (repo_run, lib/runs.sh); when no
+#                                Run ever carried that repo, to the only live one. A ticket whose
+#                                Run has no session, or with several live and none its own, waits,
+#                                its one try kept (`held` says why). No live Run at all: the pass
+#                                holds before any ticket is tried
 #   (usage)                      nothing starts while lib/budget.sh holds the account: the
 #                                person's reserve of each plan window, crew.budget.* (budget.sh)
 #
@@ -3218,17 +3221,18 @@ as_hold() { # <reason>
 }
 as_unhold() { [ -n "${AS_DRY:-}" ] || rm -f "$AS_DIR/held"; }
 
-# The tickets the last pass skipped because their worker would not load hi-crew, key<TAB>why per
-# line. Each pass that reads the candidates rewrites it, so a ticket fixed, started or unlabelled
-# leaves it. A ticket is logged when it enters the file, not every pass.
-as_unloaded() { # <key> <why>
-  if [ -n "${AS_DRY:-}" ]; then as_log unloaded "$1" "$2; not started"; return; fi
-  cut -f1 "$AS_DIR/unloaded" 2>/dev/null | grep -qxF -- "$1" || as_log unloaded "$1" "$2; not started, its one try kept"
-  mkdir -p "$AS_DIR" && printf '%s\t%s\n' "$1" "$2" >>"$AS_DIR/unloaded.new"
+# The tickets the last pass left waiting, key<TAB>why per line: their worker would not load hi-crew,
+# or no session can start them (as_run_for). Each pass that reads the candidates rewrites it, so a
+# ticket fixed, started or unlabelled leaves it. A ticket is logged when it enters the file, not
+# every pass. (The file is named for the first of the two reasons, once the only one.)
+as_waits() { # <unloaded | no-run> <key> <why>
+  if [ -n "${AS_DRY:-}" ]; then as_log "$1" "$2" "$3; not started"; return; fi
+  cut -f1 "$AS_DIR/unloaded" 2>/dev/null | grep -qxF -- "$2" || as_log "$1" "$2" "$3; not started, its one try kept"
+  mkdir -p "$AS_DIR" && printf '%s\t%s\n' "$2" "$3" >>"$AS_DIR/unloaded.new"
 }
 
 # held: "autostart held <N> h: <reason>" once a hold has lasted over an hour, and at once
-# "autostart skips <keys>: <why>", a line per reason in as_unloaded's file; nothing otherwise.
+# "autostart skips <keys>: <why>", a line per reason in as_waits's file; nothing otherwise.
 # The pulse shows it: neither makes an event, nor starts anything to look at.
 cmd_held() {
   local since='' reason='' now
@@ -3288,26 +3292,46 @@ as_candidates() { # <root> <label>
   fi | jq -sc 'sort_by(.created // "", .key)[]'
 }
 
-# The Run the started workers join and its coordinator's terminal, "<run><TAB><handle>":
-# crew.autostart.run, else each Run whose coordinator asked for it here, newest first — the first
-# whose stored terminal Orca still has bound to that Run (`orchestration run-current --from`).
-# A stored handle alone proves nothing: a coordinator that exited leaves its file behind, and
+# The Runs autostart can start under, "<run><TAB><handle>" per line: those a live terminal holds in
+# Orca now (run_holder), of every Run known here, or crew.autostart.run alone when set. The handle
+# comes from Orca, not from the file kept here: a coordinator that exited leaves its file behind, and
 # worker-start from it fails every start of the pass, each one spending its ticket's single try
-# (highness#210). None bound: the reason on stdout, exit 1, and the pass holds.
-as_coordinator() {
-  local runs r h got
-  runs=$(as_get run) || runs=$(ls -t "$DIR/handles" 2>/dev/null)
-  [ -n "$runs" ] || { echo 'no Run has a coordinator terminal here'; return 1; }
-  while IFS= read -r r; do
-    h=$(cat "$DIR/handles/$r" 2>/dev/null) || h=''
-    [ -n "$r" ] && [ -n "$h" ] || continue
-    got=$("$(orca_cmd)" orchestration run-current --from "$h" --json </dev/null 2>/dev/null \
-      | jq -r '.result.runId // empty' 2>/dev/null) || got=''
-    [ "$got" = "$r" ] && { printf '%s\t%s\n' "$r" "$h"; return 0; }
-  done <<EOF
-$runs
+# (highness#210). None live: the reason on stdout, exit 1, and the pass holds.
+as_live() {
+  local runs r who h _t live='' free=''
+  runs=$(as_get run) || runs=$({ ls -t "$DIR/handles"; cat "$DIR/run"; } 2>/dev/null | awk 'NF && !s[$0]++')
+  [ -n "$runs" ] || { echo 'no Run has a coordinator terminal here; start a ticket with /hi-crew:start once'; return 1; }
+  for r in $runs; do
+    IFS="$TAB" read -r who h _t <<EOF
+$(run_holder "$r")
 EOF
-  echo "Orca has no live coordinator bound to $(printf '%s\n' "$runs" | awk 'NF' | wc -l | tr -d ' ') Run(s) known here"
+    case "$who:$h" in
+      terminal:term_*|self:term_*) live="$live$r$TAB$h$NL" ;;
+      none:*) [ -n "$free" ] || free=$r ;;   # the one last coordinated from here
+    esac
+  done
+  [ -z "$live" ] || { printf '%s' "$live"; return 0; }
+  echo "Orca has no live coordinator bound to $(printf '%s\n' "$runs" | wc -l | tr -d ' ') Run(s) known here; ${free:+take one in the session that should coordinate (crew.sh run --take $free), or }start a ticket with /hi-crew:start"
+  return 1
+}
+
+# as_run_for <candidate json> <repo selector> <as_live's lines> <run_history's answer>: the line of
+# the Run one ticket starts under, or why it waits (exit 1).
+as_run_for() {
+  local k r who live=$3 hist=$4
+  [ -z "$(as_get run)" ] || { printf '%s\n' "$live"; return 0; }
+  k=$(printf '%s' "$1" | jq -c --arg r "$2" '.repo = $r' | with_repo_key | jq -r '.repo_key // empty')
+  while r=$(repo_run "$k" "$hist") && [ -n "$r" ]; do
+    printf '%s\n' "$live" | grep -F -- "$r$TAB" && return 0
+    who=$(run_holder "$r")
+    case "${who%%"$TAB"*}" in
+      gone) hist=$(printf '%s' "$hist" | jq -c --arg r "$r" 'map(select(.run != $r))') ;;  # nothing can take it
+      none) echo "no session coordinates $r, the Run of $k: take it in a session, with /hi-crew:pulse or crew.sh run --take $r"; return 1 ;;
+      *) echo "cannot start under $r, the Run of $k: Orca names no live terminal that holds it (a chat, a bot); take it in a session with crew.sh run --take $r, or set crew.autostart.run"; return 1 ;;
+    esac
+  done
+  [ "$(printf '%s\n' "$live" | wc -l)" -ne 1 ] || { printf '%s\n' "$live"; return 0; }
+  echo "no Run has carried ${k:-its repo} and several are live: start one of its tickets by hand, or set crew.autostart.run"
   return 1
 }
 
@@ -3458,8 +3482,8 @@ as_usage() {
   bash "$HERE/budget.sh" check "$acc"
 }
 
-as_start() { # <candidate json> <root> <run> <handle> <dry>
-  local c=$1 root=$2 run=$3 handle=$4 key title url repo base agent model label sf bf out ws path branch err
+as_start() { # <candidate json> <root> <as_live's lines> <run_history's answer> <dry>
+  local c=$1 root=$2 run='' handle='' key title url repo base agent model label sf bf out ws path branch err
   local named='' wpath='' place setup_err='' why
   key=$(printf '%s' "$c" | jq -r .key); title=$(printf '%s' "$c" | jq -r '.title // .key')
   url=$(printf '%s' "$c" | jq -r '.url // ""')
@@ -3490,9 +3514,14 @@ as_start() { # <candidate json> <root> <run> <handle> <dry>
   # not started, its one try kept. Cannot tell counts as no, like a usage nobody can read.
   agent=$(cd "$root" && bash "$CONFIG" get '.crew.agent') || agent=claude
   case "$agent" in
-    claude*|'') why=$(bash "$HERE/crew.sh" loads "$repo" 2>/dev/null) || { as_unloaded "$key" "$why"; return 1; } ;;
+    claude*|'') why=$(bash "$HERE/crew.sh" loads "$repo" 2>/dev/null) || { as_waits unloaded "$key" "$why"; return 1; } ;;
   esac
-  if [ -n "$5" ]; then as_log would-start "$key" "$repo from $base${named:+ as $named}: $title"; return 0; fi
+  # No live Run at all is only seen here in a dry run: the pass holds before this.
+  if [ -n "$3" ]; then
+    why=$(as_run_for "$c" "$repo" "$3" "$4") || { as_waits no-run "$key" "$why"; return 1; }
+    run=${why%%"$TAB"*}; handle=${why#*"$TAB"}
+  fi
+  if [ -n "$5" ]; then as_log would-start "$key" "$repo from $base${named:+ as $named}${run:+ under $run}: $title"; return 0; fi
   mkdir -p "$AS_DIR/tried" && date -u +%Y-%m-%dT%H:%M:%SZ >"$AS_DIR/tried/$key"
   if [ -n "$named" ]; then
     # worker-start has no branch option: create the workspace on the branch, then start in it.
@@ -3708,7 +3737,7 @@ take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
 
 cmd_autostart() {
   need_jq
-  local dry='' root label max run handle rh busy nbusy free cands c key why errf n=0
+  local dry='' root label max live hist='' busy nbusy free cands c key why errf n=0
   [ "${1:-}" = --dry-run ] && dry=1
   AS_DRY=$dry
   if [ "$(as_get enabled)" != true ]; then
@@ -3725,12 +3754,10 @@ cmd_autostart() {
   free=$(( ${max%.*} - nbusy ))
   [ -z "$dry" ] || printf 'slots\t%s free of %s\tbusy: %s\n' "$free" "${max%.*}" "$(printf '%s' "$busy" | paste -sd, -)"
   [ "$free" -gt 0 ] || { as_unhold; return 0; }
-  if rh=$(as_coordinator); then
-    run=${rh%%"$TAB"*}; handle=${rh#*"$TAB"}
-  else
-    run=''; handle=''
-    as_log skip - "no coordinator to start under ($rh): open a session and run /hi-crew:start or /hi-crew:pulse once"
+  if ! live=$(as_live); then
+    as_log skip - "no coordinator to start under: $live"
     [ -n "$dry" ] || return 0
+    live=''
   fi
   if why=$(as_usage); then
     [ -z "$dry" ] || as_log usage - "$why"
@@ -3751,7 +3778,7 @@ cmd_autostart() {
   while IFS= read -r c; do
     [ -n "$c" ] || continue
     key=$(printf '%s' "$c" | jq -r .key)
-    # No slot left to look at this one: what the last pass said of it stands (as_unloaded).
+    # No slot left to look at this one: what the last pass said of it stands (as_waits).
     if [ "$n" -ge "$free" ]; then
       [ -n "$dry" ] || [ ! -f "$AS_DIR/unloaded" ] || awk -F'\t' -v k="$key" '$1 == k' "$AS_DIR/unloaded" >>"$AS_DIR/unloaded.new"
       continue
@@ -3759,7 +3786,8 @@ cmd_autostart() {
     case "$key" in (''|*[!A-Za-z0-9._-]*|.*) as_log skip "$key" 'not a valid ticket key'; continue ;; esac
     if [ -f "$DIR/$key.json" ]; then continue; fi
     if [ -f "$AS_DIR/tried/$key" ]; then continue; fi
-    as_start "$c" "$root" "$run" "$handle" "$dry" && n=$((n + 1))
+    [ -n "$hist" ] || { ORCA_REPOS=$(orca_repos); hist=$(run_history); }
+    as_start "$c" "$root" "$live" "$hist" "$dry" && n=$((n + 1))
   done <<EOF
 $cands
 EOF
@@ -4129,6 +4157,9 @@ cmd_resume() {
   title=$(printf '%s' "$facts" | jq -r '.title // empty'); [ -n "$title" ] || title=$key
   branch=$(git -C "$ws" branch --show-current 2>/dev/null) || branch=''
   handle=${ORCA_TERMINAL_HANDLE:-$(cat "$DIR/handles/$run" 2>/dev/null)}
+  # A Run another session holds: said before a pane is relaunched for a Dispatch Orca would refuse.
+  m=$(run_holder "$run")
+  case "$m" in (terminal*|unknown"$TAB"[!-]*) die "resume: nothing started: $(run_held_why "$run" "$m")" ;; esac
   # The earlier worker's asks that nothing else carries over: one with no answer, and an answer not
   # kept in answers.sh (sent by hand, or kept by an older hi-crew), verbatim. Those kept there
   # are delivered when the new dispatch is recorded.
@@ -4418,6 +4449,7 @@ cmd_dispatch() {
 
 . "$HERE/action.sh"
 . "$HERE/answers.sh"
+. "$HERE/runs.sh"
 
 # A state written by a newer highness: refused, never misread (the SessionStart reentry hook shows
 # the reason at the session's start).
