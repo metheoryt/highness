@@ -679,9 +679,11 @@ printf '{"crew":{"process":"Umbrella process at {{ROOT}}/tools.","merge":"on_gre
 printf 'kid git@github.com:someone/kid.git\n' >"$U/repos.txt"
 mkdir -p "$U/kid" "$U/stray" && git -C "$U/kid" init -q && git -C "$U/stray" init -q
 UP=$(cd "$U" && pwd -P)
+printf '{"umbrellas":["%s"]}' "$UP" >"$HIGHNESS_CONFIG"
 out=$(cd "$U/kid" && bash "$C" spec --key ABC-9 --title 'T')
 case "$out" in *"Umbrella process at $UP/tools."*) ok 'umbrella: a child clone spec has its process, {{ROOT}} the umbrella' ;; *) no 'umbrella: a child clone spec has its process, {{ROOT}} the umbrella' ;; esac
 case "$out" in *'- Merge your own pull request once it is ready'*) ok "umbrella: a child clone spec has its merge line" ;; *) no "umbrella: a child clone spec has its merge line" ;; esac
+printf '{}' >"$HIGHNESS_CONFIG"
 case "$out" in *'`[u]`, so people'*) ok 'umbrella: a child clone spec has its marker' ;; *) no 'umbrella: a child clone spec has its marker' ;; esac
 case "$out" in *'(none configured'*) no 'umbrella: no "none configured" from a child clone' ;; *) ok 'umbrella: no "none configured" from a child clone' ;; esac
 if (cd "$U/stray" && bash "$C" spec --key ABC-9 --title 'T' >/dev/null 2>&1); then no 'umbrella: an unlisted clone has no profile, refused'; else ok 'umbrella: an unlisted clone has no profile, refused'; fi
@@ -807,12 +809,12 @@ case "$(cat "$SENT")" in *'send --to run:run_w1 --from term_coord --type status 
 # The author's own label change, a cross-reference, a resolve: none is in the state, so it stays.
 st5 '{"state":"open","ci":"success","head":"c3","people":0,"findings":6,"approvals":["lead","rev"]}'
 check 'an approval is told once' "$(bash "$C" events | wc -l | tr -d ' ')" 1
-cp "$WR/.claude/highness.json" "$W/cfg.bak"
-jq '.crew.merge = "on_green"' "$W/cfg.bak" >"$WR/.claude/highness.json"
+cp "$HIGHNESS_CONFIG" "$W/cfg.bak"
+jq '.crew.merge = "on_green"' "$W/cfg.bak" >"$HIGHNESS_CONFIG"
 st5 '{"state":"open","ci":"success","head":"c3","people":0,"findings":6,"approvals":["lead","new"]}'
 check 'on_green: an approval wakes the worker, who merges' "$(bash "$C" events | grep 'approved by new' | cut -f5,6)" "$(printf 'approved by new\tworker')"
 check 'on_green: an approval lost is still the coordinator'"'"'s' "$(bash "$C" events | tail -1 | cut -f5,6)" "$(printf 'approval by rev no longer counts\tcoordinator')"
-mv "$W/cfg.bak" "$WR/.claude/highness.json"
+mv "$W/cfg.bak" "$HIGHNESS_CONFIG"
 # The merge rung of a declared authority list routes it the same way (highness-233), crew.merge unset.
 printf '{"authority":[{"id":"merge","can":"merge my own PR","degree":"veto"}]}' >"$HIGHNESS_CONFIG"
 st5 '{"state":"open","ci":"success","head":"c3","people":0,"findings":6,"approvals":["lead","new","third"]}'

@@ -50,9 +50,9 @@ this skill" printed above, two levels up.
    PRs` (the person's open PRs no worker owns, `next` the step in words), `reviews asked of me`,
    `reviews asked of my team` and any queue the team configured. A worker's PR is never among
    them; show these like any section. After them, section `authority` (only when the context
-   declares an authority list, README Authority): where the list and an enforcer disagree, `you`
+   declares an authority list, README Authority, or an umbrella sets `crew.merge: on_green`): where the list and an enforcer disagree, `you`
    items to resolve (grant or remove the right, or move the rung), and probes that failed; or the
-   list grants nothing because the person's own config does not name this umbrella: show `next`
+   list or `crew.merge` grants nothing because the person's own config does not name this umbrella: show `next`
    whole, it is the line to add, and write it only on their yes.
    Last, section `preferences to confirm`: a choice the person made the same way on two or more
    tickets, with no ticket going the other way and no answer from them yet (`prefs.sh pending`),

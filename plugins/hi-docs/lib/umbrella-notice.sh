@@ -29,8 +29,11 @@ sid=$(printf '%s' "$in" | jq -r '.session_id // empty' 2>/dev/null)
 how=$(bash "$CONFIG" trusted 2>/dev/null)
 [ $? -eq 3 ] || exit 0
 file=$(bash "$CONFIG" files 2>/dev/null | head -1)
-lost=$(jq -r '. as $f
+# The person's own crew.merge, either value, is their answer on merging: then nothing is lost there.
+said=1; bash "$CONFIG" has --personal .crew.merge >/dev/null 2>&1 || said=''
+lost=$(jq -r --arg said "$said" '. as $f
   | [ (if ($f.authority | type) == "array" then "authority" else empty end),
+      (if $said == "" and (try $f.crew.merge catch null) == "on_green" then "crew.merge" else empty end),
       ("forge.commands", "tracker.commands", "review.brief.source", "review.brief.lens"
        | . as $k | select(try ($f | getpath($k | split("."))) catch null)) ]
   | join(", ")' "$file" 2>/dev/null)
