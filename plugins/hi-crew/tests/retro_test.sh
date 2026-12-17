@@ -42,6 +42,10 @@ echo '[]' >"$GH_OPEN"; : >"$GH_LOG"
 
 bash "$C" record proj-7 "{\"title\":\"Seven\",\"repo\":\"team/proj\",\"workspace\":\"$WS\",\"root\":\"$ROOT\",\"pr\":\"https://github.com/team/proj/pull/9\"}"
 
+# A finding is filed on its second ticket (retro_questions_test.sh); `seen <file>` is the first one.
+bash "$C" record seed-1 "{\"title\":\"Seed\",\"repo\":\"team/proj\",\"root\":\"$ROOT\"}"
+seen() { bash "$R" file seed-1 "$1" >/dev/null || no "seen: $1"; }
+
 # --- gather: every part degrades on its own
 out=$(bash "$R" gather proj-7)
 has 'bundle names the PR' "$out" 'https://github.com/team/proj/pull/9'
@@ -115,6 +119,7 @@ cat >"$T/f.json" <<EOF
  {"kind":"decision","title":"Who merges docs-only PRs?","body":"Asked twice."}]
 EOF
 : >"$GH_LOG"
+seen "$T/f.json"; : >"$GH_LOG"
 out=$(HI_RETRO_SPEC_REPO=team/spec bash "$R" file proj-8 "$T/f.json"); rc=$?
 check 'filing exits 0' "$rc" 0
 check 'tool fault filed in its repo' "$(grep '^create' "$GH_LOG" | sed -n 1p | grep -o -- '-R [^ ]*')" '-R team/tool'
@@ -129,6 +134,7 @@ has 'comment lists what was filed' "$(cat "$GH_COMMENT")" '- brief: worker spec 
 # A missing needs-decision label does not lose the finding.
 echo '[]' >"$GH_OPEN"; : >"$GH_LOG"
 echo '[{"kind":"decision","title":"Q","body":"b"}]' >"$T/d.json"
+seen "$T/d.json"; : >"$GH_LOG"
 out=$(GH_NO_LABEL=1 bash "$R" file proj-8 "$T/d.json")
 has 'filed without the label' "$out" 'https://github.com/x/y/issues/'
 check 'retried without --label' "$(grep -c '^create' "$GH_LOG")" 2
@@ -160,15 +166,18 @@ bash "$C" record proj-12 "{\"title\":\"Twelve\",\"workspace\":\"$WS\",\"root\":\
 bash "$C" record proj-13 "{\"title\":\"Thirteen\",\"repo\":\"name:clone\",\"workspace\":\"$WS\",\"root\":\"$ROOT\"}"
 echo '[{"kind":"tool","title":"repo-less","body":"b"}]' >"$T/rl.json"
 echo '[]' >"$GH_OPEN"; : >"$GH_LOG"
+seen "$T/rl.json"; : >"$GH_LOG"
 bash "$R" file proj-11 "$T/rl.json" >/dev/null
 check 'path: facts repo resolves to the clone' "$(grep '^create' "$GH_LOG" | tail -1 | grep -o -- '-R [^ ]*')" '-R team/clone'
 bash "$R" file proj-12 "$T/rl.json" >/dev/null
 check 'no facts repo: the root' "$(grep '^create' "$GH_LOG" | tail -1 | grep -o -- '-R [^ ]*')" '-R team/root'
 echo "[{\"kind\":\"tool\",\"title\":\"sel\",\"body\":\"b\",\"repo\":\"path:$CLONE\"}]" >"$T/sel.json"
+seen "$T/sel.json"; : >"$GH_LOG"
 bash "$R" file proj-12 "$T/sel.json" >/dev/null
 check "a finding's own path: repo resolves too" "$(grep '^create' "$GH_LOG" | tail -1 | grep -o -- '-R [^ ]*')" '-R team/clone'
 echo '[{"kind":"tool","title":"bogus","body":"b","repo":"not a repo"}]' >"$T/bogus.json"
 : >"$GH_LOG"
+seen "$T/bogus.json"; : >"$GH_LOG"
 out=$(bash "$R" file proj-12 "$T/bogus.json"); rc=$?
 check 'a finding repo naming nothing fails' "$rc" 1
 has '... and says which' "$out" "failed: the finding's repo 'not a repo' names no GitHub owner/repo"
@@ -338,6 +347,7 @@ export SINK_LOG="$T/sink.log"; : >"$SINK_LOG"; : >"$GH_LOG"
 cat >"$T/s.json" <<EOF
 [{"kind":"tool","title":"it's quoted; \$(echo no)","body":"under $HOME/deep"},{"kind":"brief","title":"seen again","body":"b"}]
 EOF
+seen "$T/s.json"; : >"$SINK_LOG"; : >"$GH_LOG"
 out=$(bash "$R" file proj-8 "$T/s.json")
 check 'sink result per finding' "$out" $'tool\tit\'s quoted; $(echo no)\tTEAM-2\nbrief\tseen again\tdup TEAM-1'
 check 'sink got the values verbatim' "$(sed -n 1p "$SINK_LOG")" "tool|it's quoted; \$(echo no)|proj-8|$ROOT"
@@ -361,7 +371,7 @@ bash "$C" record proj-8 '{"retro_at": null}'
 bash "$R" comment proj-8 || no 'comment command posts'
 check 'comment command got the ticket and root, ran at the root' "$(sed -n 1p "$POST_LOG")" "proj-8|$ROOT|$(cd "$ROOT" && pwd -P)"
 check 'comment command body starts with the retro mark' "$(sed -n 2p "$POST_LOG")" '<!-- hi:retro -->'
-has 'comment command body lists what was filed' "$(cat "$POST_LOG")" '(agent) Retro of proj-8: what was filed.'
+has 'comment command body lists what was filed' "$(cat "$POST_LOG")" '(agent) Retro of proj-8: what it found.'
 check 'gh not used when a comment command is set' "$(grep -c . "$GH_LOG")" 0
 check 'retro_at recorded after the command' "$(bash "$C" get proj-8 | jq -r '.retro_at | test("^[0-9]{4}-")')" 'true'
 printf '%s\n' '{"crew":{"retro_comment":"echo down >&2; exit 3"}}' >"$ROOT/.claude/highness.json"

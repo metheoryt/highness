@@ -3,7 +3,8 @@
 The coordinator runs this in its own session when a ticket is settled (its PR merged or closed,
 or the worker reported `already done:`), before `crew.sh close <KEY>`. It takes a few minutes of
 the coordinator's own turn: no headless job, no timer, no other account. Its purpose is to find
-what made this ticket cost more than it should have, and to file it where it gets fixed.
+what made this ticket cost more than it should have, and to file it where it gets fixed once a
+second ticket shows it too.
 
 ```bash
 RT="${CLAUDE_PLUGIN_ROOT}/lib/retro.sh"
@@ -15,8 +16,9 @@ RT="${CLAUDE_PLUGIN_ROOT}/lib/retro.sh"
 transcript of the worker, numbered oldest first (a worker restarted or resumed after a usage
 limit has several, and the PR usually comes from the last), the signals in them (failed tool
 calls, asks, interrupts, usage-limit stops, stalls; each line starts with its transcript's
-number), the denial log's lines for those sessions, and the ticket's choice records. A part it
-cannot find says so; go on without it.
+number), the denial log's lines for those sessions, the ticket's choice records, the questions to
+answer on this ticket, the findings other tickets showed once, and the questions to read out. A
+part it cannot find says so; go on without it.
 
 Then read what it points at: the PR (body, review threads, CI) and the ticket with its comments,
 with the forge and tracker tools the team uses. Open a transcript only around the signals: it
@@ -37,6 +39,29 @@ Look only at what cost time or went wrong:
 
 A ticket that went smoothly has no findings. That is the usual outcome; do not invent one.
 
+### The questions
+
+Under `## questions` the bundle lists what someone wants counted for a while, from
+`crew.retro_questions` in the settings (README, "The retro at close"). None listed: skip this.
+Answer every one, a smooth ticket's too: 0 is an answer. Count only what you can point at, by the
+question's own words; evidence is in the spec, the ticket, the choices, the PR's diff and the
+worker's messages. `null` means it could not be judged (no transcript, no diff), never "probably none".
+
+```json
+[{"id": "<the question's id>", "count": 2, "note": "<where each one is, in a few words>"}]
+```
+
+`bash "$RT" answer <KEY> <file>` records them on this machine; answering again replaces the
+ticket's earlier answer. Answers are no findings: they never go into the comment or an issue.
+
+For a "before" figure, when the person asks for one, do the same on tickets already closed:
+`gather <KEY>`, read, `answer <KEY>`. A ticket closed before the question's first answer counts
+as before, every other one as after.
+
+Under `## questions past their date` is what nobody read out yet. `bash "$RT" readout <id>` prints
+the counts before and after and records that it was read: show them to the person with what you
+make of them, and say the entry can leave the settings. It is shown once.
+
 ## 2. Pick at most 3 findings
 
 Each finding is one of three kinds, by where its fix lives:
@@ -51,6 +76,10 @@ Keep the three that cost the most. Before writing one, search the open issues (o
 tracker) for it; when one already says it, set `"dup": "<its key or URL>"` and it is not filed
 again. The filing also skips an open issue with the same title.
 
+A finding becomes an issue when a second ticket shows it; the first time it only goes to a tally.
+So look under `## seen once` first: when a line there is the same problem, give your finding that
+exact title, which is how the two are matched, and name both tickets in the body.
+
 A finding is **measured facts only**: the step, the command, the exact error, what worked instead,
 the commit or message it is in. Never a person's words, never a judgment of a person. Before
 filing anywhere public, drop host names, home paths (the script turns `$HOME` into `~`), company
@@ -63,8 +92,8 @@ Write them as a JSON array to a file in the scratchpad:
   "body": "Step: …\nCommand: …\nError: …\nWhat worked: …\nSeen in: <ticket key>, <commit or PR>"}]
 ```
 
-`bash "$RT" file <KEY> <file>` files each one and prints `kind<TAB>title<TAB>result` per finding.
-Where they go is `crew.retro_sink` in the team's settings (a command that files one finding,
+`bash "$RT" file <KEY> <file>` takes each one and prints `kind<TAB>title<TAB>result` per finding;
+`tallied` means no other ticket showed it yet, and nothing was filed. Where the filed ones go is `crew.retro_sink` in the team's settings (a command that files one finding,
 see `lib/retro.sh`); unset, GitHub issues. A `failed:` result is shown to the person; the
 retro goes on.
 
@@ -106,8 +135,8 @@ be public.
 ## 4. Comment, then close
 
 `bash "$RT" comment <KEY> [<note file>]` posts the retro comment on the ticket: its first line is
-`<!-- hi:retro -->` (so a later readout can count retros), then the marker and what was filed, or
-"no findings". The note, one to three lines, says what went well or badly in a sentence when that
+`<!-- hi:retro -->` (so a later readout can count retros), then the marker and what was found, or
+"no findings". It says on stderr which questions still have no answer: answer them before closing. The note, one to three lines, says what went well or badly in a sentence when that
 is worth keeping; leave it out otherwise. It goes through `crew.retro_comment` when the team sets
 it (a command that posts the comment file on the ticket, see `lib/retro.sh`), else the tracker set at
 the root or for the ticket's clone (`tracker.kind`, or `tracker.commands.comment` for a team's own
