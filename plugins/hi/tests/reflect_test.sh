@@ -82,11 +82,12 @@ has "$A" 'another attempt is a different design' 'not a tweak of a rejected one'
 has "$A" 'the designer names its direction' 'direction: <on another attempt only'
 has "$A" 'its own rejected designs are not a proposal' 'The designs under `REJECTED` are yours'
 
-# The designer's model: lib/model.sh decides it (model_test.sh tests it), an empty answer passes
+# The designer's model: lib/model.sh decides it (reflect_model_test.sh tests it), an empty answer passes
 # no model, and a model error falls back to the session's model instead of failing reflect.
 has "$S" 'model from lib/model.sh' 'bash "${CLAUDE_PLUGIN_ROOT}/lib/model.sh"'
 has "$S" 'empty passes no model' 'when `MODEL` is empty they pass no `model`'
 if grep -qF 'or `fable` when' "$S"; then fail 'skill still defaults to fable on every plan'; else ok 'no fable default outside lib/model.sh'; fi
+has "$S" 'the designer model is named to the person' 'say in one line which model the designer ran on'
 has "$S" 'a model error falls back' 'make the same call again with no `model`'
 [ "$(fm "$A" | sed -n 's/^model: //p')" = inherit ] \
   && ok 'designer frontmatter stays model: inherit (the skill picks the model per call)' \
