@@ -99,4 +99,64 @@ check 'umbrella: a plain directory is not one'          "$(g plaindir/kid get .x
 # The umbrella's file sits in the repo file's place: it wins over the person's overlay for the clone.
 printf '{"x":"top","repos":{"someone/listed":{"x":"overlay"}}}' >"$T/user3.json"
 check "umbrella: its file wins over the clone's overlay" "$(cd "$U/listed" && HIGHNESS_CONFIG="$T/user3.json" bash "$C" get .x)" umbrella
+
+# trusted: only an umbrella the person names under `umbrellas` in their own file (highness#393). Any
+# clone can commit a repos.txt, so looking like an umbrella proves nothing.
+says() { (cd "$T/$1" && HIGHNESS_CONFIG="$T/trust.json" bash "$C" trusted); }   # <dir>
+trust() { # <name> <dir> <umbrellas, JSON> <want exit>
+  jq -n --argjson u "$3" '{umbrellas: $u}' >"$T/trust.json"
+  says "$2" >/dev/null; check "trusted: $1" "$?" "$4"
+}
+ln -s "$U" "$T/umb-link"
+git -C "$U" add .claude repos.txt
+git -C "$U" -c user.email=t@t -c user.name=t commit -q -m init
+git -C "$U" worktree add -q "$T/umb-wt" 2>/dev/null
+printf 'kid\n' >"$U/mine/repos.txt"   # a clone nested in the umbrella that looks like one itself
+trust 'an umbrella not named'          umb          '[]'                      3
+trust 'another root named'             umb          "[\"$T/umb2\"]"           3
+trust 'the named root'                 umb          "[\"$U\"]"                0
+trust 'from a subdirectory of it'      umb/.claude  "[\"$U\"]"                0
+trust 'a child clone it lists'         umb/listed   "[\"$U\"]"                0
+trust 'a worktree of that child'       listed-wt    "[\"$U\"]"                0
+trust 'a trailing slash'               umb          "[\"$U/\"]"               0
+trust 'named through a symlink'        umb          "[\"$T/umb-link\"]"       0
+trust 'entered through a symlink'      umb-link     "[\"$U\"]"                0
+trust 'a missing root before it'       umb          "[\"$T/gone\", \"$U\"]"   0
+trust 'a workspace of it'              umb-wt       "[\"$U\"]"                0
+trust 'a workspace, nothing named'     umb-wt       '[]'                      3
+trust 'only its workspace named'       umb          "[\"$T/umb-wt\"]"         3
+trust 'a clone nested in it'           umb/mine     "[\"$U\"]"                3
+trust 'a clone beside it'              mine         "[\"$U\"]"                1
+trust 'a directory above it named'     umb          "[\"$T\"]"                3
+trust 'a relative entry never counts'  umb          '[".", "", "../umb"]'     3
+trust 'not a list'                     umb          "\"$U\""                  3
+HOME="$T" trust 'a ~ entry'            umb          '["~/umb/"]'              0
+# Neither the umbrella's own file nor an overlay, which a remote name picks, can name one.
+printf '{"umbrellas":["%s"]}' "$U/mine" >"$U/mine/.claude/highness.json"
+trust 'named by its own file'          umb/mine     '[]'                      3
+printf '{"repos":{"someone":{"umbrellas":["%s"]}}}' "$U" >"$T/trust.json"
+says umb >/dev/null; check 'trusted: named by an overlay' "$?" 3
+# A directory whose .git points at the named umbrella's is not one of its workspaces.
+mkdir -p "$T/planted/.claude" && printf '{}' >"$T/planted/.claude/highness.json"
+printf 'kid\n' >"$T/planted/repos.txt"; printf 'gitdir: %s/.git\n' "$UP" >"$T/planted/.git"
+trust 'a planted .git file'            planted      "[\"$U\"]"                3
+# Exit 3 says what to add: the main checkout, beside the roots already named, and the file.
+jq -n --arg o "$T/umb2" '{umbrellas: [$o]}' >"$T/trust.json"
+out=$(says umb-wt)
+check 'trusted: exit 3 says it in one line' "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" 1
+case "$out" in *"\"umbrellas\": [\"$T/umb2\", \"$UP\"]"*) got=yes ;; *) got=$out ;; esac
+check 'trusted: exit 3 gives the line, keeping what is named' "$got" yes
+case "$out" in *"$T/trust.json"*) got=yes ;; *) got=$out ;; esac
+check 'trusted: exit 3 names the file' "$got" yes
+rm -f "$T/trust.json"
+out=$(HOME=$(cd "$T" && pwd -P) says umb)
+case "$out" in *'"umbrellas": ["~/umb"]'*) got=yes ;; *) got=$out ;; esac
+check 'trusted: under the home the line is short; no file yet' "$got" yes
+# A no, in the same file: from then on it is a clone like any other, with nothing more to say.
+jq -n --arg u "$T/umb-link/" '{umbrellas_declined: [$u]}' >"$T/trust.json"
+out=$(says umb-wt); check 'trusted: declined: a clone, nothing said' "$?|$out" '1|'
+jq -n --arg u "$U" '{umbrellas: [$u], umbrellas_declined: [$u]}' >"$T/trust.json"
+says umb >/dev/null; check 'trusted: named and declined: named' "$?" 0
+trust 'the named root again'          umb          "[\"$U\"]"                0
+check 'trusted: a named root: nothing said' "$(says umb)" ''
 exit $fail

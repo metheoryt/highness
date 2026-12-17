@@ -154,7 +154,9 @@ Below, `$O` stands for that executable.
    `crew.process` apply at that root, `spec` fails (exit 2) rather than build a spec without the
    team's rules: fix the root (step 4 pins it), or, when that root has no team on purpose, pass
    `--no-profile` and say so to the user. Read the spec once before starting: a
-   `Team process (none configured…)` there means the worker gets no team process.
+   `Team process (none configured…)` there means the worker gets no team process. A stderr line
+   that the umbrella's authority list `grants nothing` means the worker gets the default rights
+   only (often: never merge): show the person the line, and add it to their config only on their yes.
 6. **Start.** First the team's branch name:
    `bash "$C" branch --key <KEY> --title '<title>' --repo id:<repo-id> [--type <feat|fix|…, from the ticket>] [--slug '<short slug>']`.
    - It prints nothing (exit 1): no `crew.branch`, so Orca names the branch:

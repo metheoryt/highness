@@ -28,7 +28,8 @@
 #            session-state (that hi-crew registers the session-state hooks),
 #            orchestration, orca-skill, watch (these three from `crew.sh setup-status`), board
 #   person   config, crew.agent, crew.model, preferences, tracker (from crew.sh; tracker only when
-#            one is configured), session.language (set, default when null, unset), overlay
+#            one is configured), session.language (set, default when null, unset), umbrella (only
+#            when one is in use: ok, or a row per one the person's file does not name), overlay
 #   repo     orca-project, then every row of `repo-setup.sh status` except launcher and board,
 #            which the machine section already has. Only inside a git work tree.
 #
@@ -363,6 +364,8 @@ rows_person() {
     _row person session.language unset 'a wordless skill call (a bare /hi-crew:pulse) is answered in English'
   fi
 
+  row_umbrella
+
   [ -n "${TOP:-}" ] || return 0
   if [ -f "$TOP/.claude/highness.json" ]; then _row person overlay team-file "$TOP/.claude/highness.json"; return; fi
   # A child clone of an umbrella takes the umbrella's team file (config.sh): say which one.
@@ -379,6 +382,28 @@ rows_person() {
     fi
   done
   _row person overlay none "no .claude/highness.json in the repo and no repos[\"$o\"] or repos[\"${o%%/*}\"] in $f"
+}
+
+# The umbrellas in use here and whether the person's own file names them (`umbrellas`, config.sh):
+# the cwd's, the autostart root, and the roots hi-crew pinned for its Runs. Unnamed, an umbrella's
+# commands and its authority list do not count (highness#393).
+row_umbrella() {
+  local dirs d how rc seen='' ok=''
+  dirs=$(pwd; bash "$HERE/config.sh" get --user .crew.autostart.root 2>/dev/null
+    cat "${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}"/crew/roots/* 2>/dev/null)
+  while IFS= read -r d; do
+    case "$d" in '~/'*) d="$HOME/${d#??}" ;; esac
+    [ -n "$d" ] && [ -d "$d" ] || continue
+    how=$(cd "$d" && bash "$HERE/config.sh" trusted 2>/dev/null); rc=$?
+    [ "$rc" = 0 ] && ok=1
+    [ "$rc" = 3 ] || continue
+    case "$seen" in *"|$how|"*) continue ;; esac
+    seen="$seen|$how|"
+    _row person umbrella unnamed "$how"
+  done <<EOF
+$(printf '%s\n' "$dirs" | sort -u)
+EOF
+  [ -n "$seen" ] || [ -z "$ok" ] || _row person umbrella ok 'your own config names every umbrella in use here'
 }
 
 rows_repo() {

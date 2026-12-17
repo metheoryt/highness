@@ -119,11 +119,25 @@ check "the person's overlay: the clone's still never ran" "$([ -e "$T/ran" ] && 
 # An umbrella's file, for a clone it lists that has none of its own.
 git init -q "$T/umb" && mkdir -p "$T/umb/.claude" && git init -q "$T/umb/kid" && printf 'kid\n' >"$T/umb/repos.txt"
 jq -n --arg s "cat '$T/pr9.json'" '{review: {brief: {source: $s, lens: "echo umbrella"}}}' >"$T/umb/.claude/highness.json"
-echo '{}' >"$HIGHNESS_CONFIG"
+jq -n --arg u "$T/umb" '{umbrellas: [$u]}' >"$HIGHNESS_CONFIG"
 has "an umbrella's source runs" "$(cd "$T/umb/kid" && bash "$B" source 9 2>"$T/err")" 'acme/web#9'
 check "an umbrella's lens runs" "$(cd "$T/umb/kid" && bash "$B" lens 2>>"$T/err")" "# source: team
 umbrella"
 check "an umbrella's file: nothing said" "$(cat "$T/err")" ''
+# One the person does not name is like any clone that commits a repos.txt (highness#393).
+jq -n --arg l "touch '$T/ran-umb'; echo umbrella" '{review: {brief: {lens: $l}}}' >"$T/umb/.claude/highness.json"
+echo '{}' >"$HIGHNESS_CONFIG"
+for d in umb umb/kid; do
+  (cd "$T/$d" && bash "$B" lens >/dev/null 2>"$T/err"); check "an unnamed umbrella's lens, from $d: none" "$?" 1
+  check "an unnamed umbrella's lens, from $d: said in one line, with what to add" "$(grep 'review.brief.lens' "$T/err" | grep -c '"umbrellas": \["')|$(grep -c 'left out' "$T/err")" '1|1'
+done
+jq -n '{review: {brief: {lens: "echo mine"}}}' >"$HIGHNESS_CONFIG"
+check "an unnamed umbrella: the person's own command runs" "$(cd "$T/umb" && bash "$B" lens 2>"$T/err")" "# source: team
+mine"
+has "an unnamed umbrella: its command left out is still said" "$(cat "$T/err")" 'review.brief.lens'
+check "an unnamed umbrella: its command never ran" "$([ -e "$T/ran-umb" ] && echo ran || echo no)" no
+echo '{"review": {"brief": {"lens": null}}}' >"$T/umb/.claude/highness.json"
+check "an unnamed umbrella with no command: nothing said" "$(cd "$T/umb" && bash "$B" lens 2>&1 >/dev/null)" ''
 
 # --- journal
 bash "$B" log --pr p#1 --item 1 --kind lens --outcome skipped --title a

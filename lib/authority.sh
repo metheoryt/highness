@@ -3,7 +3,7 @@
 # config, followed by the worker spec and the watch, and checked against the enforcers.
 #
 #   authority.sh [--root R] list              the effective list, one JSON object: {set, rungs,
-#                                             ignored, errors}. set: a list is configured (not
+#                                             ignored, errors, unnamed}. set: a list is configured (not
 #                                             only highness's default)
 #   authority.sh [--root R] merge             the merge rung's degree; exit 2 when the list or
 #                                             crew.merge is invalid (said on stderr)
@@ -32,9 +32,11 @@
 #   match   optional: a regex (jq's) over a denial's command, path or input, for the retro
 #
 # Where it is read from, at the root (the cwd, or --root):
-#   - the base: the umbrella's team file (`config.sh trusted`), else the person's own config (its
-#     top level or a `repos.<owner>` overlay: a list per context), else highness's default
-#     (lib/authority.json: the asks the worker spec always listed);
+#   - the base: the team file of an umbrella the person names (`config.sh trusted`), else the
+#     person's own config (its top level or a `repos.<owner>` overlay: a list per context), else
+#     highness's default (lib/authority.json: the asks the worker spec always listed). The list of
+#     an umbrella they do not name counts as a clone's own (below), and `unnamed` in the effective
+#     list is the line that says how to name it, else null;
 #   - the merge rung, when the base has none: derived from crew.merge (never: person; on_green:
 #     alone), read from any source, as it always was;
 #   - a clone's own file (a team file that is not an umbrella's) may only narrow: a rung of the
@@ -68,11 +70,15 @@ JQ_DEFS='
 
 # The effective list (see the header).
 effective() {
-  local user team='' trusted=0 base='' src=default clone='' merge mrung
+  local user team='' trusted=0 base='' src=default clone='' merge mrung how='' rc
   user=${HIGHNESS_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/highness/config.json}
   team=$(bash "$CONFIG" files 2>/dev/null | head -1)
   [ "$team" != "$user" ] || team=''
-  [ -n "$team" ] && bash "$CONFIG" trusted 2>/dev/null && trusted=1
+  if [ -n "$team" ]; then
+    how=$(bash "$CONFIG" trusted 2>/dev/null); rc=$?
+    [ "$rc" = 0 ] && trusted=1
+    [ "$rc" = 3 ] || how=''
+  fi
   if [ -n "$team" ] && [ "$trusted" = 1 ] \
       && base=$(jq -ce '.authority | select(type == "array")' "$team" 2>/dev/null); then src=team
   elif base=$(bash "$CONFIG" get --personal '.authority | select(type == "array") | tojson' 2>/dev/null) && [ -n "$base" ]; then src=personal
@@ -81,6 +87,7 @@ effective() {
   if [ -n "$team" ] && [ "$trusted" = 0 ]; then
     clone=$(jq -ce '.authority | select(type == "array")' "$team" 2>/dev/null) || clone=''
   fi
+  [ -n "$clone" ] || how=''
   merge=$(bash "$CONFIG" get '.crew.merge' 2>/dev/null) || merge=never
   case "$merge" in
     never) mrung='{"id":"merge","can":"merge the pull request","degree":"person","why":"crew.merge is never","held":null}' ;;
@@ -88,7 +95,7 @@ effective() {
     *) mrung="{\"id\":\"merge\",\"can\":\"merge the pull request\",\"degree\":$(printf '%s' "$merge" | jq -Rc .),\"why\":\"crew.merge\",\"held\":null,\"error\":\"crew.merge '$merge' is not never or on_green\"}" ;;
   esac
   jq -nc --argjson base "$base" --arg src "$src" --argjson clone "${clone:-null}" --argjson m "$mrung" \
-     --arg cfile "$team" "$JQ_DEFS"'
+     --arg cfile "$team" --arg how "$how" "$JQ_DEFS"'
     ([$base | bad($src)] + (if $clone == null then [] else [$clone | bad("repo file")] end)
      + (if $m.error then [$m.error] else [] end)) as $errors
     | [$base[] | select(type == "object") | . + {source: $src}] as $b
@@ -108,7 +115,8 @@ effective() {
            elif ($c.degree | deg) <= 1 then .rungs += [$c | del(.probe) + {source: "repo"}]
            else .ignored += ["\($cfile): new rung \"\($c.can)\" at \($c.degree): a repo'"'"'s own file may add a rung only at pick or person"]
            end)
-    | {set: ($src != "default" or $clone != null), rungs, ignored, errors: $errors}'
+    | {set: ($src != "default" or $clone != null), rungs, ignored, errors: $errors,
+       unnamed: (if $how == "" then null else "the authority list in \($cfile) grants nothing: \($how)" end)}'
 }
 
 # Greedy word wrap of stdin at $WIDTH, continuation lines indented by two spaces.
@@ -205,7 +213,9 @@ cmd_check() {
         elif (.result | startswith("failed")) then {section: "authority", group: "others",
             title: "\(.can): the probe \(.result)", next: "fix the probe, or drop it to leave the rung unchecked"}
         else empty end'
-      printf '%s' "$e" | jq -c '.errors[] | {section: "authority", error: .}' ;;
+      printf '%s' "$e" | jq -c '(.unnamed // empty | {section: "authority", group: "you",
+          title: "this umbrella'"'"'s authority list grants nothing", next: .}),
+        (.errors[] | {section: "authority", error: .})' ;;
     *)
       slug=$(git -C "$repo" config --get remote.origin.url 2>/dev/null) || slug='no origin'
       printf 'Authority list at %s (%s). Probes ran in %s (%s).\n' "$ROOT" \
@@ -215,7 +225,7 @@ cmd_check() {
         "  why: \(.why // "-")",
         "  held: \(if .held then .held else "no: simply not reached yet" end)",
         "  probe: \(.result)\(if .mismatch then "  MISMATCH: " + .mismatch else "" end)"'
-      printf '%s' "$e" | jq -r '(.ignored[] | "\nignored: " + .), (.errors[] | "\nerror: " + .)' ;;
+      printf '%s' "$e" | jq -r '(.unnamed // empty | "\nnot in force: " + .), (.ignored[] | "\nignored: " + .), (.errors[] | "\nerror: " + .)' ;;
   esac
   return "$rc"
 }

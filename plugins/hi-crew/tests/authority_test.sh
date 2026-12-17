@@ -127,6 +127,24 @@ rm -f "$HIGHNESS_CONFIG"
 U="$T/umb"; mkdir -p "$U/.claude" "$U/kid"; git -C "$U" init -q; git -C "$U/kid" init -q
 printf 'kid\n' >"$U/repos.txt"
 printf '{"authority":[{"id":"merge","can":"merge","degree":"alone"},{"id":"code","can":"the code","degree":"alone"}]}' >"$U/.claude/highness.json"
+# Not named in the person's own file, it is a clone like any other, and one line says what to add
+# (highness#393): in the list, the check, the pulse and the spec's stderr, never in the spec itself.
+e=$(cd "$U" && bash "$A" list)
+check 'unnamed umbrella: its list widens nothing' "$(printf '%s' "$e" | jq -r '.rungs[] | select(.id == "merge") | .degree')" person
+has 'unnamed umbrella: the list says what to add' "$(printf '%s' "$e" | jq -r .unnamed)" '"umbrellas": ["'
+check 'unnamed umbrella: merge prints the degree only' "$(cd "$U/kid" && bash "$A" merge 2>&1)" person
+has 'unnamed umbrella: the check says what to add' "$(cd "$U" && bash "$A" check 2>&1)" '"umbrellas": ["'
+out=$(cd "$U" && bash "$A" check --section)
+check 'unnamed umbrella: one pulse row, on the person' "$(printf '%s\n' "$out" | jq -r 'select(.next // "" | contains("\"umbrellas\": [")) | .section + "|" + .group')" 'authority|you'
+(cd "$U/kid" && bash "$C" spec --key ABC-1 --title T --no-profile >"$T/spec.out" 2>"$T/spec.err")
+has 'unnamed umbrella: the spec command says it' "$(cat "$T/spec.err")" '"umbrellas": ["'
+hasnt 'unnamed umbrella: the spec does not carry it' "$(cat "$T/spec.out")" '"umbrellas"'
+has 'unnamed umbrella: the spec is whole' "$(cat "$T/spec.out")" '- Never merge.'
+cp "$U/.claude/highness.json" "$T/umb.json"; printf '{"crew":{"merge":"never"}}' >"$U/.claude/highness.json"
+check 'unnamed umbrella with no list: nothing to say' "$(cd "$U" && bash "$A" list | jq -r .unnamed)|$(cd "$U" && bash "$A" check --section)" 'null|'
+cp "$T/umb.json" "$U/.claude/highness.json"
+uc "{\"umbrellas\":[\"$U\"]}"
+check 'umbrella: nothing said' "$(cd "$U" && bash "$A" list | jq -r .unnamed)" null
 if (cd "$U" && bash "$HERE/../lib/config.sh" trusted); then ok 'config.sh trusted: an umbrella'; else no 'config.sh trusted: an umbrella'; fi
 if (cd "$T/clone" && bash "$HERE/../lib/config.sh" trusted); then no 'config.sh trusted: not a clone'"'"'s own file'; else ok 'config.sh trusted: not a clone'"'"'s own file'; fi
 check 'umbrella: its list widens' "$(cd "$U/kid" && bash "$A" merge)" alone
