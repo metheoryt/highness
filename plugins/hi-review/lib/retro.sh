@@ -432,14 +432,14 @@ sighted() { # <KEY> <kind> <title> <repo> <body file>
 
 # The three parts of the bundle.
 gather_lists() { # <KEY> <facts json> <root>
-  local t
+  local t none=none
   printf '\n## questions (answer each with retro.sh answer; 0 is an answer)\n'
   t=$(cd "$3" && bash "$CONFIG" get '.crew.retro_questions' 2>/dev/null) && ! printf '%s' "$t" | jq -e 'type == "array"' >/dev/null 2>&1 \
-    && echo 'crew.retro_questions is not a list: no question read'
+    && none='crew.retro_questions is not a list: no question read'
   ticket_questions "$2" "$3" | jq -r --slurpfile a <(answers | jq -c --arg k "$1" 'select(.key == $k)') '
     if .status == "bad" then "skipped entry \(.n)\(if .id | type == "string" then " (\(.id))" else "" end): \(.why)"
     elif .status == "live" then . as $q | [.id, "until \(.until)", .ask] + ($a | map(select(.q == $q.id) | "answered: \(.count // "could not be judged")")) | @tsv
-    else empty end' | grep . || { [ -n "$t" ] || echo none; }
+    else empty end' | grep . || echo "$none"
   printf '\n## seen once (findings of other tickets, not filed yet: title, kind, ticket, when, what)\n'
   tally | jq -r --arg k "$1" 'select((.keys | length) == 1 and .keys != [$k])
     | [.at, .title, .kind, .keys[0], .at[:10], (.body | gsub("\\s+"; " ") | .[:200])] | @tsv' | sort -r | head -n "$LINES" | cut -f2- | grep . || echo none

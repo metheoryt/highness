@@ -32,10 +32,9 @@ EOF
 chmod +x "$T/bin/gh"
 export PATH="$T/bin:$PATH" GH_LOG="$T/gh.log" GH_COMMENT="$T/comment.txt"
 : >"$GH_LOG"
-ticket() { bash "$C" record "$1" "$(jq -nc --arg t "$1" --arg o "$ROOT" '{title: $t, repo: "team/proj", root: $o}')"; }
+ticket() { bash "$C" record "$1" "$(jq -nc --arg t "$1" --arg o "$ROOT" '{title: $t, repo: "team/proj", root: $o, created_at: "2026-04-01T00:00:00Z"}')"; }
 part() { bash "$R" gather "$1" | awk -v h="## $2" 'index($0, "## ") == 1 { on = index($0, h) == 1; next } on && NF'; } # <KEY> <section>
 
-export HIGHNESS_NOW=2026-04-01T00:00:00Z
 for k in proj-1 proj-2 proj-3 proj-4 proj-5; do ticket "$k"; done
 
 # --- the list
