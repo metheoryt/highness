@@ -1805,6 +1805,9 @@ before you end a turn.' ;;
     spec_render | tee "$copy.tmp.$$" 2>/dev/null
   local rc=${PIPESTATUS[0]}   # awk's: a copy that could not be written does not fail the spec
   if [ "$rc" -eq 0 ] && [ -f "$copy.tmp.$$" ]; then mv -f "$copy.tmp.$$" "$copy" 2>/dev/null; else rm -f "$copy.tmp.$$" 2>/dev/null; fi
+  # An umbrella's authority list that is not in force (highness#393): said to whoever starts the
+  # worker, never in the spec, and last, so it hides no error.
+  bash "$HERE/authority.sh" --root "$root" list 2>/dev/null | jq -r '.unnamed // empty | "crew: " + .' >&2
   return "$rc"
 }
 

@@ -359,6 +359,31 @@ Optional JSON, read by every plugin: `~/.config/highness/config.json` (or `$HIGH
 person, `.claude/highness.json` in a repo for a team. A repo key wins; lists from both add up.
 A clone with no `.claude/highness.json` of its own, inside an umbrella (a checkout whose `repos.txt`
 lists it), takes the umbrella's file; `config.sh root` names the directory whose file applies.
+
+An umbrella's file may also run commands (`forge.commands`, `tracker.commands`, `review.brief`) and
+say what agents decide (`authority`), but only when you name the umbrella in your personal file:
+
+```json
+{"umbrellas": ["~/work"]}
+```
+
+Each entry is the umbrella's main checkout, absolute or with `~/`; it covers that checkout's linked
+worktrees and the clones it lists, not a clone in it that has a team file of its own. A `repos.txt`
+in a clone proves nothing, since anyone can commit one. Until you name an umbrella, those keys are
+left out as a clone's own are, and one line says so with the exact line to add (on stderr, and for
+the authority list in the pulse); `/hi:setup` finds the umbrellas in use that you have not named.
+Everything else in its file applies as before.
+
+A session that starts in such an umbrella, or in a clone or worktree that takes its file, is also
+told to ask you about it (a `SessionStart` hook in `hi`, `hi-crew` and `hi-review`, which speaks once
+a session; `lib/umbrella-notice.sh`). A yes lets that folder's file, now and after later changes, run
+commands on your machine and set what agents may do, so say no for a folder you do not know. A no
+goes into `umbrellas_declined` in the same file, and nothing asks about that folder again.
+
+**For a team that works from an umbrella:** nobody changes the team's file. Each person, on each of
+their machines, adds their own checkout's path to `umbrellas`, or says yes when their session asks.
+Until then their agents lack the rights the team's `authority` list gives.
+
 `guard.exempt_commands` and `guard.checks` are read from the personal file only: a repo's file comes
 with every clone, so it may add deny patterns but never switch the guard off or run a program
 (scoping them per repo: the overlays below). One exception:
@@ -403,7 +428,7 @@ base, diff, reviews, threads, comments}`, the full shape in `plugins/hi-review/l
 `gh`. `review.brief.lens` is a command that prints a person's review lens as text,
 `{{LOGIN}}` empty for the person themselves; `review.lens` (personal file) is the person's own lens,
 text or a path to a file. Both are shown when both are set. The two commands are taken from your
-personal file or an umbrella's team file; a clone's own file is left out, since it would run whatever
+personal file or the team file of an umbrella you name; a clone's own file is left out, since it would run whatever
 the clone's author wrote, and the brief says so in one line. A team that commits its adapter in the
 repo itself: each person allows it once, by copying the command into their own file. A command the
 repo's file names later does not run (a script the copied command calls inside the repo still changes
@@ -583,7 +608,7 @@ The verbs are `pr_view`, `status` and `sections`. `{{PR}}` is the PR's url (empt
 branch), `{{BRANCH}}` the branch (empty when asked by url), `{{ROOT}}` the directory it runs in, each
 filled in quoted. The command prints what the verb prints. A `pr_view` command without `{{BRANCH}}`
 leaves questions by branch to the backend, and one without `{{PR}}` questions by url. The command is
-taken from your personal file, an umbrella's team file, or the file at the `--root` the caller names; a
+taken from your personal file, the team file of an umbrella you name (`umbrellas`), or the file at the `--root` the caller names; a
 clone's own file is otherwise left out, since it would run whatever the clone's author wrote.
 
 Exit codes: 1 no credential, 2 credential rejected, 3 usage or a missing tool, 4 config, 5 the forge
@@ -652,13 +677,12 @@ against the enforcers (hi-guard, Claude Code permissions, the forge); it enforce
   that names neither makes the worker ask, and it never closes or rewrites the ticket itself. And `crew.merge` is the
   merge rung's default (`never`: `person`; `on_green`: `alone`), honoured from any config file as before. It also decides the merge rung of
   a list that has none.
-- **Trust.** The list is read from the umbrella's team file, else from your own config (its top
+- **Trust.** The list is read from the team file of an umbrella you name (`umbrellas`, Configuration), else from your own config (its top
   level, or `repos.<owner>` for one context), else the default. A repo's own committed file may only
   narrow it: a lower degree for a rung of the same `id`, or a new rung at `pick` or `person`;
-  anything wider is ignored and its probes never run. A repo must not grant itself rights. Known
-  limit: a cloned repo that commits its own `repos.txt` beside `.claude/highness.json` passes as an
-  umbrella while you work at its top (the owner check is file ownership), as `crew.merge` in any
-  repo's file always could.
+  anything wider is ignored and its probes never run. A repo must not grant itself rights. An
+  umbrella you have not named counts as such a repo, and the check, the pulse and `crew.sh spec` say
+  how to name it. Known limit: `crew.merge` is still honoured from any repo's file, as it always was.
 - **The check.** `crew.sh authority [--root R]` prints the list and runs every probe in the cwd's
   repo: the list gives it but the enforcer blocks it, or the list reserves it but the enforcer
   permits it, are mismatches (exit 1); a rung with no probe shows `unchecked`. The pulse shows the

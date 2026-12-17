@@ -10,15 +10,20 @@
 #   q <value>                the value as one shell word
 #
 # A clone's own committed file does not count unless the caller named that root: the cwd may be any
-# clone, and its file would run a command of its choosing. The person's file and an umbrella's team
-# file always count.
+# clone, and its file would run a command of its choosing. The person's file always counts, and so
+# does the team file of an umbrella they name (`umbrellas`, config.sh). One they do not name is left
+# out like a clone's, and the line says how to name it, also when a command of theirs runs instead.
 
 own_key() { # <key> <remedy>
-  local p=".$1 | strings" t
-  if [ -n "$NAMED" ] || bash "$CONFIG" trusted 2>/dev/null; then
-    bash "$CONFIG" get "$p" 2>/dev/null; return
+  local p=".$1 | strings" t how rc=0
+  [ -n "$NAMED" ] || how=$(bash "$CONFIG" trusted 2>/dev/null) || rc=$?
+  if [ "$rc" = 0 ]; then bash "$CONFIG" get "$p" 2>/dev/null; return; fi
+  if [ "$rc" = 3 ] && t=$(bash "$CONFIG" get "$p" 2>/dev/null) \
+      && [ "$t" != "$(bash "$CONFIG" get --personal "$p" 2>/dev/null)" ]; then
+    printf '%s: %s in the team file is left out: %s\n' "$OWN_MAP" "$1" "$how" >&2
   fi
   t=$(bash "$CONFIG" get --personal "$p" 2>/dev/null) && { printf '%s\n' "$t"; return 0; }
+  [ "$rc" != 3 ] || return 1
   ! bash "$CONFIG" get "$p" >/dev/null 2>&1 \
     || printf '%s: %s in this clone'"'"'s own .claude/highness.json is left out (%s)\n' "$OWN_MAP" "$1" "$2" >&2
   return 1

@@ -12,6 +12,12 @@
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/lib/tab-title.sh\" context" }
         ]
+      },
+      {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/lib/umbrella-notice.sh\" hook" }
+        ]
       }
     ]
   }

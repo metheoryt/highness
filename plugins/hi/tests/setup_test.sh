@@ -331,6 +331,25 @@ out=$(cd "$UMB/kid" && bash "$S" status)
 assert_eq "overlay: a child clone of an umbrella → team-file" team-file "$(row "$out" person overlay)"
 assert_contains "overlay: names the umbrella's file" "$(detail "$out" person overlay)" "$UMB/.claude/highness.json (the umbrella"
 assert_eq "no tracker configured: no tracker row" "" "$(row "$out" person tracker)"
+# An umbrella in use that the person's own file does not name (highness#393): the cwd's, the
+# autostart root, and the roots hi-crew pinned for its Runs; each once, with the line to add.
+assert_eq "umbrella: the cwd's, not named" unnamed "$(row "$out" person umbrella)"
+assert_contains "umbrella: says what to add" "$(detail "$out" person umbrella)" '"umbrellas": ["'
+UMB2="$SANDBOX/umb2"; mkdir -p "$UMB2/.claude" && git -C "$UMB2" init -q
+printf '{}\n' > "$UMB2/.claude/highness.json"; printf 'kid\n' > "$UMB2/repos.txt"; UMB2=$(cd "$UMB2" && pwd -P)
+ST="$SANDBOX/umb-state"; mkdir -p "$ST/crew/roots"
+printf '%s\n' "$UMB" > "$ST/crew/roots/run_a"; printf '%s\n' "$UMB" > "$ST/crew/roots/run_b"
+printf '%s\n' "$SANDBOX/gone" > "$ST/crew/roots/run_c"; printf '%s\n' "$R" > "$ST/crew/roots/run_d"
+jq -n --arg r "$UMB2" '{crew: {autostart: {root: $r}}}' > "$XDG_CONFIG_HOME/highness/config.json"
+out=$(cd "$SANDBOX" && HIGHNESS_STATE="$ST" bash "$S" status)
+assert_eq "umbrella: the pinned and the autostart root, each once, from anywhere" "$(printf '%s\n%s' "$UMB" "$UMB2")" \
+  "$(printf '%s\n' "$out" | awk -F'\t' '$2 == "umbrella" && $3 == "unnamed" { sub(/ is an umbrella.*/, "", $4); print $4 }' | sort)"
+jq -n --arg a "$UMB" --arg b "$UMB2" '{umbrellas: [$a, $b], crew: {autostart: {root: $b}}}' > "$XDG_CONFIG_HOME/highness/config.json"
+out=$(cd "$UMB/kid" && HIGHNESS_STATE="$ST" bash "$S" status)
+assert_eq "umbrella: all named → ok" ok "$(row "$out" person umbrella)"
+printf '{"repos":{"acme":{"crew":{"process":"x"}}}}\n' > "$XDG_CONFIG_HOME/highness/config.json"
+out=$(cd "$R" && HIGHNESS_STATE="$SANDBOX/no-state" bash "$S" status)
+assert_eq "umbrella: none in use: no row" "" "$(row "$out" person umbrella)"
 
 # A tracker the repo configures: hi-crew's crew.sh checks the person's credential (#42).
 printf '{"tracker":{"kind":"jira","base_url":"https://example.atlassian.net"}}\n' > "$R/.claude/highness.json"
