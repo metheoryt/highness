@@ -69,8 +69,8 @@ Below, `$O` stands for that executable.
   if the automation's history shows errors. Say in one line that you set it up.
 - **Autostart** (off unless the person turns it on in their own config). The watch can also start
   ready tickets that carry an opt-in label, up to `crew.autostart.max_active` at a time, under the
-  Run of the coordinator session that last asked for its Run on this machine: that session gets
-  their questions. Keys and rules: `bash "$C"` (the `autostart` part of its help);
+  Run `crew.autostart.run` names, else that of the coordinator session that last asked for its Run
+  on this machine: that session gets their questions. Keys and rules: `bash "$C"` (the `autostart` part of its help);
   `bash "$C" autostart --dry-run` shows the free slots and what would start. A slot frees when
   the worker has reported (a worker waiting on people's review holds none; woken for a new
   round, it holds one again) or its PR is merged or closed. Each ticket is
@@ -143,8 +143,9 @@ Below, `$O` stands for that executable.
 4. **This session's Run.** `bash "$C" run` prints it when this session already has one; use it.
    None yet: `$O orchestration run-create --objective "hi-crew" --json`, then
    `bash "$C" run <run_id>` to register it; that also pins the coordinator root from the cwd, so
-   register it from the umbrella or the repo whose team file applies. Never `run-use` another session's Run to start a
-   ticket: Orca would stop waking that session for its workers.
+   register it from the umbrella or the repo whose team file applies. Never take another session's Run to start a
+   ticket: Orca would stop waking that session for its workers. Taking one over is
+   `/hi-crew:pulse`'s step (`bash "$C" run --take <run>`), never Orca's `run-use`.
 5. **Spec:** write the brief to a file in the scratchpad, then
    `bash "$C" spec --key <KEY> --title '<title>' --brief-file <file> --root "$(bash "$C" root)" > <spec-file>`
    (it reads the team's settings at the coordinator root, and keeps a copy at
@@ -361,9 +362,10 @@ so no retro.
   arrives as a follow-up Task in the same workspace and chat; record the new dispatch id
   (`bash "$C" record <KEY> '{"dispatch":"<.result.dispatchId>"}'`) only when the send answered
   `.ok` true: a failed send has none, and `record` refuses a dispatch that is not a `ctx_` id.
-  Show a failed send to the user instead; `consumer_fenced` (relay, deliver and resume bind the Run
-  themselves) means this session still coordinates
-  another Run: `$O orchestration run-use --id <the ticket's run>`, then send again. Never a
+  Show a failed send to the user instead; `consumer_fenced` means this session does not hold the
+  ticket's Run. `bash "$C" runs` says who does: `none`, `bash "$C" run --take <the ticket's run>` and
+  send again; another live session, the round is sent from its tab, or the Run taken on the user's
+  word. (relay, deliver and resume do the first by themselves and refuse the second.) Never a
   new `worker-start` for a round: that is a second worker on the whole spec. The body is only
   the delta: what the person decided, what to change, how to reply. The worker has its spec and
   its chat, so do not restate them (same branch, same PR, no force-push, the review loop).

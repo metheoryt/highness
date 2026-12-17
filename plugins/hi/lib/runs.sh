@@ -1,0 +1,153 @@
+# runs.sh — sourced by crew.sh: who coordinates a Run, and taking one. Orca's binding is the only
+# record of it; nothing here keeps another.
+#
+#   crew.sh runs            the Runs of the open tickets, TSV: run, holder, the holder's terminal, its
+#                           tab title, the Run's repos (comma-separated), open tickets, open asks,
+#                           and `autostart` for the Run crew.autostart.run names (listed with no open
+#                           ticket too): a pool of its own, taken only on the person's word. "-" for
+#                           what there is none of. holder (run_holder):
+#                             self      this session
+#                             terminal  another live terminal
+#                             none      no session: its terminal closed
+#                             unknown   a chat or a bot may hold it, or Orca did not say. Never
+#                                       taken unasked
+#                             gone      Orca no longer has this Run: nothing can take it
+#   crew.sh run --take <run>   this session coordinates <run> from now on: the one way to take a
+#                           Run. Prints its open tickets, the goals driven and its open questions.
+#                           Orca binds a session to one Run, so the Runs this session held are left
+#                           with none; each that has open tickets is named. The session it was taken
+#                           from is told by its next refused command (orca_bound), nothing sooner
+
+# The ids alone, one per line.
+run_ids() { cmd_list | jq -r '.run // empty' | sort -u; }
+
+# run_holder <run>: "<holder>TAB<handle or ->TAB<title or ->", holder as above. Measured on Orca
+# 1.4.311: `run-show --full` answers anyone, while `run-current --from` another terminal is fenced
+# from inside one. A closed terminal's Runs get a null handle; `terminal show` still answers ok for
+# it, with connected false. A null handle no terminal of ours ever asked for is a coordinator with
+# no terminal (a chat, a bot), or nobody: unknown.
+run_holder() {
+  local h t st='' title=''
+  h=$("$(orca_cmd)" orchestration run-show --id "$1" --full --json 2>/dev/null </dev/null | jq -r '
+    if .ok != true then (if .error.code? == "run_not_found" then "!gone" else "!unknown" end)
+    elif (.result.run | type) != "object" or (.result.run | has("coordinator_handle") | not) then "!unknown"
+    else .result.run.coordinator_handle // "!null" end' 2>/dev/null)
+  # No `||` on it: under pipefail it would fire on every error answer (Orca exits 1 with it).
+  case "$h" in
+    '!gone') printf 'gone\t-\t-\n'; return ;;
+    ''|'!unknown') printf 'unknown\t-\t-\n'; return ;;
+    term_*)
+      t=$(orca_terminal "$(orca_cmd)" show --terminal "$h")
+      st=$(printf '%s' "$t" | jq -r 'if .ok == true then (if .result.terminal.connected == false then "none" else "terminal" end)
+        elif (.error.code? // "") | test("^terminal_(handle_stale|not_found|gone)$") then "none" else "unknown" end' 2>/dev/null)
+      title=$(printf '%s' "$t" | jq -r '.result.terminal.title // "" | gsub("\\s+"; " ")' 2>/dev/null)
+      [ "$h" != "${ORCA_TERMINAL_HANDLE:-}" ] || st=self ;;
+    '!null') h=''; [ ! -s "$DIR/handles/$1" ] || st=none ;;
+  esac
+  # A chat's own Run, or a session whose terminal got a new handle: Orca knows the caller.
+  if [ "$st" != self ] && [ -n "${ORCA_TERMINAL_HANDLE:-}${ORCA_AGENT_SESSION_ID:-}" ] \
+    && [ "$("$(orca_cmd)" orchestration run-current --json 2>/dev/null </dev/null | jq -r '.result.runId // empty' 2>/dev/null)" = "$1" ]; then
+    st=self
+  fi
+  [ "$st" != none ] || h='' title=''
+  printf '%s\t%s\t%s\n' "${st:-unknown}" "${h:--}" "${title:--}"
+}
+
+# as_pool: the Run autostart's workers join, when the person named one; nothing otherwise.
+as_pool() { as_get run 2>/dev/null || :; }
+
+# may_bind <run> <run_holder's line>: a refused command may bind the Run by itself: nobody loses it,
+# and it is not autostart's pool, which a session on another matter would pull in this way.
+may_bind() {
+  case "${2%%"$TAB"*}" in
+    self) return 0 ;;
+    none) [ "$1" != "$(as_pool)" ] ;;
+    *) return 1 ;;
+  esac
+}
+
+# run_held_why <run> <run_holder's line>: why this session may not act for <run>, and the way to.
+run_held_why() {
+  local who title take
+  who=${2%%"$TAB"*}; title=${2##*"$TAB"}
+  take="to take it here: bash $(q "$HERE/crew.sh") run --take $1, then run the same command again"
+  case "$who" in
+    terminal) printf '%s moved to another session (tab: %s), which coordinates it now; %s' "$1" "$title" "$take" ;;
+    gone) printf 'Orca no longer has %s' "$1" ;;
+    unknown) printf 'cannot tell who coordinates %s (a chat or a bot has no terminal, or Orca did not say), so it was not taken; %s' "$1" "$take" ;;
+    *) [ "$1" != "$(as_pool)" ] || take="it is the Run autostart starts workers under, so take it only on the person's word; $take"
+      printf 'this session does not coordinate %s; %s' "$1" "$take" ;;
+  esac
+}
+
+# named_repos: each ticket on stdin with `repo` as a person knows it: the register writes one repo as
+# owner/repo, path:<clone> or id:<orca id> (or the id alone). One Orca does not list stays as it is.
+named_repos() {
+  local repos
+  repos=$("$(orca_cmd)" repo list --json 2>/dev/null </dev/null | jq -c '[.result.repos[]?
+    | {id, path, key: (.gitRemoteIdentity.canonicalKey // "" | sub("^[^/]+/"; ""))}]' 2>/dev/null)
+  jq -c --argjson repos "${repos:-[]}" '(.repo // "") as $r | ($r | sub("^(path|id):"; "")) as $v
+    | .repo = (first($repos[] | select(.path == $v or .id == $v) | .key | select(. != "")) // $r
+      | if test("^[^/:]+/[^/:]+$") then ascii_downcase else . end)'
+}
+
+cmd_runs() {
+  need_jq
+  local facts asks r pool mark
+  facts=$(cmd_list | named_repos)
+  asks=$(cmd_asks | cut -f3)
+  pool=$(as_pool)
+  for r in $({ run_ids; printf '%s\n' "$pool"; } | awk 'NF' | sort -u); do
+    mark=-; [ "$r" != "$pool" ] || mark=autostart
+    printf '%s\t%s\t%s\t%s\t%s\n' "$r" "$(run_holder "$r")" \
+      "$(printf '%s\n' "$facts" | jq -rs --arg r "$r" 'map(select(.run == $r))
+        | [(map(.repo | select(. != "")) | unique | join(",") | if . == "" then "-" else . end), length] | @tsv')" \
+      "$(printf '%s\n' "$asks" | grep -cxF -- "$r")" "$mark"
+  done
+}
+
+cmd_take_run() { # <run>
+  need_jq
+  local r left='' root who
+  case "$1" in run_*) ;; *) die "not a Run id: '$1'" ;; esac
+  { cat "$DIR/run" 2>/dev/null; run_ids; as_pool; } | grep -xF -- "$1" >/dev/null \
+    || die "run --take: $1 is not a Run hi-crew knows (crew.sh runs lists those with open tickets)"
+  for r in $(run_ids); do
+    [ "$r" != "$1" ] || continue
+    who=$(run_holder "$r")
+    [ "${who%%"$TAB"*}" != self ] || left="$left $r"
+  done
+  orca_call orchestration run-use --id "$1"
+  oc_ok || die "run --take: $1 was not taken: $(oc_why)"
+  # The root its tickets were started at, when none is pinned: the cwd of a fresh session is not it.
+  if [ ! -s "$DIR/roots/$1" ]; then
+    root=$(cmd_list | jq -rs --arg r "$1" 'map(select(.run == $r and (.root // "") != "")) | max_by(.created_at // "") | .root // empty')
+    [ -z "$root" ] || [ ! -d "$root" ] || pin_root "$1" "$root"
+  fi
+  cmd_run "$1"
+  printf 'hi-crew: this session coordinates the Run %s now: Orca wakes it for that Run'"'"'s workers.\n' "$1"
+  for r in $left; do
+    printf '%s has no session now: Orca binds a session to one Run, and this one held it. Take it from another session.\n' "$r"
+  done
+  run_brief "$1" || printf 'It has no open tickets.\n'
+  r=$(cmd_asks | awk -F'\t' -v r="$1" '$3 == r')
+  [ -n "$r" ] || return 0
+  printf 'Its open questions:\n%s\n' "$(printf '%s\n' "$r" | jq -rR --slurpfile t <(cmd_list) 'split("\t")
+    | .[3] as $d | "- \(first($t[] | select($d != "" and .dispatch == $d) | .key) // $d) \(.[1]) \(.[0]): \(.[5])"')"
+}
+
+# run_brief <run>: its open tickets, the goals driven, and the rule on questions. Exit 1: no open
+# ticket, nothing printed.
+run_brief() {
+  local t g
+  t=$(cmd_list | jq -r --arg r "$1" 'select(.run == $r)
+    | "- \(.key)\(if .title then ": " + (.title | gsub("\\s+"; " ") | .[:120]) else "" end)\(if .pr then " — " + .pr else "" end)"')
+  [ -n "$t" ] || return 1
+  printf 'Its open tickets (`bash %s get <KEY>` for the facts, `asks` for the open questions):\n%s\n' "$(q "$HERE/crew.sh")" "$(printf '%s\n' "$t" | head -30)"
+  [ "$(printf '%s\n' "$t" | wc -l)" -le 30 ] || printf '… and more: `bash %s list`\n' "$(q "$HERE/crew.sh")"
+  g=$(cmd_goals | jq -r 'select(.state == "driven" and .id != "inbox")
+    | "- \(.id)\(if .title then ": " + (.title | .[:120]) else "" end)\(if (.plan // "") == "" then " (no plan recorded)" else ". Plan: " + (.plan | gsub("\\s+"; " ") | if length > 200 then .[:200] + "…" else . end) end)"' | head -10)
+  [ -z "$g" ] || printf 'The goals driven now (a whole plan is the `plan` field of `bash %s goals`):\n%s\n' "$(q "$HERE/crew.sh")" "$g"
+  printf "A worker's question waits for the person: show it, and send their answer only with \`crew.sh relay\`. Before you handle Orca's mail, read \"When Orca wakes you\" in the /hi-crew:start skill.\n"
+}
+
