@@ -545,7 +545,7 @@ cmd_comment() {
   msg=$(
     echo '<!-- hi:retro -->'
     if [ -n "$list" ]; then printf '%s Retro of %s: what it found.\n\n%s\n' "$marker" "$key" "$list"
-      case "$list" in *' — tallied'*) printf '\nTallied: seen on this ticket only so far; filed when another ticket shows it too.\n' ;; esac
+      case "$list" in (*' — tallied'*) printf '\nTallied: seen on this ticket only so far; filed when another ticket shows it too.\n' ;; esac
     else printf '%s Retro of %s: no findings.\n' "$marker" "$key"; fi
     if [ $# -eq 2 ] && [ -s "$2" ]; then echo; cat "$2"; fi
   )
