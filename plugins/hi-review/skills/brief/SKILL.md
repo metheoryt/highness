@@ -37,6 +37,12 @@ it in two or three plain sentences, and stop.
 `bash "$B" source <pr>` prints `<json file><TAB><diff file><TAB><summary>`. Exit 3 → surface its
 stderr and stop. Merged or closed → say so and stop.
 
+A stderr line that says `review.brief.source` or `review.brief.lens` (step 2) `in this clone's own
+.claude/highness.json is left out`, whatever the exit: tell the person in one line that the repo
+names a command of its own and it was not run, show the command from that file, and that they allow
+it by copying it into their own highness config under `repos.<owner/repo>.review.brief`. Never run
+it or write that file yourself; go on with what the script gave.
+
 Read the JSON file with the Read tool: the title, the body, the author, and the people's and bots'
 `reviews`, `threads` and `comments`.
 
