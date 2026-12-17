@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Who coordinates a Run (lib/runs.sh): crew.sh runs, run --take, the refusal instead of a silent
-# re-bind, and the Run autostart gives a ticket to — against a fake Orca that keeps Orca 1.4.311's
+# re-bind, and autostart's own Run — against a fake Orca that keeps Orca 1.4.311's
 # rules, as measured: run-show --full names the bound terminal; run-use unbinds the caller from
 # every other Run; run-create leaves the caller's earlier Run bound to it too; closing a terminal
 # sets its Runs' handle to null, while terminal show still answers ok with connected false; from
@@ -64,7 +64,6 @@ case "$sub" in
     case "$term" in *_stale) fail terminal_handle_stale ;; esac
     printf '{"ok":true,"result":{"terminal":{"handle":"%s","title":"old","connected":false}}}\n' "$term" ;;
   "repo list") printf '{"ok":true,"result":{"repos":[{"id":"11111111-aaaa","path":"%s/clone","displayName":"widgets","gitRemoteIdentity":{"canonicalKey":"github.com/Acme/widgets"}},{"id":"22222222-bbbb","path":"%s/gone","displayName":"other","gitRemoteIdentity":{"canonicalKey":"github.com/acme/other"}}]}}\n' "$FAKE_T" "$FAKE_T" ;;
-  "repo show") printf '{"ok":true,"result":{"repo":{"path":"%s/clone"}}}\n' "$FAKE_T" ;;
   "account list") echo '{"ok":true,"result":{"activeAccountId":null,"accounts":[]}}' ;;
   *) echo '{"ok":false}'; exit 1 ;;
 esac
@@ -88,10 +87,12 @@ bound() { cat "$B/$1"; }
 # --- runs: the table
 world run_a=term_b run_b=term_me run_c= run_d=structured-agent-session-1 run_e=term_shut run_f=term_stale run_g=
 echo term_old >"$S/handles/run_c"
-tkt A-1 run_a acme/widgets 01 '{"dispatch":"ctx_1"}'; tkt A-2 run_a path:/x/other 02; tkt A-3 run_a acme/widgets 03
+tkt A-1 run_a acme/widgets 01 '{"dispatch":"ctx_1"}'; tkt A-2 run_a path:/x/Other 02; tkt A-3 run_a acme/widgets 03
 for r in b c d e f g gone; do tkt "K-$r" "run_$r" acme/widgets 01; done
 check 'runs: another live terminal, with its tab title' "$(who run_a)" "$(printf 'terminal\tterm_b\tWidgets tab')"
-check 'runs: its repos, tickets and open asks' "$(row run_a | cut -f5-)" "$(printf 'acme/widgets,path:/x/other\t3\t1')"
+check 'runs: its repos, tickets and open asks' "$(row run_a | cut -f5-)" "$(printf 'acme/widgets,path:/x/Other\t3\t1\t-')"
+n=1; for form in "path:$T/clone" id:11111111-aaaa 11111111-aaaa Acme/Widgets; do n=$((n + 1)); tkt "F-$n" run_b "$form" 02; done
+check 'runs: one repo however the register wrote it' "$(row run_b | cut -f5,6)" "$(printf 'acme/widgets\t5')"
 check 'runs: this session' "$(who run_b)" "$(printf 'self\tterm_me\tMy tab')"
 check 'runs: a closed coordinator (null, a terminal once held it): none' "$(who run_c)" "$(printf 'none\t-\t-')"
 check 'runs: held by a chat: unknown' "$(who run_d)" "$(printf 'unknown\tstructured-agent-session-1\t-')"
@@ -152,55 +153,18 @@ ready run_a=; echo term_old >"$S/handles/run_a"
 (unset ORCA_TERMINAL_HANDLE; ORCA_AGENT_SESSION_ID=structured-agent-session-2 bash "$C" run --take run_a >/dev/null)
 check 'a chat takes a Run: the old terminal is forgotten' "$(bound run_a) $(ls "$S/handles")" 'structured-agent-session-2 '
 
-# --- autostart: the ticket's repo picks the Run. The watch has no terminal of its own.
-unset ORCA_TERMINAL_HANDLE
-export HI_ACCOUNT="$T/acct" HI_WT_SH="$T/no-wt.sh" HI_BUDGET_REFRESH=0 HI_BUDGET_RESPONSE="$T/live.json" HI_CLAUDE="$T/bin/fakeclaude" HI_ORCA_PROFILES="$T/profiles"
-jq -n --argjson now "$(date +%s)" 'def iso: todate | sub("Z$"; ".2+00:00"); {five_hour: {utilization: 5, resets_at: ($now + 14400 | iso)}, seven_day: {utilization: 5, resets_at: ($now + 518400 | iso)}}' >"$T/live.json"
-printf '#!/bin/sh\ncat >/dev/null\necho %s\n' "'[{\"id\":\"hi-crew@highness\",\"scope\":\"user\",\"enabled\":true}]'" >"$T/bin/fakeclaude"; chmod +x "$T/bin/fakeclaude"
-git -C "$T/root" init -q; echo '{"crew": {"process": "P"}}' >"$T/root/.claude/highness.json"
-git -C "$T/clone" init -q; git -C "$T/clone" remote add origin git@github.com:acme/widgets.git
-auto() { # <repo of the candidate> [<extra autostart json>]
-  jq -nc --arg r "$1" '{key: "N-1", title: "New", url: "https://t/N-1", repo: $r}' >"$T/cands"
-  jq -n --arg root "$T/root" --arg c "cat '$T/cands'" --argjson x "${2:-"{}"}" '{crew: {autostart: ({enabled: true, root: $root, candidates: $c, max_active: 9, take: false} + $x)}}' >"$HIGHNESS_CONFIG"
-  rm -f "$T/acted"; out=$(bash "$C" autostart 2>&1)
-}
-went() { sed -n 's/.*--run \([^ ]*\) --from \([^ ]*\) .*/\1 \2/p' "$T/acted" 2>/dev/null; }
-two() { world run_a=term_me run_b=term_b; } # two live coordinators
-for form in acme/widgets "path:$T/clone" id:11111111-aaaa 11111111-aaaa Acme/Widgets; do
-  two; tkt A-1 run_a "$form" 02; tkt B-1 run_b acme/other 03
-  auto "path:$T/clone"; check "repo: $form is the ticket's repo" "$(went)" 'run_a term_me'
-done
-two; tkt A-1 run_a "path:$T/removed-tree" 02 '{"pr":"https://github.com/acme/widgets/pull/4"}'; tkt B-1 run_b acme/other 03
-auto id:11111111-aaaa; check 'repo: a removed worktree is read from the ticket'"'"'s PR' "$(went)" 'run_a term_me'
-two; tkt A-1 run_a acme/widgets 02; tkt A-2 run_a acme/widgets 03; tkt B-1 run_b acme/widgets 04; bash "$C" close B-1 2>/dev/null
-auto "path:$T/clone"; check 'repo: the newest of two Runs on it, a closed ticket counts' "$(went)" 'run_b term_b'
-two; tkt A-1 run_a acme/widgets 02; tkt B-1 run_b acme/other 03; tkt B-2 run_b acme/other 04; tkt B-3 run_b acme/widgets 05
-auto "path:$T/clone"; check 'repo: one ticket started by hand from another project pulls nothing' "$(went)" 'run_a term_me'
-two; tkt A-1 run_a acme/widgets 02; tkt B-1 run_b acme/other 03; for n in 4 5 6; do tkt "B-$n" run_b acme/widgets "0$n" '{"autostart":true}'; done
-auto "path:$T/clone"; check 'repo: tickets autostart put in the wrong Run pull nothing' "$(went)" 'run_a term_me'
-two; tkt A-1 run_a acme/widgets 02 '{"autostart":true}'; tkt B-1 run_b acme/other 03; tkt B-2 run_b acme/other 04; tkt B-3 run_b acme/widgets 05
-auto "path:$T/clone"; check 'repo: its Run holds only autostarted tickets: still its Run' "$(went)" 'run_a term_me'
-two; tkt B-1 run_b acme/other 03; tkt B-2 run_b acme/other 04; tkt B-3 run_b acme/widgets 05
-auto "path:$T/clone"; check 'repo: no Run mostly on it: the one that carried it last' "$(went)" 'run_b term_b'
-
-two; world run_a= run_b=term_b; echo term_old >"$S/handles/run_a"; tkt A-1 run_a acme/widgets 02
-auto "path:$T/clone"; check 'its Run has no session: not started elsewhere' "$(went)" ''
-check 'its Run has no session: the one try is kept' "$(ls "$S/autostart/tried" 2>/dev/null)" ''
-has 'its Run has no session: held says why and what to do' "$(bash "$C" held)" 'autostart skips N-1: no session coordinates run_a'
-has '... by name' "$(bash "$C" held)" 'run --take run_a'
-(export ORCA_TERMINAL_HANDLE=term_me; bash "$C" run --take run_a >/dev/null); auto "path:$T/clone"
-check 'taken: the next pass starts it there' "$(went)|$(bash "$C" held)" 'run_a term_me|'
-world run_a=structured-agent-session-1 run_b=term_b; tkt A-1 run_a acme/widgets 02
-auto "path:$T/clone"; has 'its Run is a chat'"'"'s: held' "$(went)$(bash "$C" held)" 'autostart skips N-1: cannot start under run_a'
-world run_b=term_b; tkt A-1 run_gone acme/widgets 05; tkt B-1 run_b acme/widgets 02
-auto "path:$T/clone"; check 'a Run Orca no longer has is passed over' "$(went)" 'run_b term_b'
-world run_a= run_b=term_b
-auto "path:$T/clone"; check 'no Run carried the repo: the only live one' "$(went)" 'run_b term_b'
-two; auto "path:$T/clone"
-has 'no Run carried the repo, two live: held' "$(went)$(bash "$C" held)" 'autostart skips N-1: no Run has carried acme/widgets'
-two; tkt A-1 run_a acme/widgets 02; auto "path:$T/clone" '{"run":"run_b"}'
-check 'crew.autostart.run wins' "$(went)" 'run_b term_b'
-two; tkt A-1 run_a acme/widgets 02; auto "path:$T/clone" '{"run":"run_zz"}'
-has 'crew.autostart.run not live: the pass holds' "$(went)$out" 'no coordinator to start under'
+# --- the Run crew.autostart.run names is a pool of its own: marked, and never bound by itself
+pool() { jq '.crew.autostart.run = "run_a"' "$HIGHNESS_CONFIG" >"$T/c" && mv "$T/c" "$HIGHNESS_CONFIG"; echo term_old >"$S/handles/run_a"; }
+ready run_a= run_b=term_me; pool; tkt B-1 run_b acme/widgets 01
+check 'pool: marked in the table, the others not' "$(bash "$C" runs | cut -f1,2,8 | tr '\t\n' '= ')" 'run_a=none=autostart run_b=self=- '
+out=$(send)
+check 'pool: no holder, and still not taken by a refused command' "$(bound run_a)|$(bound run_b)" '|term_me'
+has 'pool: says why and how' "$out" "only on the person's word; to take it here: bash"
+bash "$C" run --take run_a >/dev/null 2>&1; check 'pool: taken when asked' "$(bound run_a)" term_me
+bash "$C" close A-1 2>/dev/null
+check 'pool: listed with no open ticket too' "$(row run_a | cut -f2,5-8 | tr '\t' ' ')" 'self - 0 0 autostart'
+jq --arg r "$T/root" '.crew.autostart += {enabled: true, root: $r}' "$HIGHNESS_CONFIG" >"$T/c" && mv "$T/c" "$HIGHNESS_CONFIG"; : >"$B/run_a"
+has 'pool: with no holder, the held line names it' "$(unset ORCA_TERMINAL_HANDLE; bash "$C" autostart)" 'run --take run_a'
 
 exit $fail
+

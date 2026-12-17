@@ -1,9 +1,11 @@
-# runs.sh — sourced by crew.sh: who coordinates a Run, taking one, and which Run a repo's tickets
-# belong to. Orca's binding is the only record of the first; nothing here keeps another.
+# runs.sh — sourced by crew.sh: who coordinates a Run, and taking one. Orca's binding is the only
+# record of it; nothing here keeps another.
 #
 #   crew.sh runs            the Runs of the open tickets, TSV: run, holder, the holder's terminal, its
-#                           tab title, the Run's repos (comma-separated), open tickets, open asks; "-"
-#                           for what there is none of. holder (run_holder):
+#                           tab title, the Run's repos (comma-separated), open tickets, open asks,
+#                           and `autostart` for the Run crew.autostart.run names (listed with no open
+#                           ticket too): a pool of its own, taken only on the person's word. "-" for
+#                           what there is none of. holder (run_holder):
 #                             self      this session
 #                             terminal  another live terminal
 #                             none      no session: its terminal closed
@@ -51,8 +53,18 @@ run_holder() {
   printf '%s\t%s\t%s\n' "${st:-unknown}" "${h:--}" "${title:--}"
 }
 
-# may_bind <run_holder's line>: nobody loses the Run when this session binds it.
-may_bind() { case "${1%%"$TAB"*}" in self|none) return 0 ;; *) return 1 ;; esac; }
+# as_pool: the Run autostart's workers join, when the person named one; nothing otherwise.
+as_pool() { as_get run 2>/dev/null || :; }
+
+# may_bind <run> <run_holder's line>: a refused command may bind the Run by itself: nobody loses it,
+# and it is not autostart's pool, which a session on another matter would pull in this way.
+may_bind() {
+  case "${2%%"$TAB"*}" in
+    self) return 0 ;;
+    none) [ "$1" != "$(as_pool)" ] ;;
+    *) return 1 ;;
+  esac
+}
 
 # run_held_why <run> <run_holder's line>: why this session may not act for <run>, and the way to.
 run_held_why() {
@@ -63,20 +75,34 @@ run_held_why() {
     terminal) printf '%s moved to another session (tab: %s), which coordinates it now; %s' "$1" "$title" "$take" ;;
     gone) printf 'Orca no longer has %s' "$1" ;;
     unknown) printf 'cannot tell who coordinates %s (a chat or a bot has no terminal, or Orca did not say), so it was not taken; %s' "$1" "$take" ;;
-    *) printf 'this session does not coordinate %s; %s' "$1" "$take" ;;
+    *) [ "$1" != "$(as_pool)" ] || take="it is the Run autostart starts workers under, so take it only on the person's word; $take"
+      printf 'this session does not coordinate %s; %s' "$1" "$take" ;;
   esac
+}
+
+# named_repos: each ticket on stdin with `repo` as a person knows it: the register writes one repo as
+# owner/repo, path:<clone> or id:<orca id> (or the id alone). One Orca does not list stays as it is.
+named_repos() {
+  local repos
+  repos=$("$(orca_cmd)" repo list --json 2>/dev/null </dev/null | jq -c '[.result.repos[]?
+    | {id, path, key: (.gitRemoteIdentity.canonicalKey // "" | sub("^[^/]+/"; ""))}]' 2>/dev/null)
+  jq -c --argjson repos "${repos:-[]}" '(.repo // "") as $r | ($r | sub("^(path|id):"; "")) as $v
+    | .repo = (first($repos[] | select(.path == $v or .id == $v) | .key | select(. != "")) // $r
+      | if test("^[^/:]+/[^/:]+$") then ascii_downcase else . end)'
 }
 
 cmd_runs() {
   need_jq
-  local facts asks r
-  facts=$(cmd_list | with_repo_key)
+  local facts asks r pool mark
+  facts=$(cmd_list | named_repos)
   asks=$(cmd_asks | cut -f3)
-  for r in $(run_ids); do
-    printf '%s\t%s\t%s\t%s\n' "$r" "$(run_holder "$r")" \
+  pool=$(as_pool)
+  for r in $({ run_ids; printf '%s\n' "$pool"; } | awk 'NF' | sort -u); do
+    mark=-; [ "$r" != "$pool" ] || mark=autostart
+    printf '%s\t%s\t%s\t%s\t%s\n' "$r" "$(run_holder "$r")" \
       "$(printf '%s\n' "$facts" | jq -rs --arg r "$r" 'map(select(.run == $r))
-        | [(map(.repo_key // .repo // empty) | unique | join(",") | if . == "" then "-" else . end), length] | @tsv')" \
-      "$(printf '%s\n' "$asks" | grep -cxF -- "$r")"
+        | [(map(.repo | select(. != "")) | unique | join(",") | if . == "" then "-" else . end), length] | @tsv')" \
+      "$(printf '%s\n' "$asks" | grep -cxF -- "$r")" "$mark"
   done
 }
 
@@ -84,7 +110,7 @@ cmd_take_run() { # <run>
   need_jq
   local r left='' root who
   case "$1" in run_*) ;; *) die "not a Run id: '$1'" ;; esac
-  grep -qxF -- "$1" "$DIR/run" 2>/dev/null || run_ids | grep -qxF -- "$1" \
+  { cat "$DIR/run" 2>/dev/null; run_ids; as_pool; } | grep -xF -- "$1" >/dev/null \
     || die "run --take: $1 is not a Run hi-crew knows (crew.sh runs lists those with open tickets)"
   for r in $(run_ids); do
     [ "$r" != "$1" ] || continue
@@ -125,62 +151,3 @@ run_brief() {
   printf "A worker's question waits for the person: show it, and send their answer only with \`crew.sh relay\`. Before you handle Orca's mail, read \"When Orca wakes you\" in the /hi-crew:start skill.\n"
 }
 
-# ---- the Run a repo's tickets belong to ----
-
-# with_repo_key: each ticket on stdin with `repo_key`, one name for one repo however `repo` is
-# written: owner/repo, path:<clone>, id:<orca id> (or the id alone), a path. It is the origin's
-# owner/repo in lowercase; the path, for a repo with no origin; for a checkout that is gone, what
-# the ticket's own PR or issue url says; null when nothing does. ORCA_REPOS: Orca's repo list, read
-# once by a caller that asks often (orca_repos).
-orca_repos() {
-  local l
-  l=$("$(orca_cmd)" repo list --json 2>/dev/null </dev/null | jq -c '[.result.repos[]?
-    | {id, path, name: .displayName, key: (.gitRemoteIdentity.canonicalKey // "" | sub("^[^/]+/"; ""))}]' 2>/dev/null)
-  printf '%s\n' "${l:-[]}"
-}
-with_repo_key() {
-  local in repos=${ORCA_REPOS:-} r p k dirs=''
-  in=$(cat); [ -n "$in" ] || return 0
-  [ -n "$repos" ] || repos=$(orca_repos)
-  while IFS= read -r r; do
-    p=${r#path:}
-    case "$p" in (/*) [ -d "$p" ] || continue ;; (*) continue ;; esac
-    k=$(cd "$p" && bash "$HERE/forge.sh" repo 2>/dev/null </dev/null | jq -r '.repo // empty' 2>/dev/null) || k=''
-    [ -n "$k" ] || k=$(cd "$p" && pwd -P)
-    dirs="$dirs$r$TAB$k$NL"
-  done < <(printf '%s\n' "$in" | jq -r --argjson repos "$repos" '(.repo // empty) as $r
-    | select(any($repos[]; .path == ($r | ltrimstr("path:"))) | not) | $r' | sort -u)
-  printf '%s\n' "$in" | jq -c --argjson repos "$repos" --arg dirs "$dirs" '
-    ($dirs | split("\n") | map(select(. != "") | split("\t") | {key: .[0], value: .[1]}) | from_entries) as $dirs
-    | (.repo // "") as $r | ($r | sub("^(path|id|name):"; "")) as $v
-    | . + {repo_key: ((first($repos[] | select($v != "" and (.path == $v or .id == $v or (.name == $v and ($r | startswith("name:")))))
-          | if .key != "" then .key else .path end)
-        // (if $r | test("^[^/:]+/[^/:]+$") then $r else null end)
-        // $dirs[$r]
-        // (first((.pr, .url) | strings | capture("^https?://[^/]+/(?<s>.+?)/(-/)?(pulls?|issues|merge_requests)/[0-9]+").s))
-        // null) | if . then ascii_downcase else null end)}'
-}
-
-# run_history: every ticket there ever was, for repo_run. A worker that is not a ticket's (a deep
-# review) says nothing about whose repo it is.
-run_history() {
-  facts_ever | jq -c 'select((.run // "") != "" and (.worker_kind // "ticket") == "ticket")' | with_repo_key \
-    | jq -cs 'map({key, run, repo_key, created_at, autostart}) | unique_by([.key, .run])'
-}
-
-# repo_run <repo_key> <run_history's answer>: the Run its tickets belong to; nothing when no Run ever
-# carried one. A Run is not tied to a repo: a session on one project may start a ticket in another
-# by hand. So a Run speaks for the repo most of its tickets are in, and of those that speak for
-# this one the newest wins: one stray ticket pulls nothing, and a new session's first ticket
-# does. Tickets started by hand are asked first, because a person chose their Run and autostart only
-# follows; then all of them. No Run is mostly on the repo: the one that carried it last.
-repo_run() {
-  printf '%s' "$2" | jq -r --arg k "$1" '
-    def newest: max_by(.created_at // "") | .run // empty;
-    def speaks: group_by(.run) | map(
-        (group_by(.repo_key) | map({k: .[0].repo_key, n: length})) as $c
-        | select(any($c[]; .k == $k and .n == ($c | map(.n) | max)))
-        | map(select(.repo_key == $k))[]) | newest;
-    map(select(.repo_key != null))
-    | first((map(select(.autostart != true)) | speaks), speaks, (map(select(.repo_key == $k)) | newest)) // empty'
-}

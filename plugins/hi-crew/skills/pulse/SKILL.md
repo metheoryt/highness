@@ -80,12 +80,9 @@ this skill" printed above, two levels up.
    **A held autostart**: `bash "$C" held` — one line, "autostart held <N> h: <reason>", when
    autostart has started nothing for over an hour because every pass stopped short (the budget,
    no coordinator, no root). It also prints "autostart skips <KEY, …>: <why>", with no wait, for
-   labelled tickets it does not start yet; they start on the pass after the cause is gone. The line
-   says which cause: the workers' account does not load hi-crew in their repo, so the budget could
-   not pause them there: offer `/hi:setup`, which enables it. Or no session can start them: the Run
-   their repo's tickets belong to has no session (take it as step 2 says: the line names it), or
-   none is theirs and several are live (a ticket of that repo started by hand settles it).
-   Nothing otherwise. Neither starts a worker or makes an event, so these
+   labelled tickets it does not start because the workers' account does not load hi-crew in their
+   repo: the budget could not pause them there. Offer `/hi:setup`, which enables it; they start on
+   the next pass. Nothing otherwise. Neither starts a worker or makes an event, so these
    lines are the only place they show. `bash "$C" account` names the config dir whose budget it reads.
    When the hold is the budget, `bash "${CLAUDE_PLUGIN_ROOT}/lib/budget.sh" room` lists Orca's
    other Claude accounts that are under their line now (email, id, config dir, the check); each
@@ -104,12 +101,15 @@ this skill" printed above, two levels up.
    No open tickets: skip steps 2–6. No tickets, no sections and no held autostart: say there is
    nothing on the person and stop.
 2. **Who coordinates what**: `bash "$C" runs` (TSV: run, holder, its terminal, its tab title, repos,
-   open tickets, open asks). holder: `self` this session, `terminal` another live session, `none` no
+   open tickets, open asks, `autostart` or `-`). holder: `self` this session, `terminal` another live session, `none` no
    session (it closed), `unknown` a chat or a bot may hold it, or Orca did not say, `gone` Orca no
    longer has the Run. A fresh session takes over here, with `bash "$C" run --take <run>`, the only
    way to take a Run (never `run-use`); it prints the Run's open tickets, goals and questions:
    - **unasked**, only when this session has no Run (`bash "$C" run` prints nothing) and exactly one
-     row is `none`. Say in one line what this session coordinates now.
+     row not marked `autostart` is `none`. Say in one line what this session coordinates now.
+   - A row marked `autostart` is the Run autostart starts its workers under, a pool with a tab of its
+     own: never take it unasked, even when it is the only one with no session. Name it so in the
+     table and in the question ("autostart's own").
    - Otherwise, when this session has no Run and a row is not `self` or `gone`, or the person wants
      another one: one question, the rows as choices in words (the repos, tickets and questions, the
      tab that has it, "not known who" for `unknown`), answered in a word. Never take a `terminal` or

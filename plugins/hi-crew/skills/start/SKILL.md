@@ -69,8 +69,8 @@ Below, `$O` stands for that executable.
   if the automation's history shows errors. Say in one line that you set it up.
 - **Autostart** (off unless the person turns it on in their own config). The watch can also start
   ready tickets that carry an opt-in label, up to `crew.autostart.max_active` at a time, under the
-  Run their repo's tickets belong to: the session that holds it gets their questions, and with no
-  session on it they wait. Keys and rules: `bash "$C"` (the `autostart` part of its help);
+  Run `crew.autostart.run` names, else that of the coordinator session that last asked for its Run
+  on this machine: that session gets their questions. Keys and rules: `bash "$C"` (the `autostart` part of its help);
   `bash "$C" autostart --dry-run` shows the free slots and what would start. A slot frees when
   the worker has reported (a worker waiting on people's review holds none; woken for a new
   round, it holds one again) or its PR is merged or closed. Each ticket is
