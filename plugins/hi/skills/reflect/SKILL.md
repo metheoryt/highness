@@ -28,19 +28,21 @@ at hand already holds the proposal's code or a document describing it, leave `CW
 
 ## The designer's model
 
-`MODEL` is the output of `bash "${CLAUDE_PLUGIN_ROOT}/lib/model.sh"`: the person's `reflect.model`,
-empty when they set none. Reflection is rare, short and decides a lot, so it is worth their
-strongest model, but only they know what their account includes. Run it before the first call. Every
-`hi:designer` call below, another attempt's too, passes `model: <MODEL>`; when `MODEL` is empty they pass no `model` and the designer runs on the
-session's model. Never pass a model of your own choosing: on a plan where it costs credits, Claude
-Code stops on a dialog instead of failing.
+`MODEL` is the output of `bash "${CLAUDE_PLUGIN_ROOT}/lib/model.sh"`: the person's `reflect.model`, or,
+when they set none, `fable` when the account's plan includes it and it has room left. Empty means the
+session's model. Reflection is rare, short and decides a lot, so it is worth the strongest model
+that costs no usage credits. Run it before the first call. Every `hi:designer` call below, another
+attempt's too, passes `model: <MODEL>`; when `MODEL` is empty they pass no `model` and the designer
+runs on the session's model. Never pass a model of your own choosing: where it costs credits, Claude
+Code stops on a dialog instead of failing, and no retry can catch that.
 
 The model must never make reflect fail. Claude Code does not fall back on its own: a subagent on a
-model the account cannot use ends with an error, and on a plan where the model costs credits it
-stops on a dialog that no retry can catch (which is why `lib/model.sh` never picks one from the
-plan). When an `Agent` call is refused or fails over its
-model (the call itself or its completion notice names the model), make the same call again with no `model`, keep it off for the rest of this run, and say in
-one line that the designer ran on the session's model.
+model the account cannot use ends with an error. When an `Agent` call is refused or fails over its
+model (the call itself or its completion notice names the model),
+make the same call again with no `model`, and keep it off for the rest of this run.
+
+With the verdict (step 4), say in one line which model the designer ran on: `MODEL`, or the
+session's model, and why when a call fell back to it.
 
 ## 2. Design, blind
 
