@@ -243,7 +243,8 @@ team '{"forge": {"commands": {"pr_view": "sh \"$FAKE/own.sh\" [{{PR}}] {{BRANCH}
 run --root "$T/root" pr view --head "it's" >/dev/null; check 'own command: {{BRANCH}}, {{PR}} empty' "$(cat "$FAKE/own" | tr '\n' '|')" "[]|it's|"
 team '{"forge": {"commands": {"pr_view": "echo {{PR}} >/dev/null; exit 3"}}}'
 out=$(run --root "$T/root" pr view https://git.example.com/acme/widgets/pulls/5); check 'own command: its failure is a failure' "$out|$?" '|5'
-team '{"forge": {"commands": {"pr_view": "echo gone {{PR}}", "status": "echo {\\\"kind\\\":\\\"own\\\",\\\"user\\\":\\\"ada\\\"}"}}}'
+echo '{"kind":"own","user":"ada"}' >"$FAKE/own.json"  # a file: unquoted braces expand where sh is bash (macOS)
+team '{"forge": {"commands": {"pr_view": "echo gone {{PR}}", "status": "cat \"$FAKE/own.json\""}}}'
 out=$(run --root "$T/root" pr view https://git.example.com/acme/widgets/pulls/5); check 'own command: an answer outside the contract is a failure' "$out|$?" '|5'
 check 'own command: status' "$(run --root "$T/root" status)" '{"kind":"own","user":"ada"}'
 team '{"forge": {"commands": {"sections": "cat; echo {\\\"section\\\":\\\"own\\\"}"}}}'
