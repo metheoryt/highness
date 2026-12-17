@@ -114,9 +114,33 @@ check 'clone: a new pick rung is added, its probe dropped' "$(printf '%s' "$e" |
 check 'clone: the ignored are listed' "$(printf '%s' "$e" | jq '.ignored | length')" 2
 (cd "$T/clone" && bash "$A" check >/dev/null 2>&1)
 if [ -e "$T/ran" ]; then no 'clone: its probes never run'; else ok 'clone: its probes never run'; fi
-# The old key from a clone's own file keeps working, as it always did.
+# crew.merge follows the same rule (highness#401): a clone's own file may only set never, and one line
+# says what to add, until the person's own file has a crew.merge of its own, whichever it is.
+cspec() { (cd "$T/clone" && bash "$C" spec --key ABC-1 --title T --no-profile >"$T/spec.out" 2>"$T/spec.err"); }
 printf '{"crew":{"merge":"on_green"}}' >"$T/clone/.claude/highness.json"
-check 'clone: crew.merge from its own file still honoured' "$(cd "$T/clone" && bash "$A" merge)" alone
+check 'clone: on_green from its own file gives no merge' "$(cd "$T/clone" && bash "$A" merge 2>&1)" person
+check 'clone: the dropped on_green is listed, the list still not set' "$(cd "$T/clone" && bash "$A" list | jq -c '[.set, (.ignored | length), .unnamed]')" '[false,1,null]'
+has 'clone: the check says what to add' "$(cd "$T/clone" && bash "$A" check 2>&1)" "in $HIGHNESS_CONFIG"
+cspec
+has 'clone: the spec never merges' "$(cat "$T/spec.out")" '- Never merge.'
+has 'clone: the spec command says what to add' "$(cat "$T/spec.err")" '"merge": "on_green"'
+hasnt 'clone: the spec does not carry it' "$(cat "$T/spec.out")" '"merge": "on_green"'
+check 'clone: no pulse row' "$(cd "$T/clone" && bash "$A" check --section)" ''
+uc '{"crew":{"merge":"never"}}'; cspec
+check 'clone: the person said never: not told again' "$(cd "$T/clone" && bash "$A" merge)|$(cat "$T/spec.err")" 'person|'
+uc '{"crew":{"merge":"on_green"}}'; cspec
+check 'clone: the person said on_green: it merges, nothing dropped' "$(cd "$T/clone" && bash "$A" merge)|$(cat "$T/spec.err")|$(cd "$T/clone" && bash "$A" list | jq '.ignored | length')" 'alone||0'
+git -C "$T/clone" remote add origin git@forge.example:acme/lib.git
+uc '{"repos":{"acme/lib":{"crew":{"merge":"on_green"}}}}'
+check 'clone: the person said it for this repo' "$(cd "$T/clone" && bash "$A" merge)" alone
+uc '{"authority":[{"id":"merge","can":"merge","degree":"veto"}]}'; cspec
+check 'clone: the person'"'"'s list has a merge rung: nothing to say' "$(cd "$T/clone" && bash "$A" merge)|$(cat "$T/spec.err")" 'veto|'
+uc '{"crew":{"merge":"on_green"}}'
+printf '{"crew":{"merge":"never"}}' >"$T/clone/.claude/highness.json"
+check 'clone: its never lowers the person'"'"'s on_green' "$(cd "$T/clone" && bash "$A" merge)" person
+printf '{"crew":{"merge":"sometimes"}}' >"$T/clone/.claude/highness.json"
+if out=$(cd "$T/clone" && bash "$A" merge 2>&1); then no 'clone: a bad crew.merge is refused'; else has 'clone: a bad crew.merge is refused' "$out" "'sometimes' is not never or on_green"; fi
+rm -f "$HIGHNESS_CONFIG"
 # A clone cannot widen past the person's own list either.
 printf '{"authority":[{"id":"merge","can":"merge","degree":"alone"}]}' >"$T/clone/.claude/highness.json"
 uc '{"authority":[{"id":"merge","can":"merge","degree":"pick"}]}'
@@ -142,6 +166,16 @@ hasnt 'unnamed umbrella: the spec does not carry it' "$(cat "$T/spec.out")" '"um
 has 'unnamed umbrella: the spec is whole' "$(cat "$T/spec.out")" '- Never merge.'
 cp "$U/.claude/highness.json" "$T/umb.json"; printf '{"crew":{"merge":"never"}}' >"$U/.claude/highness.json"
 check 'unnamed umbrella with no list: nothing to say' "$(cd "$U" && bash "$A" list | jq -r .unnamed)|$(cd "$U" && bash "$A" check --section)" 'null|'
+# An umbrella whose only lost right is crew.merge says the same line, in the pulse too (highness#401).
+printf '{"crew":{"merge":"on_green"}}' >"$U/.claude/highness.json"
+check 'unnamed umbrella: its on_green gives no merge' "$(cd "$U/kid" && bash "$A" merge 2>&1)" person
+has 'unnamed umbrella: on_green: what to add' "$(cd "$U/kid" && bash "$A" list | jq -r .unnamed)" '"umbrellas": ["'
+check 'unnamed umbrella: on_green: one pulse row, no probe run' "$(cd "$U" && bash "$A" check --section | jq -r '.section + "|" + .group')" 'authority|you'
+uc '{"crew":{"merge":"never"}}'
+check 'unnamed umbrella: on_green: not said once the person set crew.merge' "$(cd "$U" && bash "$A" list | jq -r .unnamed)|$(cd "$U" && bash "$A" check --section)" 'null|'
+uc "{\"umbrellas\":[\"$U\"]}"
+check 'named umbrella: its on_green counts' "$(cd "$U/kid" && bash "$A" merge)" alone
+rm -f "$HIGHNESS_CONFIG"
 cp "$T/umb.json" "$U/.claude/highness.json"
 uc "{\"umbrellas\":[\"$U\"]}"
 check 'umbrella: nothing said' "$(cd "$U" && bash "$A" list | jq -r .unnamed)" null

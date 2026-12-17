@@ -11,8 +11,8 @@ per call, 2–4 options per question.
 
 One ticket, one worker, one Orca workspace, one branch. The worker carries the ticket to a
 reviewed pull request on its own and stops only for a person's decision; this session is its
-coordinator and relays those decisions. Merging stays a person's call unless the team sets
-`crew.merge` to `on_green`.
+coordinator and relays those decisions. Merging stays a person's call unless the
+person, or an umbrella they name, sets `crew.merge` to `on_green`.
 
 Each coordinator session has its own Run, and Orca wakes a session only for the workers of its
 Run. So several sessions can each coordinate their own tickets, and `hi-crew:pulse` reads them
@@ -44,7 +44,7 @@ Below, `$O` stands for that executable.
   | key | what | when unset |
   |---|---|---|
   | `crew.process` | the team's process text appended to every spec: how to take and comment a ticket, open a PR, run the review loop. `{{ROOT}}` in it becomes the absolute path of the coordinator root: the worker runs in another tree, where the team's skills may not be loaded, so name its scripts by that path | a generic line |
-  | `crew.merge` | `on_green`: the worker merges its own PR once it is ready and its checks pass (a brief that says merging is the person's call still wins). For repos where the person has decided agents merge. The default of the `merge` rung of an `authority` list (README, Authority), which also sets the spec's ask lines | `never`: merging is a person's call |
+  | `crew.merge` | `on_green`: the worker merges its own PR once it is ready and its checks pass (a brief that says merging is the person's call still wins). For repos where the person has decided agents merge: it counts only from their own file or an umbrella they name in `umbrellas`; a repo's own file may only set `never`. The default of the `merge` rung of an `authority` list (README, Authority), which also sets the spec's ask lines | `never`: merging is a person's call |
   | `crew.agent` | Orca agent id for workers | `claude` |
   | `crew.model` | provider model id for workers | say so to the user once; Orca then uses the agent's own default, which differs per person |
   | `crew.branch` | the worker's branch name, for a team whose forge accepts only its own scheme: `{{KEY}}`, `{{SLUG}}` (a short slug of the title), `{{TYPE}}` (`feat`, `fix`, … from the ticket; default `feat`), `{{OWNER}}` (`crew.owner`). Example: `{{TYPE}}/{{OWNER}}/{{KEY}}-{{SLUG}}` | Orca names the branch from `--name` |
@@ -155,7 +155,7 @@ Below, `$O` stands for that executable.
    team's rules: fix the root (step 4 pins it), or, when that root has no team on purpose, pass
    `--no-profile` and say so to the user. Read the spec once before starting: a
    `Team process (none configured…)` there means the worker gets no team process. A stderr line
-   that the umbrella's authority list `grants nothing` means the worker gets the default rights
+   that a team file's authority list or `crew.merge` `grants nothing` means the worker gets the default rights
    only (often: never merge): show the person the line, and add it to their config only on their yes.
 6. **Start.** First the team's branch name:
    `bash "$C" branch --key <KEY> --title '<title>' --repo id:<repo-id> [--type <feat|fix|…, from the ticket>] [--slug '<short slug>']`.

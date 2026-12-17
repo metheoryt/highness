@@ -367,7 +367,7 @@ A clone with no `.claude/highness.json` of its own, inside an umbrella (a checko
 lists it), takes the umbrella's file; `config.sh root` names the directory whose file applies.
 
 An umbrella's file may also run commands (`forge.commands`, `tracker.commands`, `review.brief`) and
-say what agents decide (`authority`), but only when you name the umbrella in your personal file:
+say what agents decide (`authority`, `crew.merge: on_green`), but only when you name the umbrella in your personal file:
 
 ```json
 {"umbrellas": ["~/work"]}
@@ -377,7 +377,7 @@ Each entry is the umbrella's main checkout, absolute or with `~/`; it covers tha
 worktrees and the clones it lists, not a clone in it that has a team file of its own. A `repos.txt`
 in a clone proves nothing, since anyone can commit one. Until you name an umbrella, those keys are
 left out as a clone's own are, and one line says so with the exact line to add (on stderr, and for
-the authority list in the pulse); `/hi:setup` finds the umbrellas in use that you have not named.
+what agents decide in the pulse); `/hi:setup` finds the umbrellas in use that you have not named.
 Everything else in its file applies as before.
 
 A session that starts in such an umbrella, or in a clone or worktree that takes its file, is also
@@ -388,7 +388,7 @@ goes into `umbrellas_declined` in the same file, and nothing asks about that fol
 
 **For a team that works from an umbrella:** nobody changes the team's file. Each person, on each of
 their machines, adds their own checkout's path to `umbrellas`, or says yes when their session asks.
-Until then their agents lack the rights the team's `authority` list gives.
+Until then their agents lack the rights the team's `authority` list or `crew.merge` gives.
 
 `guard.exempt_commands` and `guard.checks` are read from the personal file only: a repo's file comes
 with every clone, so it may add deny patterns but never switch the guard off or run a program
@@ -681,19 +681,23 @@ against the enforcers (hi-guard, Claude Code permissions, the forge); it enforce
   check is always made; the rungs decide only what the worker may do with a no (an owner's own
   repos may set `reframe-ticket` to `veto`: build the better change and say so in the PR). A list
   that names neither makes the worker ask, and it never closes or rewrites the ticket itself. And `crew.merge` is the
-  merge rung's default (`never`: `person`; `on_green`: `alone`), honoured from any config file as before. It also decides the merge rung of
-  a list that has none.
+  merge rung's default (`never`: `person`; `on_green`: `alone`), and it also decides the merge rung of a list that has none. `on_green` counts
+  only from your own file or the file of an umbrella you name (Trust, below).
 - **Trust.** The list is read from the team file of an umbrella you name (`umbrellas`, Configuration), else from your own config (its top
   level, or `repos.<owner>` for one context), else the default. A repo's own committed file may only
   narrow it: a lower degree for a rung of the same `id`, or a new rung at `pick` or `person`;
   anything wider is ignored and its probes never run. A repo must not grant itself rights. An
   umbrella you have not named counts as such a repo, and the check, the pulse and `crew.sh spec` say
-  how to name it. Known limit: `crew.merge` is still honoured from any repo's file, as it always was.
+  how to name it. `crew.merge` follows the same rule: a repo's own file may only set `never`, which
+  lowers yours. **For a team that commits `on_green` in a repo:** each person adds
+  `{"repos": {"<owner>/<repo>": {"crew": {"merge": "on_green"}}}}` to their own file; until then its
+  workers leave merging to a person, and `crew.sh spec` and `crew.sh authority` say so. A `never`
+  there says no and ends that line.
 - **The check.** `crew.sh authority [--root R]` prints the list and runs every probe in the cwd's
   repo: the list gives it but the enforcer blocks it, or the list reserves it but the enforcer
   permits it, are mismatches (exit 1); a rung with no probe shows `unchecked`. The pulse shows the
-  mismatches and failed probes (section `authority`, probed in the root's repo), nothing when no
-  list is set or all agree. The retro lists the worker's denials that hit inside an `alone` or
+  mismatches and failed probes (section `authority`, probed in the root's repo), and the rights of an
+  umbrella you have not named; nothing when all agree, or no list is set. The retro lists the worker's denials that hit inside an `alone` or
   `veto` rung.
 
 Three shapes, in the person's own config (or an umbrella's file):

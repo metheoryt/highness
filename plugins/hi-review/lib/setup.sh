@@ -386,7 +386,7 @@ rows_person() {
 
 # The umbrellas in use here and whether the person's own file names them (`umbrellas`, config.sh):
 # the cwd's, the autostart root, and the roots hi-crew pinned for its Runs. Unnamed, an umbrella's
-# commands and its authority list do not count (highness#393).
+# commands, its authority list and its crew.merge on_green do not count (highness#393, #401).
 row_umbrella() {
   local dirs d how rc seen='' ok=''
   dirs=$(pwd; bash "$HERE/config.sh" get --user .crew.autostart.root 2>/dev/null
