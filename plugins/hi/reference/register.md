@@ -86,6 +86,9 @@ A `feedback` record is the person's own words correcting the agents: `text`, `ta
 agents should work; `highness`: highness itself), `session`, `cwd`, `source` (`turns`: `lib/turns.sh` wrote it),
 `at` the time they said it.
 
+hi-crew's retro keeps its own `report` records here, marked by `crew`: `retro-answer`, `retro-finding` and
+`retro-readout` (`lib/retro.sh`). The ticket is in `key`, not `entry`, so none of them is a ticket's report.
+
 ## State
 
 `state <id>` is the `state` of the last `decision` about the entry that names one, `since` that record's `at`.

@@ -58,6 +58,9 @@ this skill" printed above, two levels up.
    tickets, with no ticket going the other way and no answer from them yet (`prefs.sh pending`),
    each with its `id`, a raw `title` (the line and its tickets), its `evidence` (per ticket: date,
    question, what was picked over what) and `next` (the layers this context offers).
+   **Retro questions to read out**: `bash "${CLAUDE_PLUGIN_ROOT}/lib/retro.sh" due` — one line per
+   question of `crew.retro_questions` past its date; nothing otherwise. For each, `retro.sh readout
+   <id>` and show its counts with what you make of them, once (retro.md, "The questions").
    **Threads** come first among the sections, as section `threads`, when the hi-threads plugin
    keeps a journal on this machine: the work the person left in any session of this project, with
    `status`, `waits_on`, `open_items` (what is left), `session` and `cwd` (the session it was

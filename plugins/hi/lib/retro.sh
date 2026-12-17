@@ -10,19 +10,39 @@
 #                                         signals in them (tool errors, asks, interrupts,
 #                                         usage-limit stops, stalls), the denial log's lines for
 #                                         those sessions, the ticket's
-#                                         choice records. Each part says "none" or "not found"
+#                                         choice records, the questions to answer on it, the
+#                                         findings other tickets showed once, the questions to
+#                                         read out. Each part says "none" or "not found"
 #                                         on its own: a missing part never stops the retro
-#   retro.sh file <KEY> <findings.json>   file at most 3 findings, a JSON array of
+#   retro.sh file <KEY> <findings.json>   at most 3 findings, a JSON array of
 #                                         {"kind": "tool|brief|decision", "title", "body",
-#                                          "repo"?, "dup"?}. Each is filed once: deduplicated
-#                                         against open items, else created. One line per finding,
-#                                         kind<TAB>title<TAB>result, where result is the created
-#                                         key or URL, "dup <key>", or "failed: <why>" (exit 1)
+#                                          "repo"?, "dup"?}. One seen on this ticket only goes to the
+#                                         tally; one another ticket showed too (the same title) is
+#                                         filed: deduplicated against open items, else created. One
+#                                         line per finding, kind<TAB>title<TAB>result, where result is
+#                                         "tallied", the created key or URL, "dup <key>", or
+#                                         "failed: <why>" (exit 1)
+#   retro.sh answer <KEY> <answers.json>  record the ticket's answers to the questions asked on it, a
+#                                         JSON array of {"id", "count", "note"?}; count 0 is an
+#                                         answer, null is "could not be judged". A ticket's last
+#                                         answer to a question counts. Works on a closed ticket too
+#   retro.sh readout <question id>        the answers counted: before (tickets closed before the
+#                                         question's first answer) and after, then each one. Past the
+#                                         question's date it also records that it was read out
+#   retro.sh due                          the questions past their date nobody read out yet, TSV: id,
+#                                         ended <date>, tickets answered, ask. Nothing when none
 #   retro.sh comment <KEY> [<note file>]  post the retro comment on the ticket: its first line is
 #                                         `<!-- hi:retro -->` (so a readout can count retros), then
-#                                         the marker, what was filed (or "no findings") and the
+#                                         the marker, what was found (or "no findings") and the
 #                                         note. Records retro_at in the facts; `crew.sh close` warns
-#                                         when it is missing
+#                                         when it is missing. Says on stderr which questions have no
+#                                         answer; answers never go into the comment
+#
+# The questions: the config list crew.retro_questions, read at the ticket's root (the person's and the
+# team's add up), each {"id", "ask", "until": "YYYY-MM-DD", "where"?: ["owner" or "owner/repo", …]}.
+# Asked through the day `until`, on the tickets of the repos `where` names (absent: all). An entry
+# without a date, or malformed, is named and skipped. Answers, the tally and the read-outs are
+# records in hi's log (register.sh log; `crew` is retro-answer, retro-finding, retro-readout).
 #
 # Where the comment goes: the config command crew.retro_comment, read at the ticket's root, with
 # {{TICKET}} {{BODY_FILE}} {{ROOT}} replaced by shell-quoted values; exit 0 means posted. Else
@@ -279,6 +299,152 @@ cmd_gather() {
   root=$(fact "$f" root); [ -n "$root" ] && [ -d "$root" ] || root=$(pwd -P)
   printf '%s\n' "$t" | bash "$HERE/authority.sh" --root "$root" conflicts 2>/dev/null | grep . || echo none
   printf '\n## choices\n'; bash "$CREW" choices "$1" 2>/dev/null | grep . || echo none
+  gather_lists "$1" "$f" "$root"
+}
+
+# --- questions (crew.retro_questions) and the tally of findings
+
+# Both are records in hi's log (register.sh), read back and counted at every read. The ticket is in
+# `key`, never `entry`: a record with `entry` would count as the ticket's own report (its dues).
+rlog() { bash "$HERE/register.sh" log "$@"; }
+today() { local n=${HIGHNESS_NOW:-}; if [ -n "$n" ]; then printf '%s\n' "${n%%T*}"; else date +%Y-%m-%d; fi; }
+
+# When two titles are one finding: letters and digits of any script, case aside. A title with
+# neither stands as it is.
+NORM='def norm: . as $raw | ascii_downcase | gsub("[^\\p{L}\\p{N}]+"; " ") | ltrimstr(" ") | rtrimstr(" ")
+  | if . == "" then $raw else . end;'
+
+# Every entry of the list as one JSON line: {n, id, ask, until, status, why}; status is live, past,
+# elsewhere (its `where` names other repos) or bad, with `why`.
+questions() { # <root> [<owner/repo of the ticket>]
+  (cd "$1" 2>/dev/null && bash "$CONFIG" list '.crew.retro_questions' 2>/dev/null) \
+    | jq -Rnc --arg today "$(today)" --arg repo "$(lower "${2:-}")" '
+      def why:
+        if type != "object" then "not an object"
+        elif (.id | type) != "string" or (.id | test("^[a-z0-9][a-z0-9-]*$") | not) then "id must be lowercase letters, digits and dashes"
+        elif (.ask | type) != "string" or (.ask | test("\\S") | not) then "ask is missing"
+        elif (.until | type) != "string" or (.until | test("^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$") | not)
+          then "until must be a date, YYYY-MM-DD"
+        elif has("where") and ((.where | type) != "array" or (.where | length) == 0 or (.where | any(type != "string")))
+          then "where must be a list of owner or owner/repo"
+        else "" end;
+      [inputs | fromjson? // .] as $all
+      | range(0; $all | length) as $i | $all[$i] | why as $w
+      | {n: ($i + 1)} + (if type == "object" then {id, ask, until} else {} end)
+        + (if $w != "" then {status: "bad", why: $w}
+           elif .id as $id | $all[:$i] | any(type == "object" and .id == $id) then {status: "bad", why: "an earlier entry has this id"}
+           elif .until < $today then {status: "past"}
+           elif has("where") and (.where | map(ascii_downcase) | any(. == $repo or . == ($repo | split("/")[0])) | not) then {status: "elsewhere"}
+           else {status: "live"} end)'
+}
+
+# The questions as this ticket sees them.
+ticket_questions() { # <facts json> <root>
+  local o
+  o=$(repo_origin "$(fact "$1" repo)" "$2" "$(printf '%s' "$1" | jq -r "$WS_PATH")" "$(fact "$1" pr)") || o=$(pr_origin "$(fact "$1" pr)") || o=''
+  questions "$2" "$(printf '%s' "$o" | cut -f3)"
+}
+
+# The last answer of each ticket to each question, with `phase`: before, for a ticket closed before
+# the question's first answer was recorded, else after.
+answers() {
+  { rlog read --kind report; rlog read --kind decision; } | jq -nc '
+    reduce inputs as $r ({a: {}, first: {}, closed: {}};
+      if $r.crew == "closed" and ($r.entry | type) == "string" then .closed[$r.entry] = $r.at
+      elif $r.crew == "retro-answer" then
+        .a[$r.q + " " + $r.key] = $r | .first[$r.q] = ([.first[$r.q] // $r.at, $r.at] | min)
+      else . end)
+    | . as $s | .a[] | . + {phase: (if ($s.closed[.key] // "~") < $s.first[.q] then "before" else "after" end)}'
+}
+
+# Every question known here, from the answers and from the list at <root>, one JSON line each: {q, ask,
+# until, answers, due}. The list wins over what an answer carried, so a date moved there counts, and a
+# question deleted there is still read out. due: past its date, with no read-out recorded for that date.
+known() { # <root>
+  jq -nc --arg today "$(today)" --slurpfile a <(answers) --slurpfile c <(questions "$1") \
+    --slurpfile r <(rlog read --kind report | jq -c 'select(.crew == "retro-readout")') '
+    (reduce ($a | sort_by(.at)[]) as $x ({}; .[$x.q] = {q: $x.q, ask: $x.ask, until: $x.until})) as $m
+    | reduce ($c[] | select(.status != "bad")) as $x ($m; .[$x.id] = {q: $x.id, ask: $x.ask, until: $x.until})
+    | .[] | . as $k | . + {answers: ($a | map(select(.q == $k.q)) | length),
+        due: (.until < $today and ($r | any(.q == $k.q and .until >= $k.until) | not))}'
+}
+
+cmd_due() { # [<root>]
+  known "${1:-$(pwd -P)}" | jq -r 'select(.due) | [.q, "ended \(.until)", "\(.answers) ticket\(if .answers == 1 then "" else "s" end)", .ask] | @tsv'
+}
+
+cmd_answer() {
+  [ $# -eq 2 ] || die 'usage: answer <KEY> <answers.json>'
+  local key=$1 f root qs x
+  f=$(facts "$key") || die "no facts for $key"
+  [ -f "$2" ] || die "no answers file: $2"
+  jq -e 'type == "array"' "$2" >/dev/null 2>&1 || die 'answers: not a JSON array'
+  root=$(fact "$f" root); [ -n "$root" ] && [ -d "$root" ] || root=$(pwd -P)
+  qs=$(ticket_questions "$f" "$root" | jq -sc 'map(select(.status == "live"))')
+  x=$(jq -r --argjson qs "$qs" '.[]
+      | if type != "object" then "an answer is not an object"
+        elif .id as $id | $qs | any(.id == $id) | not then "\(.id | tojson | gsub("\""; "'"'"'")) is not asked on this ticket now"
+        elif has("count") and (.count == null or ((.count | type) == "number" and .count >= 0 and .count == (.count | floor))) then empty
+        else "\(.id): count must be a whole number, 0 included, or null when it could not be judged" end' "$2" | head -1)
+  [ -z "$x" ] || die "answers: $x; nothing recorded"
+  while IFS= read -r x; do
+    [ -z "$x" ] || printf '%s' "$x" | rlog append - || die 'answer: could not write it to the log'
+  done <<EOF
+$(jq -c --argjson qs "$qs" --arg key "$key" '.[] | . as $a | ($qs[] | select(.id == $a.id))
+  | {kind: "report", crew: "retro-answer", key: $key, q: .id, count: $a.count, note: ($a.note // ""), ask, until}' "$2")
+EOF
+}
+
+cmd_readout() {
+  [ $# -eq 1 ] || die 'usage: readout <question id>'
+  local k
+  k=$(known "$(pwd -P)" | jq -c --arg q "$1" 'select(.q == $q)'); [ -n "$k" ] || die "no question '$1': not in crew.retro_questions here, and no answer to it"
+  answers | jq -rn --argjson k "$k" '
+    def part($name): map(select(.phase == $name)) as $p | ($p | map(select(.count != null))) as $j
+      | "\($name): \($j | length) ticket\(if ($j | length) == 1 then "" else "s" end), \($j | map(select(.count > 0)) | length) with any, \($j | map(.count) | add // 0) in all"
+        + (if ($p | length) > ($j | length) then "; \(($p | length) - ($j | length)) more could not be judged" else "" end),
+        ($p[] | "  \(.key)\t\(.count // "?")\t\(.note | gsub("\\s+"; " "))");
+    [inputs | select(.q == $k.q)]
+    | "\($k.ask)\nuntil \($k.until)", part("before"), part("after")' || die 'readout: could not read the answers'
+  [ "$(printf '%s' "$k" | jq -r .due)" != true ] \
+    || printf '%s' "$k" | jq -c '{kind: "report", crew: "retro-readout", q, until}' | rlog append -
+}
+
+# The findings of the tally, one JSON line per title: {title, kind, repo, body, at, keys}.
+tally() {
+  rlog read --kind report | jq -nc "$NORM"' reduce (inputs | select(.crew == "retro-finding")) as $r ({};
+    ($r.title | norm) as $t | .[$t] = ((.[$t] // {title: $r.title, kind: $r.finding, repo: $r.repo, body: $r.body, at: $r.at, keys: []})
+      | .keys = (.keys + [$r.key] | unique))) | .[]'
+}
+
+# Puts <KEY>'s finding in the tally, once. Exit 0 when another ticket showed it too, 3 when it did
+# not yet, 1 when the log did not take it. Written before it is read, so of two tickets settled at
+# the same moment at least one files it.
+sighted() { # <KEY> <kind> <title> <repo> <body file>
+  local had
+  had=$(tally | jq -c --arg t "$3" "$NORM"' select((.title | norm) == ($t | norm)) | .keys')
+  if ! printf '%s' "${had:-[]}" | jq -e --arg k "$1" 'index([$k]) != null' >/dev/null; then
+    jq -Rsc --arg key "$1" --arg kind "$2" --arg t "$3" --arg repo "$4" \
+      '{kind: "report", crew: "retro-finding", key: $key, finding: $kind, title: $t, repo: $repo, body: .}' "$5" | rlog append - || return 1
+  fi
+  tally | jq -e --arg t "$3" --arg k "$1" "$NORM"' select((.title | norm) == ($t | norm)) | .keys - [$k] | length > 0' >/dev/null || return 3
+}
+
+# The three parts of the bundle.
+gather_lists() { # <KEY> <facts json> <root>
+  local t
+  printf '\n## questions (answer each with retro.sh answer; 0 is an answer)\n'
+  t=$(cd "$3" && bash "$CONFIG" get '.crew.retro_questions' 2>/dev/null) && ! printf '%s' "$t" | jq -e 'type == "array"' >/dev/null 2>&1 \
+    && echo 'crew.retro_questions is not a list: no question read'
+  ticket_questions "$2" "$3" | jq -r --slurpfile a <(answers | jq -c --arg k "$1" 'select(.key == $k)') '
+    if .status == "bad" then "skipped entry \(.n)\(if .id | type == "string" then " (\(.id))" else "" end): \(.why)"
+    elif .status == "live" then . as $q | [.id, "until \(.until)", .ask] + ($a | map(select(.q == $q.id) | "answered: \(.count // "could not be judged")")) | @tsv
+    else empty end' | grep . || { [ -n "$t" ] || echo none; }
+  printf '\n## seen once (findings of other tickets, not filed yet: title, kind, ticket, when, what)\n'
+  tally | jq -r --arg k "$1" 'select((.keys | length) == 1 and .keys != [$k])
+    | [.at, .title, .kind, .keys[0], .at[:10], (.body | gsub("\\s+"; " ") | .[:200])] | @tsv' | sort -r | head -n "$LINES" | cut -f2- | grep . || echo none
+  printf '\n## questions past their date, to read out (retro.sh readout <id>)\n'
+  cmd_due "$3" | grep . || echo none
 }
 
 # --- file
@@ -303,8 +469,7 @@ gh_file() { # <repo> <kind> <title> <body file>
   local hit url
   command -v gh >/dev/null 2>&1 || { echo 'failed: gh is not installed'; return 1; }
   hit=$(gh issue list -R "$1" --state open --search "$3 in:title" --json title,url --limit 30 2>/dev/null \
-    | jq -r --arg t "$3" '
-        def norm: ascii_downcase | gsub("[^a-z0-9]+"; " ") | ltrimstr(" ") | rtrimstr(" ");
+    | jq -r --arg t "$3" "$NORM"'
         ($t | norm) as $n | .[] | select((.title | norm) == $n) | .url' | head -1)
   [ -n "$hit" ] && { printf 'dup %s\n' "$hit"; return 0; }
   if [ "$2" = decision ]; then
@@ -341,7 +506,10 @@ cmd_file() {
     x=$(jq -c ".[$i]" "$2"); i=$((i + 1))
     kind=$(fact "$x" kind); title=$(fact "$x" title); repo=$(fact "$x" repo); dup=$(fact "$x" dup)
     fact "$x" body | awk -v h="$HOME" 'h != "" { while ((p = index($0, h)) > 0) $0 = substr($0, 1, p - 1) "~" substr($0, p + length(h)) } { print }' >"$body"
+    rc=0; [ -n "$dup" ] || sighted "$key" "$kind" "$title" "$repo" "$body" || rc=$?
     if [ -n "$dup" ]; then res="dup $dup"
+    elif [ "$rc" -eq 3 ]; then res=tallied
+    elif [ "$rc" -ne 0 ]; then res='failed: the tally could not be written'
     elif [ -n "$sink" ]; then
       line=$(printf '%s\n' "$sink" | KIND=$(q "$kind") TITLE=$(q "$title") BODY_FILE=$(q "$body") TICKET=$(q "$key") ROOT=$(q "$root") fill)
       out=$(cd "$root" && sh -c "$line" 2>&1); rc=$?
@@ -369,14 +537,15 @@ cmd_file() {
 
 cmd_comment() {
   [ $# -ge 1 ] && [ $# -le 2 ] || die 'usage: comment <KEY> [<note file>]'
-  local key=$1 f root marker list o ws kind host repo clone msg rc cmd body line out
+  local key=$1 f root marker list o ws kind host repo clone msg rc cmd body line out x
   f=$(facts "$key") || die "no facts for $key"
   root=$(fact "$f" root); [ -n "$root" ] && [ -d "$root" ] || root=$(pwd -P)
   marker=$(cd "$root" && bash "$CONFIG" get '.crew.marker' 2>/dev/null) || marker='(agent)'
   list=$(printf '%s' "$f" | jq -r '(.retro_findings // [])[] | "- \(.kind): \(.title) — \(.result)"')
   msg=$(
     echo '<!-- hi:retro -->'
-    if [ -n "$list" ]; then printf '%s Retro of %s: what was filed.\n\n%s\n' "$marker" "$key" "$list"
+    if [ -n "$list" ]; then printf '%s Retro of %s: what it found.\n\n%s\n' "$marker" "$key" "$list"
+      case "$list" in *' — tallied'*) printf '\nTallied: seen on this ticket only so far; filed when another ticket shows it too.\n' ;; esac
     else printf '%s Retro of %s: no findings.\n' "$marker" "$key"; fi
     if [ $# -eq 2 ] && [ -s "$2" ]; then echo; cat "$2"; fi
   )
@@ -407,11 +576,17 @@ cmd_comment() {
   fi
   [ "$rc" -eq 0 ] || die "comment: posting on $key failed (exit $rc)"
   bash "$CREW" get "$key" >/dev/null 2>&1 && bash "$CREW" record "$key" "{\"retro_at\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
+  x=$(ticket_questions "$f" "$root" | jq -r --slurpfile a <(answers | jq -c --arg k "$key" 'select(.key == $k)') \
+    'select(.status == "live") | .id as $id | select($a | any(.q == $id) | not) | $id' | tr '\n' ' ')
+  [ -z "$x" ] || printf 'retro: %s: questions not answered: %s(retro.sh answer)\n' "$key" "$x" >&2
   return 0
 }
 
 case "${1:-}" in
   gather) shift; cmd_gather "$@" ;;
+  answer) shift; cmd_answer "$@" ;;
+  readout) shift; cmd_readout "$@" ;;
+  due) shift; [ $# -eq 0 ] || die 'usage: due'; cmd_due ;;
   file) shift; cmd_file "$@" ;;
   comment) shift; cmd_comment "$@" ;;
   *) sed -n '2,/^set -uo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2 ;;

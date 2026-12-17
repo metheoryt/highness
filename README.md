@@ -299,16 +299,33 @@ from your own config only.
 
 When a ticket is settled, the coordinator runs a short retro in its own session before
 `crew.sh close` (`hi-crew/reference/retro.md`): it reads the worker's spec, the ticket, the PR and
-the signals `lib/retro.sh gather` pulls from the worker's transcript and the denial log, and files
-at most 3 findings (a tool fault, a gap in the worker spec, a process question), each
-deduplicated against open items. Then it comments the ticket, first line `<!-- hi:retro -->`.
-Findings go to GitHub issues unless the team sets `crew.retro_sink`, a command with `{{KIND}}`
+the signals `lib/retro.sh gather` pulls from the worker's transcript and the denial log, and picks
+at most 3 findings (a tool fault, a gap in the worker spec, a process question). A finding seen on
+one ticket only is tallied on this machine; it is filed when a second ticket shows it, deduplicated
+against open items. Then it comments the ticket, first line `<!-- hi:retro -->`.
+Filed findings go to GitHub issues unless the team sets `crew.retro_sink`, a command with `{{KIND}}`
 (`tool`, `brief` or `decision`), `{{TITLE}}`, `{{BODY_FILE}}`, `{{TICKET}}` and `{{ROOT}}`
 filled in shell-quoted, which prints the created key or URL, or `dup <key>`. The comment goes
 through `crew.retro_comment` when set, a command with `{{TICKET}}`, `{{BODY_FILE}}` and `{{ROOT}}`
 that posts the file on the ticket and exits 0, else through the root's tracker (`tracker.kind` or
 `tracker.commands.comment`, below), else through the one set for the ticket's own clone, else to its
 GitHub issue `<repo>-<number>` in that clone's origin.
+
+To have something else counted for a while, add a question to `crew.retro_questions`, in your own
+config or the team's (the lists add up):
+
+```json
+{"crew": {"retro_questions": [
+  {"id": "flaky-reruns", "ask": "How many times was a failing test run again with no change?",
+   "until": "2030-01-31", "where": ["acme/api"]}]}}
+```
+
+Every ticket closed through that day gets an answer, a number, kept on this machine only. `until` is
+required; `where` lists owners or `owner/repo`s and is optional (absent: every repo). Write into
+`ask` what counts as one, so every session counts the same. After the date it is no longer asked,
+and the next retro or `/hi-crew:pulse` reads it out once. `retro.sh readout <id>` shows the count so
+far. Tickets closed before the question's first answer can be answered too, as the "before" figure.
+For a different question take a new `id`.
 
 ### Your preferences
 
