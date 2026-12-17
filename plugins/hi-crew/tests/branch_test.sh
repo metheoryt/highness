@@ -135,6 +135,8 @@ case "$1 $2" in
     printf '{"ok":true,"result":{"dispatchId":"ctx_1","taskId":"task_1","runId":"run_aaa111","state":"ready","workspace":"repo1::/elsewhere"}}\n' ;;
   "orchestration send") : ;;
   "orchestration run-current") echo '{"ok":true,"result":{"runId":"run_aaa111"}}' ;;
+  "orchestration run-show") echo '{"ok":true,"result":{"run":{"coordinator_handle":"term_1"}}}' ;;
+  "terminal show") echo '{"ok":true,"result":{"terminal":{"title":"t","connected":true}}}' ;;
   "account list") echo '{"ok":true,"result":{"activeAccountId":null,"accounts":[]}}' ;;
   *) echo '{"ok":false}'; exit 1 ;;
 esac
