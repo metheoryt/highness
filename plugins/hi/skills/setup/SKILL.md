@@ -170,6 +170,12 @@ as the whole new JSON before it happens, and keep every key it already has.
   guessing. It is read from the top level of the person's file only (never the repo's file or a
   `repos` block). A no is `null` there, on purpose, which reads as `default` and is not offered
   again. `set` and `default` need nothing.
+- `umbrella unnamed`: an umbrella in use here (the cwd's, the autostart root, or the root of a
+  hi-crew Run) that the person's file does not name, so the commands in its team file and its
+  `authority` list do not count. Ask whether it is theirs (anyone can commit a `repos.txt`), one
+  question per row, and on a yes add the path the detail gives to `umbrellas` at the top level of
+  their file, shown as the whole new file. With two rows, each detail adds only its own path: put
+  both in the one array. `umbrella ok` needs nothing; no row: no umbrella is in use.
 - `overlay team-file`: the detail names the team file that applies. From a clone with no file of
   its own it is the umbrella's (an umbrella above the clone whose `repos.txt` lists it); nothing
   to fix. When the user expected the umbrella's file and the row says `none`, the umbrella does

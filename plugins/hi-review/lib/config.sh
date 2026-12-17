@@ -29,10 +29,17 @@
 #   config.sh files [--user|--personal]            the files that exist, repo first
 #   config.sh root                      the directory whose team file applies here (the toplevel, or
 #                                       the umbrella), physical path; exit 1 when no team file does
-#   config.sh trusted                   exit 0 when the team file that applies here is an
-#                                       umbrella's (owner-checked, as _is_umbrella does), so a key
-#                                       that widens what agents may do is honoured from it; 1 for a
-#                                       clone's own file, or none
+#   config.sh trusted                   exit 0 when the team file that applies here is that of an
+#                                       umbrella the person names, so a key that runs a command or
+#                                       widens what agents may do is honoured from it; 1 for a
+#                                       clone's own file, or none; 3 for an umbrella they do not
+#                                       name, with one line on stdout: what to add, and where
+#
+# `umbrellas`, an array in the user file's top level ({"umbrellas": ["~/work"]}), names the person's
+# umbrella roots: absolute or ~/ paths, each the umbrella's main checkout, which covers its linked
+# worktrees and the clones it lists. Only the person can say it: a clone may commit a repos.txt, so
+# a directory that looks like an umbrella proves nothing (highness#393). Keys that only describe the
+# team (crew.process, docs.conventions) are still taken from an umbrella nobody named.
 #
 # --user reads the user file's top level only. A key that switches a protection off, or runs a
 # command the person did not write for this repo, must be read with it: the repo file comes with
@@ -109,6 +116,49 @@ _is_umbrella() {
   [ -O "$1/repos.txt" ] && [ -O "$1/.claude/highness.json" ] || return 1
   t=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 1
   [ "$(cd "$t" 2>/dev/null && pwd -P)" = "$1" ]
+}
+
+# The main checkout of the linked worktree at <physical toplevel>, else that path itself. The main
+# checkout has to list the worktree: a directory whose .git file only points at another repo's is
+# none of its worktrees.
+_main_checkout() {
+  local c m w
+  c=$(git -C "$1" rev-parse --git-common-dir 2>/dev/null) || c=''
+  case "$c" in /*) ;; *) c="$1/$c" ;; esac
+  m=$1
+  case "$c" in */.git) m=$(cd "${c%/.git}" 2>/dev/null && pwd -P) || m=$1 ;; esac
+  if [ "$m" != "$1" ]; then
+    while IFS= read -r w; do
+      [ "$w" -ef "$1" ] && { printf '%s\n' "$m"; return; }
+    done <<EOF
+$(git -C "$m" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
+EOF
+  fi
+  printf '%s\n' "$1"
+}
+
+# Whether the person names the umbrella whose main checkout is <path>: the same directory as an
+# entry (-ef: through symlinks, a trailing slash, another case on macOS), never one under it.
+_named() {
+  local e
+  while IFS= read -r e; do
+    case "$e" in '~/'*) e="$HOME/${e#??}" ;; /*) ;; *) continue ;; esac
+    [ "$e" -ef "$1" ] && return 0
+  done <<EOF
+$(TEAM=0 OVERLAYS=0; _list .umbrellas)
+EOF
+  return 1
+}
+
+# The line that tells the person how to name the umbrella at <main checkout>: the whole key, with
+# what it already holds.
+_name_it() {
+  local user have h p=$1
+  user=$(_user_file)
+  h=$(cd "$HOME" 2>/dev/null && pwd -P) && case "$p" in "$h"/*) p="~/${p#"$h"/}" ;; esac
+  have=$(jq -c '.umbrellas | arrays' "$user" 2>/dev/null) && [ -n "$have" ] || have='[]'
+  printf '%s is an umbrella your own config does not name; if it is yours, set "umbrellas": %s in %s\n' "$1" \
+    "$(jq -nr --argjson have "$have" --arg p "$p" '"[" + ($have + [$p] | map(tojson) | join(", ")) + "]"')" "$user"
 }
 
 _files() {
@@ -195,6 +245,8 @@ case "${1:-}" in
   files) _files ;;
   root)  f=$(_team_file) || exit 1; d=${f%/.claude/highness.json}; (cd "$d" && pwd -P) ;;
   trusted) f=$(_team_file) || exit 1; d=$(cd "${f%/.claude/highness.json}" 2>/dev/null && pwd -P) || exit 1
-         _is_umbrella "$d" ;;
+         _is_umbrella "$d" || exit 1
+         d=$(_main_checkout "$d")
+         _named "$d" || { _name_it "$d"; exit 3; } ;;
   *) echo "usage: config.sh get|list|has $F <jq-path> | files $F | root | trusted" >&2; exit 2 ;;
 esac

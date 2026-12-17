@@ -257,6 +257,13 @@ check 'own command: not from a clone'"'"'s own file; the backend answers' "$(run
 has 'own command: says why it was left out' "$(cat "$T/err")" 'forge.commands.status'
 run sections >/dev/null
 check 'own command: nothing of the clone'"'"'s ran' "$([ -e "$FAKE/pwned" ] && echo ran || echo no)" no
+# A repos.txt beside it changes nothing (highness#393), until the person names the umbrella.
+printf 'kid\n' >"$T/root/repos.txt"
+check 'own command: not from an umbrella the person does not name' "$(run status | jq -r .user)|$([ -e "$FAKE/pwned" ] && echo ran || echo no)" 'ada|no'
+has 'own command: says how to name the umbrella' "$(cat "$T/err")" '"umbrellas": ["'
+person "$(printf '%s' "$FORGES" | jq -c --arg u "$T/root" '. + {umbrellas: [$u]}')"
+run status >/dev/null; check 'own command: from a named umbrella, with no --root' "$([ -e "$FAKE/pwned" ] && echo ran || echo no)" ran
+rm -f "$T/root/repos.txt" "$FAKE/pwned"
 person '{"repos": {"acme": {"forge": {"commands": {"pr_view": "sh \"$FAKE/own.sh\" {{PR}}"}}}}}'
 check 'own command: from the person'"'"'s own overlay, with no --root' "$(run pr view https://git.example.com/acme/widgets/pulls/5 | jq -r .url)" u
 person "$FORGES"
