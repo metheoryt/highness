@@ -29,6 +29,9 @@ Public Claude Code plugin marketplace: `hi` (workspaces, design rounds and `/hi:
   (`gh pr merge --squash`) once that suite is green: a hi-crew worker merges its own (`crew.merge:
   on_green`). A direct push to `main`, rare, lands by fast-forward. Outside PR #270 landed as a
   merge commit to keep its author's commits (f96c269, the owner's yes 2026-12-16).
+- Leave the tree alone while a full `tests/run.sh` runs (a background run included): it compares the
+  working tree before and after, so a commit, an edit or `tests/sync-lib.sh` in between fails the
+  run as if a test had written into the tree (four workers on 2026-12-18). Wait for it, then commit.
 - One version for the whole marketplace: every `plugins/*/.claude-plugin/plugin.json` carries the same `version` (`tests/versions_test.sh`). Bump it in all of them with every change to any plugin: `main` reaches installs as soon as it moves (teams follow it unpinned), and `claude plugin update` skips a plugin whose version did not change. The cache keeps each plugin under that version (`cache/highness/<plugin>/<version>`); since every plugin carries all of `lib/`, a script always runs with its peers at its own version.
 - The state dir (`~/.local/state/highness`) is shared by every copy of highness on the box: a session keeps the version it started with, and a project-scope pin stays behind a marketplace update. A change of its shape bumps `HI_STATE_FORMAT` in `lib/hi-lib.sh`; an older copy then refuses instead of misreading it.
 - No `Co-Authored-By` trailer on commits. English everywhere.
