@@ -129,8 +129,8 @@ project_dirs() {
 hour_counts() {
   project_dirs | while IFS= read -r d; do
     find "$d" -name '*.jsonl' -mtime -28 -type f -exec grep -h '"type":"user"' {} + 2>/dev/null
-  done | jq -r '
-    def machine: test("^(<|Caveat: The messages below|This session is being continued|You hit the usage limit|Please carry out this task from|You have [0-9]+ (new )?orchestration|Your task ID is|You are working inside Orca|=== TASK ===|The plan budget is back)");
+  done | jq -r -L "$HERE" '
+    include "typed";
     select(.type == "user" and (.isMeta | not) and ((.entrypoint // "cli") == "cli")
       and (.message.content | type) == "string" and ((.message.content | machine) | not)
       and (.timestamp | type) == "string")
