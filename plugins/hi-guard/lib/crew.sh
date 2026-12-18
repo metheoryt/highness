@@ -146,7 +146,8 @@
 #   crew.sh root [<dir>]              this session's coordinator root: where the team's settings,
 #                                     {{ROOT}} and the tracker are read for its tickets. Pinned per
 #                                     Run when the Run is registered, so a later cd into a clone does
-#                                     not move it; <dir> re-pins it. With no pin: the directory whose
+#                                     not move it; <dir> re-pins it, and only a root pinned so is one
+#                                     the person named (its pulse.sections run). With no pin: the directory whose
 #                                     team file applies (an umbrella, from a child clone it lists:
 #                                     config.sh root), else the git toplevel, else the cwd
 #   crew.sh run --take <run_id>       this session coordinates that Run from now on: the one way to
@@ -1466,6 +1467,8 @@ derive_root() {
 
 # $DIR/roots/<run>: the root pinned for a Run, written once when the Run is registered, so a
 # coordinator that later cd's into a clone keeps reading the team's settings where it started.
+# $DIR/roots/<run>.named: the same root, when the person pinned it by name (`crew.sh root <dir>`).
+# Only that one counts as named: a pin taken at registration is wherever the session stood.
 pin_root() { # <run> [<dir>]
   local r
   if [ $# -eq 2 ]; then r=$(cd "$2" 2>/dev/null && pwd -P) || die "root: not a directory: '$2'"
@@ -1477,7 +1480,7 @@ cmd_root() {
   local run
   if [ $# -eq 1 ]; then
     run=$(cmd_run) || die 'root: this session has no hi-crew Run yet (crew.sh run <run_id> first)'
-    pin_root "$run" "$1"; cat "$DIR/roots/$run"; return
+    pin_root "$run" "$1"; cp "$DIR/roots/$run" "$DIR/roots/$run.named"; cat "$DIR/roots/$run"; return
   fi
   [ $# -eq 0 ] || die 'usage: root [<dir>]'
   if run=$(cmd_run 2>/dev/null) && [ -s "$DIR/roots/$run" ]; then cat "$DIR/roots/$run"; return; fi
@@ -2579,8 +2582,12 @@ sections_mark() {
 SECTIONS_ALLOW='to allow it, copy it into your own highness config under repos.<owner/repo>, or pin this root for the Run: crew.sh root <dir>'
 sections_raw() {
   local root secs n i name cmd line out rc team='' named='' run left tracker
-  # The root pinned for the Run counts as named; one derived from the cwd may be any clone.
-  if run=$(cmd_run 2>/dev/null) && [ -s "$DIR/roots/$run" ]; then root=$(cat "$DIR/roots/$run") named=1
+  # The root pinned for the Run, else the one derived from the cwd. Only a root the person pinned
+  # by name (`crew.sh root <dir>`) counts as named: a pin taken at registration, like a derived
+  # root, may be any clone.
+  if run=$(cmd_run 2>/dev/null) && [ -s "$DIR/roots/$run" ]; then
+    root=$(cat "$DIR/roots/$run")
+    [ "$(cat "$DIR/roots/$run.named" 2>/dev/null)" != "$root" ] || named=1
   else root=$(derive_root); fi
   # The person's open work threads from the hi-threads journal, when that plugin keeps one here.
   bash "$HERE/threads-read.sh" pulse 2>/dev/null | jq -c '{section: "threads"} + .' 2>/dev/null

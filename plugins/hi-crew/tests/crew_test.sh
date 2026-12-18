@@ -442,12 +442,18 @@ printf '{"forge":{"commands":{"sections":"touch %s/forge-ran"}}}' "$T" >"$F2/.cl
 out=$(cd "$F2" && bash "$C" sections 2>/dev/null)
 check 'sections: a clone'"'"'s own forge.commands.sections is not run either' "$([ -e "$T/forge-ran" ] && echo ran || echo 'not run')" 'not run'
 check 'sections: and that is said too' "$(printf '%s\n' "$out" | jq -r 'select(.section == "sections") | .next' | grep -c '^forge: forge.commands.sections in this clone.s own .claude/highness.json is left out (to allow it, .*crew.sh root <dir>)$')" '1'
-# A root pinned for the Run counts as named: its file runs, wherever the session stands now.
+# A Run registered inside a clone pins it, but the person did not name it: still left out.
+(cd "$S" && ORCA_CLI_COMMAND="$T/bin/fakeorca" bash "$C" run run_sec1)
+out=$(cd "$F2" && ORCA_CLI_COMMAND="$T/bin/fakeorca" FAKE_CURRENT=run_sec1 bash "$C" sections 2>/dev/null)
+check 'sections: a root pinned at registration is not named' "$(printf '%s\n' "$out" | jq -r 'select(.section == "Tickets") | .title' | wc -l | tr -d ' ')|$(printf '%s\n' "$out" | jq -r 'select(.section == "sections") | .title')" \
+  "0|the pulse does not run the sections $(cd "$S" && pwd -P) names"
+# A root the person pinned by name (`crew.sh root <dir>`) counts: its file runs, wherever the
+# session stands now.
 cp "$HIGHNESS_STATE/crew/roots/run_abc123" "$T/pin.bak"
 ORCA_CLI_COMMAND="$T/bin/fakeorca" FAKE_CURRENT=run_abc123 bash "$C" root "$S" >/dev/null
 out=$(cd "$F2" && ORCA_CLI_COMMAND="$T/bin/fakeorca" FAKE_CURRENT=run_abc123 bash "$C" sections 2>/dev/null)
 check 'sections: a pinned root'"'"'s own run, from anywhere' "$(printf '%s\n' "$out" | jq -r 'select(.section == "Tickets" and .group == "you") | .title')|$(printf '%s\n' "$out" | grep -c '"section":"sections"')" 'T-1|0'
-cp "$T/pin.bak" "$HIGHNESS_STATE/crew/roots/run_abc123"
+cp "$T/pin.bak" "$HIGHNESS_STATE/crew/roots/run_abc123"; rm -f "$HIGHNESS_STATE/crew/roots/run_abc123.named"
 # From here the repo is an umbrella the person names, whose team file counts.
 : >"$S/repos.txt"; UMB=$(jq -n --arg s "$S" '{umbrellas: [$s]}')
 printf '%s\n' "$UMB" >"$HIGHNESS_CONFIG"
