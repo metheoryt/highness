@@ -43,8 +43,11 @@ if [ "${1:-}" = --one ]; then
     fi
   fi
   printf '%s %s %s\n' "$secs" "$rc" "$rel" >"$out.res"
+  # A reader that went away (`| head`) must not kill this one while it holds the lock: every other
+  # file would then wait for it forever. Ignored, the write fails and the lock is still let go.
+  trap '' PIPE
   until mkdir "$HI_RUN_OUT/.lock" 2>/dev/null; do sleep 0.1; done
-  printf '== %s (%ss)\n' "$rel" "$secs"; cat "$out.log"
+  { printf '== %s (%ss)\n' "$rel" "$secs"; cat "$out.log"; } 2>/dev/null
   rmdir "$HI_RUN_OUT/.lock"
   exit 0
 fi
