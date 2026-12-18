@@ -1,5 +1,5 @@
 {
   "name": "hi-docs",
-  "version": "0.1.76",
-  "description": "Write documents teammates can read and act on in one sitting, test them on a fresh reader before anyone else reads them, and research outside questions into a sourced store the team reuses."
+  "version": "0.1.77",
+  "description": "Write documents teammates can read and act on in one sitting, test them on a fresh reader before anyone else reads them, research outside questions into a sourced store the team reuses, and write a repo's short domain model, checking its code against its spec through the model's terms."
 }
