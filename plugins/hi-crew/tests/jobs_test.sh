@@ -254,6 +254,9 @@ mkdir -p "$T/projects/p"
     i=$((i + 1)); done
   i=0; while [ $i -lt 2 ]; do printf '{"type":"user","entrypoint":"cli","timestamp":"2033-05-17T03:0%d:00.5Z","message":{"role":"user","content":"late"}}\n' $i; i=$((i + 1)); done
   i=0; while [ $i -lt 60 ]; do printf '{"type":"user","entrypoint":"cli","timestamp":"2033-05-17T04:%02d:00Z","message":{"role":"user","content":"Please carry out this task from my Orca coordinator"}}\n' $i; i=$((i + 1)); done
+  # What Orca's mail and the hold type into a worker at 07:00 and 08:00 (typed.jq).
+  i=0; while [ $i -lt 60 ]; do printf '{"type":"user","entrypoint":"cli","timestamp":"2033-05-17T07:%02d:00Z","message":{"role":"user","content":"──── From: run:run_1 (status) ────"}}\n' $i; i=$((i + 1)); done
+  i=0; while [ $i -lt 60 ]; do printf '{"type":"user","entrypoint":"cli","timestamp":"2033-05-17T08:%02d:00Z","message":{"role":"user","content":"The pause is over: the plan budget is back under its line"}}\n' $i; i=$((i + 1)); done
   i=0; while [ $i -lt 60 ]; do printf '{"type":"user","entrypoint":"sdk-cli","timestamp":"2033-05-17T05:%02d:00Z","message":{"role":"user","content":"a headless run"}}\n' $i; i=$((i + 1)); done
   printf '{"type":"user","timestamp":"2033-05-17T06:00:00Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x"}]}}\n'
 } >"$T/projects/p/s.jsonl"

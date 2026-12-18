@@ -137,7 +137,7 @@ part() {
   # A last line still being written is left for the next run.
   if [ -s "$W/chunk" ] && [ -n "$(tail -c 1 "$W/chunk")" ]; then sed '$d' "$W/chunk" >"$W/c" && mv "$W/c" "$W/chunk"; fi
   prog=$(cat "$HERE/turns.jq"); dig=$(cat "$HERE/digest.jq")
-  jq -cR "${prog%%\[DIGEST\]*}[
+  jq -cR -L "$HERE" "${prog%%\[DIGEST\]*}[
 $dig
 ]${prog#*\[DIGEST\]}" "$W/chunk" >"$W/all" || return 1
   # Whole lines up to the size one call takes; `cut`: the first line left out.
