@@ -598,15 +598,29 @@ big250=$(awk 'BEGIN { for (i = 0; i < 4000; i++) printf "line %d: it is (a) test
 TIMEFORMAT='%U %S'
 # A locale with a decimal comma prints 0,313: awk would read it as 0 and always pass.
 cpu() { tail -n 1 "$SANDBOX/t" | tr , . | LC_ALL=C awk '{ printf "%.3f", $1 + $2 }'; }
+cpu_min() {  # cpu_min <command>: the least CPU time of three guard runs of it (load only adds)
+  local i t m=''
+  for i in 1 2 3; do
+    { time run "$1"; } 2> "$SANDBOX/t"
+    t=$(cpu); m=$(LC_ALL=C awk -v a="$t" -v b="$m" 'BEGIN { print (b == "" || a + 0 < b + 0) ? a : b }')
+  done
+  printf '%s' "$m"
+}
+# Linear is checked as linear: 2.5 times the text costs under 4 times the CPU (a quadratic scan
+# costs about 6 times). An absolute bound failed on a loaded box, where even the CPU time of a
+# linear scan grew threefold (0.76 s alone, 2.76 s inside a parallel run, bash 3.2, highness#194);
+# the ratio of two runs under the same load does not. A generous ceiling stays for the absurd.
 under() {  # under <label> <awk dir or empty>
-  local save=$PATH t
+  local save=$PATH t1 t2
   [ -z "$2" ] || PATH="$2:$PATH"
-  { time allows "$1: a ~100 KB quoted --body" "gh pr create --draft --title t --body \"$big\""; } 2> "$SANDBOX/t"
-  t=$(cpu)
-  assert_eq "$1: a ~100 KB --body takes under 1 s (took ${t}s)" yes "$(awk -v t="$t" 'BEGIN { print (t + 0 < 1) ? "yes" : "no" }')"
-  { time allows "$1: a ~250 KB quoted --body" "gh pr create --draft --title t --body \"$big250\""; } 2> "$SANDBOX/t"
-  t=$(cpu)
-  assert_eq "$1: a ~250 KB --body takes under 2 s (took ${t}s)" yes "$(awk -v t="$t" 'BEGIN { print (t + 0 < 2) ? "yes" : "no" }')"
+  allows "$1: a ~100 KB quoted --body" "gh pr create --draft --title t --body \"$big\""
+  allows "$1: a ~250 KB quoted --body" "gh pr create --draft --title t --body \"$big250\""
+  t1=$(cpu_min "gh pr create --draft --title t --body \"$big\"")
+  t2=$(cpu_min "gh pr create --draft --title t --body \"$big250\"")
+  assert_eq "$1: a ~250 KB --body costs under 4 times a ~100 KB one, linear (${t1}s, ${t2}s)" yes \
+    "$(LC_ALL=C awk -v a="$t1" -v b="$t2" 'BEGIN { print (b + 0 < 4 * a) ? "yes" : "no" }')"
+  assert_eq "$1: a ~250 KB --body takes under 10 s of CPU (took ${t2}s)" yes \
+    "$(LC_ALL=C awk -v t="$t2" 'BEGIN { print (t + 0 < 10) ? "yes" : "no" }')"
   PATH=$save
 }
 under "default awk" ''
