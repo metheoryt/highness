@@ -20,7 +20,7 @@
     {
       "name": "hi-docs",
       "source": "./plugins/hi-docs",
-      "description": "Write documents teammates read in short sittings, and test them on a fresh reader."
+      "description": "Write documents teammates read in short sittings, test them on a fresh reader, and write a repo's short domain model that checks its code against its spec."
     },
     {
       "name": "hi-crew",

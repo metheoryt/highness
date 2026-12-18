@@ -70,4 +70,28 @@ has research 'the team sources before the open web' 'look there first; then the 
 has research 'outside sources only' 'never cite the asking project'
 has research 'sharing is the repo PR' 'this skill commits nothing'
 
+# domain-model: one file in the settled form, a check of code against spec whose disagreements the
+# person decides; its one key.
+has domain-model 'model path from config' 'get .domain.file'
+has domain-model 'model default' 'unset: docs/domain.md'
+has domain-model 'check changes nothing' 'With `check`, answer in three lines and stop'
+has domain-model 'the form is read first' 'reference/domain-model-form.md`: Read it in full'
+has domain-model 'terms before rules' 'List the terms from the words the spec and the code use'
+has domain-model 'every named test exists' 'Every test the model'
+has domain-model 'held by nothing, never a near test' 'never point at a test that only comes near'
+has domain-model 'marked lines are fixed points' 'A marked line is a fixed point.'
+has domain-model 'reproduced with throwaway tests' 'throwaway test where it is cheap'
+has domain-model 'never settled by the agent' 'not settled by you: never fix the code'
+has domain-model 'one round of questions with options' 'Put every disagreement to the person in one round'
+has domain-model 'a past remark is evidence, not a mark' 'goes in as evidence: it marks nothing until'
+has domain-model 'the login from the forge' 'lib/forge.sh" status'
+has domain-model 'fixes become issues' 'one per fix'
+has domain-model 'open questions stay out of the file' 'the question stays out of the file'
+has domain-model 'the pointer line' 'Read it before a change.'
+has domain-model 'commits nothing' 'this skill commits nothing'
+form="$PLUGIN/reference/domain-model-form.md"
+for want in 'Held by: nothing' 'not built: #N' 'Never a display name' 'No ids, no statuses, no overview section' 'is evidence for a question, not a'; do
+  if grep -qF -- "$want" "$form"; then ok "domain-model form: $want"; else fail "domain-model form lost: $want"; fi
+done
+
 exit $rc
