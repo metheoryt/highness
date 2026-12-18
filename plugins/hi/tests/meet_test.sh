@@ -72,6 +72,12 @@ Note: The user's next message may contain a correction or preference. CLAUDE_COD
   u "$B" "$NOW" '[Request interrupted by user]' "$CB"
   u "$B" "$NOW" 'use English in commit messages' "$CB"
   u "$B" "$NOW" 'SIDECHAIN_TEXT from a subagent' "$CB" '{"isSidechain": true}'
+  # What Orca's mail and the hold type into a session (typed.jq), and a tool's output that
+  # quotes a refusal: none of them is the person's.
+  u "$B" "$NOW" '──── From: run:run_1 (status) ──── MAIL_TEXT' "$CB"
+  u "$B" "$NOW" 'The pause is over: the plan budget is back under its line. RESUME_TEXT' "$CB"
+  tu "$B" "$NOW" tool-6 Grep
+  rej "$B" "$NOW" tool-6 'QUOTED_REFUSAL_TEXT' | jq -c '.uuid = "q-tool-6" | .message.content[0].content |= "12: " + .'
 } >"$PR2/$B.jsonl"
 cp "$PR1/$A.jsonl" "$PR2/$A.jsonl"      # the same session seen through a second config dir
 u "$C" "$OLD" 'OLD_SESSION_TEXT is outside the window' "$CA" >"$PR1/$C.jsonl"
@@ -101,7 +107,7 @@ assert_eq "scan: one repeated ask" 1 "$(r repeat)"
 assert_eq "scan: corrections — the opener, and the turn after the interrupt" 2 "$(r correction)"
 assert_eq "scan: skills, typed and the agent's" 2 "$(r skill)"
 said=$(bash "$M" list said --limit 99)
-for x in PASTED_BRIEF_TEXT META_TEXT PEER_TEXT SIDECHAIN_TEXT OLD_SESSION_TEXT HEADLESS_TEXT WORKER_TEXT MEET_SELF_TEXT; do
+for x in PASTED_BRIEF_TEXT META_TEXT PEER_TEXT SIDECHAIN_TEXT OLD_SESSION_TEXT HEADLESS_TEXT WORKER_TEXT MEET_SELF_TEXT MAIL_TEXT RESUME_TEXT; do
   assert_not_contains "not the person's own words: $x" "$said" "$x"
 done
 assert_contains "a pasted block is cut, the person's words around it stay" "$said" 'see the brief'
@@ -116,6 +122,7 @@ assert_contains "rejection: the tool and the person's words" "$rj" "Edit	keep fu
 assert_not_contains "rejection: not Claude Code's trailing note" "$rj" CLAUDE_CODE_NOTE
 assert_not_contains "rejection: not the question tool's clarify form" "$rj" CLARIFY_FORM_TEXT
 assert_contains "rejection: the clarify form still counts, with no words" "$rj" "AskUserQuestion	"
+assert_not_contains "rejection: not a tool's output that quotes one" "$rj" QUOTED_REFUSAL_TEXT
 assert_contains "denial: the tool and its source" "$(bash "$M" list denial)" 'Bash (user_reject)'
 assert_contains "correction: after the interrupt" "$(bash "$M" list correction)" "after interrupt	use English in commit messages"
 assert_contains "repeat: two sessions" "$(bash "$M" list repeat)" "2	$DAY	$DAY	a1a1a1a1,b2b2b2b2	always run the tests"

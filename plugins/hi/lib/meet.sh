@@ -98,6 +98,7 @@ sources() {
 
 # One JSON row per line of a transcript that can matter, raw (not yet the person's words).
 EXTRACT='
+include "typed";
 def body: if type == "string" then . elif type == "array" then map(select(type == "object" and .type == "text") | .text // "") | join("\n") else "" end;
 def result: if type == "array" then map(if type == "object" then (.text // "") else tostring end) | join("\n") elif type == "string" then . else "" end;
 fromjson? // empty
@@ -107,7 +108,7 @@ fromjson? // empty
      if (.message.content | type) == "array" and any(.message.content[]; type == "object" and .type == "tool_result") then
        .message.content[] | select(type == "object" and .type == "tool_result")
        | (.content | result) as $c
-       | if ($c | test("doesn.t want to proceed with this tool use")) then
+       | if ($c | refusal) then
            # The words after "the user said:" are the person'"'"'s, up to Claude Code'"'"'s own trailing
            # note; a question tool'"'"'s "clarify" form puts only Claude Code'"'"'s text there.
            {t: "rej", id: (.tool_use_id // ""),
@@ -138,7 +139,6 @@ fromjson? // empty
 EVENTS='
 def clean: gsub("<pasted_content[^>]*>[\\s\\S]*?</pasted_content[^>]*>"; " ")
   | gsub("<system-reminder>[\\s\\S]*?</system-reminder>"; " ") | one;
-def machine: test("^(<|Caveat: The messages below|This session is being continued|You hit the usage limit|Please carry out this task from|You have [0-9]+ (new )?orchestration|Your task ID is|You are working inside Orca|=== TASK ===)");
 # A session Orca dispatched as a worker: its turns are the coordinator'"'"'s, not the person'"'"'s.
 def worker: test("You are (working inside Orca|a dispatched worker)|Your task ID is: ");
 def interrupt: test("^\\[Request interrupted by user");
@@ -215,9 +215,9 @@ cmd_scan() {
   rm -f "$DIR/sources.$$" "$DIR/found.$$"
   while IFS='	' read -r seen f; do
     grep -E '"type":[ ]?"(user|assistant)"' "$f" 2>/dev/null \
-      | jq -cR --arg cut "$cut" "$EXTRACT" 2>/dev/null >>"$tmp"
+      | jq -cR -L "$HERE" --arg cut "$cut" "$EXTRACT" 2>/dev/null >>"$tmp"
   done <"$DIR/files.tsv.$$"
-  if ! jq -cs --arg home "$HOME" "$SCRUB $EVENTS" "$tmp" >"$EV.$$" 2>"$DIR/err.$$"; then
+  if ! jq -cs -L "$HERE" --arg home "$HOME" "include \"typed\"; $SCRUB $EVENTS" "$tmp" >"$EV.$$" 2>"$DIR/err.$$"; then
     rm -f "$tmp" "$EV.$$" "$DIR/files.tsv.$$"; die "scan: $(head -1 "$DIR/err.$$")"
   fi
   rm -f "$tmp" "$DIR/err.$$"
