@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Runs every plugins/*/tests/*_test.sh as an isolated subprocess. Run before every commit to main.
 #
-# Usage: bash tests/run.sh [--plain] [--jq PATH] [--bash PATH]...
+# Usage: bash tests/run.sh [-j N] [--plain] [--jq PATH] [--bash PATH]...
+# The files run N at a time (highness#194): -j N, or HI_RUN_JOBS, else the CPU count. Each file's
+# output is printed whole, with its time, when it finishes; the slowest files come before the
+# closing line. -j 1 runs them one after another in the listed order.
 # Each --bash runs the whole suite again with that bash first on PATH, so the tests' own
 # `bash x.sh` and every `#!/usr/bin/env bash` resolve to it too; none runs it once under the first
 # bash on PATH. bash 3.2 is the floor (macOS): tests/build-bash32.sh builds one on Linux.
@@ -9,13 +12,52 @@
 # 1.7.1, whose parser rejects what 1.8 accepts, highness#337): tests/get-jq17.sh fetches one.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+USAGE='usage: tests/run.sh [-j N] [--plain] [--jq PATH] [--bash PATH]...'
+tree_state() {
+  git status --porcelain --untracked-files=all --ignored 2>&1
+  git diff HEAD --binary 2>&1 | cksum
+}
 
+# --one <file>: run one test file, as the pool below calls it (internal). Its output goes to a file
+# and is printed whole once it ends, under a lock, so the blocks of files running at once never mix.
+if [ "${1:-}" = --one ]; then
+  rel=$2; key=$(printf '%s' "$rel" | tr / _); out="$HI_RUN_OUT/$key"
+  cd "$ROOT" || exit 1
+  # Files running at once must not share a HOME or TMPDIR: each gets its own, of the same shapes.
+  if [ "${HI_RUN_PATHS:-}" = set ]; then
+    d="$HI_RUN_BASE/$key"
+    mkdir -p "$d/home dir" "$d/tmp real" && ln -s "$d/tmp real" "$d/tmp link" || exit 1
+    export HOME="$d/home dir" TMPDIR="$d/tmp link"
+  fi
+  [ "${HI_RUN_WATCH:-}" != file ] || before=$(tree_state)
+  start=$SECONDS
+  bash "$rel" >"$out.log" 2>&1 </dev/null; rc=$?
+  secs=$((SECONDS - start))
+  if [ "${HI_RUN_WATCH:-}" = file ]; then
+    after=$(tree_state)
+    if [ "$before" != "$after" ]; then
+      rc=1
+      { printf '  FAIL %s changed the working tree (git status, before/after):\n' "$rel"
+        diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | sed 's/^/    /'; } >>"$out.log"
+    fi
+  fi
+  printf '%s %s %s\n' "$secs" "$rc" "$rel" >"$out.res"
+  until mkdir "$HI_RUN_OUT/.lock" 2>/dev/null; do sleep 0.1; done
+  printf '== %s (%ss)\n' "$rel" "$secs"; cat "$out.log"
+  rmdir "$HI_RUN_OUT/.lock"
+  exit 0
+fi
+
+if [ "${1:-}" = -j ]; then
+  case "${2:-}" in ''|*[!0-9]*|0) echo 'tests/run.sh: -j wants a number of jobs, 1 or more' >&2; exit 2 ;; esac
+  export HI_RUN_JOBS=$2; shift 2
+fi
 if [ "${1:-}" = --plain ]; then export HI_RUN_PATHS=plain; shift; fi
-jqd=''
+jqd=''; base=''; outd=''
+trap 'rm -rf ${jqd:+"$jqd"} ${base:+"$base"} ${outd:+"$outd"}' EXIT
 if [ "${1:-}" = --jq ]; then
   [ $# -ge 2 ] && [ -x "$2" ] && [ -f "$2" ] || { echo 'tests/run.sh: --jq wants an executable jq' >&2; exit 2; }
   jqd=$(mktemp -d "${TMPDIR:-/tmp}/hi-jq.XXXXXX") || exit 1
-  trap 'rm -rf "$jqd"' EXIT
   ln -s "$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")" "$jqd/jq"
   export PATH="$jqd:$PATH"; shift 2
 fi
@@ -23,8 +65,8 @@ if [ $# -gt 0 ]; then
   rc=0; done_with=''
   while [ $# -gt 0 ]; do
     case "$1" in
-      --bash) [ $# -ge 2 ] || { echo 'usage: tests/run.sh [--plain] [--jq PATH] [--bash PATH]...' >&2; exit 2; } ;;
-      *) echo 'usage: tests/run.sh [--plain] [--jq PATH] [--bash PATH]...' >&2; exit 2 ;;
+      --bash) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; } ;;
+      *) echo "$USAGE" >&2; exit 2 ;;
     esac
     b=$2; shift 2
     [ -x "$b" ] || { echo "tests/run.sh: $b is not an executable bash" >&2; exit 2; }
@@ -39,48 +81,63 @@ fi
 
 # Path shapes the team meets on macOS and Windows and a plain Linux run never does (highness#331):
 # HOME holds a space ("Application Support") and TMPDIR sits behind a symlink, as macOS's /var is
-# one for /private/var; its name holds a space too, so a test's own temp HOME gets one. --plain,
-# or HI_RUN_PATHS=plain, runs with the caller's HOME and TMPDIR instead.
-if [ "${HI_RUN_PATHS:-}" != plain ] && [ "${HI_RUN_PATHS:-}" != set ]; then
+# one for /private/var; its name holds a space too, so a test's own temp HOME gets one. Each file
+# gets its own pair under $base (--one). --plain, or HI_RUN_PATHS=plain, runs with the caller's
+# HOME and TMPDIR instead.
+if [ "${HI_RUN_PATHS:-}" != plain ]; then
   base=$(mktemp -d "${TMPDIR:-/tmp}/hi-run.XXXXXX") && base=$(cd "$base" && pwd -P) || exit 1
-  trap 'rm -rf "$base" ${jqd:+"$jqd"}' EXIT
-  mkdir -p "$base/home dir" "$base/tmp real" && ln -s "$base/tmp real" "$base/tmp link" || exit 1
-  export HOME="$base/home dir" TMPDIR="$base/tmp link" HI_RUN_PATHS=set
+  export HI_RUN_BASE="$base" HI_RUN_PATHS=set
 fi
+outd=$(mktemp -d "${TMPDIR:-/tmp}/hi-out.XXXXXX") || exit 1
+export HI_RUN_OUT="$outd"
 # An agent's session names its account in CLAUDE_CONFIG_DIR, and a test that runs the watch wrote a
 # budget pause there: real workers on that account stopped. The suite never sees the caller's.
 unset CLAUDE_CONFIG_DIR
-printf 'bash %s (%s), %s (%s)\n' "$BASH_VERSION" "$(command -v bash)" "$(jq --version 2>/dev/null)" "$(command -v jq)"
-[ "${HI_RUN_PATHS:-}" = set ] && printf 'HOME=%s TMPDIR=%s\n' "$HOME" "$TMPDIR"
+jobs=${HI_RUN_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
+case "$jobs" in ''|*[!0-9]*|0) jobs=4 ;; esac
+printf 'bash %s (%s), %s (%s), %s at a time\n' "$BASH_VERSION" "$(command -v bash)" "$(jq --version 2>/dev/null)" "$(command -v jq)" "$jobs"
+[ "${HI_RUN_PATHS:-}" = set ] && printf 'HOME and TMPDIR per file under %s\n' "$base"
 # A test writes only under its own temp dirs. One that wrote to a relative path left files in the
 # repo, and they got committed (highness#343). So each test file runs from the repo root, and a
-# change to the working tree across it fails that file: new, deleted or changed paths, ignored
-# ones too (a person's global gitignore hides some, such as .claude/settings.local.json), and the
-# tracked content. Compared with the state before the file, so a dirty tree is fine.
+# change to the working tree fails the run: new, deleted or changed paths, ignored ones too (a
+# person's global gitignore hides some, such as .claude/settings.local.json), and the tracked
+# content. Compared with the state before, so a dirty tree is fine. Run one at a time (-j 1),
+# each file is checked on its own and named; run at once, a file cannot be told from the others
+# running beside it, so the check spans the whole run and the failure says to re-run with -j 1.
 cd "$ROOT" || exit 1
-tree_state() {
-  git status --porcelain --untracked-files=all --ignored 2>&1
-  git diff HEAD --binary 2>&1 | cksum
-}
-watch=''; git rev-parse --is-inside-work-tree >/dev/null 2>&1 && watch=1
-fail=0; n=0; failed=''
-for t in "$ROOT"/tests/*_test.sh "$ROOT"/plugins/*/tests/*_test.sh; do
+watch=''
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  if [ "$jobs" = 1 ]; then export HI_RUN_WATCH=file; else watch=run; unset HI_RUN_WATCH; before=$(tree_state); fi
+fi
+files=''; n=0
+for t in tests/*_test.sh plugins/*/tests/*_test.sh; do
   [ -e "$t" ] || continue
-  n=$((n + 1))
-  printf '== %s\n' "${t#"$ROOT"/}"
-  [ -z "$watch" ] || before=$(tree_state)
-  ok=1; bash "$t" || ok=''
-  if [ -n "$watch" ]; then
-    after=$(tree_state)
-    if [ "$before" != "$after" ]; then
-      ok=''
-      printf '  FAIL %s changed the working tree (git status, before/after):\n' "${t#"$ROOT"/}"
-      diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | sed 's/^/    /'
-    fi
-  fi
-  [ -n "$ok" ] || { fail=$((fail + 1)); failed="$failed ${t#"$ROOT"/}"; }
+  files="$files$t
+"; n=$((n + 1))
 done
 [ "$n" -gt 0 ] || { echo 'tests/run.sh: no *_test.sh found'; exit 1; }
+start=$SECONDS
+printf '%s' "$files" | xargs -n 1 -P "$jobs" bash "$ROOT/tests/run.sh" --one
+took=$((SECONDS - start))
+fail=0; failed=''
+for t in $files; do
+  key=$(printf '%s' "$t" | tr / _)
+  rc=$(cut -d' ' -f2 "$outd/$key.res" 2>/dev/null) || rc=''
+  [ "$rc" = 0 ] && continue
+  [ -n "$rc" ] || printf '\n== %s: no result (killed?)\n' "$t"
+  fail=$((fail + 1)); failed="$failed $t"
+done
+if [ "$watch" = run ]; then
+  after=$(tree_state)
+  if [ "$before" != "$after" ]; then
+    printf '\n  FAIL a test file changed the working tree (git status, before/after); bash tests/run.sh -j 1 names it:\n'
+    diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | sed 's/^/    /'
+    fail=$((fail + 1)); failed="$failed (working-tree)"
+  fi
+fi
+printf '\nslowest:\n'
+cat "$outd"/*.res 2>/dev/null | sort -rn | head -5 | awk '{ printf "  %4ss  %s\n", $1, $3 }'
+printf 'whole run: %ss, %s at a time\n' "$took" "$jobs"
 # The failed files go on the closing line itself: output piped through tail/grep loses the '== ' headers.
 if [ "$fail" -ne 0 ]; then printf '\n%d test file(s) failed under bash %s:%s\n' "$fail" "$BASH_VERSION" "$failed"; exit 1; fi
 printf '\nAll %d test files passed under bash %s.\n' "$n" "$BASH_VERSION"
