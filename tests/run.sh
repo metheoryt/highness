@@ -2,7 +2,8 @@
 # Runs every plugins/*/tests/*_test.sh as an isolated subprocess. Run before every commit to main.
 #
 # Usage: bash tests/run.sh [-j N] [--plain] [--jq PATH] [--bash PATH]...
-# The files run N at a time (highness#194): -j N, or HI_RUN_JOBS, else the CPU count. Each file's
+# The files run N at a time (highness#194): -j N, or HI_RUN_JOBS, else the CPU count (1 with
+# --plain, whose files share the caller's HOME). Each file's
 # output is printed whole, with its time, when it finishes; the slowest files come before the
 # closing line. -j 1 runs them one after another in the listed order.
 # Each --bash runs the whole suite again with that bash first on PATH, so the tests' own
@@ -93,7 +94,10 @@ export HI_RUN_OUT="$outd"
 # An agent's session names its account in CLAUDE_CONFIG_DIR, and a test that runs the watch wrote a
 # budget pause there: real workers on that account stopped. The suite never sees the caller's.
 unset CLAUDE_CONFIG_DIR
-jobs=${HI_RUN_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
+# --plain shares the caller's HOME among the files, so they run one at a time unless asked.
+cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+[ "${HI_RUN_PATHS:-}" = set ] || cpus=1
+jobs=${HI_RUN_JOBS:-$cpus}
 case "$jobs" in ''|*[!0-9]*|0) jobs=4 ;; esac
 printf 'bash %s (%s), %s (%s), %s at a time\n' "$BASH_VERSION" "$(command -v bash)" "$(jq --version 2>/dev/null)" "$(command -v jq)" "$jobs"
 [ "${HI_RUN_PATHS:-}" = set ] && printf 'HOME and TMPDIR per file under %s\n' "$base"
@@ -116,9 +120,18 @@ for t in tests/*_test.sh plugins/*/tests/*_test.sh; do
 "; n=$((n + 1))
 done
 [ "$n" -gt 0 ] || { echo 'tests/run.sh: no *_test.sh found'; exit 1; }
+# The slowest first, by the last run's times: a long file that starts late holds the whole run up
+# (plugins/hi/ sorts last, and its wt_* files are among the longest). A file with no time yet goes
+# first. The times live in the git dir, out of the working tree; no git dir, the listed order.
+times=$(git rev-parse --git-path hi-run-times 2>/dev/null) || times=''
+order=$files
+[ "$jobs" = 1 ] || order=$(printf '%s' "$files" | awk -v tf="$times" '
+  BEGIN { if (tf != "") while ((getline l < tf) > 0) { split(l, a, " "); t[a[2]] = a[1] } }
+  { print (($0 in t) ? t[$0] : 999999) " " $0 }' | sort -rn -k1,1 | cut -d' ' -f2-)
 start=$SECONDS
-printf '%s' "$files" | xargs -n 1 -P "$jobs" bash "$ROOT/tests/run.sh" --one
+printf '%s\n' "$order" | xargs -n 1 -P "$jobs" bash "$ROOT/tests/run.sh" --one
 took=$((SECONDS - start))
+[ -z "$times" ] || cat "$outd"/*.res 2>/dev/null | awk '{ print $1, $3 }' >"$times" 2>/dev/null
 fail=0; failed=''
 for t in $files; do
   key=$(printf '%s' "$t" | tr / _)
