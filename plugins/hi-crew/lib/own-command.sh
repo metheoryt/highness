@@ -5,8 +5,10 @@
 # The sourcing script sets CONFIG (config.sh), NAMED (not empty when its caller named the root) and
 # OWN_MAP (`forge` or `tracker`; for a script that only calls own_key, the name its lines start with).
 #   own_template <verb>      the template of <OWN_MAP>.commands.<verb>; exit 1 when none counts
-#   own_key <key> <remedy>   the same for any dotted key; <remedy> ends the line that says a
-#                            clone's command was left out
+#   own_key <key> <remedy> [<filter>]
+#                            the same for any dotted key; <remedy> ends the line that says a
+#                            clone's command was left out; <filter> (jq, default `strings`) is
+#                            what counts as a value, `arrays | tojson` for a list of commands
 #   q <value>                the value as one shell word
 #
 # A clone's own committed file does not count unless the caller named that root: the cwd may be any
@@ -14,8 +16,8 @@
 # does the team file of an umbrella they name (`umbrellas`, config.sh). One they do not name is left
 # out like a clone's, and the line says how to name it, also when a command of theirs runs instead.
 
-own_key() { # <key> <remedy>
-  local p=".$1 | strings" t how rc=0
+own_key() { # <key> <remedy> [<filter>]
+  local p=".$1 | ${3:-strings}" t how rc=0
   [ -n "$NAMED" ] || how=$(bash "$CONFIG" trusted 2>/dev/null) || rc=$?
   if [ "$rc" = 0 ]; then bash "$CONFIG" get "$p" 2>/dev/null; return; fi
   if [ "$rc" = 3 ] && t=$(bash "$CONFIG" get "$p" 2>/dev/null) \
