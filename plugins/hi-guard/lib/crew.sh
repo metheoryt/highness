@@ -146,7 +146,8 @@
 #   crew.sh root [<dir>]              this session's coordinator root: where the team's settings,
 #                                     {{ROOT}} and the tracker are read for its tickets. Pinned per
 #                                     Run when the Run is registered, so a later cd into a clone does
-#                                     not move it; <dir> re-pins it. With no pin: the directory whose
+#                                     not move it; <dir> re-pins it, and only a root pinned so is one
+#                                     the person named (its pulse.sections run). With no pin: the directory whose
 #                                     team file applies (an umbrella, from a child clone it lists:
 #                                     config.sh root), else the git toplevel, else the cwd
 #   crew.sh run --take <run_id>       this session coordinates that Run from now on: the one way to
@@ -1466,6 +1467,8 @@ derive_root() {
 
 # $DIR/roots/<run>: the root pinned for a Run, written once when the Run is registered, so a
 # coordinator that later cd's into a clone keeps reading the team's settings where it started.
+# $DIR/roots/<run>.named: the same root, when the person pinned it by name (`crew.sh root <dir>`).
+# Only that one counts as named: a pin taken at registration is wherever the session stood.
 pin_root() { # <run> [<dir>]
   local r
   if [ $# -eq 2 ]; then r=$(cd "$2" 2>/dev/null && pwd -P) || die "root: not a directory: '$2'"
@@ -1477,7 +1480,7 @@ cmd_root() {
   local run
   if [ $# -eq 1 ]; then
     run=$(cmd_run) || die 'root: this session has no hi-crew Run yet (crew.sh run <run_id> first)'
-    pin_root "$run" "$1"; cat "$DIR/roots/$run"; return
+    pin_root "$run" "$1"; cp "$DIR/roots/$run" "$DIR/roots/$run.named"; cat "$DIR/roots/$run"; return
   fi
   [ $# -eq 0 ] || die 'usage: root [<dir>]'
   if run=$(cmd_run 2>/dev/null) && [ -s "$DIR/roots/$run" ]; then cat "$DIR/roots/$run"; return; fi
@@ -2523,7 +2526,10 @@ ws_sync() { # <facts json> <pr state json>
 
 # The team's own digest sections (config pulse.sections), so the digest covers more than the
 # workers without hi knowing the team's tracker or forge. Each section is {"name", "command"}; the
-# command runs from the team file's root (derive_root: an umbrella, from a child clone it lists)
+# command runs from the root pinned for the Run, else the team file's root (derive_root: an
+# umbrella, from a child clone it lists). It is taken from the person's own file, a named
+# umbrella's or the pinned root's, never a clone's own (lib/own-command.sh), which gives one line
+# with section "sections" instead
 # with {{ROOT}}, {{MARKER}} and {{TRACKER}} filled in, and prints
 # one JSON object per line: {"group": "you|others|sprint|later|done", "title", "next", "url", "since"}
 # (all but title optional). `{{TRACKER}} sections` is the person's tickets from the configured
@@ -2573,14 +2579,29 @@ sections_mark() {
       else . end'
 }
 
+SECTIONS_ALLOW='to allow it, copy it into your own highness config under repos.<owner/repo>, or pin this root for the Run: crew.sh root <dir>'
 sections_raw() {
-  local root secs n i name cmd line out rc team=''
-  root=$(derive_root)
+  local root secs n i name cmd line out rc team='' named='' run left tracker
+  # The root pinned for the Run, else the one derived from the cwd. Only a root the person pinned
+  # by name (`crew.sh root <dir>`) counts as named: a pin taken at registration, like a derived
+  # root, may be any clone.
+  if run=$(cmd_run 2>/dev/null) && [ -s "$DIR/roots/$run" ]; then
+    root=$(cat "$DIR/roots/$run")
+    [ "$(cat "$DIR/roots/$run.named" 2>/dev/null)" != "$root" ] || named=1
+  else root=$(derive_root); fi
   # The person's open work threads from the hi-threads journal, when that plugin keeps one here.
   bash "$HERE/threads-read.sh" pulse 2>/dev/null | jq -c '{section: "threads"} + .' 2>/dev/null
   # `agenda.sections` is the old name a team config may still use; `pulse.sections` wins when set.
-  secs=$(cd "$root" && { bash "$CONFIG" get '.pulse.sections' || bash "$CONFIG" get '.agenda.sections'; }) || secs=''
+  # They run commands, so lib/own-command.sh's rule decides whose file names them: the person's own,
+  # a named umbrella's, or the pinned root's; a clone's own is left out, and the pulse says so.
+  left=$(mktemp "${TMPDIR:-/tmp}/hi-sections.XXXXXX") || left=/dev/null
+  secs=$(cd "$root" && NAMED=$named OWN_MAP=pulse && . "$HERE/own-command.sh" \
+    && { own_key pulse.sections "$SECTIONS_ALLOW" 'arrays | tojson' \
+         || own_key agenda.sections "$SECTIONS_ALLOW" 'arrays | tojson'; } 2>"$left") || secs=''
+  [ "$left" = /dev/null ] || { jq -Rc --arg r "$root" 'select(length > 0) | {section: "sections", group: "you",
+    title: "the pulse does not run the sections \($r) names", next: .}' "$left"; rm -f "$left"; }
   [ -n "$secs" ] && [ "$secs" != null ] || secs='[]'
+  if [ -n "$named" ]; then tracker=$(tracker_cmd "$root"); else tracker="bash $(q "$HERE/tracker.sh")"; fi
   n=$(printf '%s' "$secs" | jq 'if type == "array" then length else 0 end' 2>/dev/null) || n=0
   i=0
   while [ "$i" -lt "${n:-0}" ]; do
@@ -2588,7 +2609,7 @@ sections_raw() {
     cmd=$(printf '%s' "$secs" | jq -r ".[$i].command // empty")
     i=$((i + 1))
     [ -n "$cmd" ] || continue
-    line=$(ROOT=$(q "$root") TRACKER=$(tracker_cmd "$root") MARKER=$(q "$(cd "$root" && bash "$CONFIG" get '.crew.marker' 2>/dev/null || echo '(agent)')") fill <<<"$cmd")
+    line=$(ROOT=$(q "$root") TRACKER=$tracker MARKER=$(q "$(cd "$root" && bash "$CONFIG" get '.crew.marker' 2>/dev/null || echo '(agent)')") fill <<<"$cmd")
     out=$(cd "$root" && sh -c "$line" 2>&1); rc=$?
     if [ "$rc" -ne 0 ]; then
       printf '%s' "$out" | tail -1 | jq -Rsc --arg s "$name" --argjson rc "$rc" \
@@ -2599,8 +2620,16 @@ sections_raw() {
     [ -n "$out" ] && printf '%s\n' "$out" && team="$team$out"$'\n'
   done
   # The built-in forge sections (lib/forge.sh): what the team's sections and the workers' PRs
-  # already show is not listed again.
-  { printf '%s' "$team"; cmd_list | jq -c 'select(.pr) | {url: .pr}'; } | bash "$HERE/forge.sh" --root "$root" sections
+  # already show is not listed again. --root only for a pinned root: forge.sh takes it as named, and
+  # would run a derived clone's own forge.commands.sections. The line it says when it leaves one out
+  # becomes a pulse item too.
+  left=$(mktemp "${TMPDIR:-/tmp}/hi-sections.XXXXXX") || left=/dev/null
+  { printf '%s' "$team"; cmd_list | jq -c 'select(.pr) | {url: .pr}'; } \
+    | if [ -n "$named" ]; then bash "$HERE/forge.sh" --root "$root" sections
+      else (cd "$root" && bash "$HERE/forge.sh" sections 2>"$left"); fi
+  [ "$left" = /dev/null ] || { jq -Rc --arg r "$root" --arg allow "$SECTIONS_ALLOW" 'select(test(" is left out"))
+    | {section: "sections", group: "you", title: "the pulse does not run the forge sections \($r) names",
+       next: sub("name the root with --root to use it"; $allow)}' "$left"; rm -f "$left"; }
   # Where the context's authority list and its enforcers disagree (lib/authority.sh), probed in the
   # root's repo: nothing when no list is declared or nothing disagrees.
   bash "$HERE/authority.sh" --root "$root" check --section 2>/dev/null

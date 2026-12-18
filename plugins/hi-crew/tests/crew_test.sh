@@ -432,14 +432,39 @@ cat >"$S/.claude/highness.json" <<'JSON'
   {"name": "Quiet", "command": "true"}
  ]}}
 JSON
+# A clone's own committed file names commands any clone could choose: they do not run, and the
+# pulse says so (lib/own-command.sh).
+out=$(cd "$S" && bash "$C" sections 2>/dev/null)
+check 'sections: a clone'"'"'s own are not run' "$(printf '%s\n' "$out" | jq -r 'select(.section == "Tickets" or .section == "Broken") | .section' | wc -l | tr -d ' ')" '0'
+check 'sections: and the pulse says so' "$(printf '%s\n' "$out" | jq -r 'select(.section == "sections") | [.group, (.next | startswith("pulse: agenda.sections in this clone" + "'"'"'" + "s own .claude/highness.json is left out (to allow it"))] | @tsv')" "you	true"
+F2="$T/forgeclone"; mkdir -p "$F2/.claude"; git -C "$F2" init -q
+printf '{"forge":{"commands":{"sections":"touch %s/forge-ran"}}}' "$T" >"$F2/.claude/highness.json"
+out=$(cd "$F2" && bash "$C" sections 2>/dev/null)
+check 'sections: a clone'"'"'s own forge.commands.sections is not run either' "$([ -e "$T/forge-ran" ] && echo ran || echo 'not run')" 'not run'
+check 'sections: and that is said too' "$(printf '%s\n' "$out" | jq -r 'select(.section == "sections") | .next' | grep -c '^forge: forge.commands.sections in this clone.s own .claude/highness.json is left out (to allow it, .*crew.sh root <dir>)$')" '1'
+# A Run registered inside a clone pins it, but the person did not name it: still left out.
+(cd "$S" && ORCA_CLI_COMMAND="$T/bin/fakeorca" bash "$C" run run_sec1)
+out=$(cd "$F2" && ORCA_CLI_COMMAND="$T/bin/fakeorca" FAKE_CURRENT=run_sec1 bash "$C" sections 2>/dev/null)
+check 'sections: a root pinned at registration is not named' "$(printf '%s\n' "$out" | jq -r 'select(.section == "Tickets") | .title' | wc -l | tr -d ' ')|$(printf '%s\n' "$out" | jq -r 'select(.section == "sections") | .title')" \
+  "0|the pulse does not run the sections $(cd "$S" && pwd -P) names"
+# A root the person pinned by name (`crew.sh root <dir>`) counts: its file runs, wherever the
+# session stands now.
+cp "$HIGHNESS_STATE/crew/roots/run_abc123" "$T/pin.bak"
+ORCA_CLI_COMMAND="$T/bin/fakeorca" FAKE_CURRENT=run_abc123 bash "$C" root "$S" >/dev/null
+out=$(cd "$F2" && ORCA_CLI_COMMAND="$T/bin/fakeorca" FAKE_CURRENT=run_abc123 bash "$C" sections 2>/dev/null)
+check 'sections: a pinned root'"'"'s own run, from anywhere' "$(printf '%s\n' "$out" | jq -r 'select(.section == "Tickets" and .group == "you") | .title')|$(printf '%s\n' "$out" | grep -c '"section":"sections"')" 'T-1|0'
+cp "$T/pin.bak" "$HIGHNESS_STATE/crew/roots/run_abc123"; rm -f "$HIGHNESS_STATE/crew/roots/run_abc123.named"
+# From here the repo is an umbrella the person names, whose team file counts.
+: >"$S/repos.txt"; UMB=$(jq -n --arg s "$S" '{umbrellas: [$s]}')
+printf '%s\n' "$UMB" >"$HIGHNESS_CONFIG"
 out=$(cd "$S" && bash "$C" sections)
 check 'sections: each object tagged with its section, placeholders filled' "$(printf '%s\n' "$out" | jq -r 'select(.section == "Tickets") | (.group // "-") + " " + .title' | tr '\n' '|')" "you T-1|- $(cd "$S" && git rev-parse --show-toplevel) (bot)|"
 check 'sections: a failing source shows as an error' "$(printf '%s\n' "$out" | jq -r 'select(.section == "Broken") | .error')" 'exit 3: nope'
 # The file above uses `agenda.sections`, the old name, and is read as is; `pulse.sections` wins
 # when both are set, even from another source (the person's own file).
-jq -n '{pulse: {sections: [{name: "New", command: "echo '"'"'{\"title\":\"N\"}'"'"'"}]}}' >"$HIGHNESS_CONFIG"
+jq -n --arg s "$S" '{umbrellas: [$s], pulse: {sections: [{name: "New", command: "echo '"'"'{\"title\":\"N\"}'"'"'"}]}}' >"$HIGHNESS_CONFIG"
 check 'sections: pulse.sections wins over agenda.sections' "$(cd "$S" && bash "$C" sections | jq -r 'select(.section == "New" or .section == "Tickets") | .section' | sort -u | tr '\n' ' ')" 'New '
-rm -f "$HIGHNESS_CONFIG"
+printf '%s\n' "$UMB" >"$HIGHNESS_CONFIG"
 check 'sections: a quiet source gives nothing' "$(printf '%s\n' "$out" | jq -r 'select(.section == "Quiet")' )" ''
 # The forge sections come last, and skip the PRs a worker owns.
 jq -n '{data: {viewer: {login: "me"}, search: {nodes: [
@@ -455,7 +480,7 @@ bash "$C" close FRG-1
 printf 'kid\n' >"$S/repos.txt"; mkdir -p "$S/kid" && git -C "$S/kid" init -q
 out=$(cd "$S/kid" && bash "$C" sections)
 check 'sections: from a child clone, {{ROOT}} is the umbrella' "$(printf '%s\n' "$out" | jq -r 'select(.section == "Tickets" and .group == null) | .title')" "$(cd "$S" && pwd -P) (bot)"
-rm -rf "$S/kid" "$S/repos.txt"
+rm -rf "$S/kid"; : >"$S/repos.txt"
 
 # The hi-threads journal, when there is one, comes first as section "threads": this project only.
 mkdir -p "$HIGHNESS_STATE/threads"
@@ -497,7 +522,7 @@ check 'marks: --ack with nothing read is a no-op' "$(rm -f "$HIGHNESS_STATE/crew
 mv "$HIGHNESS_STATE/crew/pulse" "$HIGHNESS_STATE/crew/agenda"
 check 'marks: the old agenda/ state carries over' "$(marks MK_NEW=1 MK_NEXT=review)" 'T-1:- T-0:- T-2:- F-1:- '
 check 'marks: and is moved, not copied' "$([ -d "$HIGHNESS_STATE/crew/agenda" ] && echo left || echo moved)" 'moved'
-rm -rf "$HIGHNESS_STATE/crew/pulse"
+rm -rf "$HIGHNESS_STATE/crew/pulse" "$S/repos.txt" "$HIGHNESS_CONFIG"
 export PATH=$OLDPATH
 
 # --- spec (the fake orca: spec asks this session's Run for a pinned root, and must not reach a real one)

@@ -54,6 +54,10 @@ this skill" printed above, two levels up.
    items to resolve (grant or remove the right, or move the rung), and probes that failed; or the
    list or `crew.merge` grants nothing because the person's own config does not name this umbrella: show `next`
    whole, it is the line to add, and write it only on their yes.
+   Sections `sections` and `threads check`: a command a clone's own file names (its digest
+   sections, its forge sections, its live-check commands) that was left out, since any clone could
+   name any command. Show `next` whole, it says how to allow it; copy the command into the person's
+   own config only on their yes, after they read it.
    Last, section `preferences to confirm`: a choice the person made the same way on two or more
    tickets, with no ticket going the other way and no answer from them yet (`prefs.sh pending`),
    each with its `id`, a raw `title` (the line and its tickets), its `evidence` (per ticket: date,
