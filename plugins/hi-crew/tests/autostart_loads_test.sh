@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# crew.sh autostart (_autostart.sh): a root with no team profile, folder trust, and a worker
+# profile that must load hi-crew in the ticket's repo.
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_autostart.sh"
+
+# As the take cases leave it: the root a GitHub clone, its team profile gone.
+git -C "$T/root" remote add origin git@github.com:acme/widgets.git
+rm -f "$T/root/.claude/highness.json"
+
+# --- a root with no team profile starts nothing, and the log says why (highness#108)
+reset; cfg '{}'
+out=$(bash "$C" autostart 2>&1)
+check 'no profile: starts nothing' "$(starts)" 0
+has 'no profile: the log names the reason' "$out" 'could not build the spec: spec: no team profile at'
+echo '{"crew": {"process": "Team process."}}' >"$T/root/.claude/highness.json"
+
+# --- folder trust (highness#197): crew.sh trust checks the repo's main checkout in the workers'
+# config (HI_ACCOUNT here) through hi's wt.sh; autostart never grants it, and an untrusted repo
+# keeps the ticket's one try
+TH="$T/trusthome"; mkdir -p "$TH"
+RT=$(cd "$T/root" && pwd -P)
+jq -n '{numStartups: 1, projects: {"/elsewhere": {hasTrustDialogAccepted: true}}}' >"$T/acct/.claude.json"
+trun_t() { HOME="$TH" CLAUDE_CONFIG_DIR="$T/acct" HI_WT_SH="$HERE/../../hi/lib/wt.sh" bash "$C" "$@"; }
+out=$(trun_t trust "$T/root" 2>"$T/err"); rc=$?
+check 'trust: untrusted exits 1' "$rc" 1
+check 'trust: the row' "$out" "$(printf 'untrusted\t%s\t%s' "$RT" "$T/acct/.claude.json")"
+check 'trust: nothing written' "$(jq -r --arg k "$RT" '.projects[$k] // "none"' "$T/acct/.claude.json")" none
+trun_t trust "id:nope" >/dev/null 2>&1; check 'trust: an unknown repo cannot tell (3)' "$?" 3
+HI_WT_SH="$T/no-wt.sh" bash "$C" trust "$T/root" >/dev/null 2>&1; check 'trust: no wt.sh cannot tell (3)' "$?" 3
+
+reset; cfg '{}'
+printf '%s\n' '{"key":"AB-1","title":"First","url":"https://t/AB-1","created":"2026-01-01"}' >"$T/cands1"
+has 'untrusted: dry run says so' "$(CANDS="$T/cands1" trun_t autostart --dry-run)" 'untrusted'
+out=$(CANDS="$T/cands1" trun_t autostart)
+check 'untrusted: starts nothing' "$(starts)" 0
+has 'untrusted: the log says how to clear it' "$out" "crew.sh trust path:$T/root --grant"
+check 'untrusted: the one try is kept' "$([ -f "$S/autostart/tried/AB-1" ] && echo spent || echo kept)" kept
+CANDS="$T/cands1" trun_t autostart >/dev/null
+check 'untrusted: logged once, not every pass' "$(grep -c 'untrusted' "$S/autostart/log")" 1
+check 'untrusted: no trust written' "$(jq -r --arg k "$RT" '.projects[$k] // "none"' "$T/acct/.claude.json")" none
+
+out=$(trun_t trust "path:$T/root" --grant 2>/dev/null); rc=$?
+check 'grant: exit 0' "$rc" 0
+check 'grant: granted' "$(printf '%s' "$out" | cut -f1)" granted
+check 'grant: trusted in the workers config' "$(jq -r --arg k "$RT" '.projects[$k].hasTrustDialogAccepted' "$T/acct/.claude.json")" true
+CANDS="$T/cands1" trun_t autostart >/dev/null
+check 'trusted: started' "$(starts)" 1
+check 'trusted: the untrusted mark cleared' "$([ -f "$S/autostart/untrusted/AB-1" ] && echo left || echo gone)" gone
+
+# --- the worker's profile must load hi-crew in the ticket's repo (highness#347): without its hooks
+# the budget pause does nothing. Here it is enabled only in another project's settings (AB-2's
+# repo, $T/other), and a project pin is all that is installed.
+jq -n --arg p "$T/other" '[{id: "hi-crew@highness", scope: "project", projectPath: $p}]' >"$FAKE_ENTRIES"
+echo '{}' >"$T/acct/settings.json"
+mkdir -p "$T/other/.claude"; echo '{"enabledPlugins":{"hi-crew@highness":true}}' >"$T/other/.claude/settings.json"
+out=$(bash "$C" loads "id:other"); check 'loads: the project that enables it: exit 0, silent' "$? [$out]" '0 []'
+out=$(bash "$C" loads "$T/root"); check 'loads: enabled only at another project: exit 1' "$?" 1
+has 'loads: says where and under which account' "$out" "hi-crew is not loaded in $T/root under $T/acct"
+out=$(bash "$C" loads id:nope); check 'loads: an unknown repo cannot tell (3)' "$?" 3
+has 'loads: cannot tell is said' "$out" 'cannot tell'
+
+reset; cfg '{}'
+out=$(bash "$C" autostart --dry-run)
+has 'not loaded: a dry run says so' "$out" 'unloaded	AB-1	hi-crew is not loaded'
+has 'not loaded: a dry run still shows the other repo' "$out" 'would-start	AB-2'
+check 'not loaded: a dry run writes nothing' "$(ls "$S/autostart" 2>/dev/null | wc -l | tr -d ' ')" 0
+out=$(bash "$C" autostart)
+check 'not loaded: only the ticket of the repo that loads it starts' "$(started_keys)" 'AB-2 '
+has 'not loaded: the log says why' "$out" 'unloaded	AB-1	hi-crew is not loaded in'
+check 'not loaded: the one try is kept' "$(ls "$S/autostart/tried")" AB-2
+check 'not loaded: the pulse hears at once, one line per reason' "$(bash "$C" held)" \
+  "autostart skips AB-1, AB-3: $(bash "$C" loads "$T/root")"
+bash "$C" autostart >/dev/null
+check 'not loaded: logged once per ticket, not every pass' "$(grep -c 'unloaded' "$S/autostart/log")" 2
+bash "$C" close AB-2 2>/dev/null; rm -f "$S/autostart/tried/AB-2"
+{ echo '{"key":"AB-2","title":"Second","created":"2026-01-00","repo":"id:other"}'; grep -v AB-2 "$CANDS"; } >"$T/cands2"
+cfg '{"max_active": 1}'; CANDS="$T/cands2" bash "$C" autostart >/dev/null
+has 'the last slot filled before their turn: the skipped ones stay on the line' "$(bash "$C" held)" 'autostart skips AB-1, AB-3:'
+check '... and are not logged again' "$(grep -c 'unloaded' "$S/autostart/log")" 2
+cfg '{}'
+printf '%s\n' '{"key":"AB-3","title":"Third","url":"https://t/AB-3"}' >"$T/cands3"
+CANDS="$T/cands3" bash "$C" autostart >/dev/null
+has 'a ticket that lost the label leaves the line' "$(bash "$C" held)" 'autostart skips AB-3:'
+echo '{"enabledPlugins":{"hi-crew@highness":true}}' >"$T/acct/settings.json"
+bash "$C" autostart >/dev/null
+check 'enabled for the account: it starts' "$(started_keys)" 'AB-2 AB-2 AB-1 '
+cfg '{"max_active": 5}'; bash "$C" autostart >/dev/null
+check 'every ticket started: nothing left to say' "$(started_keys)[$(bash "$C" held)]" 'AB-2 AB-2 AB-1 AB-3 []'
+
+reset; cfg '{}'
+out=$(FAKE_LIST_FAIL=1 bash "$C" autostart)
+check 'the plugin list fails: nothing starts, no try spent' "$(starts) $(ls "$S/autostart/tried" 2>/dev/null | wc -l | tr -d ' ')" '0 0'
+has 'the plugin list fails: the log says it cannot tell' "$out" 'cannot tell whether a worker in'
+has 'no claude on PATH: said' "$(HI_CLAUDE="$T/none" bash "$C" loads "$T/root")" 'no claude on this PATH'
+echo '{}' >"$HIGHNESS_CONFIG"; bash "$C" autostart
+check 'autostart off: no skips left for the pulse' "$(bash "$C" held)" ''
+
+# Only a Claude worker loads a Claude plugin: another agent's start is not held for it.
+reset; cfg '{}'; echo '{}' >"$T/acct/settings.json"
+echo '{"crew": {"process": "Team process.", "agent": "codex"}}' >"$T/root/.claude/highness.json"
+bash "$C" autostart >/dev/null
+check 'another agent: not checked' "$(started_keys)" 'AB-1 AB-2 '
+
+# A link in the skills dir loads it too.
+reset; cfg '{}'; echo '{"crew": {"process": "Team process."}}' >"$T/root/.claude/highness.json"
+echo '[{"id":"hi-crew@skills-dir","scope":"user"}]' >"$FAKE_ENTRIES"
+echo '{"enabledPlugins":{"hi-crew@skills-dir":true}}' >"$T/acct/settings.json"
+bash "$C" autostart >/dev/null
+check 'loaded through the skills dir: starts' "$(started_keys)" 'AB-1 AB-2 '
+
+
+exit $fail
