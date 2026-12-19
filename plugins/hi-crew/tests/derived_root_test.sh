@@ -30,9 +30,9 @@ echo '{}' >"$HIGHNESS_CONFIG"
 # a forge no one configured, so nothing but these commands could read it.
 CL="$T/clone"; mkdir -p "$CL/.claude"; git -C "$CL" init -q
 git -C "$CL" remote add origin https://git.example.org/team/clone.git
-jq -n --arg d "$T" '{crew: {pr_state: "touch \($d)/pr_state; echo {\\\"state\\\":\\\"open\\\"}",
-    retro_comment: "touch \($d)/retro_comment"},
-  forge: {commands: {pr_view: "touch \($d)/pr_view; echo {\\\"state\\\":\\\"merged\\\"} # {{PR}}"}}}' \
+jq -n --arg d "$T" '{crew: {pr_state: "touch \"\($d)/pr_state\"; echo {\\\"state\\\":\\\"open\\\"}",
+    retro_comment: "touch \"\($d)/retro_comment\""},
+  forge: {commands: {pr_view: "touch \"\($d)/pr_view\"; echo {\\\"state\\\":\\\"merged\\\"} # {{PR}}"}}}' \
   >"$CL/.claude/highness.json"
 CL=$(cd "$CL" && pwd -P)
 PR=https://git.example.org/team/clone/pulls/3
@@ -53,7 +53,7 @@ not_ran 'waits_on: nor its forge.commands.pr_view' "$T/pr_view"
 bash "$C" record cl-1 '{"waits_on":[]}'
 
 # The person's own crew.pr_state runs at a derived root.
-jq -n --arg d "$T" '{crew: {pr_state: "touch \($d)/mine; echo {\\\"state\\\":\\\"open\\\"}"}}' >"$HIGHNESS_CONFIG"
+jq -n --arg d "$T" '{crew: {pr_state: "touch \"\($d)/mine\"; echo {\\\"state\\\":\\\"open\\\"}"}}' >"$HIGHNESS_CONFIG"
 reset; rm -f "$T/mine"; (cd "$CL" && bash "$C" watch >/dev/null 2>&1)
 ran 'watch: the person'"'"'s own crew.pr_state runs' "$T/mine"
 not_ran 'watch: and the clone'"'"'s does not' "$T/pr_state"

@@ -170,6 +170,13 @@ has_tracker() { # <dir> [<named>]
   (cd "$1" && bash "$CONFIG" get '.tracker.kind' >/dev/null 2>&1) && return 0
   (cd "$1" && NAMED=${2:-} OWN_MAP=tracker && . "$HERE/own-command.sh" && own_template comment >/dev/null 2>&1)
 }
+# tracker.sh at <root>: given --root only when <named>, since tracker.sh takes that root's own
+# tracker.commands as named; else run from <root>, where a clone's own command is left out.
+root_tracker() { # <root> <named> <tracker.sh args...>
+  local r=$1 n=$2; shift 2
+  if [ -n "$n" ]; then bash "$HERE/tracker.sh" --root "$r" "$@"
+  else (cd "$r" && bash "$HERE/tracker.sh" "$@"); fi
+}
 lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
 orca_origin() { # <repo selector>
   local o p
@@ -537,9 +544,11 @@ cmd_file() {
 
 cmd_comment() {
   [ $# -ge 1 ] && [ $# -le 2 ] || die 'usage: comment <KEY> [<note file>]'
-  local key=$1 f root marker list o ws kind host repo clone msg rc cmd body line out x
+  local key=$1 f root named=1 marker list o ws kind host repo clone msg rc cmd body line out x
   f=$(facts "$key") || die "no facts for $key"
-  root=$(fact "$f" root); [ -n "$root" ] && [ -d "$root" ] || root=$(pwd -P)
+  # The root the facts recorded is named; one taken from the cwd may be any clone, whose own file
+  # runs no command (lib/own-command.sh, highness#419).
+  root=$(fact "$f" root); [ -n "$root" ] && [ -d "$root" ] || { root=$(pwd -P); named=''; }
   marker=$(cd "$root" && bash "$CONFIG" get '.crew.marker' 2>/dev/null) || marker='(agent)'
   list=$(printf '%s' "$f" | jq -r '(.retro_findings // [])[] | "- \(.kind): \(.title) — \(.result)"')
   msg=$(
@@ -549,7 +558,8 @@ cmd_comment() {
     else printf '%s Retro of %s: no findings.\n' "$marker" "$key"; fi
     if [ $# -eq 2 ] && [ -s "$2" ]; then echo; cat "$2"; fi
   )
-  cmd=$(cd "$root" && bash "$CONFIG" get '.crew.retro_comment' 2>/dev/null) || cmd=''
+  cmd=$(cd "$root" && NAMED=$named OWN_MAP=crew && . "$HERE/own-command.sh" \
+    && own_key crew.retro_comment 'it runs only from a ticket'"'"'s recorded root, or copy it into your own highness config') || cmd=''
   if [ -n "$cmd" ]; then
     body=$(mktemp "${TMPDIR:-/tmp}/hi-retro.XXXXXX") || die 'no temp file'
     BODY_TMP=$body; trap 'rm -f "$BODY_TMP"' EXIT
@@ -557,8 +567,8 @@ cmd_comment() {
     line=$(printf '%s\n' "$cmd" | KIND='' TITLE='' BODY_FILE=$(q "$body") TICKET=$(q "$key") ROOT=$(q "$root") fill)
     out=$(cd "$root" && sh -c "$line" </dev/null 2>&1); rc=$?
     [ "$rc" -eq 0 ] || die "comment: crew.retro_comment exit $rc${out:+: $(printf '%s\n' "$out" | grep . | tail -1)}"
-  elif has_tracker "$root" 1; then
-    printf '%s\n' "$msg" | bash "$HERE/tracker.sh" --root "$root" comment "$key"; rc=$?
+  elif has_tracker "$root" "$named"; then
+    printf '%s\n' "$msg" | root_tracker "$root" "$named" comment "$key"; rc=$?
   else
     ws=$(printf '%s' "$f" | jq -r "$WS_PATH")
     o=$(repo_origin "$(fact "$f" repo)" "$root" "$ws" "$(fact "$f" pr)") || o=$(dir_origin "$ws") || o=$(pr_origin "$(fact "$f" pr)") \
@@ -569,7 +579,7 @@ cmd_comment() {
       printf '%s\n' "$msg" | (cd "$clone" && bash "$HERE/tracker.sh" comment "$key"); rc=$?
     elif [ "$kind" = github ]; then
       [ "$host" = github.com ] || repo="$host/$repo"
-      printf '%s\n' "$msg" | bash "$HERE/tracker.sh" --root "$root" --github "$repo" comment "$key"; rc=$?
+      printf '%s\n' "$msg" | root_tracker "$root" "$named" --github "$repo" comment "$key"; rc=$?
     else
       die "comment: $key's repo $repo is on $host, not GitHub, and no tracker is configured at $root: set tracker.kind, or tracker.commands.comment to the team's own command"
     fi

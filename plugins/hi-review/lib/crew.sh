@@ -1722,7 +1722,7 @@ rules_now() {
 
 cmd_spec() {
   local key='' title='' brief_file='' brief='' process root='' copy no_profile='' take decided=''
-  local handover='' pr='' ws='' bg='' view='' stands='' branch='' base='' mode=FRESH task_file='' task='' watches
+  local handover='' pr='' ws='' bg='' view='' stands='' branch='' base='' mode=FRESH task_file='' task='' watches named=1
   while [ $# -gt 0 ]; do
     case "$1" in
       --task-file) task_file=${2:-}; shift 2 ;;
@@ -1750,7 +1750,7 @@ cmd_spec() {
     [ -f "$brief_file" ] || die "no brief file: $brief_file"
     brief=$(cat "$brief_file")
   fi
-  [ -n "$root" ] || root=$(cmd_root)
+  [ -n "$root" ] || { root=$(cmd_root); named=$(root_pinned); }
   [ -d "$root" ] || die "spec: the root is not a directory: '$root'"
   # A task (another plugin's worker, a review): the caller's text replaces the ticket's steps and
   # the team process, which are about taking a ticket to a merged PR; asking stays hi-crew's.
@@ -1761,7 +1761,7 @@ cmd_spec() {
   if [ -n "$handover" ]; then
     need_jq
     mode=HANDOVER
-    view=$(pr_view "$root" "$pr") || die "spec: $view"
+    view=$(pr_view "$root" "$pr" "$named") || die "spec: $view"
     branch=$(printf '%s' "$view" | jq -r '.branch // empty')
     base=$(printf '%s' "$view" | jq -r '.base // empty')
     stands=$(handover_stands "$pr" "$view" "$root" "$key" "$ws")
@@ -1797,7 +1797,7 @@ $bg"
   # {{WATCHES}}: what the watch can tell of this PR (pr_state): all of it through gh or the team's own
   # crew.pr_state, little on another forge. A fresh ticket's PR does not exist yet: both are said.
   watches='The watch tells of its CI, reviews and merge.'
-  if ! (cd "$root" && bash "$CONFIG" get '.crew.pr_state' >/dev/null 2>&1); then
+  if [ -z "$(team_command "$root" "$named" pr_state 2>/dev/null)" ]; then
     case "$mode $pr" in
       HANDOVER\ https://github.com/*) ;;
       HANDOVER*) watches='On this forge the watch sees only whether the PR is open, a draft, merged or closed, and its head
@@ -2174,12 +2174,20 @@ gh_state() { # <pr url> <marker> <bots json array> [<finding patterns json array
         rerequested: ($again | unique) }'
 }
 
+# lib/forge.sh's `pr view` at <root>: given --root only when <named>, since forge.sh takes that root's
+# own forge.commands as named; else run from <root>, where a clone's own command is left out.
+forge_view() { # <root> <pr url> <named>
+  if [ -n "$3" ]; then bash "$HERE/forge.sh" --root "$1" pr view "$2"
+  else (cd "$1" && bash "$HERE/forge.sh" pr view "$2"); fi
+}
+
 # A PR as lib/forge.sh views it, on any forge, read with the team's config at <root>. Exit 1, the
-# reason on stdout, when it cannot be read or there is no such PR.
-pr_view() { # <root> <pr url>
+# reason on stdout, when it cannot be read or there is no such PR. <named>: see forge_view.
+pr_view() { # <root> <pr url> <named>
   local e out rc
   e=$(mktemp "${TMPDIR:-/tmp}/hi-crew-pr.XXXXXX") || { echo 'no temp file'; return 1; }
-  out=$(bash "$HERE/forge.sh" --root "$1" pr view "$2" 2>"$e" </dev/null); rc=$?
+  out=$(forge_view "$1" "$2" "${3:-}" 2>"$e" </dev/null); rc=$?
+  grep ' is left out' "$e" >&2
   if [ $rc -ne 0 ]; then
     printf 'could not read %s: %s\n' "$2" "$(grep . "$e" | tail -1 | sed 's/^forge: //')"; rm -f "$e"; return 1
   fi
@@ -2319,6 +2327,31 @@ facts_root() { # <facts json>
   printf '%s\n' "$root"
 }
 
+# Whether facts_root names the root (highness#419): 1 when the facts recorded it, the root the
+# coordinator started the ticket from; nothing when it was derived from the cwd, which may be any
+# clone, so its own file runs no command (lib/own-command.sh).
+facts_named() { # <facts json>
+  local root
+  root=$(printf '%s' "$1" | jq -r '.root // empty')
+  [ -n "$root" ] && [ -d "$root" ] && echo 1
+  return 0
+}
+
+# Whether cmd_root's answer was chosen: 1 when it is the root pinned for this session's Run, nothing
+# when it was derived from the cwd.
+root_pinned() {
+  local run
+  run=$(cmd_run 2>/dev/null) && [ -s "$DIR/roots/$run" ] && echo 1
+  return 0
+}
+
+# crew.<key>, a command, at <root> as lib/own-command.sh reads it: the person's file and a named
+# umbrella's count, <root>'s own file only when <named>; a clone's command left out is said on stderr.
+team_command() { # <root> <named> <key>
+  (cd "$1" && NAMED=$2 OWN_MAP=crew && . "$HERE/own-command.sh" \
+    && own_key "crew.$3" 'it runs only from a ticket'"'"'s recorded root, or copy it into your own highness config')
+}
+
 # The logins that are not people, as a JSON array: the forge Actions users (whose CI jobs write
 # and rewrite summary comments), then crew.bots from every config source at <root>. A [bot]
 # login and a forge Bot account are never people either (gh_state).
@@ -2347,10 +2380,10 @@ patterns_json() { # <root> [<key>]
 }
 
 pr_state() { # <facts json>
-  local pr root cmd marker line bots pats ign sum
+  local pr root named cmd marker line bots pats ign sum
   pr=$(printf '%s' "$1" | jq -r '.pr // empty')
-  root=$(facts_root "$1")
-  cmd=$(cd "$root" && bash "$CONFIG" get '.crew.pr_state') || cmd=''
+  root=$(facts_root "$1"); named=$(facts_named "$1")
+  cmd=$(team_command "$root" "$named" pr_state) || cmd=''
   marker=$(cd "$root" && bash "$CONFIG" get '.crew.marker') || marker='(agent)'
   bots=$(bots_json "$root")
   pats=$(patterns_json "$root")
@@ -2358,7 +2391,7 @@ pr_state() { # <facts json>
   sum=$(summons_json "$root")
   if [ -z "$cmd" ]; then
     case "$pr" in https://github.com/*) gh_state "$pr" "$marker" "$bots" "$pats" "$ign" "$sum"; return ;; esac
-    forge_state "$root" "$pr"; return
+    forge_state "$root" "$pr" "$named"; return
   fi
   line=$(PR=$(q "$pr") ROOT=$(q "$root") MARKER=$(q "$marker") BOTS=$(q "$bots") FINDING_PATTERNS=$(q "$pats") \
     BOT_IGNORE_PATTERNS=$(q "$ign") BOT_SUMMONS=$(q "$sum") fill <<<"$cmd")
@@ -2368,9 +2401,9 @@ pr_state() { # <facts json>
 # What lib/forge.sh tells of a PR, as a PR state: {state, draft, head}, so a watch on it tells a merge,
 # a close and a push, never CI or comments. Exit 1 when it cannot be read, 3 when nothing could ever
 # read it (a host no one configured, or not a PR url).
-forge_state() { # <root> <pr url>
+forge_state() { # <root> <pr url> <named>
   local v
-  v=$(bash "$HERE/forge.sh" --root "$1" pr view "$2" 2>/dev/null </dev/null) || { [ $? -ne 3 ] || return 3; return 1; }
+  v=$(forge_view "$1" "$2" "${3:-}" 2>/dev/null </dev/null) || { [ $? -ne 3 ] || return 3; return 1; }
   case "$(printf '%s' "$v" | jq -r .state 2>/dev/null)" in
     open|merged|closed) printf '%s' "$v" | jq -c '{state, draft, head}' ;;
     unknown) return 3 ;;
@@ -2383,11 +2416,11 @@ forge_state() { # <root> <pr url>
 # PR's state does not need). Exit 1 when it cannot tell.
 wait_state() { # <facts json> <pr url>
   local cmd s
-  cmd=$(cd "$(facts_root "$1")" && bash "$CONFIG" get '.crew.pr_state') || cmd=''
+  cmd=$(team_command "$(facts_root "$1")" "$(facts_named "$1")" pr_state 2>/dev/null) || cmd=''
   if [ -n "$cmd" ]; then
     s=$(pr_state "$(printf '%s' "$1" | jq -c --arg pr "$2" '.pr = $pr')" | jq -r '.state // empty' 2>/dev/null)
   else
-    s=$(forge_state "$(facts_root "$1")" "$2" | jq -r '.state // empty' 2>/dev/null)
+    s=$(forge_state "$(facts_root "$1")" "$2" "$(facts_named "$1")" | jq -r '.state // empty' 2>/dev/null)
   fi
   [ -n "$s" ] || return 1
   printf '%s\n' "$s"
@@ -2754,7 +2787,7 @@ cmd_watch() {
     now=$(pr_state "$t"); prc=$?
     if [ $prc -ne 0 ] || ! printf '%s' "$now" | jq -e 'type == "object"' >/dev/null 2>&1; then
       # The team's own command may exit 3 too: only forge_state's means there is no reader.
-      [ -z "$(cd "$(facts_root "$t")" && bash "$CONFIG" get '.crew.pr_state')" ] || prc=1
+      [ -z "$(team_command "$(facts_root "$t")" "$(facts_named "$t")" pr_state 2>/dev/null)" ] || prc=1
       pr_unread "$key" "$run" "$pr" "$prc"
       continue
     fi
@@ -4254,7 +4287,7 @@ cmd_resume() {
 # never started are taken over, any other open facts refuse.
 cmd_adopt() {
   need_jq
-  local key='' pr='' title='' ws='' repo='' brief_file='' root='' bgs=() facts view state o r n run handle
+  local key='' pr='' title='' ws='' repo='' brief_file='' root='' bgs=() facts view state o r n run handle named
   local branch head row rows sel cur bf sf setup_err wout agent model out rc spec_args
   [ $# -gt 0 ] && case "$1" in -*) ;; *) key=$1; shift ;; esac
   while [ $# -gt 0 ]; do
@@ -4278,9 +4311,9 @@ cmd_adopt() {
   fi
   run=$(cmd_run) || die 'adopt: this session has no hi-crew Run yet (crew.sh run <run_id>, /hi-crew:start step 4)'
   handle=${ORCA_TERMINAL_HANDLE:-$(cat "$DIR/handles/$run" 2>/dev/null)}
-  [ -n "$root" ] || root=$(cmd_root)
+  named=1; [ -n "$root" ] || { root=$(cmd_root); named=$(root_pinned); }
   [ -d "$root" ] || die "adopt: the root is not a directory: '$root'"
-  view=$(pr_view "$root" "$pr") || die "adopt: $view"
+  view=$(pr_view "$root" "$pr" "$named") || die "adopt: $view"
   state=$(printf '%s' "$view" | jq -r .state)
   [ "$state" = open ] || die "adopt: $pr is $state, not open: nothing to hand over"
   printf '%s' "$view" | jq -e '.fork != true' >/dev/null \
