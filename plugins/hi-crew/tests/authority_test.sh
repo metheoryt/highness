@@ -119,6 +119,8 @@ if [ -e "$T/ran" ]; then no 'clone: its probes never run'; else ok 'clone: its p
 cspec() { (cd "$T/clone" && bash "$C" spec --key ABC-1 --title T --no-profile >"$T/spec.out" 2>"$T/spec.err"); }
 printf '{"crew":{"merge":"on_green"}}' >"$T/clone/.claude/highness.json"
 check 'clone: on_green from its own file gives no merge' "$(cd "$T/clone" && bash "$A" merge 2>&1)" person
+# --root names nothing here (highness#428): the watch's merge approver at a derived root is the same.
+check 'clone: given as --root, its on_green still gives no merge' "$(cd "$T" && bash "$A" --root "$T/clone" merge 2>&1)" person
 check 'clone: the dropped on_green is listed, the list still not set' "$(cd "$T/clone" && bash "$A" list | jq -c '[.set, (.ignored | length), .unnamed]')" '[false,1,null]'
 has 'clone: the check says what to add' "$(cd "$T/clone" && bash "$A" check 2>&1)" "in $HIGHNESS_CONFIG"
 cspec

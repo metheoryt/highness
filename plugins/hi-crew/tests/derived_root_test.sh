@@ -82,4 +82,49 @@ bash "$C" record cl-3 "{\"root\":\"$CL\"}"
 reset; (cd "$T" && bash "$R" comment cl-3 >/dev/null 2>&1)
 ran 'retro: a recorded root'"'"'s crew.retro_comment runs' "$T/retro_comment"
 
+# --- take (highness#428): its tracker at a derived root is run from there, never given as --root,
+# so the clone's own tracker.commands.comment is left out and the tracker's own comment posts.
+# A fake gh for issue clone-8 at team/clone: view answers it ready, comment and edit are logged.
+cat >"$T/bin/gh" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"$GH_LOG"
+case "$1 $2" in
+  "issue view") echo '{"number":8,"title":"Eight","url":"https://github.com/team/clone/issues/8","state":"OPEN","labels":[],"assignees":[]}' ;;
+  "api user") echo me ;;
+esac
+EOF
+chmod +x "$T/bin/gh"
+jq -n --arg d "$T" '{tracker: {kind: "github", repo: "team/clone", statuses: {"in-progress": "active"},
+  commands: {comment: "touch \"\($d)/tracker_comment\""}}}' >"$CL/.claude/highness.json"
+take_reset() { rm -f "$T/tracker_comment" "$T/ghlog"; bash "$C" record clone-8 '{"taken":""}' >/dev/null; }
+take_run() { (cd "$1" && PATH="$T/bin:$PATH" GH_LOG="$T/ghlog" bash "$C" take clone-8 2>&1); }
+
+bash "$C" record clone-8 '{"title":"Eight","workspace":"/nonexistent/w8","dispatch":"ctx_8"}'
+take_reset; out=$(take_run "$CL")
+not_ran 'take: a derived clone'"'"'s tracker.commands.comment is not run' "$T/tracker_comment"
+has 'take: and that is said' "$out" 'tracker.commands.comment in this clone'"'"'s own .claude/highness.json is left out'
+has 'take: the tracker'"'"'s own comment posts the lock' "$(cat "$T/ghlog" 2>/dev/null)" 'issue comment 8'
+
+# A Run registered from inside the clone pins the root it stood in: that pin names nothing.
+# An orca whose current Run is run_clone, for this session's Run and its pinned root.
+printf '#!/bin/sh\ncase "$*" in *run-current*) echo '"'"'{"ok":true,"result":{"runId":"run_clone"}}'"'"' ;; *) echo '"'"'{"ok":false}'"'"'; exit 1 ;; esac\n' \
+  >"$T/bin/orca-run"; chmod +x "$T/bin/orca-run"
+export ORCA_CLI_COMMAND="$T/bin/orca-run"
+(cd "$CL" && bash "$C" run run_clone >/dev/null 2>&1)
+check() { if [ "$2" = "$3" ]; then ok "$1"; else no "$1: [$2] != [$3]"; fi; }
+check 'take: the Run pinned the clone' "$(cd "$T" && bash "$C" root 2>/dev/null)" "$CL"
+take_reset; out=$(take_run "$T")
+not_ran 'take: a root pinned where the Run was registered is not named' "$T/tracker_comment"
+# Pinned by name (crew.sh root <dir>), it counts.
+(cd "$T" && bash "$C" root "$CL" >/dev/null)
+take_reset; out=$(take_run "$T")
+ran 'take: a root pinned by name runs its tracker.commands.comment' "$T/tracker_comment"
+rm -f "$HIGHNESS_STATE/crew/run" "$HIGHNESS_STATE/crew/roots/run_clone"*
+export ORCA_CLI_COMMAND="$T/bin/orca"
+
+# Recorded as the ticket's root, the clone is named: its own comment command runs.
+bash "$C" record clone-8 "{\"root\":\"$CL\"}"
+take_reset; out=$(take_run "$T")
+ran 'take: a recorded root'"'"'s tracker.commands.comment runs' "$T/tracker_comment"
+
 exit $fail
