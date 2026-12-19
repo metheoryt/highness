@@ -1814,7 +1814,7 @@ before you end a turn.' ;;
   mkdir -p "$DIR/specs" 2>/dev/null
   [ "$mode" = TASK ] || decided=$(decided "$key")
   MODE=$mode PR=$pr BRANCH=$branch BASE=$base STANDS=$stands WATCHES=$watches BACKGROUND=$bg TASK=$task TAKE=$take DECIDED=$decided \
-  KEY=$key TITLE=$title BRIEF=$brief PROCESS=$process ROOT=$root TRACKER=$(tracker_cmd "$root") \
+  KEY=$key TITLE=$title BRIEF=$brief PROCESS=$process ROOT=$root TRACKER=$(tracker_cmd "$root" 1) \
     spec_render | tee "$copy.tmp.$$" 2>/dev/null
   local rc=${PIPESTATUS[0]}   # awk's: a copy that could not be written does not fail the spec
   if [ "$rc" -eq 0 ] && [ -f "$copy.tmp.$$" ]; then mv -f "$copy.tmp.$$" "$copy" 2>/dev/null; else rm -f "$copy.tmp.$$" 2>/dev/null; fi
@@ -2337,11 +2337,13 @@ facts_named() { # <facts json>
   return 0
 }
 
-# Whether cmd_root's answer was chosen: 1 when it is the root pinned for this session's Run, nothing
-# when it was derived from the cwd.
+# Whether cmd_root's answer was chosen: 1 when it is the root pinned for this session's Run by name
+# (`crew.sh root <dir>`); nothing when it was derived from the cwd, and nothing for a pin taken where
+# the Run was registered or by `run --take` (highness#428): either may be any clone.
 root_pinned() {
   local run
-  run=$(cmd_run 2>/dev/null) && [ -s "$DIR/roots/$run" ] && echo 1
+  run=$(cmd_run 2>/dev/null) && [ -s "$DIR/roots/$run" ] \
+    && [ "$(cat "$DIR/roots/$run.named" 2>/dev/null)" = "$(cat "$DIR/roots/$run")" ] && echo 1
   return 0
 }
 
@@ -2478,7 +2480,13 @@ fill() {
 
 # The tracker adapter (lib/tracker.sh) as one shell command reading its config at <root>: what
 # {{TRACKER}} becomes in pulse.sections, the autostart candidates and crew.process.
-tracker_cmd() { printf 'bash %s --root %s' "$(q "$HERE/tracker.sh")" "$(q "$1")"; }
+# Given --root only when <named> (highness#428), since tracker.sh takes that root's own
+# tracker.commands as named; else plain, to be run from <root>, where a clone's own command is left
+# out (lib/own-command.sh). A root that may be derived from the cwd is never <named>.
+tracker_cmd() { # <root> <named>
+  if [ -n "${2:-}" ]; then printf 'bash %s --root %s' "$(q "$HERE/tracker.sh")" "$(q "$1")"
+  else printf 'bash %s' "$(q "$HERE/tracker.sh")"; fi
+}
 
 # The Orca board column a ticket's workspace belongs in (a wt.sh board column), from its PR state
 # and, when the ticket's root configures a tracker, the ticket's role there: a merged PR is done;
@@ -2488,12 +2496,13 @@ tracker_cmd() { printf 'bash %s --root %s' "$(q "$HERE/tracker.sh")" "$(q "$1")"
 # the PR is unmerged, and a key the tracker does not take (a GitHub tracker's keys are <repo>-<n>)
 # reads as no role.
 board_column() { # <facts json> <pr state json>
-  local st root role
+  local st root role named
   st=$(printf '%s' "$2" | jq -r '.state // ""')
   [ "$st" = merged ] && { echo done; return 0; }
-  root=$(facts_root "$1")
+  root=$(facts_root "$1"); named=$(facts_named "$1")
   if (cd "$root" && bash "$CONFIG" get '.tracker.kind') >/dev/null 2>&1; then
-    role=$(bash "${HI_TRACKER_SH:-$HERE/tracker.sh}" --root "$root" read "$(printf '%s' "$1" | jq -r .key)" 2>/dev/null </dev/null)
+    # --root only for a named root (tracker_cmd); a derived one is read from inside it.
+    role=$(cd "$root" && bash "${HI_TRACKER_SH:-$HERE/tracker.sh}" ${named:+--root "$root"} read "$(printf '%s' "$1" | jq -r .key)" 2>/dev/null </dev/null)
     case $? in
       0) role=$(printf '%s' "$role" | jq -r '.role // empty' 2>/dev/null) || role='' ;;
       3|4) role='' ;;   # a key this tracker does not take, a config it refuses: go by the PR
@@ -2614,14 +2623,11 @@ sections_mark() {
 
 SECTIONS_ALLOW='to allow it, copy it into your own highness config under repos.<owner/repo>, or pin this root for the Run: crew.sh root <dir>'
 sections_raw() {
-  local root secs n i name cmd line out rc team='' named='' run left tracker
+  local root secs n i name cmd line out rc team='' named left tracker
   # The root pinned for the Run, else the one derived from the cwd. Only a root the person pinned
   # by name (`crew.sh root <dir>`) counts as named: a pin taken at registration, like a derived
   # root, may be any clone.
-  if run=$(cmd_run 2>/dev/null) && [ -s "$DIR/roots/$run" ]; then
-    root=$(cat "$DIR/roots/$run")
-    [ "$(cat "$DIR/roots/$run.named" 2>/dev/null)" != "$root" ] || named=1
-  else root=$(derive_root); fi
+  root=$(cmd_root); named=$(root_pinned)
   # The person's open work threads from the hi-threads journal, when that plugin keeps one here.
   bash "$HERE/threads-read.sh" pulse 2>/dev/null | jq -c '{section: "threads"} + .' 2>/dev/null
   # `agenda.sections` is the old name a team config may still use; `pulse.sections` wins when set.
@@ -2634,7 +2640,7 @@ sections_raw() {
   [ "$left" = /dev/null ] || { jq -Rc --arg r "$root" 'select(length > 0) | {section: "sections", group: "you",
     title: "the pulse does not run the sections \($r) names", next: .}' "$left"; rm -f "$left"; }
   [ -n "$secs" ] && [ "$secs" != null ] || secs='[]'
-  if [ -n "$named" ]; then tracker=$(tracker_cmd "$root"); else tracker="bash $(q "$HERE/tracker.sh")"; fi
+  tracker=$(tracker_cmd "$root" "$named")
   n=$(printf '%s' "$secs" | jq 'if type == "array" then length else 0 end' 2>/dev/null) || n=0
   i=0
   while [ "$i" -lt "${n:-0}" ]; do
@@ -3344,7 +3350,7 @@ as_candidates() { # <root> <label>
     (cd "$1" && gh issue list --label "$2" --state open --limit 100 --json number,title,url,createdAt) \
       | jq -c --arg p "$name" '.[] | {key: "\($p)-\(.number)", title, url, created: .createdAt}' || return 1
   else
-    line=$(LABEL=$(q "$2") ROOT=$(q "$1") TRACKER=$(tracker_cmd "$1") awk '
+    line=$(LABEL=$(q "$2") ROOT=$(q "$1") TRACKER=$(tracker_cmd "$1" 1) awk '
       function rep(s, ph, val,   out, i) {
         out = ""
         while ((i = index(s, ph)) > 0) { out = out substr(s, 1, i - 1) val; s = substr(s, i + length(ph)) }
@@ -3673,12 +3679,13 @@ take_held() {
       + (if .mine == null then " (the tracker did not say whether that is you)" else ", not you" end)' 2>/dev/null
 }
 
-# take_check <KEY> <root>: exit 2 with the reason on stdout when the tracker at the root has the
-# ticket under someone else; 0 when it does not, or there is no tracker or no answer to check.
+# take_check <KEY> <root> <named>: exit 2 with the reason on stdout when the tracker at the root has
+# the ticket under someone else; 0 when it does not, or there is no tracker or no answer to check.
+# <named>: see tracker_cmd.
 take_check() {
   local cur why
   (cd "$2" 2>/dev/null && bash "$CONFIG" get '.tracker.kind' >/dev/null 2>&1) || return 0
-  cur=$(sh -c "$(tracker_cmd "$2") read $(q "$1")" 2>/dev/null) || return 0
+  cur=$(cd "$2" && sh -c "$(tracker_cmd "$2" "${3:-}") read $(q "$1")" 2>/dev/null) || return 0
   why=$(take_held "$cur") || return 0
   printf '%s\n' "$why"; return 2
 }
@@ -3688,11 +3695,12 @@ take_check() {
 # take --configured [<root>]: exit 0 when a take would run for tickets of that root.
 cmd_take() {
   need_jq
-  local key='' excl='' facts root ws d run url how cmd marker text tr role cur err='' rc ran
+  local key='' excl='' facts root named ws d run url how cmd marker text tr role cur err='' rc ran
   if [ "${1:-}" = --configured ]; then take_how "${2:-$(cmd_root)}" >/dev/null; return; fi
   if [ "${1:-}" = --check ]; then
     [ -n "${2:-}" ] || die 'usage: take --check <KEY> [<root>]'
-    err=$(take_check "$2" "${3:-$(cmd_root)}") && return 0
+    if [ -n "${3:-}" ]; then root=$3 named=1; else root=$(cmd_root); named=$(root_pinned); fi
+    err=$(take_check "$2" "$root" "$named") && return 0
     printf 'crew: %s: someone else holds it: %s\n' "$2" "$err"; return 2
   fi
   while [ $# -gt 0 ]; do
@@ -3712,9 +3720,12 @@ cmd_take() {
   how=$(take_how "$root") || { echo "crew: no take configured for $key (crew.autostart.take, tracker.kind)" >&2; return 1; }
   marker=$(cd "$root" 2>/dev/null && bash "$CONFIG" get '.crew.marker') || marker='(agent)'
   text="$marker $TAKE_PREFIX for workspace ${ws##*/}, dispatch ${d:-none}."
-  tr=$(tracker_cmd "$root")
+  # A root the facts do not record may be derived from the cwd, any clone: its tracker runs from
+  # inside it, without --root, so the clone's own tracker.commands are left out (highness#428).
+  if [ -n "$(facts_named "$facts")" ]; then named=1; else named=$(root_pinned); fi
+  tr=$(tracker_cmd "$root" "$named")
   if [ "$how" = default ]; then
-    if ! cur=$(sh -c "$tr read $(q "$key")" 2>&1); then
+    if ! cur=$(cd "$root" && sh -c "$tr read $(q "$key")" 2>&1); then
       err="the tracker did not read it: $(printf '%s\n' "$cur" | tail -1 | sed 's/^tracker: //')"
     else
       role=$(printf '%s' "$cur" | jq -r '.role // empty' 2>/dev/null)
@@ -3722,17 +3733,19 @@ cmd_take() {
         err="it is no longer ready (role ${role:-unknown}): someone may have taken it"
       elif [ -z "$excl" ] && err=$(take_held "$cur"); then
         :
-      elif ! cur=$(sh -c "$tr move $(q "$key") active" 2>&1); then
+      elif ! cur=$(cd "$root" && sh -c "$tr move $(q "$key") active" 2>&1); then
         err="the move to active failed: $(printf '%s\n' "$cur" | tail -1 | sed 's/^tracker: //')"
-      elif ! cur=$(printf '%s\n' "$text" | sh -c "$tr comment $(q "$key")" 2>&1); then
+      elif ! cur=$(printf '%s\n' "$text" | (cd "$root" && sh -c "$tr comment $(q "$key")") 2>&1); then
         err="the lock comment failed: $(printf '%s\n' "$cur" | tail -1 | sed 's/^tracker: //')"
         if [ -n "$role" ] && [ "$role" != active ]; then
-          sh -c "$tr move $(q "$key") $(q "$role")" >/dev/null 2>&1 \
+          (cd "$root" && sh -c "$tr move $(q "$key") $(q "$role")") >/dev/null 2>&1 \
             && err="$err; moved back to $role" || err="$err; moving it back to $role failed too"
         fi
+      else
+        printf '%s\n' "$cur" | grep ' is left out' >&2
       fi
     fi
-  elif [ -z "$excl" ] && ! err=$(take_check "$key" "$root"); then
+  elif [ -z "$excl" ] && ! err=$(take_check "$key" "$root" "$named"); then
     :
   else
     err=''
