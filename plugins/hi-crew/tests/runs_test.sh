@@ -117,7 +117,7 @@ out=$(cd "$T/ws" && bash "$C" run --take run_a 2>&1)
 check 'take: the Run is this session'"'"'s' "$(bound run_a)" term_me
 check 'take: the watch speaks from here now' "$(cat "$S/handles/run_a")" term_me
 check 'take: the root its tickets name is kept, not the cwd' "$(cat "$S/roots/run_a")" "$T/root"
-check 'take: and pinned as named, as the facts named it (highness#428)' "$(cat "$S/roots/run_a.named" 2>/dev/null)" "$T/root"
+check 'take: that pin names nothing: tickets keep their recorded root (highness#428)' "$(cat "$S/roots/run_a.named" 2>/dev/null)" ''
 has 'take: its open tickets' "$out" '- A-1: T'
 has 'take: its open questions' "$out" 'A-1 question q1: Blue or green?'
 hasnt 'take: not another Run'"'"'s tickets' "$out" 'B-1: T'
