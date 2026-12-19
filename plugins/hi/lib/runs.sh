@@ -120,9 +120,10 @@ cmd_take_run() { # <run>
   orca_call orchestration run-use --id "$1"
   oc_ok || die "run --take: $1 was not taken: $(oc_why)"
   # The root its tickets were started at, when none is pinned: the cwd of a fresh session is not it.
+  # A ticket's recorded root is named (facts_named), so its pin is too (root_pinned).
   if [ ! -s "$DIR/roots/$1" ]; then
     root=$(cmd_list | jq -rs --arg r "$1" 'map(select(.run == $r and (.root // "") != "")) | max_by(.created_at // "") | .root // empty')
-    [ -z "$root" ] || [ ! -d "$root" ] || pin_root "$1" "$root"
+    [ -z "$root" ] || [ ! -d "$root" ] || { pin_root "$1" "$root" && cp "$DIR/roots/$1" "$DIR/roots/$1.named"; }
   fi
   cmd_run "$1"
   printf 'hi-crew: this session coordinates the Run %s now: Orca wakes it for that Run'"'"'s workers.\n' "$1"
