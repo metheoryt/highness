@@ -25,6 +25,9 @@ Public Claude Code plugin marketplace: `hi` (workspaces, design rounds and `/hi:
 - jq 1.7 is the floor too: macOS's `/usr/bin/jq` is 1.7.1, whose parser rejects what 1.8 takes
   (an object value with a bare `+`, `{a: .x + "s"}`, needs parentheses). Check it with
   `bash tests/get-jq17.sh <dir>` and `bash tests/run.sh --jq <dir>/jq </dev/null`.
+- Both floors in one run: `bash tests/run.sh --jq <dir>/jq --bash <dir>/bash </dev/null`. `--jq` is
+  read only as the first argument: `--bash <dir>/bash --jq <dir>/jq` runs the whole suite under that
+  bash with the box's jq, then exits 2 on the usage line, so the jq floor is never checked (2026-12-19).
 - Run `bash tests/run.sh </dev/null` before landing on `main`. A pull request lands by squash merge
   (`gh pr merge --squash`) once that suite is green: a hi-crew worker merges its own (`crew.merge:
   on_green`). A direct push to `main`, rare, lands by fast-forward. Outside PR #270 landed as a
