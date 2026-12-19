@@ -1,11 +1,21 @@
 # typed.jq: whose words a transcript's user turn holds, the one rule every reader of a person's
-# own words uses (meet.sh, jobs.sh, turns.jq). Read with `jq -L <lib dir>` and `include "typed";`.
-#
+# own words uses (meet.sh, jobs.sh, turns.jq, turns.sh). Read with `jq -L <lib dir>` and
+# `include "typed";`.
+
+# brief: how Orca's brief to a dispatched worker opens, typed bare ("You are working inside Orca,
+# ...", "Your task ID is: ...") or pasted under the line "Please carry out this task from ...".
+def brief: "Please carry out this task from|Your task ID is|You are working inside Orca";
+
 # machine: a turn's text that a program typed into the session as a human would, told by how it
 # starts: a command's output or a tag (`<`), the harness's own notices (a compaction, a usage limit,
 # an interrupt), Orca's worker brief, its orchestration notices and its pushed mail, and the hold's
 # resume text (hold.sh RESUME_TEXT). A new program that types into sessions adds its opening here.
-def machine: test("^(<|Caveat: The messages below|This session is being continued|You hit the usage limit|\\[Request interrupted by user|Please carry out this task from|You have [0-9]+ (new )?orchestration|Your task ID is|You are working inside Orca|=== TASK ===|The plan budget is back|The pause is over: the plan budget|──── From: )");
+def machine: test("^(<|Caveat: The messages below|This session is being continued|You hit the usage limit|\\[Request interrupted by user|" + brief + "|You have [0-9]+ (new )?orchestration|=== TASK ===|The plan budget is back|The pause is over: the plan budget|──── From: )");
+
+# worker: a session's first user turn, when it opens with Orca's brief: the whole session's turns
+# are then the coordinator's, not the person's (turns.sh is_worker, meet.sh). Read it on the first
+# turn only, and at its start: a person's own session may quote a brief later on.
+def worker: test("^\\s*(" + brief + ")");
 
 # refusal: a tool result Claude Code wrote when the person rejected the tool call. It opens the
 # result; the same words further in are a file or an output quoting one.

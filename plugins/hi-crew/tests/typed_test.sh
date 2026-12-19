@@ -49,6 +49,19 @@ a number that is not a notice|You have 3 ideas, pick one
 a refusal of their own words|stop, wrong file
 EOF
 
+echo '--- a dispatched worker'"'"'s first turn'
+while IFS='|' read -r what text want; do
+  check "$what" "$(typed worker "$text")" "$want"
+done <<'EOF'
+Orca's brief, bare|You are working inside Orca, a multi-agent IDE. You are a dispatched worker.|true
+Orca's brief, the task line|Your task ID is: task_1|true
+Orca's brief, pasted|Please carry out this task from my Orca coordinator by following the brief I pasted below.|true
+Orca's brief, pasted after a space|  Please carry out this task from my Orca coordinator|true
+a person's first turn|look at the worker log for me|false
+a person asking to carry out a task|so please carry out this task from the list|false
+a person's first turn quoting a brief|why did my worker say Your task ID is: task_1?|false
+EOF
+
 echo '--- a refusal'
 ref="The user doesn't want to proceed with this tool use. The tool use was rejected."
 check 'Claude Code'\''s refusal' "$(typed refusal "$ref To tell you how to proceed, the user said:
@@ -64,6 +77,8 @@ done
 check 'turns.sh runs turns.jq with lib on the path' "$(grep -c 'jq -cR -L "$HERE"' "$L/turns.sh")" 1
 holders() { grep -rl "$1" "$L" | sed 's|.*/||' | sort | tr '\n' ' '; }
 check 'no other def machine in lib' "$(holders 'def machine')" 'typed.jq '
+check 'turns.sh reads typed.jq for is_worker' "$(grep -c 'include "typed"; \[inputs' "$L/turns.sh")" 1
+check 'no other worker rule in lib' "$(holders 'working inside Orca')" 'typed.jq '
 check 'no other refusal test in lib' "$(holders 'want to proceed with this tool use"')" 'typed.jq '
 
 exit $fail

@@ -83,6 +83,12 @@ cp "$PR1/$A.jsonl" "$PR2/$A.jsonl"      # the same session seen through a second
 u "$C" "$OLD" 'OLD_SESSION_TEXT is outside the window' "$CA" >"$PR1/$C.jsonl"
 u "$D" "$NOW" 'HEADLESS_TEXT from a nightly job' "$CA" '{"entrypoint": "sdk-cli"}' >"$PR1/$D.jsonl"
 { u "$E" "$NOW" 'You are working inside Orca. Your task ID is: task_1' "$CA"; u "$E" "$NOW" 'WORKER_TEXT relayed by the coordinator' "$CA"; } >"$PR1/$E.jsonl"
+# A worker started with Orca's pasted brief (typed.jq's worker, the opening line alone), and a
+# person's own session that quotes a brief's task line later on.
+H=a8a8a8a8-0000-4000-8000-000000000008; I=a9a9a9a9-0000-4000-8000-000000000009
+{ u "$H" "$NOW" 'Please carry out this task from my Orca coordinator by following the brief I pasted below.
+<pasted_content id=1>BRIEF</pasted_content id=1>' "$CA"; u "$H" "$NOW" 'RELAYED_TEXT relayed by the coordinator' "$CA"; } >"$PR1/$H.jsonl"
+{ u "$I" "$NOW" 'look at the worker log for me' "$CA"; u "$I" "$NOW" 'what does Your task ID is: task_9 in QUOTED_BRIEF_TEXT mean' "$CA"; } >"$PR1/$I.jsonl"
 { u "$F" "$NOW" '<command-name>/hi:meet</command-name>' "$CA"; u "$F" "$NOW" 'MEET_SELF_TEXT yes to line one' "$CA"; } >"$PR1/$F.jsonl"
 # A resumed session copies earlier lines under the same uuid: not a second ask, not a second
 # rejection.
@@ -99,7 +105,7 @@ assert_eq "sources: the config dirs that have projects/" "$CLAUDE_CONFIG_DIR
 $SANDBOX/profile" "$src"
 out=$(bash "$M" scan)
 r() { printf '%s\n' "$out" | awk -F'\t' -v k="$1" '$1 == k { print $2 }'; }
-assert_eq "scan: three sessions of the person's" 3 "$(r sessions)"
+assert_eq "scan: four sessions of the person's" 4 "$(r sessions)"
 assert_eq "scan: two rejections (a resumed copy is not a third)" 2 "$(r rejection)"
 assert_eq "scan: one denial (the person's, not the hook's)" 1 "$(r denial)"
 assert_eq "scan: one interrupt" 1 "$(r interrupt)"
@@ -107,9 +113,10 @@ assert_eq "scan: one repeated ask" 1 "$(r repeat)"
 assert_eq "scan: corrections — the opener, and the turn after the interrupt" 2 "$(r correction)"
 assert_eq "scan: skills, typed and the agent's" 2 "$(r skill)"
 said=$(bash "$M" list said --limit 99)
-for x in PASTED_BRIEF_TEXT META_TEXT PEER_TEXT SIDECHAIN_TEXT OLD_SESSION_TEXT HEADLESS_TEXT WORKER_TEXT MEET_SELF_TEXT MAIL_TEXT RESUME_TEXT; do
+for x in PASTED_BRIEF_TEXT META_TEXT PEER_TEXT SIDECHAIN_TEXT OLD_SESSION_TEXT HEADLESS_TEXT WORKER_TEXT RELAYED_TEXT MEET_SELF_TEXT MAIL_TEXT RESUME_TEXT; do
   assert_not_contains "not the person's own words: $x" "$said" "$x"
 done
+assert_contains "a person's session that quotes a brief later is still theirs" "$said" QUOTED_BRIEF_TEXT
 assert_contains "a pasted block is cut, the person's words around it stay" "$said" 'see the brief'
 assert_eq "a session seen twice is read once" 1 "$(printf '%s\n' "$said" | grep -c 'parser for the config')"
 assert_not_contains "scrub: the token" "$said" 'ghp_abcdefghijklmnop1234'
@@ -243,7 +250,7 @@ $OP/p1/home" "$(bash "$M" sources)"
 out=$(bash "$M" scan)
 assert_eq "scan: finds the profile home's session" 1 "$(bash "$M" list said --limit 99 | grep -c 'in an Orca profile home')"
 assert_eq "scan: a shared projects dir is read once" 1 "$(bash "$M" list said --limit 99 | grep -c 'parser for the config')"
-assert_eq "scan: the person's sessions across both" 2 "$(r sessions)"
+assert_eq "scan: the person's sessions across both (alpha's two, the profile's)" 3 "$(r sessions)"
 
 # --- the window and clean
 out=$(bash "$M" scan --days 0)

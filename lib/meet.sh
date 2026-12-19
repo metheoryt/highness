@@ -41,7 +41,8 @@
 # The person's own words: an interactive session's (entrypoint cli) user turns typed by a human
 # (`origin.kind` human when present), not meta, not a subagent's, not a compaction summary, a
 # command's output, an Orca relay or a dispatched worker's brief; <pasted_content> and
-# <system-reminder> blocks are cut out first. Sessions that ran /hi:meet itself are left out.
+# <system-reminder> blocks are cut out first. Sessions that ran /hi:meet itself are left out, and
+# so are a dispatched worker's (its first turn is Orca's brief, typed.jq's worker).
 # Every quote goes through scrub: home paths, emails, URLs, @handles, phone numbers, IP
 # addresses and anything shaped like a token or a key are masked. Other people's names cannot be
 # masked by pattern: /hi:meet's draft never quotes them.
@@ -139,8 +140,6 @@ fromjson? // empty
 EVENTS='
 def clean: gsub("<pasted_content[^>]*>[\\s\\S]*?</pasted_content[^>]*>"; " ")
   | gsub("<system-reminder>[\\s\\S]*?</system-reminder>"; " ") | one;
-# A session Orca dispatched as a worker: its turns are the coordinator'"'"'s, not the person'"'"'s.
-def worker: test("You are (working inside Orca|a dispatched worker)|Your task ID is: ");
 def interrupt: test("^\\[Request interrupted by user");
 def correction: test("^(no|nope|nah|wrong|stop|wait|undo|revert|again|actually|instead|not (that|this|what|like|yet|now)|don.?t|do not|never|why (did|do|are|is|would)|i (said|told|asked|meant)|that.?s (not|wrong)|нет|неа|не (надо|нужно|так|то|делай|трогай|стоит)|стоп|стой|подожди|погоди|зачем|почему (ты|вы)|я же|я (сказал|просил|говорил)|опять|снова|неправильно|неверно|вместо|отмени|откати|верни|никогда)([\\s,.!:;?)]|$)"; "i");
 def project: (.cwd | split("/") | map(select(. != "")) | last // "") | scrub;
@@ -151,7 +150,10 @@ def project: (.cwd | split("/") | map(select(. != "")) | last // "") | scrub;
   + map(select(.u == ""))
 | group_by(.s)
 | map(sort_by(.n))
-| map(select(any(.[]; .t == "u" and (.raw | test("<command-name>/?hi:meet</command-name>") or worker)) | not))
+# A session that ran /hi:meet, or one Orca dispatched as a worker: its turns are the
+# coordinator'"'"'s, not the person'"'"'s. Only its first turn tells (typed.jq'"'"'s worker).
+| map(select((any(.[]; .t == "u" and (.raw | test("<command-name>/?hi:meet</command-name>")))
+             or (first(.[] | select(.t == "u" and (.meta | not) and .raw != "")) // {raw: ""} | .raw | worker)) | not))
 | .[]
 | . as $rows
 | ($rows | map(select(.cwd != "")) | first // $rows[0] | project) as $proj
