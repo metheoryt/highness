@@ -102,6 +102,9 @@ u 50 'headless' sdk-cli >"$P/h.jsonl"; quiet h 45
   u 49 '──── From: run:run_1 (status) ────'
   u 49 'The pause is over: the plan budget is back under its line'
   rej 49 'x' | jq -c '.message.content[0].content |= "12: grep \(.)"'; } >"$P/w.jsonl"; quiet w 45
+# A worker whose brief Orca typed bare, not pasted (typed.jq's worker, each opening).
+{ u 50 'You are working inside Orca, a multi-agent IDE. You are a dispatched worker.'; a 49 'Done.'
+  u 49 '──── From: run:run_1 (status) ────'; } >"$P/w2.jsonl"; quiet w2 45
 bash "$TU" run; check 'headless, and a worker only programs typed into: no call' "$(calls)" 2
 u 48 'stop, wrong file' >>"$P/w.jsonl"; quiet w 44
 bash "$TU" run; check 'a worker the person spoke to is read' "$(calls)" 3

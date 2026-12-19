@@ -118,11 +118,11 @@ mark() { # <session> <offset> <since> <done_from> <done_to> <tries>
   mv "$DIR/sessions.new" "$DIR/sessions.tsv"
 }
 
-# Whether Orca dispatched the session: its first turn is a worker's brief, not the person's.
+# Whether Orca dispatched the session: its first turn is a worker's brief (typed.jq's worker).
 is_worker() { # <transcript>
-  head -n 80 "$1" | jq -nRe '[inputs | fromjson? | select(type == "object" and .type == "user" and .isMeta != true) | .message.content
+  head -n 80 "$1" | jq -nRe -L "$HERE" 'include "typed"; [inputs | fromjson? | select(type == "object" and .type == "user" and .isMeta != true) | .message.content
     | if type == "string" then . elif type == "array" then map(.text? // "") | join("\n") else "" end | select(. != "")][0] // ""
-    | test("You are (working inside Orca|a dispatched worker)|Your task ID is: |^\\s*Please carry out this task from")' >/dev/null 2>&1
+    | worker' >/dev/null 2>&1
 }
 
 # --- reading one part
