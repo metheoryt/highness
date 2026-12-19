@@ -87,7 +87,7 @@ u "$D" "$NOW" 'HEADLESS_TEXT from a nightly job' "$CA" '{"entrypoint": "sdk-cli"
 # person's own session that quotes a brief's task line later on.
 H=a8a8a8a8-0000-4000-8000-000000000008; I=a9a9a9a9-0000-4000-8000-000000000009
 { u "$H" "$NOW" 'Please carry out this task from my Orca coordinator by following the brief I pasted below.
-<pasted_content id=1>BRIEF</pasted_content id=1>' "$CA"; u "$H" "$NOW" 'PASTED_WORKER_TEXT relayed by the coordinator' "$CA"; } >"$PR1/$H.jsonl"
+<pasted_content id=1>BRIEF</pasted_content id=1>' "$CA"; u "$H" "$NOW" 'RELAYED_TEXT relayed by the coordinator' "$CA"; } >"$PR1/$H.jsonl"
 { u "$I" "$NOW" 'look at the worker log for me' "$CA"; u "$I" "$NOW" 'what does Your task ID is: task_9 in QUOTED_BRIEF_TEXT mean' "$CA"; } >"$PR1/$I.jsonl"
 { u "$F" "$NOW" '<command-name>/hi:meet</command-name>' "$CA"; u "$F" "$NOW" 'MEET_SELF_TEXT yes to line one' "$CA"; } >"$PR1/$F.jsonl"
 # A resumed session copies earlier lines under the same uuid: not a second ask, not a second
@@ -113,7 +113,7 @@ assert_eq "scan: one repeated ask" 1 "$(r repeat)"
 assert_eq "scan: corrections — the opener, and the turn after the interrupt" 2 "$(r correction)"
 assert_eq "scan: skills, typed and the agent's" 2 "$(r skill)"
 said=$(bash "$M" list said --limit 99)
-for x in PASTED_BRIEF_TEXT META_TEXT PEER_TEXT SIDECHAIN_TEXT OLD_SESSION_TEXT HEADLESS_TEXT WORKER_TEXT PASTED_WORKER_TEXT MEET_SELF_TEXT MAIL_TEXT RESUME_TEXT; do
+for x in PASTED_BRIEF_TEXT META_TEXT PEER_TEXT SIDECHAIN_TEXT OLD_SESSION_TEXT HEADLESS_TEXT WORKER_TEXT RELAYED_TEXT MEET_SELF_TEXT MAIL_TEXT RESUME_TEXT; do
   assert_not_contains "not the person's own words: $x" "$said" "$x"
 done
 assert_contains "a person's session that quotes a brief later is still theirs" "$said" QUOTED_BRIEF_TEXT
