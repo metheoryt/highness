@@ -1,6 +1,6 @@
 ---
 name: rebuild
-description: Draft, until its second trial. Propose how to rebuild a system, or one part of it, from simple parts. A fresh designer designs the architecture blind, from the repo's domain model with its references to code and tests stripped, the measured facts and the owner's ranking of qualities. A fresh agent that reads the code then compares the two, marking what it verified apart from what it inferred. The result is a table of keep, replace, remove and missing, and ordered steps after each of which the system still works. The owner's decisions become tickets or the repo's own decision records. It goes a level deeper only where a difference was found or the facts show pain. Long and token-hungry (about 120k tokens a level): run it only when the person asks. Use when the user asks to rebuild or re-architect a system from simple parts, «пересобери систему из простых частей», «как бы ты построил это с нуля», «перепроектируй», "rebuild this from simple parts", "how would you build this from scratch". Args: optional, the level or the part (a term of the model).
+description: Propose how to rebuild a system, or one part of it, from simple parts. A fresh designer designs the architecture blind, from the repo's domain model with its references to code and tests stripped, the measured facts and the owner's ranking of qualities. A fresh agent that reads the code then compares the two, marking what it verified apart from what it inferred. The result is a table of keep, replace, remove and missing, and ordered steps after each of which the system still works. The owner's decisions become tickets or the repo's own decision records. It goes a level deeper only where a difference was found or the facts show pain. Long and token-hungry (about 120k to 200k tokens a level): run it only when the person asks. Use when the user asks to rebuild or re-architect a system from simple parts, «пересобери систему из простых частей», «как бы ты построил это с нуля», «перепроектируй», "rebuild this from simple parts", "how would you build this from scratch". Args: optional, the level or the part (a term of the model).
 ---
 
 # /hi:rebuild
@@ -9,9 +9,6 @@ description: Draft, until its second trial. Propose how to rebuild a system, or 
 in the user's language (no words of theirs yet: `session.language` in their config); the prompts
 to the subagents, the model's lines and the tickets stay in English.
 
-**Draft.** This skill has run once; its steps change after the second trial. Say so in one line
-when it starts, and note in the report what in the steps did not fit.
-
 The path to a system that stays simple has three steps: the **model** says what is there
 (`/hi-docs:domain-model`), **clarification** checks it with its owner (`/hi-docs:domain-model
 clarify`), and **rebuild** asks how it would be built from the model alone. Rebuild does not
@@ -19,7 +16,8 @@ check the model against the code. A designer who has not seen the code designs t
 blind, as `/hi:reflect` does for a proposal, and only then is the design compared with the code
 there is. The blind design is worth most as a question ("why is it so?"), not as a target: the
 comparison often rejects one of its ideas and corrects another, and the gap it finds on the way is
-the point.
+the point. Where the owner has just decided the part's rules (a clarification session), the blind
+design mostly re-derives them; its worth is then in what the comparison finds naive.
 
 ## 1. The level and the part
 
@@ -51,6 +49,9 @@ its service is stopped). Nobody chooses them, so they are neither decisions nor 
   outside services and their rate limits and timeouts, the constants and the limits the docs give,
   the documentation of the services the code calls. The trial's list missed a second rate-limited
   client because it was taken from memory.
+- Check each fact against its source before it goes in: the version that runs, the service's
+  current docs. A remembered fact can be stale: the second trial's list said the player's track
+  id follows the file's path, and the running version derives it from the tags.
 - Show the list to the owner and let them add or correct. A new fact goes into the model as a
   `Fact:` line under its term (the form says how), in the working tree.
 
@@ -130,7 +131,8 @@ Return:
 DESIGN:
 <the design phase's reply, verbatim>
 MODEL:
-<the full model of this level, Code: lines included>
+<the full model of this level, Code: lines included; or its path and the sections to read, since
+this agent reads the repo>
 FACTS:
 <the facts>
 RANKING:
@@ -141,7 +143,9 @@ RANKING:
 
 Show the owner, in their language: a digest of the blind design, the table, the differences as
 questions, and the steps. Ask the way you normally reach them, two to four options a question,
-with a recommendation. Then, for each answer:
+with a recommendation. An answer may redesign rather than pick (the second trial: two rules became one action that only
+runs at different times): take it, push it one step further, and say what it changes in the steps
+before you write anything. Then, for each answer:
 
 - **A change to the model's rules**: write it as their marked rule, as `/hi-docs:domain-model
   clarify` does: a term the change replaces gets the form's `Being replaced by` line.
@@ -149,7 +153,9 @@ with a recommendation. Then, for each answer:
   names; else the forge's issues): what changes, why (the difference and their answer) and what
   holds behaviour meanwhile. Where the team keeps its decisions as records of its own
   (`bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get .docs.conventions` names a file that says so;
-  read it), the decision goes into such a record too, in that file's shape.
+  read it), the decision goes into such a record too, in that file's shape. A step that already
+  has a ticket gets a comment on it, not a second ticket; the ticket the part belongs to gets the
+  ordered list of steps.
 - File only what they said yes to. The model and any record stay in the working tree for the
   repo's normal pull request; this skill commits nothing.
 
@@ -166,4 +172,4 @@ quality alone; the next version adds it once a trial shows the need.
 
 The level and the parts run, the facts (and which are new in the model), the ranking, the table,
 the owner's decisions and the tickets or records filed, the parts left for a deeper level, and
-what in this draft's steps did not fit.
+what in the steps did not fit.
