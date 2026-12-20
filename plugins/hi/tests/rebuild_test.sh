@@ -15,7 +15,7 @@ has() { if grep -qF -- "$2" "$S"; then ok "$1"; else fail "$1 (missing: $2)"; fi
 
 fm "$S" | grep -q '^name: rebuild$' && ok 'frontmatter name' || fail 'frontmatter name is not rebuild'
 fm "$S" | grep -q '^description: Draft' && ok 'the description says draft first' || fail 'the description does not open with Draft'
-fm "$S" | grep -qx 'disable-model-invocation: true' && ok 'only the person starts it' || fail 'the model may start it on its own'
+fm "$S" | grep -q 'run it only when the person asks' && ok 'the description: only when the person asks' || fail 'the description lets the model start it unasked'
 has 'a draft line in the body' '**Draft.**'
 has 'it costs a lot: only when asked' 'run it only when the person asks'
 
@@ -36,6 +36,7 @@ has 'strip Code: lines and test names' 'the `Code:` lines and fields, the test n
 block=$(awk '/^## 6\./ { s = 1; next } /^## / { s = 0 } s && /^```/ { if (f) exit; f = 1; next } s && f { print }' "$S")
 case "$block" in *'PHASE=design'*) ok 'the design prompt is found' ;; *) fail 'no PHASE=design prompt under ## 6.' ;; esac
 case "$block" in *CWD*) fail 'the design prompt has a CWD: the designer would read the code' ;; *) ok 'the design prompt has no CWD' ;; esac
+case "$block" in *'read no file of the repo'*) ok 'the design prompt tells the designer to read no file' ;; *) fail 'the design prompt lets the designer read the repo' ;; esac
 case "$block" in *PROPOSAL*|*DESIGN:*) fail 'the design prompt carries a proposal or a design' ;; *) ok 'the design prompt has no proposal' ;; esac
 n=$(grep -cF 'subagent_type: "hi:designer"' "$S")
 [ "$n" = 1 ] && ok 'one hi:designer call: the design' || fail "hi:designer called $n times, not 1"

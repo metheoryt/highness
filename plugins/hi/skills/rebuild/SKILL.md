@@ -1,7 +1,6 @@
 ---
 name: rebuild
 description: Draft, until its second trial. Propose how to rebuild a system, or one part of it, from simple parts. A fresh designer designs the architecture blind, from the repo's domain model with its references to code and tests stripped, the measured facts and the owner's ranking of qualities. A fresh agent that reads the code then compares the two, marking what it verified apart from what it inferred. The result is a table of keep, replace, remove and missing, and ordered steps after each of which the system still works. The owner's decisions become tickets or the repo's own decision records. It goes a level deeper only where a difference was found or the facts show pain. Long and token-hungry (about 120k tokens a level): run it only when the person asks. Use when the user asks to rebuild or re-architect a system from simple parts, «пересобери систему из простых частей», «как бы ты построил это с нуля», «перепроектируй», "rebuild this from simple parts", "how would you build this from scratch". Args: optional, the level or the part (a term of the model).
-disable-model-invocation: true
 ---
 
 # /hi:rebuild
@@ -93,6 +92,8 @@ alone: the moving parts it splits into, what each owns, the edges between them, 
 lives and which of it is the source of truth. <For a part: the boundaries the level above set, as
 given.> The facts below are measured and hold; the ranking says which quality wins when two pull
 apart. Done: a design whose every part has one responsibility and can be understood on its own.
+Design from this text alone: read no file of the repo, since its code is what the design is
+compared with afterwards.
 
 The domain model:
 <the stripped model, verbatim>
