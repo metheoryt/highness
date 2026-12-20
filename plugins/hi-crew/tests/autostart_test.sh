@@ -52,6 +52,31 @@ has 'slots: open PR with a working worker and a running worker are busy; merged,
 bash "$C" autostart >/dev/null
 check 'slots: one start into the one free slot' "$(started_keys)" 'AB-1 '
 
+# --- the goal gate (highness#450): an unattended start is only on an open or driven goal, or under
+# the inbox. A ticket linked to none is a small item under the inbox and starts.
+G="$HERE/../../hi/lib/goal.sh"
+reset; cfg '{"max_active": 3}'
+bash "$G" open later '{"done_criterion":"some day","appetite":"1w"}' >/dev/null
+bash "$G" park later >/dev/null
+bash "$G" open ship '{"done_criterion":"it ships","appetite":"2w"}' --drive >/dev/null
+bash "$C" link AB-1 later 2>/dev/null
+bash "$C" link AB-2 ship 2>/dev/null
+out=$(bash "$C" autostart --dry-run)
+has 'parked goal: the dry run shows the skip' "$out" 'not-live	AB-1	it serves goal later, which is parked'
+hasnt 'parked goal: the dry run would not start it' "$out" 'would-start	AB-1'
+has 'driven goal: the dry run would start it' "$out" 'would-start	AB-2'
+has 'linked to none: under the inbox, the dry run would start it' "$out" 'would-start	AB-3'
+out=$(bash "$C" autostart)
+check 'a ticket linked to a parked goal does not start; a driven goal'"'"'s and the inbox'"'"'s do' "$(started_keys)" 'AB-2 AB-3 '
+has 'parked goal: one log line' "$out" 'not-live	AB-1	it serves goal later, which is parked'
+check 'parked goal: no try spent' "$(ls "$S/autostart/tried")" "$(printf 'AB-2\nAB-3')"
+has 'parked goal: the pulse hears of it' "$(bash "$C" held)" 'autostart skips AB-1: it serves goal later'
+check 'parked goal: the log line is not repeated every pass' "$(bash "$C" autostart | grep -c AB-1)" 0
+bash "$G" drive later >/dev/null
+bash "$C" autostart >/dev/null
+check 'its goal driven: the ticket starts on the next pass' "$(started_keys)" 'AB-2 AB-3 AB-1 '
+check 'its goal driven: the ticket takes the goal' "$(bash "$C" get AB-1 | jq -r .parent)" later
+
 # --- the label gate
 reset; cfg '{"label": "agent-go"}'
 bash "$C" autostart >/dev/null

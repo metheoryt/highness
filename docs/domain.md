@@ -242,7 +242,7 @@ Fact: the autostart fills at most 3 slots by default (`crew.autostart.max_active
 
 - One worker per entry: a second dispatch is refused. `plugins/hi-crew/tests/dispatch_test.sh::a second dispatch refused`, `plugins/hi-crew/tests/autostart_test.sh::open facts or a tried marker: never started twice` (in part: a task dispatch and an autostart; a ticket started by hand is not tested)
 - An unattended start needs a coordinator and a free slot, and only the person's file turns it on. `plugins/hi-crew/tests/autostart_test.sh::no coordinator: nothing starts`, `plugins/hi-crew/tests/autostart_test.sh::full slots: nothing more starts`, `plugins/hi-crew/tests/autostart_test.sh::a repo file cannot turn it on`
-- An unattended start is only on a step of a live goal's plan or on a small item within the inbox's budget; a parked goal starts nothing, and the code checks it, not the agent that sets the label. (metheoryt, 2026-12-20) Held by: nothing; not built: #450.
+- An unattended start is only on a step of a live goal's plan or on a small item within the inbox's budget; a parked goal starts nothing, and the code checks it, not the agent that sets the label. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/autostart_test.sh::a ticket linked to a parked goal does not start; a driven goal's and the inbox's do`, `plugins/hi-crew/tests/autostart_test.sh::its goal driven: the ticket starts on the next pass` (in part: the inbox's budget is not checked)
 
 ## Coordinator
 A session that relays between workers and the person, starts workers and answers their asks with
