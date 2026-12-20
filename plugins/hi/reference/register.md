@@ -118,8 +118,7 @@ Two facts rise: a missed report, and a small item still undecided past its due. 
 parent chain per due missed, and at the top, the person, it is a pulse item (hi-crew's `crew.sh groups`
 shows it at the top of its goal's group). `rises` computes it at every read from the entries and the log;
 nothing is stored, so the watch can run it as often as it likes and stamp the time of its own check (hi-crew's
-`lib/rise-check.sh`: every look stamps it, the status line shows its age, red once stale). Overrun and
-a result that does not match its report rise too in the model; nothing measures them yet.
+`lib/rise-check.sh`: every look stamps it, the status line shows its age, red once stale).
 
 | Field | Is |
 |---|---|

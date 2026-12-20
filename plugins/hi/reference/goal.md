@@ -33,5 +33,5 @@ state or kind does not allow). A refused call writes nothing and says why on std
   closes it, and never counts as driven.
 - `done` is for a goal with an end only: a standing goal has no done criterion.
 - The inbox is never dropped: small items land there.
-- **He drives at most two goals.** Driving a third (`drive`, or `open --drive`) still drives it, exit 0, and warns
-  on stderr with the two already driven, so the caller can offer to park one.
+- Any number of goals may be driven: driven and parked mark his focus, and `drive` (or `open --drive`)
+  never warns about a count.
