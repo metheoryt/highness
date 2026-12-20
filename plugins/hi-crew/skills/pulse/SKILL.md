@@ -62,6 +62,12 @@ this skill" printed above, two levels up.
    tickets, with no ticket going the other way and no answer from them yet (`prefs.sh pending`),
    each with its `id`, a raw `title` (the line and its tickets), its `evidence` (per ticket: date,
    question, what was picked over what) and `next` (the layers this context offers).
+   Section `domain model`: a repo whose domain model is due a clarification session with its
+   owner (`lib/domain.sh due`, in the root's repo and every clone an umbrella lists): since the
+   newest person's mark in the model, five merged changes touched it or its ideas list gained five
+   items. `next` names the command, `/hi-docs:domain-model clarify`, the repo and both counts;
+   offer it as a session with the person, never start it on your own. The counts are shown so the
+   threshold can be measured before anyone tunes it.
    **Retro questions to read out**: `bash "${CLAUDE_PLUGIN_ROOT}/lib/retro.sh" due` — one line per
    question of `crew.retro_questions` past its date; nothing otherwise. For each, `retro.sh readout
    <id>` and show its counts with what you make of them, once (retro.md, "The questions").

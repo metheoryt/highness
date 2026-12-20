@@ -72,10 +72,28 @@ has research 'sharing is the repo PR' 'this skill commits nothing'
 
 # domain-model: one file in the settled form, a check of code against spec whose disagreements the
 # person decides; its one key.
-has domain-model 'model path from config' 'get .domain.file'
+has domain-model "model path from domain.sh (the setting, the pointer, the default)" 'lib/domain.sh" file'
 has domain-model 'model default' 'unset: docs/domain.md'
 has domain-model 'check changes nothing' 'With `check`, answer in three lines and stop'
-has domain-model 'the form is read first' 'reference/domain-model-form.md`: Read it in full'
+has domain-model "the form that applies is read first" 'lib/domain.sh" form'
+has domain-model "the default form is the lib copy" '(`lib/domain-model-form.md`): Read it in full'
+has domain-model "the repo's own form wins where it speaks" 'The repo'"'"'s own form wins wherever it speaks'
+has domain-model "where names are checked already, the meaning check only" 'the model step adds only the meaning'
+has domain-model "facts gathered from code and docs" 'not only what people'
+has domain-model "facts are never marked or dropped" 'Never mark it and never drop one you cannot'
+has domain-model "a replaced section keeps its marked rules" 'keeps its marked rules while the code'
+has domain-model "qualities are the person's" 'The `Qualities:` lines are the person'"'"'s'
+has domain-model "an open question goes where the repo's own form puts it" 'unless the repo'"'"'s own'
+# clarify: a recurring dialogue on an existing model, recorded topic by topic.
+has domain-model "clarify is an argument" 'Args: optional `check` or `clarify`'
+has domain-model "clarify opens with the reading of the definition" '**Open with your reading**'
+has domain-model "clarify starts where the model rests least on the person" 'from what rests least on the person'
+has domain-model "clarify is a dialogue with open questions" 'a dialogue, not a form'
+has domain-model "clarify looks ahead" '**Look ahead**'
+has domain-model "clarify records after each topic" '**Record after each topic, not at the end**'
+has domain-model "one build issue per topic, verbatim" '**One build issue per topic**'
+has domain-model "needs-decision only where the repo has it" 'labelled `needs-decision` when the repo'
+has domain-model "the pulse trigger" 'lib/domain.sh due'
 has domain-model 'terms before rules' 'List the terms from the words the spec and the code use'
 has domain-model 'every named test exists' 'Every test the model'
 has domain-model 'held by nothing, never a near test' 'never point at a test that only comes near'
@@ -89,8 +107,8 @@ has domain-model 'fixes become issues' 'one per fix'
 has domain-model 'open questions stay out of the file' 'the question stays out of the file'
 has domain-model 'the pointer line' 'Read it before a change.'
 has domain-model 'commits nothing' 'this skill commits nothing'
-form="$PLUGIN/reference/domain-model-form.md"
-for want in 'Held by: nothing' 'not built: #N' 'Never a display name' 'No ids, no statuses, no overview section' 'is evidence for a question, not a'; do
+form="$PLUGIN/lib/domain-model-form.md"
+for want in 'Held by: nothing' 'Fact: <a measured figure' 'carries no person'"'"'s mark' 'Qualities: <first> > <second>' 'Being replaced by *<Term>* (<login>, <date>); not built: #N.' 'domain.form' 'not built: #N' 'Never a display name' 'No ids, no statuses, no overview section' 'is evidence for a question, not a'; do
   if grep -qF -- "$want" "$form"; then ok "domain-model form: $want"; else fail "domain-model form lost: $want"; fi
 done
 
