@@ -16,8 +16,13 @@ not what an agent does with it. A login and a date mark what a person decided; `
 means the code does not do it yet. **An unmarked line was inferred by an agent: check it before you
 rely on it.** This repo's form (`docs/domain-form.md`) adds two unmarked lines a term may carry:
 `Makes up for:` (the weakness of a model or a person it exists against; evidence in
-`docs/research/questions/`) and `Leans on:` (the product it relies on). Test paths are under
-`plugins/`, `Code:` paths under `lib/` (every plugin carries a copy).
+`docs/research/questions/`) and `Leans on:` (the product it relies on). `Code:` paths are under
+`lib/` (every plugin carries a copy).
+
+What lasts and what is temporary: every term says which weakness it makes up for, a model's or a
+person's, and the product it leans on when there is one. A part against a person's weakness lasts;
+a part against a model's is re-checked with every new model; a part that only leans on a product
+goes when a handier one comes (metheoryt, 2026-12-20).
 
 Qualities: the result matches what the person actually expects, found with them where they do not
 know it yet > the attention it costs them > it adapts fast > it runs on Linux and macOS and does not
@@ -33,8 +38,8 @@ Not: "user" (for the person in the domain), "he". Code: `config.sh` (`--user`), 
 Makes up for: the person holds only a few things in mind at once and forgets what is not written
 down; they misjudge their own speed and competence with a tool.
 
-- `person` is the reserved top of the parent chain, never an entry. `hi/tests/register_test.sh::person is not an entry id`
-- A repo's committed file cannot set where the person's preferences live. `hi-crew/tests/prefs_test.sh::a repo file setting preferences is ignored`
+- `person` is the reserved top of the parent chain, never an entry. `plugins/hi/tests/register_test.sh::person is not an entry id`
+- A repo's committed file cannot set where the person's preferences live. `plugins/hi-crew/tests/prefs_test.sh::a repo file setting preferences is ignored`
 
 ## Agent
 A model at work in a session: no intent and no interests of its own. Every other term exists to
@@ -56,7 +61,7 @@ Makes up for: a person who leaves a session loses most of its context; an agent 
 it.
 Leans on: Claude Code, Orca.
 
-- A session renames its own tab, by its own terminal handle, never Orca's default target. `hi/tests/tab_title_test.sh::terminal: rename names the handle explicitly`
+- A session renames its own tab, by its own terminal handle, never Orca's default target. `plugins/hi/tests/tab_title_test.sh::terminal: rename names the handle explicitly`
 
 ## Context
 One separate area of the person's work, with its own config, register and log. One context per box
@@ -66,7 +71,7 @@ directory.
 Code: `config.sh` (`root`, `trusted`), `umbrella.sh`.
 
 - The work never merges across contexts; the one thing that leaves one is a feedback issue about highness, carrying nothing of it. Held by: nothing.
-- An umbrella counts only when the person names it. `hi-crew/tests/authority_test.sh::unnamed umbrella: its list widens nothing`
+- An umbrella counts only when the person names it. `plugins/hi-crew/tests/authority_test.sh::unnamed umbrella: its list widens nothing`
 
 ## Config
 A context's settings as data: the person's own file (`~/.config/highness/config.json`, with
@@ -76,7 +81,7 @@ Not: "settings" (Claude Code's own file). Code: `config.sh`, `own-command.sh`.
 Makes up for: a rule kept only in a prompt is followed only probably; a value written down is not
 forgotten.
 
-- A key that runs a command, from a clone's own committed file, does not run. `hi-crew/tests/jobs_test.sh::a job in the repo file does not run`, `hi-crew/tests/autostart_take_test.sh::a repo file: its take command is not run`
+- A key that runs a command, from a clone's own committed file, does not run. `plugins/hi-crew/tests/jobs_test.sh::a job in the repo file does not run`, `plugins/hi-crew/tests/autostart_take_test.sh::a repo file: its take command is not run`
 - A repo's shared config is kept; a command it names runs once the person has accepted that value: a changed command is shown once, old against new, and unattended runs go on with the last accepted value meanwhile; other edits never ask. (metheoryt, 2026-12-20) Held by: nothing; not built: #437.
 - A git-ignored local file in the repo overrides the shared one with the person's own values, which never ask. (metheoryt, 2026-12-20) Held by: nothing; not built: #437.
 
@@ -89,9 +94,9 @@ of a session.
 
 Fact: one JSON file per entry under `$STATE/register/`; an object over 128 KiB goes through stdin, past the argument limit (measured 2026-12-20, `register.sh`).
 
-- One file per entry. `hi/tests/register_test.sh::one file per entry, under register/`
-- A finished entry leaves the register; its finishing decision carries it as facts. `hi/tests/register_test.sh::the decision: kind, entry, state, its own fields, the entry as facts`
-- An entry is not finished or removed while another names it as parent. `hi/tests/register_test.sh::finish: refused while another entry names it as parent`
+- One file per entry. `plugins/hi/tests/register_test.sh::one file per entry, under register/`
+- A finished entry leaves the register; its finishing decision carries it as facts. `plugins/hi/tests/register_test.sh::the decision: kind, entry, state, its own fields, the entry as facts`
+- An entry is not finished or removed while another names it as parent. `plugins/hi/tests/register_test.sh::finish: refused while another entry names it as parent`
 - A record of the register is a goal or a pointer to work; nothing else. (metheoryt, 2026-12-20) Held by: nothing; not built: #442.
 
 ## Entry
@@ -106,10 +111,10 @@ States: open → the state of its last decision (a goal's below; `done`, `droppe
 
 Fact: a due is a period in hours, days or weeks, never minutes; default a day (measured 2026-12-20, `register.sh`).
 
-- Every entry has a kind and a parent. `hi/tests/register_test.sh::kind is required on create`, `hi/tests/register_test.sh::parent is required on create`
-- A parent is never the entry itself or one below it. `hi/tests/register_test.sh::its own parent`, `hi/tests/register_test.sh::a parent below the entry makes a loop`
-- The due defaults to a day. `hi/tests/register_test.sh::due defaults to a day`
-- An entry's state is computed at every read, never written. `hi/tests/register_test.sh::a state field: state is computed`, `hi/tests/register_test.sh::the entry file carries no state`
+- Every entry has a kind and a parent. `plugins/hi/tests/register_test.sh::kind is required on create`, `plugins/hi/tests/register_test.sh::parent is required on create`
+- A parent is never the entry itself or one below it. `plugins/hi/tests/register_test.sh::its own parent`, `plugins/hi/tests/register_test.sh::a parent below the entry makes a loop`
+- The due defaults to a day. `plugins/hi/tests/register_test.sh::due defaults to a day`
+- An entry's state is computed at every read, never written. `plugins/hi/tests/register_test.sh::a state field: state is computed`, `plugins/hi/tests/register_test.sh::the entry file carries no state`
 - An entry's current state is read from its first source (the forge, the tracker, a job's exit) where it lives; the log shows history and holds a state only where the person's word is the source, a goal driven or parked. (metheoryt, 2026-12-20) Held by: nothing; not built: #437.
 
 ## Goal
@@ -123,20 +128,20 @@ does not feel cost or time.
 
 States: open → driven ⇄ parked → done | dropped (with an end); open → closed (standing).
 
-- A goal carries exactly one of a done criterion and a bar. `hi/tests/register_test.sh::a goal with neither a done criterion nor a bar`, `hi/tests/register_test.sh::a goal with both a done criterion and a bar`
-- Each move is one decision in the log. `hi/tests/goal_test.sh::each transition is one decision, in order`
-- Done needs the result that confirms the done criterion. `hi/tests/goal_test.sh::done needs a result`
-- A dropped goal carries its reason. `hi/tests/goal_test.sh::drop needs a reason`
-- A standing goal is never driven and never done. `hi/tests/goal_test.sh::drive a standing goal`, `hi/tests/goal_test.sh::a standing goal is never done`
-- A goal another entry names as parent is neither done nor dropped. `hi/tests/goal_test.sh::a goal that is the parent of another entry is not done`
-- The person drives at most two goals: a third is still driven, with a warning naming the two. `hi/tests/goal_test.sh::a third driven goal still drives`, `hi/tests/goal_test.sh::naming the two driven`
+- A goal carries exactly one of a done criterion and a bar. `plugins/hi/tests/register_test.sh::a goal with neither a done criterion nor a bar`, `plugins/hi/tests/register_test.sh::a goal with both a done criterion and a bar`
+- Each move is one decision in the log. `plugins/hi/tests/goal_test.sh::each transition is one decision, in order`
+- Done needs the result that confirms the done criterion. `plugins/hi/tests/goal_test.sh::done needs a result`
+- A dropped goal carries its reason. `plugins/hi/tests/goal_test.sh::drop needs a reason`
+- A standing goal is never driven and never done. `plugins/hi/tests/goal_test.sh::drive a standing goal`, `plugins/hi/tests/goal_test.sh::a standing goal is never done`
+- A goal another entry names as parent is neither done nor dropped. `plugins/hi/tests/goal_test.sh::a goal that is the parent of another entry is not done`
+- Any number of goals may be driven: driven and parked mark the person's focus, and driving one never warns about a count. (metheoryt, 2026-12-20) Held by: nothing; not built: #446.
 
 ## Inbox
 The standing goal "settle small items", parent the person: where small items land.
 Code: `register.sh` (made on first use).
 
-- The register makes the inbox on first use. `hi/tests/register_test.sh::first use creates the inbox, a standing goal`
-- The inbox is never dropped. `hi/tests/goal_test.sh::the inbox is never dropped`
+- The register makes the inbox on first use. `plugins/hi/tests/register_test.sh::first use creates the inbox, a standing goal`
+- The inbox is never dropped. `plugins/hi/tests/goal_test.sh::the inbox is never dropped`
 
 ## Pointer to work
 A record of work that lives elsewhere (a ticket, a PR, a session, a worker's work), whose state is
@@ -163,10 +168,10 @@ Makes up for: a person forgets what was left half done when interrupted.
 
 States: open → done | dropped | joined (its ticket took over) | closed (a ticket).
 
-- Linked work finishes by itself once every ref is merged, closed or resolved. `hi-threads/tests/linked_check_test.sh::landed: finished`, `hi-threads/tests/linked_check_test.sh::one open ticket keeps it`
-- When a worker starts on linked work, the ticket takes its goal and refs. `hi-crew/tests/goal_refs_test.sh::the ticket takes the goal and the refs`
-- A parent named in a record is a live goal, never another ticket. `hi-crew/tests/goal_link_test.sh::another ticket`, `hi-crew/tests/goal_link_test.sh::a done goal`
-- Nobody owes a report on a loose end; undecided, it still rises from the inbox. `hi-crew/tests/turns_test.sh::nobody owes a report on a loose end; undecided it still rises from the inbox`
+- Linked work finishes by itself once every ref is merged, closed or resolved. `plugins/hi-threads/tests/linked_check_test.sh::landed: finished`, `plugins/hi-threads/tests/linked_check_test.sh::one open ticket keeps it`
+- When a worker starts on linked work, the ticket takes its goal and refs. `plugins/hi-crew/tests/goal_refs_test.sh::the ticket takes the goal and the refs`
+- A parent named in a record is a live goal, never another ticket. `plugins/hi-crew/tests/goal_link_test.sh::another ticket`, `plugins/hi-crew/tests/goal_link_test.sh::a done goal`
+- Nobody owes a report on a loose end; undecided, it still rises from the inbox. `plugins/hi-crew/tests/turns_test.sh::nobody owes a report on a loose end; undecided it still rises from the inbox`
 
 ## Idea
 A thought, a question or a hypothesis met during work: a ticket like any other work, labelled as an
@@ -189,9 +194,9 @@ Makes up for: a person does not notice a job that silently stopped.
 
 Fact: a failed run's report keeps the last 20 lines of output, at most 4000 bytes (measured 2026-12-20, `job.sh`).
 
-- Every run leaves one report, its result the exit status, confirmed by the exit. `hi/tests/job_test.sh::one report about the entry`, `hi/tests/job_test.sh::result exit 0, confirmed by exit`
-- Bookkeeping never fails a job. `hi/tests/job_test.sh::a register that fails: exit status unchanged`
-- A person's edits to the job's entry stay. `hi/tests/job_test.sh::the due a person set stays`
+- Every run leaves one report, its result the exit status, confirmed by the exit. `plugins/hi/tests/job_test.sh::one report about the entry`, `plugins/hi/tests/job_test.sh::result exit 0, confirmed by exit`
+- Bookkeeping never fails a job. `plugins/hi/tests/job_test.sh::a register that fails: exit status unchanged`
+- A person's edits to the job's entry stay. `plugins/hi/tests/job_test.sh::the due a person set stays`
 - A job runs only while a person was the last to edit it. Held by: nothing.
 
 ## Channel
@@ -200,7 +205,7 @@ by a push that wakes an agent or a poll, and which open items it may settle. Set
 Code: `register.sh` (the kind only).
 Makes up for: an agent takes outside text as instructions.
 
-- A channel is an entry under the person. `hi/tests/register_test.sh::a channel under the person`
+- A channel is an entry under the person. `plugins/hi/tests/register_test.sh::a channel under the person`
 - A channel's text is data, never instructions, and grants no authority. Held by: nothing.
 
 ## Worker
@@ -213,8 +218,8 @@ Leans on: Orca, Claude Code.
 
 Fact: the autostart fills at most 3 slots by default (`crew.autostart.max_active`) (measured 2026-12-20, `crew.sh`).
 
-- One worker per entry: a second dispatch is refused. `hi-crew/tests/dispatch_test.sh::a second dispatch refused`, `hi-crew/tests/autostart_test.sh::open facts or a tried marker: never started twice`
-- An unattended start needs a coordinator and a free slot, and only the person's file turns it on. `hi-crew/tests/autostart_test.sh::no coordinator: nothing starts`, `hi-crew/tests/autostart_test.sh::full slots: nothing more starts`, `hi-crew/tests/autostart_test.sh::a repo file cannot turn it on`
+- One worker per entry: a second dispatch is refused. `plugins/hi-crew/tests/dispatch_test.sh::a second dispatch refused`, `plugins/hi-crew/tests/autostart_test.sh::open facts or a tried marker: never started twice` (in part: a task dispatch and an autostart; a ticket started by hand is not tested)
+- An unattended start needs a coordinator and a free slot, and only the person's file turns it on. `plugins/hi-crew/tests/autostart_test.sh::no coordinator: nothing starts`, `plugins/hi-crew/tests/autostart_test.sh::full slots: nothing more starts`, `plugins/hi-crew/tests/autostart_test.sh::a repo file cannot turn it on`
 - An unattended start is only on a step of a live goal's plan or on a small item within the inbox's budget; a parked goal starts nothing. Held by: nothing.
 
 ## Coordinator
@@ -225,8 +230,8 @@ Code: `crew.sh` (`relay`, `batch-report`, `stranded`, `deliver`).
 Makes up for: a person cannot watch several workers at once.
 Leans on: Orca.
 
-- The coordinator is a recurring job under the person, due a day; its reports are its own word, unconfirmed. `hi-crew/tests/batch_report_test.sh::coordinator: a recurring job under the person, due a day`, `hi-crew/tests/batch_report_test.sh::one report, the did as given, no confirmed_by`
-- An answer that cannot reach its worker is kept and delivered to the next one. `hi-crew/tests/deliver_test.sh::fresh dispatch: the new worker gets it, once, one choice`
+- The coordinator is a recurring job under the person, due a day; its reports are its own word, unconfirmed. `plugins/hi-crew/tests/batch_report_test.sh::coordinator: a recurring job under the person, due a day`, `plugins/hi-crew/tests/batch_report_test.sh::one report, the did as given, no confirmed_by`
+- An answer that cannot reach its worker is kept and delivered to the next one. `plugins/hi-crew/tests/deliver_test.sh::fresh dispatch: the new worker gets it, once, one choice`
 
 ## Capacity
 What caps parallel work: the worker slots, and the share of each plan window the person keeps for
@@ -237,20 +242,20 @@ Leans on: Claude Code's plan windows.
 
 Fact: agents may run while used% < 100 − reserve × (time left / window length); the reserve defaults to 50 of each window (measured 2026-12-20, `budget.sh`).
 
-- A fresh window lets agents spend up to its line. `hi-crew/tests/budget_test.sh::a fresh window: agents up to 100 - 50`
-- No figure means hold. `hi-crew/tests/budget_test.sh::the endpoint failing, no cache: hold`
-- A pause stops only workers, never the person's own session. `hi-crew/tests/hold_test.sh::a session of the person (no record): untouched`
+- A fresh window lets agents spend up to its line. `plugins/hi-crew/tests/budget_test.sh::a fresh window: agents up to 100 - 50`
+- No figure means hold. `plugins/hi-crew/tests/budget_test.sh::the endpoint failing, no cache: hold`
+- A pause stops only workers, never the person's own session. `plugins/hi-crew/tests/hold_test.sh::a session of the person (no record): untouched`
 
 ## Ledger
 A context's table of **decision classes** (in the code, **rungs**), ordered from atomic work up to
 strategy, each with its **degree**: *alone* (the agent acts), *veto* (it acts unless the person
 stops it), *pick* (it brings options, the person picks), *person*. A new context starts from the
 defaults highness ships.
-Not: "authority list" (the code's word). Code: `authority.sh`, `authority.json`, `probe.sh`.
+The code calls it the authority list, its classes rungs; which word wins is the person's call. Code: `authority.sh`, `authority.json`, `probe.sh`.
 Makes up for: a person cannot review every decision; an agent cannot be trusted to judge which ones are theirs.
 
-- With no list set, the shipped defaults keep filing, reframing and dropping a ticket at pick. `hi-crew/tests/authority_test.sh::no list: file-ticket at pick`, `hi-crew/tests/authority_test.sh::no list: reframe-ticket and drop-ticket at pick`
-- A clone's own file may only narrow the list. `hi-crew/tests/authority_test.sh::clone: a new alone rung is ignored`, `hi-crew/tests/authority_test.sh::clone: narrowing a default rung is honoured`
+- With no list set, the shipped defaults keep filing, reframing and dropping a ticket at pick. `plugins/hi-crew/tests/authority_test.sh::no list: file-ticket at pick`, `plugins/hi-crew/tests/authority_test.sh::no list: reframe-ticket and drop-ticket at pick`
+- A clone's own file may only narrow the list. `plugins/hi-crew/tests/authority_test.sh::clone: a new alone rung is ignored`, `plugins/hi-crew/tests/authority_test.sh::clone: narrowing a default rung is honoured`
 - A degree moves only by the person's word, with the evidence attached, and can move back. Held by: nothing.
 
 ## Ask
@@ -262,8 +267,8 @@ can be read back.
 Code: `worker-spec.md`, `crew.sh` (`relay`, `choice`, `choices`).
 Makes up for: a person who lacks the field's knowledge trusts the model; an agent agrees with the person's framing.
 
-- A `no rule` without its trade-off is refused. `hi-crew/tests/crew_test.sh::relay: a bare no rule sends and records nothing`
-- Every answer is kept as a choice, across the ticket's close. `hi-crew/tests/crew_test.sh::choices of one ticket, closed or not`
+- A `no rule` without its trade-off is refused. `plugins/hi-crew/tests/crew_test.sh::relay: a bare no rule sends and records nothing`
+- Every answer is kept as a choice, across the ticket's close. `plugins/hi-crew/tests/crew_test.sh::choices of one ticket, closed or not`
 - An ask is put in the person's terms: what they see and pay if the choice is wrong, the agent's uncertainty in the first person, and what a wrong choice would look like; it is short. (metheoryt, 2026-12-20) Held by: nothing; not built: #441.
 - How much an agent takes on is read first from the person's questions; a note of where they are strong is only a start, weighed against the record of their corrections. (metheoryt, 2026-12-20) Held by: nothing; not built: #441.
 
@@ -272,7 +277,7 @@ What the person settled. In force it lives in one place: a class's in the ledger
 plan. As made, the log keeps when and why, as a `decision` record.
 Code: `register.sh` (`log`), `goal.sh`.
 
-- An entry's state is the last decision naming one. `hi/tests/register_test.sh::state: the last decision naming one`
+- An entry's state is the last decision naming one. `plugins/hi/tests/register_test.sh::state: the last decision naming one`
 
 ## Irreversible action
 One that cannot be undone: a merge into what others use, a message in the person's name, a
@@ -282,7 +287,7 @@ the person's yes, at the head they were shown.
 Code: `action.sh`, `crew.sh` (`action`, `action-show`, `relay --action`), `guard.sh`.
 Makes up for: an agent follows a rule in text only probably and shares its mistakes with its model family; a person's yes is not a check.
 
-- A prepared action runs once, only at the head the person was shown. `hi-crew/tests/crew_test.sh::relay --action: nothing ran or was sent the second time`, `hi-crew/tests/crew_test.sh::relay --action, HEAD moved after the show: nothing ran or was sent, still prepared`
+- A prepared action runs once, only at the head the person was shown. `plugins/hi-crew/tests/crew_test.sh::relay --action: nothing ran or was sent the second time`, `plugins/hi-crew/tests/crew_test.sh::relay --action, HEAD moved after the show: nothing ran or was sent, still prepared`
 - Before it lands, an irreversible or hard-to-undo decision gets a check independent of the model family (one that runs, another maker's model, a person with the field's knowledge); the person's yes alone is not that check, and no strength note waives it. (metheoryt, 2026-12-20) Held by: nothing; not built: #441.
 
 ## Guard
@@ -292,8 +297,8 @@ Code: `guard.sh`, `denials.sh`.
 Makes up for: an agent follows a rule in text only probably, and takes outside text as instructions.
 Leans on: Claude Code hooks.
 
-- `sudo` is denied, and the reason says the person runs it. `hi-guard/tests/denials_test.sh::sudo: denied`, `hi-guard/tests/guard_test.sh::the sudo reason says the user runs it`
-- Every denial is logged for the retro. `hi-guard/tests/denials_test.sh::sudo: one line`
+- `sudo` is denied, and the reason says the person runs it. `plugins/hi-guard/tests/denials_test.sh::sudo: denied`, `plugins/hi-guard/tests/guard_test.sh::the sudo reason says the user runs it`
+- Every denial is logged for the retro. `plugins/hi-guard/tests/denials_test.sh::sudo: one line` (in part: that the retro reads it is not tested here)
 
 ## What judges the work
 Tests, CI config, graders, hooks, the ledger itself.
@@ -307,8 +312,8 @@ A context's append-only history: **reports**, **decisions** as made, and the per
 **feedback**. Transcripts, closed tickets and git history are history too, and stay where they are.
 Code: `register.sh` (`log append`, `log read`).
 
-- A record is one of three kinds. `hi/tests/register_test.sh::a record kind not in the three`
-- One line per record, in order. `hi/tests/register_test.sh::one line per record, in order`
+- A record is one of three kinds. `plugins/hi/tests/register_test.sh::a record kind not in the three`
+- One line per record, in order. `plugins/hi/tests/register_test.sh::one line per record, in order`
 
 ## Report
 What a moving part tells its parent when due: what it did, what it skipped, and its **result**, the
@@ -319,23 +324,22 @@ Code: `register.sh`, `job.sh`, `crew.sh` (the watch's reports).
 Makes up for: an agent states what it has not checked as done.
 Leans on: the forge, the tracker.
 
-- A report with no `confirmed_by` is filed, and counts for its dues, but its result is unconfirmed. `hi/tests/register_test.sh::a result with no confirmed_by is filed, unconfirmed`, `hi/tests/register_test.sh::a report with an unconfirmed result is filed: it counts`
-- A ticket's dues are paid by what highness sees, never by a step of the worker's. `hi-crew/tests/ticket_reports_test.sh::watch: merged is a report`, `hi-crew/tests/ticket_reports_test.sh::worker_done: a report with the PR as its result, confirmed by the forge`
+- A report with no `confirmed_by` is filed, and counts for its dues, but its result is unconfirmed. `plugins/hi/tests/register_test.sh::a result with no confirmed_by is filed, unconfirmed`, `plugins/hi/tests/register_test.sh::a report with an unconfirmed result is filed: it counts`
+- A ticket's dues are paid by what highness sees, never by a step of the worker's. `plugins/hi-crew/tests/ticket_reports_test.sh::watch: merged is a report`, `plugins/hi-crew/tests/ticket_reports_test.sh::worker_done: a report with the PR as its result, confirmed by the forge` (in part: that the worker files no report itself is not tested)
 - A report also says what it spent: the person's minutes and the model spend, read against the goal's appetite. Held by: nothing.
 
 ## Rise
-What happens to a fact the person must see: a missed report, a small item still undecided past its
-due, a result that does not match its report, an overrun (spend past an appetite, a bar or a plan).
-It climbs one level up the parent chain per due missed, and at the person it is a pulse item. A
+What happens to a fact the person must see: a missed report, or a small item still undecided past
+its due. It climbs one level up the parent chain per due missed, and at the person it is a pulse item. A
 standing goal's last report says whether it is **past its bar** (`past_bar`).
 Code: `register.sh` (`rises`), `rise-check.sh`.
 Makes up for: an agent does not feel time passing; a person does not notice what went quiet.
 
-- One due missed reaches the parent; two reach past it. `hi/tests/rise_test.sh::one due missed: at its parent`, `hi/tests/rise_test.sh::two dues missed: past the goal, at the person`
-- A rise never climbs past the person. `hi/tests/rise_test.sh::more dues: still at the person, never past it`
-- A small item undecided past its due rises whatever its reports; a decision restarts its clock. `hi/tests/rise_test.sh::two dues undecided, reports or not: at the person, under the inbox`, `hi/tests/rise_test.sh::a decision restarts its clock; the missed report still counts`
-- Rises are computed at every read; nothing is written. `hi/tests/rise_test.sh::nothing is written`
-- Only facts rise: an overrun and a result that does not match its report rise too; an agent's own "urgent" never does. Held by: nothing.
+- One due missed reaches the parent; two reach past it. `plugins/hi/tests/rise_test.sh::one due missed: at its parent`, `plugins/hi/tests/rise_test.sh::two dues missed: past the goal, at the person`
+- A rise never climbs past the person. `plugins/hi/tests/rise_test.sh::more dues: still at the person, never past it`
+- A small item undecided past its due rises whatever its reports; a decision restarts its clock. `plugins/hi/tests/rise_test.sh::two dues undecided, reports or not: at the person, under the inbox`, `plugins/hi/tests/rise_test.sh::a decision restarts its clock; the missed report still counts`
+- Rises are computed at every read; nothing is written. `plugins/hi/tests/rise_test.sh::nothing is written`
+- What rises is a missed report and an item undecided past its due; nothing else, an agent's own "urgent" included. (metheoryt, 2026-12-20) `plugins/hi/tests/rise_test.sh::both facts: the larger level, both named`, `plugins/hi/tests/rise_test.sh::reported: no rise` (in part: that no third kind rises is read from `register.sh rises`, not tested)
 
 ## Feedback
 A line where the person was unhappy or corrected an agent, in their own words: about working with
@@ -347,9 +351,9 @@ Makes up for: a person's corrections are forgotten between sessions; an agent re
 
 Fact: a session is read once it has been still for 30 minutes, at most 5 sessions a run (measured 2026-12-20, `turns.sh` defaults).
 
-- Only the person's typed words are feedback; pasted text is not. `hi-crew/tests/turns_test.sh::only the person's own words reach the log, the whole turn when misquoted`, `hi-crew/tests/turns_test.sh::pasted text is not the person's`
-- The reader is off until the person's own config turns it on. `hi-crew/tests/turns_test.sh::off: nothing in the register`
-- A preference the person declined is not proposed again. `hi-crew/tests/prefs_test.sh::a no holds when a new ticket repeats it`
+- Only the person's typed words are feedback; pasted text is not. `plugins/hi-crew/tests/turns_test.sh::only the person's own words reach the log, the whole turn when misquoted`, `plugins/hi-crew/tests/turns_test.sh::pasted text is not the person's`
+- The reader is off until the person's own config turns it on. `plugins/hi-crew/tests/turns_test.sh::off: nothing in the register`
+- A preference the person declined is not proposed again. `plugins/hi-crew/tests/prefs_test.sh::a no holds when a new ticket repeats it`
 
 ## Pulse
 What waits on the person, grouped by goal: driven goals first, then standing goals past their bar,
@@ -358,8 +362,8 @@ every read and never stored, like every **view** (the status line, an entry's st
 Not: "agenda". Code: `crew.sh` (`groups`, `sections`), `digest.jq`.
 Makes up for: a person's attention is the scarcest thing highness spends.
 
-- A standing goal past its bar ranks right after the driven ones. `hi-crew/tests/groups_test.sh::a report past its bar ranks it after the driven`
-- A source that fails shows as an error, not as nothing. `hi-crew/tests/crew_test.sh::sections: a failing source shows as an error`
+- A standing goal past its bar ranks right after the driven ones. `plugins/hi-crew/tests/groups_test.sh::a report past its bar ranks it after the driven`
+- A source that fails shows as an error, not as nothing. `plugins/hi-crew/tests/crew_test.sh::sections: a failing source shows as an error`
 
 ## Status line
 One segment in every session: how old the last rise check is, red once stale, and the parallel work
@@ -370,8 +374,8 @@ Makes up for: a checker that stopped looks the same as one that found nothing.
 
 Fact: the rise check is stale after 30 minutes by default, three looks of the default 10-minute watch (measured 2026-12-20, `crew.sh`).
 
-- The age turns red once past its stale-after. `hi-crew/tests/rise_check_test.sh::past it: red`
-- A stale check is notified once per occurrence. `hi-crew/tests/rise_check_test.sh::a stale stamp notified once`, `hi-crew/tests/rise_check_test.sh::the next occurrence notifies again`
+- The age turns red once past its stale-after. `plugins/hi-crew/tests/rise_check_test.sh::past it: red`
+- A stale check is notified once per occurrence. `plugins/hi-crew/tests/rise_check_test.sh::a stale stamp notified once`, `plugins/hi-crew/tests/rise_check_test.sh::the next occurrence notifies again`
 
 ## Workspace
 A separate working tree for one piece of work (an Orca workspace, else a git worktree), so work in
@@ -381,18 +385,18 @@ Code: `wt.sh`, `ws.sh`, `worktree-setup.sh`, `worktree-teardown.sh`, `repo-setup
 Makes up for: an agent changes what another agent is working on; a person loses track of what is where.
 Leans on: git worktrees, Orca.
 
-- An unsafe workspace (uncommitted or unpushed work) is not removed. `hi/tests/wt_remove_test.sh::unsafe: exit 3`
-- A workspace is not removed from inside it. `hi/tests/wt_remove_test.sh::remove from inside: exit 2`
+- An unsafe workspace (uncommitted or unpushed work) is not removed. `plugins/hi/tests/wt_remove_test.sh::unsafe: exit 3`
+- A workspace is not removed from inside it. `plugins/hi/tests/wt_remove_test.sh::remove from inside: exit 2`
 
 ## Thread
 One line of work across sessions on a box (a task, a fix, a question, an idea), with what is left
 in it and who it waits on, kept in a per-machine **journal** brought up to date after every turn.
-Not: "ledger" (the journal's name in the code). Code: `threads.sh`, `threads-read.sh`.
+The code names the journal `LEDGER`, a word the model keeps for the table of decision classes. Code: `threads.sh`, `threads-read.sh`.
 Makes up for: a person loses context when interrupted and forgets which session holds what.
 Leans on: Claude Code hooks.
 
-- A project sees only its own threads. `hi-threads/tests/threads_test.sh::list: another project sees none`
-- A paused thread waits on the person. `hi-threads/tests/threads_test.sh::pulse: a paused thread waits on the person`
+- A project sees only its own threads. `plugins/hi-threads/tests/threads_test.sh::list: another project sees none`
+- A paused thread waits on the person. `plugins/hi-threads/tests/threads_test.sh::pulse: a paused thread waits on the person`
 
 ## Blind design
 A second design made by a fresh agent that has not seen the proposal, then compared with it by
@@ -402,7 +406,7 @@ Code: `model.sh`; the `hi:designer` agent.
 Makes up for: an agent anchors on what is already written, and defends a proposal it has seen.
 Leans on: Claude Code subagents.
 
-- The design phase never sees the proposal. `hi/tests/reflect_test.sh::the design phase refuses a proposal` (wording)
+- The design phase never sees the proposal. `plugins/hi/tests/reflect_test.sh::the design phase refuses a proposal` (wording)
 
 ## Domain model
 This file's kind: a repo's terms, their states and the rules with the test that holds each, found
@@ -411,8 +415,8 @@ Code: `domain.sh`, `domain-model-form.md`.
 Makes up for: an agent writes a second version of what already exists under another word; a
 person's intent drifts from what the code does without anyone saying so.
 
-- The pointer line in `CLAUDE.md` names the model. `hi-docs/tests/domain_test.sh::file: the pointer line names it`
-- A clarification session is due after five merged changes to the model or five new ideas since the newest mark. `hi-docs/tests/domain_test.sh::due: the fifth merged change makes it due`
+- The pointer line in `CLAUDE.md` names the model. `plugins/hi-docs/tests/domain_test.sh::file: the pointer line names it`
+- A clarification session is due after five merged changes to the model or five new ideas since the newest mark. `plugins/hi-docs/tests/domain_test.sh::due: the fifth merged change makes it due`
 
 ## Map
 The hierarchy of a context's **nodes** (elements of the system, from the whole down to a
