@@ -392,8 +392,10 @@
 #                                     last read (none on the first read). See sections_mark.
 #                                     Then section "authority": where the declared authority
 #                                     list and its probes disagree (none when no list is set).
-#                                     Last, section "preferences to confirm": choices repeated
-#                                     across tickets with no verdict yet (prefs.sh pending)
+#                                     Then section "preferences to confirm": choices repeated
+#                                     across tickets with no verdict yet (prefs.sh pending).
+#                                     Last, section "domain model": a repo whose domain model is
+#                                     due a clarification session (domain.sh due)
 #   crew.sh authority [--root R] [--repo D] [--json|--section]
 #                                     the context's authority list for chat, every probe run in D
 #                                     (default the cwd), mismatches both ways, `unchecked` rungs;
@@ -2675,6 +2677,9 @@ sections_raw() {
   # The person's repeated choices still to confirm as preferences (lib/prefs.sh pending), each with
   # its evidence and the layers this context offers: nothing when none is pending.
   bash "$HERE/prefs.sh" --root "$root" pending --section 2>/dev/null
+  # A domain model due a clarification session with its owner (lib/domain.sh due), in the root's
+  # repo and, for an umbrella, each clone it lists: nothing when none is due.
+  bash "$HERE/domain.sh" --root "$root" due --section 2>/dev/null
   return 0
 }
 

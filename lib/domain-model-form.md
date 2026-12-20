@@ -1,7 +1,13 @@
 # The domain model's form
 
-The shape of the file `/hi-docs:domain-model` writes. Kept apart from the skill so another skill
-can read the form alone. One file per system; everything in it hangs under a term.
+The shape of the file `/hi-docs:domain-model` writes, and the one `/hi:rebuild` reads. Kept apart
+from the skills, in the `lib/` every plugin carries, so any skill can read the form alone. One file
+per system; everything in it hangs under a term.
+
+This is the default form. A repo may name its own form document instead (`domain.form`, a path in
+the repo; `lib/domain.sh form` prints the one that applies): the skills then take from it the
+file's layout, its language, how a person's decision is marked and where open questions live, and
+take this form only for what the repo's own leaves unsaid.
 
 ## The file
 
@@ -15,15 +21,23 @@ date mark what a person decided; `not built: #N` means the code does not do it y
 line was inferred by an agent: check it before you rely on it.** <which document is the law, when
 the repo has a spec>
 
+Qualities: <reuse> > <reliability> > <speed>. (octocat, 2026-01-05)
+
 ## <Term>
 <What it is, in one or two sentences, with its relations to other terms in their own words.>
 Not: "<a word not to use for it>", "<another>". Code: `<module>`, `<Class.method>`. <REQ-* or §, optional>
 
 States: <a> → <b> | <c>. <Only when the thing has a lifecycle.>
 
+Fact: <a measured figure or a pitfall> (measured 2026-01-05, <where: a benchmark, a doc, a log>)
+
 - <A rule, one sentence.> `<test file>::<test name>`
 - <A rule the person decided.> (octocat, 2026-01-05) Held by: nothing.
 - <A rule the code breaks today.> (octocat, 2026-01-05) Held by: nothing; not built: #12.
+
+## <An older term>
+Being replaced by *<Term>* (octocat, 2026-01-05); not built: #14. The rules below hold the code until then.
+<its definition and rules, as before>
 ```
 
 ## Terms
@@ -54,8 +68,35 @@ States: <a> → <b> | <c>. <Only when the thing has a lifecycle.>
 - **`not built: #N`** after a rule the code does not follow yet, with the ticket that fixes it.
   It is the one pointer to a ticket the model keeps, so a reader never takes the rule for what the
   code does; a refresh checks the code again and drops it once the code follows the rule.
-- **A rule is a fact about behaviour, not a story**: no "was", no "since the fix in", no commit
+- **A rule says how the system behaves, not a story**: no "was", no "since the fix in", no commit
   hashes.
+- **A term a newer decision replaces** keeps its section, with one line under its heading:
+  `Being replaced by *<Term>* (<login>, <date>); not built: #N.` The new term has its own section
+  with the decided rules. The old section's marked rules stay, since they still say what the code
+  does; a refresh drops the old section once the code follows the new term, and the line's
+  `not built` with it.
+
+## Facts
+
+- **A fact is a measured figure or a pitfall met while building**, under the term it bears on:
+  `Fact: <figure or pitfall> (measured <YYYY-MM-DD>, <source>)`, where the source is how or where
+  it was measured (a benchmark, a service's documentation, a log, a constant in the code).
+  Examples: a scan takes 10 s; an outside service allows one request a second; a file is writable
+  only while its service is stopped.
+- **A fact is not a decision and not a rule**: nobody chooses it, so it carries no person's mark
+  and is never held by a test. A design takes it as a condition.
+- **Facts are gathered from the code and its docs too**, not only from what people remember: the
+  rate limits, timeouts, sizes and constraints the code and the documentation of the services it
+  calls give. A refresh measures a fact again where that is cheap and updates its date; otherwise
+  it keeps the fact with its old date.
+
+## Qualities
+
+- **The person's ranking of qualities** is one marked line in the opening, for the whole system:
+  `Qualities: <first> > <second> > <third>. (<login>, <date>)` (reuse, reliability, speed, ease of
+  use, integration with other systems; their words). A term whose ranking differs from the whole
+  system's carries its own `Qualities:` line under its heading. Only the person ranks: an agent
+  never writes the line unmarked.
 
 ## Marks
 
