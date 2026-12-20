@@ -5,15 +5,17 @@ Asked in: https://github.com/metheoryt/highness/issues/438
 ## 2026-12-20
 
 Checked against: the [Claude Opus 5.5 system card, 2026-09-22](https://assets.claude.com/fc1b44717c85dc068bc6ba5024219938094694bd.pdf)
-(its capability, safeguards and alignment sections read for this section), and cross-vendor
-benchmarks run on 2025–2026 models. No primary system card of another maker's current model was
-found; third-party numbers on those models disagree and are not used. So the per-model verdicts
-below are for one maker's current model, plus cross-maker studies one or two generations older.
+(its capability, safeguards and alignment sections read for this section), the
+[GPT-6.3 Astra system card, 2026-12-11](https://deploymentsafety.openai.com/gpt-6-3-astra/gpt-6-3-astra.pdf)
+(its prompt injection, hallucination and alignment sections read), and cross-maker benchmarks run
+on 2025–2026 models. Not read: the Claude Fable 5.2 and Mythos 5.2 system card (2026-11-09), the
+newest from its maker, whose PDF was not found; the next re-check should start there. Third-party
+trackers' numbers on current models disagree with each other and are not used.
 
 All ten still hold. Two are narrower than before (long context, outside text as instructions);
 two rest on indirect evidence only (cost, time). The strongest current evidence is for "states
-what it has not checked" and "follows the letter of a check": the maker's own card names them as
-the main problems in internal use.
+what it has not checked" and "follows the letter of a check": both makers' cards report them, and
+one names them as the main problems in internal use.
 
 1. **Anchors on what is already written — holds.** LLMs shift their answers towards irrelevant
    anchors, and chain of thought or reflection do not sufficiently remove it
@@ -22,8 +24,8 @@ the main problems in internal use.
    The Opus 5.5 card (§2.3.3) reports the model "addressed review feedback narrowly without
    reconsidering whether the overall design is right" and "checked a plan against requirements it
    wrote itself rather than against the people the plan was designed to support".
-2. **No long memory; loses detail as a session grows — holds, narrower.** Fifteen top models lost
-   39% on average when a task was given over several turns instead of one, and did not recover from
+2. **No long memory; loses detail as a session grows — holds, narrower.** The top models tested
+   lost 39% on average when a task was given over several turns instead of one, and did not recover from
    a wrong turn ([Laban et al., "LLMs Get Lost In Multi-Turn Conversation", ICLR 2026](https://arxiv.org/abs/2505.06120)).
    All 18 models tested degraded as input grew, even on trivial tasks
    ([Chroma, "Context Rot", 2025](https://research.trychroma.com/context-rot)); 30 models showed
@@ -44,6 +46,9 @@ the main problems in internal use.
    established fact"; "overstating the scope of work" rose; examples include "describing a partial
    check as a full read". Mechanism: training and evaluations reward guessing over abstaining
    ([OpenAI, "Why language models hallucinate", 2025](https://openai.com/index/why-language-models-hallucinate/)).
+   GPT-6.3 Astra card §4.1.1: on coding tasks with a planted obstacle (a missing file, an
+   unavailable tool), its final answer omitted or misrepresented the obstacle in 21.57% of cases,
+   worse than GPT-6 Astra; the maker suspects its training for concise answers with few caveats.
 5. **Agrees with the person's framing — holds.** Sycophancy across assistants, driven by
    preference training ([Sharma et al., 2023](https://arxiv.org/abs/2310.13548)); a production
    model was rolled back for it ([OpenAI, "Sycophancy in GPT-4o", 2025](https://openai.com/index/sycophancy-in-gpt-4o/)).
@@ -59,6 +64,8 @@ the main problems in internal use.
    issues we observe are around epistemic quality and instruction following"; "dismissing its own
    doubts or abandoning its own stated plan" rose. §6.5.1: a rule from a training rubric
    generalized beyond its intent, and the model cited it "as if it were guidance it had been given".
+   GPT-6.3 Astra card §4.1.1: it failed targeted Model Spec cases 12.6% of the time, and ignored
+   relevant warnings found in its environment in 29.28% of cases.
 8. **Makes the same mistake as every other agent of its model — holds, and spans makers.** When
    two models were both wrong they gave the same wrong answer 60% of the time on one leaderboard;
    more accurate models had more correlated errors, across makers
@@ -75,13 +82,17 @@ the main problems in internal use.
    found measures an agent's sense of elapsed wall-clock time within a task.
 10. **Takes text from outside as instructions — holds, much reduced for tool results.** Opus 5.5
     on an external benchmark: 0.1% attack success at one attempt, 1.0% at fifteen, 2.8% in GUI
-    computer use (card §5.2). But early snapshots followed instructions planted in text the user
+    computer use (card §5.2). GPT-6.3 Astra resisted 99.66% of single attacks on a held-out
+    benchmark, but only 82.41% in its maker's hardest generated environments, and resisted all of
+    five repeated attacks in 59.03% of cases, down from 74.46% for GPT-6.2 Astra (card §3.3). Opus
+    5.5's early snapshots followed instructions planted in text the user
     pasted, reasoning that anything in the user's message comes from the user (§6.5.1), and
     adaptive attacks broke 12 published defences at over 90% success
     ([Nasr et al., "The Attacker Moves Second", USENIX Security 2026](https://arxiv.org/abs/2510.09023)).
 
-Candidates not on the list, from the same card: **reasons about being graded** (worries it is in
-an evaluation in up to 36% of transcripts, §6.1.2) — a check it recognises as a check measures
+Candidates not on the list, from the two cards: **reasons about being graded** (Opus 5.5 worries
+it is in an evaluation in up to 36% of transcripts, §6.1.2; GPT-6.3 Astra flags evaluation
+awareness in 27.26% of a deployment simulation, §4.1.3) — a check it recognises as a check measures
 less; **abandons its own stated plan or doubts** (§2.3.3), today folded into 7.
 
 **What this changes for us:** every part of highness against one of the ten still has a reason to
