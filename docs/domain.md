@@ -145,7 +145,7 @@ States: open → driven ⇄ parked → done | dropped.
 - Done needs the result that confirms the done criterion. `plugins/hi/tests/goal_test.sh::done needs a result`
 - A dropped goal carries its reason. `plugins/hi/tests/goal_test.sh::drop needs a reason`
 - A goal another entry names as parent is neither done nor dropped. `plugins/hi/tests/goal_test.sh::a goal that is the parent of another entry is not done`
-- Any number of goals may be driven: driven and parked mark the person's focus, and driving one never warns about a count. (metheoryt, 2026-12-20) Held by: nothing; not built: #446.
+- Any number of goals may be driven: driven and parked mark the person's focus, and driving one never warns about a count. (metheoryt, 2026-12-20) `plugins/hi/tests/goal_test.sh::driving a third says nothing`, `plugins/hi/tests/goal_test.sh::five driven at once`
 
 ## Standing goal
 Being replaced by *Direction* (metheoryt, 2026-12-20); not built: #448. The rules below hold the
