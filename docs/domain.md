@@ -242,7 +242,7 @@ Fact: the autostart fills at most 3 slots by default (`crew.autostart.max_active
 
 - One worker per entry: a second dispatch is refused. `plugins/hi-crew/tests/dispatch_test.sh::a second dispatch refused`, `plugins/hi-crew/tests/autostart_test.sh::open facts or a tried marker: never started twice` (in part: a task dispatch and an autostart; a ticket started by hand is not tested)
 - An unattended start needs a coordinator and a free slot, and only the person's file turns it on. `plugins/hi-crew/tests/autostart_test.sh::no coordinator: nothing starts`, `plugins/hi-crew/tests/autostart_test.sh::full slots: nothing more starts`, `plugins/hi-crew/tests/autostart_test.sh::a repo file cannot turn it on`
-- An unattended start is only on a step of a live goal's plan or on a small item within the inbox's budget; a parked goal starts nothing. Held by: nothing.
+- An unattended start is only on a step of a live goal's plan or on a small item within the inbox's budget; a parked goal starts nothing, and the code checks it, not the agent that sets the label. (metheoryt, 2026-12-20) Held by: nothing; not built: #450.
 
 ## Coordinator
 A session that relays between workers and the person, starts workers and answers their asks with
@@ -273,7 +273,7 @@ A context's table of **decision classes** (in the code, **rungs**), ordered from
 strategy, each with its **degree**: *alone* (the agent acts), *veto* (it acts unless the person
 stops it), *pick* (it brings options, the person picks), *person*. A new context starts from the
 defaults highness ships.
-The code calls it the authority list, its classes rungs; which word wins is the person's call. Code: `authority.sh`, `authority.json`, `probe.sh`.
+The term is *authority list*, its classes *rungs*, as the code says (metheoryt, 2026-12-20); not built: #449 (this model still says ledger). Not: "ledger" (also hi-threads' journal in the code, to be renamed), "decision class", "degree". Code: `authority.sh`, `authority.json`, `probe.sh`.
 Makes up for: a person cannot review every decision; an agent cannot be trusted to judge which ones are theirs.
 
 - With no list set, the shipped defaults keep filing, reframing and dropping a ticket at pick. `plugins/hi-crew/tests/authority_test.sh::no list: file-ticket at pick`, `plugins/hi-crew/tests/authority_test.sh::no list: reframe-ticket and drop-ticket at pick`
@@ -452,3 +452,4 @@ forgets why a thing that looks needless is there.
 
 - A principle carries its holder, even when it is `nothing`. Held by: nothing.
 - Before building, an agent walks the map from its goal up to the root and says whether the request fits; when it does not, it brings the alternative that does. Held by: nothing.
+- The map, a report's spend, the recurring job's last-editor rule, channels' listeners, the authority list's moves and a register per context are not built now: `/hi:rebuild` judges which are needed and in what order (metheoryt, 2026-12-20). Held by: nothing.
