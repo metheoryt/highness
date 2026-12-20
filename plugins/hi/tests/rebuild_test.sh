@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hi:rebuild: a draft the person runs, never the model on its own; the blind design sees no code
+# hi:rebuild: a skill the person runs, never the model on its own; the blind design sees no code
 # (no CWD, the model stripped of its code and test names); the comparison is a fresh agent that
 # reads the code and marks what it verified; the result is a table and working steps, decided by
 # the owner; a level deeper only where it matters. bash 3.2 compatible.
@@ -14,9 +14,10 @@ fm() { awk 'NR==1 { if ($0 != "---") exit; next } /^---$/ { exit } { print }' "$
 has() { if grep -qF -- "$2" "$S"; then ok "$1"; else fail "$1 (missing: $2)"; fi; }
 
 fm "$S" | grep -q '^name: rebuild$' && ok 'frontmatter name' || fail 'frontmatter name is not rebuild'
-fm "$S" | grep -q '^description: Draft' && ok 'the description says draft first' || fail 'the description does not open with Draft'
+# Shipped out of draft in 0.1.85 (#435): no Draft marker left in the description or the body.
+fm "$S" | grep -q '^description: Draft' && fail 'the description still opens with Draft' || ok 'the description is no longer a draft'
 fm "$S" | grep -q 'run it only when the person asks' && ok 'the description: only when the person asks' || fail 'the description lets the model start it unasked'
-has 'a draft line in the body' '**Draft.**'
+grep -qF -- '**Draft.**' "$S" && fail 'a draft line is left in the body (**Draft.**)' || ok 'no draft line in the body'
 has 'it costs a lot: only when asked' 'run it only when the person asks'
 
 # The model and its form through lib/domain.sh: the repo's own form, else the default in lib.
