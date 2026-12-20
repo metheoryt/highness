@@ -306,7 +306,9 @@
 #   crew.sh autostart [--dry-run]     start ready tickets that carry the opt-in label into free
 #                                     slots, under a coordinator's Run (the watch runs it last; off
 #                                     unless crew.autostart.enabled, see "autostart" below).
-#                                     --dry-run writes nothing: the slots, then would-start lines
+#                                     --dry-run writes nothing: the slots, then would-start lines.
+#                                     Only a ticket whose goal is open or driven, or the inbox
+#                                     (linked to none), starts; another is a not-live line
 #   crew.sh take <KEY> [--exclusive]  take the ticket (its lock) for the worker just started and
 #                                     recorded: crew.autostart.take, else with a tracker the move
 #                                     to active plus a lock comment naming workspace and dispatch.
@@ -840,6 +842,12 @@ REFS='
   def refs($full): reduce (names[] | canon | select(. != null)) as $c ([];
     ($c | fits($full) | if length == 1 then .[0] else $c end) as $f | if index([$f]) then . else . + [$f] end);
   def meets($a; $b): any($a[]; . as $x | any($b[]; . == $x));
+  # Of these entries (linked work), the ones that name the work of ticket $t; and the goal they
+  # give it: the first parent that is not the inbox, null for none. facts_put and the autostart
+  # gate (as_goal_of) both ask here, so the goal checked before a start is the one the ticket takes.
+  def linked_to($t): (map(names[]) + ($t | names) | full_refs) as $full
+    | ($t | refs($full)) as $r | map(select(meets(refs($full); $r)));
+  def goal_of: map(.parent // "inbox" | select(. != "inbox")) | first;
 '
 
 # link <ref> <goal> [<json>]: the work <ref> names now serves <goal> (its entry's parent); the inbox
@@ -947,10 +955,8 @@ facts_put() {
   if [ -n "$e" ]; then
     e=$(printf '%s\n' "$e" | jq -cs --slurpfile now <(printf '%s' "$now") --slurpfile add <(printf '%s' "$2") --arg key "$1" "$REFS"'
       ({key: $key} + $now[0] + $add[0]) as $t
-      | (map(names[]) + ($t | names) | full_refs) as $full
-      | ($t | refs($full)) as $r
-      | map(select(meets(refs($full); $r))) | select(length > 0)
-      | (map(.parent) | map(select(. != "inbox")) | first) as $g
+      | linked_to($t) | select(length > 0)
+      | goal_of as $g
       | {ids: map(.id), add: ($add[0]
           + (if $g != null and ($add[0] | has("parent") | not) and ($now[0].parent // "inbox") == "inbox" then {parent: $g} else {} end)
           + {refs: (($t.refs // []) + map(.refs // [] | .[]) | unique)})}')
@@ -3299,10 +3305,35 @@ as_unhold() { [ -n "${AS_DRY:-}" ] || rm -f "$AS_DIR/held"; }
 # The tickets the last pass skipped because their worker would not load hi-crew, key<TAB>why per
 # line. Each pass that reads the candidates rewrites it, so a ticket fixed, started or unlabelled
 # leaves it. A ticket is logged when it enters the file, not every pass.
-as_unloaded() { # <key> <why>
-  if [ -n "${AS_DRY:-}" ]; then as_log unloaded "$1" "$2; not started"; return; fi
-  cut -f1 "$AS_DIR/unloaded" 2>/dev/null | grep -qxF -- "$1" || as_log unloaded "$1" "$2; not started, its one try kept"
+# A ticket whose goal is not live (as_goal_why) is kept here the same way, its log kind not-live.
+as_unloaded() { # <key> <why> [<log kind>, default unloaded]
+  if [ -n "${AS_DRY:-}" ]; then as_log "${3:-unloaded}" "$1" "$2; not started"; return; fi
+  grep -qxF -- "$1	$2" "$AS_DIR/unloaded" 2>/dev/null || as_log "${3:-unloaded}" "$1" "$2; not started, its one try kept"
   mkdir -p "$AS_DIR" && printf '%s\t%s\n' "$1" "$2" >>"$AS_DIR/unloaded.new"
+}
+
+# as_goal_of <candidate json> <linked entries>: the goal a ticket not started yet serves. It is on
+# the register only as linked work (crew.sh link) whose refs meet the ticket's: REFS' linked_to and
+# goal_of, the match facts_put makes when the worker starts. None linked, or linked to the inbox:
+# the inbox, where a small item sits until it joins a goal.
+as_goal_of() {
+  [ -n "$2" ] || { echo inbox; return 0; }
+  printf '%s\n' "$2" | jq -rs --argjson c "$1" "$REFS"'linked_to($c | {key, url}) | goal_of // "inbox"'
+}
+
+# as_goal_why <goal>: nothing when an unattended start may serve it, else why not. Only an open or
+# driven goal, the inbox among them (docs/domain.md, Worker); a parked one is still one a ticket can
+# be linked to (live_goal), but nothing starts on it while no person is there.
+as_goal_why() {
+  local e s
+  e=$(reg get "$1" 2>/dev/null) || { printf 'it serves %s, which is not on the register' "$1"; return 0; }
+  [ "$(printf '%s' "$e" | jq -r .kind)" = goal ] || { printf 'it serves %s, which is not a goal' "$1"; return 0; }
+  s=$(reg state "$1" | jq -r .state)
+  case "$s" in
+    open|driven) ;;
+    *) printf 'it serves goal %s, which is %s: an unattended start is only on an open or driven goal, or under the inbox' "$1" "$s" ;;
+  esac
+  return 0
 }
 
 # held: "autostart held <N> h: <reason>" once a hold has lasted over an hour, and at once
@@ -3793,7 +3824,7 @@ take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
 
 cmd_autostart() {
   need_jq
-  local dry='' root label max run handle rh busy nbusy free cands c key why errf n=0
+  local dry='' root label max run handle rh busy nbusy free cands c key why errf linked goal n=0
   [ "${1:-}" = --dry-run ] && dry=1
   AS_DRY=$dry
   if [ "$(as_get enabled)" != true ]; then
@@ -3834,6 +3865,8 @@ cmd_autostart() {
     as_log skip - "the candidates command failed in $root${why:+: $why}"; return 0
   fi
   [ "$errf" = /dev/null ] || rm -f "$errf"
+  # The goals the tickets serve (as_goal_of): a register that cannot be read starts nothing.
+  linked=$(linked_entries 2>&1) || { as_log skip - "the register could not be read: $(printf '%s\n' "$linked" | tail -1 | cut -c1-300)"; return 0; }
   as_unhold
   [ -n "$dry" ] || rm -f "$AS_DIR/unloaded.new"
   while IFS= read -r c; do
@@ -3847,6 +3880,10 @@ cmd_autostart() {
     case "$key" in (''|*[!A-Za-z0-9._-]*|.*) as_log skip "$key" 'not a valid ticket key'; continue ;; esac
     if [ -f "$DIR/$key.json" ]; then continue; fi
     if [ -f "$AS_DIR/tried/$key" ]; then continue; fi
+    # Not a step of a live goal: no try spent and no slot taken, so it starts once the goal is.
+    goal=$(as_goal_of "$c" "$linked") || goal=''
+    why=$(as_goal_why "${goal:-?}")
+    if [ -n "$why" ]; then as_unloaded "$key" "$why" not-live; continue; fi
     as_start "$c" "$root" "$run" "$handle" "$dry" && n=$((n + 1))
   done <<EOF
 $cands
