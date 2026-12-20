@@ -88,7 +88,7 @@ forgotten.
 ## Register
 A context's store of what is being done: one **entry** per moving part. Finished entries leave it
 for the log, so the register is the open set.
-Not: "ledger" (that is the table of decision classes). Code: `register.sh`.
+Not: "ledger" (an old name of the authority list). Code: `register.sh`.
 Makes up for: a person cannot hold every piece of work in mind, and an agent forgets it at the end
 of a session.
 
@@ -268,17 +268,19 @@ Fact: agents may run while used% < 100 − reserve × (time left / window length
 - No figure means hold. `plugins/hi-crew/tests/budget_test.sh::the endpoint failing, no cache: hold`
 - A pause stops only workers, never the person's own session. `plugins/hi-crew/tests/hold_test.sh::a session of the person (no record): untouched`
 
-## Ledger
-A context's table of **decision classes** (in the code, **rungs**), ordered from atomic work up to
-strategy, each with its **degree**: *alone* (the agent acts), *veto* (it acts unless the person
-stops it), *pick* (it brings options, the person picks), *person*. A new context starts from the
-defaults highness ships.
-The term is *authority list*, its classes *rungs*, as the code says (metheoryt, 2026-12-20); not built: #449 (this model still says ledger). Not: "ledger" (also hi-threads' journal in the code, to be renamed), "decision class", "degree". Code: `authority.sh`, `authority.json`, `probe.sh`.
+## Authority list
+A context's list of **rungs** (kinds of work or decision), ordered from atomic work up to strategy,
+each saying who decides: *alone* (the agent acts), *veto* (it acts unless the person stops it),
+*pick* (it brings options, the person picks), *person*. A new context starts from the defaults
+highness ships.
+A rung's `held` is why its limit is deliberate (null: simply not reached yet); it is not a rule's
+`Held by:` in this model, which names the test that holds the rule.
+The term is *authority list*, its classes *rungs*, as the code says (metheoryt, 2026-12-20). Not: "ledger", "decision class", "degree". Code: `authority.sh`, `authority.json`, `probe.sh`.
 Makes up for: a person cannot review every decision; an agent cannot be trusted to judge which ones are theirs.
 
 - With no list set, the shipped defaults keep filing, reframing and dropping a ticket at pick. `plugins/hi-crew/tests/authority_test.sh::no list: file-ticket at pick`, `plugins/hi-crew/tests/authority_test.sh::no list: reframe-ticket and drop-ticket at pick`
 - A clone's own file may only narrow the list. `plugins/hi-crew/tests/authority_test.sh::clone: a new alone rung is ignored`, `plugins/hi-crew/tests/authority_test.sh::clone: narrowing a default rung is honoured`
-- A degree moves only by the person's word, with the evidence attached, and can move back. Held by: nothing.
+- A rung moves only by the person's word, with the evidence attached, and can move back. Held by: nothing.
 
 ## Ask
 An agent's question to the person, always as a **trade-off**: the real options, what each loses,
@@ -295,7 +297,7 @@ Makes up for: a person who lacks the field's knowledge trusts the model; an agen
 - How much an agent takes on is read first from the person's questions; a note of where they are strong is only a start, weighed against the record of their corrections. (metheoryt, 2026-12-20) Held by: nothing; not built: #441.
 
 ## Decision
-What the person settled. In force it lives in one place: a class's in the ledger, a goal's in its
+What the person settled. In force it lives in one place: a rung's in the authority list, a goal's in its
 plan. As made, the log keeps when and why, as a `decision` record.
 Code: `register.sh` (`log`), `goal.sh`.
 
@@ -323,7 +325,7 @@ Leans on: Claude Code hooks.
 - Every denial is logged for the retro. `plugins/hi-guard/tests/denials_test.sh::sudo: one line` (in part: that the retro reads it is not tested here)
 
 ## What judges the work
-Tests, CI config, graders, hooks, the ledger itself.
+Tests, CI config, graders, hooks, the authority list itself.
 Code: none of its own.
 Makes up for: an agent follows the letter of a check over its intent.
 
@@ -413,7 +415,7 @@ Leans on: git worktrees, Orca.
 ## Thread
 One line of work across sessions on a box (a task, a fix, a question, an idea), with what is left
 in it and who it waits on, kept in a per-machine **journal** brought up to date after every turn.
-The code names the journal `LEDGER`, a word the model keeps for the table of decision classes. Code: `threads.sh`, `threads-read.sh`.
+Code: `threads.sh`, `threads-read.sh`.
 Makes up for: a person loses context when interrupted and forgets which session holds what.
 Leans on: Claude Code hooks.
 

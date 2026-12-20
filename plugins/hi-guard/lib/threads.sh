@@ -148,12 +148,12 @@ _model() {
 
 # The threads the model sees: the project's open ones, and the ones closed in the last two days.
 _context() { # <project> <session>
-  [ -f "$LEDGER" ] || { echo '[]'; return 0; }
+  [ -f "$TH_JOURNAL" ] || { echo '[]'; return 0; }
   jq -c --arg p "$1" --arg s "$2" --argjson now "$(date +%s)" '
     [.threads[] | select(.project == $p)
      | select((.status | IN("done", "dropped") | not) or ($now - .updated_epoch < 172800))
      | {id, title, status, next, open_items, waits_on, ticket, pr, updated,
-        this_session: (.sessions | index($s) != null)}]' "$LEDGER"
+        this_session: (.sessions | index($s) != null)}]' "$TH_JOURNAL"
 }
 
 _apply() { # <ops-json> <session> <cwd> <project>
@@ -161,7 +161,7 @@ _apply() { # <ops-json> <session> <cwd> <project>
   repo=$(_repo "$3"); now=$(date +%s); iso=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
   [ -z "${HI_THREADS_REPLAY:-}" ] || replay=true
   _lock journal || { _log "apply: journal lock busy, dropped ops for $2"; return 1; }
-  [ -f "$LEDGER" ] || echo '{"threads":[]}' >"$LEDGER"
+  [ -f "$TH_JOURNAL" ] || echo '{"threads":[]}' >"$TH_JOURNAL"
   # `imported`: the thread was made by a replay of an old session (backfill) and no live turn
   # touched it since; the sweep ages such threads out (th_sweep).
   jq --argjson ops "$1" --arg s "$2" --arg cwd "$3" --arg p "$4" --arg repo "$repo" \
@@ -188,17 +188,17 @@ _apply() { # <ops-json> <session> <cwd> <project>
                                then .waits_on = "none" | .next = "" | .open_items = [] else . end
                              | touch($o))
                           else . end)
-        else . end)' "$LEDGER" >"$LEDGER.new" 2>"$LEDGER.err" || { _log_in <"$LEDGER.err"; rm -f "$LEDGER.new" "$LEDGER.err"; _unlock journal; return 1; }
-  rm -f "$LEDGER.err"
+        else . end)' "$TH_JOURNAL" >"$TH_JOURNAL.new" 2>"$TH_JOURNAL.err" || { _log_in <"$TH_JOURNAL.err"; rm -f "$TH_JOURNAL.new" "$TH_JOURNAL.err"; _unlock journal; return 1; }
+  rm -f "$TH_JOURNAL.err"
   # one event per status change, for whatever acts on a thread going quiet or closing
-  jq -c -n --slurpfile a "$LEDGER" --slurpfile b "$LEDGER.new" --arg s "$2" --arg iso "$iso" '
+  jq -c -n --slurpfile a "$TH_JOURNAL" --slurpfile b "$TH_JOURNAL.new" --arg s "$2" --arg iso "$iso" '
     ($a[0].threads | map({key: .id, value: .status}) | from_entries) as $old
     | $b[0].threads[] | select(.status != ($old[.id] // "new"))
-    | {at: $iso, id, from: ($old[.id] // "new"), to: .status, session: $s}' >"$LEDGER.ev" 2>/dev/null
-  cat "$LEDGER.ev" >>"$TH_DIR/events.jsonl"
-  mv "$LEDGER.new" "$LEDGER"
-  closed=$(jq -r 'select(.to | IN("done", "dropped")) | .id' "$LEDGER.ev" 2>/dev/null)
-  rm -f "$LEDGER.ev"
+    | {at: $iso, id, from: ($old[.id] // "new"), to: .status, session: $s}' >"$TH_JOURNAL.ev" 2>/dev/null
+  cat "$TH_JOURNAL.ev" >>"$TH_DIR/events.jsonl"
+  mv "$TH_JOURNAL.new" "$TH_JOURNAL"
+  closed=$(jq -r 'select(.to | IN("done", "dropped")) | .id' "$TH_JOURNAL.ev" 2>/dev/null)
+  rm -f "$TH_JOURNAL.ev"
   _unlock journal
   _comments $closed
 }
@@ -229,9 +229,9 @@ _comments() { # <ids of the threads this apply closed>
            jq -r --argjson cut "$(( $(date +%s) - quiet * 60 ))" '.threads[]
              | select(.status == "paused" and .updated_epoch < $cut and (.ticket // "") != ""
                       and any(.history[]; (.sent // false) | not)) | .id' \
-             "$LEDGER" 2>/dev/null; } | sort -u)
+             "$TH_JOURNAL" 2>/dev/null; } | sort -u)
   for id in $ids; do
-    th=$(jq -c --arg id "$id" '.threads[] | select(.id == $id)' "$LEDGER")
+    th=$(jq -c --arg id "$id" '.threads[] | select(.id == $id)' "$TH_JOURNAL")
     key=$(printf '%s' "$th" | jq -r '.ticket // ""')
     [ -n "$key" ] || continue
     cmd=$(printf '%s' "$cmds" | jq -r --arg k "$key" --arg p "$(printf '%s' "$th" | jq -r .project)" \
@@ -264,8 +264,8 @@ _comments() { # <ids of the threads this apply closed>
 _mark_commented() { # <id>
   _lock journal || return 0
   jq --arg id "$1" --argjson now "$(date +%s)" \
-    '.threads |= map(if .id == $id then .commented_epoch = $now | .history |= map(.sent = true) else . end)' "$LEDGER" >"$LEDGER.new" \
-    && mv "$LEDGER.new" "$LEDGER"
+    '.threads |= map(if .id == $id then .commented_epoch = $now | .history |= map(.sent = true) else . end)' "$TH_JOURNAL" >"$TH_JOURNAL.new" \
+    && mv "$TH_JOURNAL.new" "$TH_JOURNAL"
   _unlock journal
 }
 
@@ -335,7 +335,7 @@ th_process() { # <transcript> <session> <cwd>
 # One sweep at a time. Prints the ids it closed or dropped.
 th_sweep() {
   local days now iso cut legacy ids
-  [ -f "$LEDGER" ] || return 0
+  [ -f "$TH_JOURNAL" ] || return 0
   _lock sweep 1 || return 0
   touch "$TH_DIR/swept"
   th_check --all --ttl "${HI_THREADS_CHECK_TTL:-600}" --wait
@@ -356,14 +356,14 @@ th_sweep() {
           .status = "dropped" | .waits_on = "none" | .next = "" | .open_items = [] | .aged_out = $iso
           | .history = ((.history // []) + [{at: $iso, session: "sweep", sent: true,
               note: "aged out: imported from an old session, untouched for \($days) days"}] | .[-20:])
-        else . end)' "$LEDGER" >"$LEDGER.sweep" 2>/dev/null || rm -f "$LEDGER.sweep"
-    if [ -s "$LEDGER.sweep" ]; then
-      ids=$(jq -c -n --slurpfile a "$LEDGER" --slurpfile b "$LEDGER.sweep" --arg iso "$iso" '
+        else . end)' "$TH_JOURNAL" >"$TH_JOURNAL.sweep" 2>/dev/null || rm -f "$TH_JOURNAL.sweep"
+    if [ -s "$TH_JOURNAL.sweep" ]; then
+      ids=$(jq -c -n --slurpfile a "$TH_JOURNAL" --slurpfile b "$TH_JOURNAL.sweep" --arg iso "$iso" '
         ($a[0].threads | map({key: .id, value: .status}) | from_entries) as $old
         | $b[0].threads[] | select(.status == "dropped" and ($old[.id] // "") != "dropped")
         | {at: $iso, id, from: ($old[.id] // "new"), to: "dropped", session: "sweep"}')
       [ -z "$ids" ] || printf '%s\n' "$ids" >>"$TH_DIR/events.jsonl"
-      mv "$LEDGER.sweep" "$LEDGER"
+      mv "$TH_JOURNAL.sweep" "$TH_JOURNAL"
       [ -z "$ids" ] || printf '%s\n' "$ids" | jq -r .id
     fi
     _unlock journal
@@ -464,7 +464,7 @@ th_fork() {
   proj=$(th_project "$cwd"); mkdir -p "$TH_DIR"
   parent=$(jq -r --arg s "$sid" --arg p "$proj" '[.threads[] | select(.project == $p)
             | select((.sessions // []) | index($s)) | select(.status | IN("done", "dropped") | not)]
-            | max_by(.updated_epoch) | .id // empty' "$LEDGER" 2>/dev/null)
+            | max_by(.updated_epoch) | .id // empty' "$TH_JOURNAL" 2>/dev/null)
   op=$(jq -n -c --arg t "$topic" --arg p "$parent" --arg s "$sid" \
        '{ops: [{op: "create", title: $t, status: "active", waits_on: "person", parent: $p,
                 note: ("split off session " + $s + " as a side topic")}]}')
