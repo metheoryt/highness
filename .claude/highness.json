@@ -1,5 +1,8 @@
 {
   "land": {
     "test": "bash tests/run.sh </dev/null"
+  },
+  "domain": {
+    "form": "docs/domain-form.md"
   }
 }
