@@ -7,20 +7,19 @@
 #
 #   goal.sh open <id> <json> [--drive]   a new goal: its fields (done_criterion and appetite, or bar
 #                                        and budget; parent defaults to person); --drive drives it
-#   goal.sh drive <id>                   one of the goals he works himself (at most two: a third warns)
+#   goal.sh drive <id>                   one of the goals he works himself (any number)
 #   goal.sh park <id>                    put aside where it stopped
 #   goal.sh done <id> <result>           a goal with an end, its done criterion confirmed by <result>
 #   goal.sh drop <id> <reason>           dropped (a standing goal: closed), the reason to the log
 #   goal.sh list [--state S]             every live goal with its state and since, one JSON line each
 #
-# Exit: 0 done (a warning on stderr does not change it), 1 no such goal (a finished one included:
+# Exit: 0 done, 1 no such goal (a finished one included:
 # it left the register), 2 refused.
 set -uo pipefail
 export LC_ALL=C
 
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/register.sh"
 die() { printf 'goal: %s\n' "$*" >&2; exit 2; }
-warn() { printf 'goal: warning: %s\n' "$*" >&2; }
 reg() { bash "$R" "$@"; }
 
 # The goal's entry, or exit 1 (no entry; a finished goal says so, from its last decision) / 2 (an
@@ -46,23 +45,6 @@ state_of() { reg state "$1" | jq -r .state; }
 decide() {
   local more=${3:-'{}'}
   reg log append "$(printf '%s' "$more" | jq -c --arg id "$1" --arg s "$2" '{kind: "decision", entry: $id, state: $s} + .')" || exit 2
-}
-
-# The driven goals other than <id>, one id per line.
-driven_others() {
-  local id
-  reg list --kind goal | jq -r .id | while IFS= read -r id; do
-    [ "$id" != "$1" ] && [ "$(state_of "$id")" = driven ] && printf '%s\n' "$id"
-  done
-  return 0
-}
-
-# warn_if_third <id>: he drives at most two goals; driving a third still drives it, and says so.
-warn_if_third() {
-  local others n
-  others=$(driven_others "$1")
-  n=$(printf '%s' "$others" | grep -c .)
-  [ "$n" -lt 2 ] || warn "$1 is a third driven goal: he drives at most two (driven: $(printf '%s' "$others" | tr '\n' ' ' | sed 's/ $//')); park one"
 }
 
 # finish <id> <state> <json of more fields>: the goal leaves the register through register.sh
@@ -95,10 +77,7 @@ cmd_open() {
   printf '%s' "$json" | jq -e 'has("kind") and .kind != "goal"' >/dev/null && die "open $id: a goal's kind is goal"
   reg add "$id" "$(printf '%s' "$json" | jq -c '{parent: "person"} + . + {kind: "goal"}')" || exit 2
   decide "$id" open
-  if [ "$drive" = 1 ]; then
-    warn_if_third "$id"
-    decide "$id" driven
-  fi
+  [ "$drive" = 0 ] || decide "$id" driven
 }
 
 # drive and park: a goal with an end only; a standing goal is held to its bar, not driven.
@@ -110,7 +89,6 @@ cmd_move() { # <drive|park> <id>
   s=$(state_of "$1"); require_live "$1" "$s"
   if [ "$verb" = drive ]; then to=driven; else to=parked; fi
   [ "$s" != "$to" ] || die "$verb $1: it is $to already"
-  [ "$to" = parked ] || warn_if_third "$1"
   decide "$1" "$to"
 }
 

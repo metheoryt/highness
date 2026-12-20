@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # goal.sh: open, drive, park, done, drop — each a decision in the log, the state computed — and
-# the warning on a third driven goal.
+# any number of goals driven at once, with no warning about a count.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/_assert.sh"
@@ -78,32 +78,26 @@ assert_status 'drive a goal that is not there: exit 1' 1 "$rc"
 reg add I-1 '{"kind":"small-item","parent":"inbox"}'
 refused 'drive a small item' drive I-1
 
-echo '--- a third driven goal warns'
+echo '--- any number of goals may be driven'
 goal open G-3 '{"done_criterion":"z"}' --drive
 assert_eq 'open --drive: opened, then driven' 'open driven' \
   "$(reg log read --entry G-3 | jq -r .state | tr '\n' ' ' | sed 's/ $//')"
 goal open G-4 '{"done_criterion":"w"}'
 err=$(goal drive G-4 2>&1 >/dev/null); rc=$?
-assert_status 'a third driven goal still drives' 0 "$rc"
+assert_status 'a third driven goal drives' 0 "$rc"
 assert_eq 'and is driven' 'driven' "$(state G-4)"
-assert_contains 'it warns' "$err" 'warning: G-4 is a third driven goal'
-assert_contains 'naming the two driven' "$err" 'driven: G-1 G-3'
-goal park G-4
+assert_eq 'driving a third says nothing' '' "$err"
 err=$(goal drive G-2 2>&1 >/dev/null)
-assert_contains 'driving a parked goal while two are driven warns too' "$err" 'third driven goal'
-goal park G-2
+assert_eq 'driving a parked goal while three are driven says nothing' '' "$err"
 err=$(goal open G-5 '{"done_criterion":"v"}' --drive 2>&1 >/dev/null); rc=$?
-assert_status 'open --drive as a third still opens' 0 "$rc"
-assert_contains 'open --drive as a third warns' "$err" 'warning: G-5 is a third driven goal'
-goal park G-5
-err=$(goal open G-6 '{"done_criterion":"u"}' 2>&1 >/dev/null)
-assert_eq 'opening without driving does not warn' '' "$err"
-goal park G-3
-err=$(goal drive G-4 2>&1 >/dev/null)
-assert_eq 'a second driven goal does not warn' '' "$err"
-goal park G-4
+assert_status 'open --drive as a fifth opens' 0 "$rc"
+assert_eq 'open --drive as a fifth says nothing' '' "$err"
+assert_eq 'five driven at once' '5' \
+  "$(for g in G-1 G-2 G-3 G-4 G-5; do state "$g"; done | grep -c '^driven$')"
+goal park G-2; goal park G-3; goal park G-4; goal park G-5
 err=$(goal park G-1 2>&1 >/dev/null)
-assert_eq 'parking never warns' '' "$err"
+assert_eq 'parking says nothing' '' "$err"
+goal open G-6 '{"done_criterion":"u"}'
 
 echo '--- done'
 refused 'done needs a result' done G-1
@@ -165,11 +159,8 @@ refused 'list with a bad flag' list --kind goal
 echo '--- after a finish'
 goal drive G-3 2>/dev/null
 goal done G-3 'shipped'
-err=$(goal drive G-4 2>&1 >/dev/null)
-assert_eq 'a goal done while driven no longer counts as driven' '' "$err"
-err=$(goal drive G-5 2>&1 >/dev/null)
-assert_contains 'two live driven goals still warn on a third' "$err" 'driven: G-4 G-6'
-goal park G-5
+assert_eq 'a goal done while driven no longer counts as driven' 'G-6' \
+  "$(goal list --state driven | jq -r .id | tr '\n' ' ' | sed 's/ $//')"
 goal open G-1 '{"done_criterion":"the pulse groups by goal, again"}'
 assert_status 'a finished id opens again' 0 $?
 assert_eq 'as a new goal, open, with only its new fields' 'open false' \
