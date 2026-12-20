@@ -22,7 +22,7 @@
 set -uo pipefail
 TR_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TH_DIR="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/threads"
-LEDGER="$TH_DIR/threads.json"
+TH_JOURNAL="$TH_DIR/threads.json"
 TR_REG="${TH_DIR%/threads}/register"
 
 # The project: the nearest directory with a repos.txt above the main checkout (an umbrella of
@@ -56,7 +56,7 @@ th_list() {
   while [ $# -gt 0 ]; do
     case "$1" in --all) scope=all ;; --project) proj=$2; shift ;; --json) json=1 ;; esac; shift
   done
-  [ -f "$LEDGER" ] || return 0
+  [ -f "$TH_JOURNAL" ] || return 0
   [ -n "$proj" ] || proj=$(th_project "$PWD")
   jq -c --arg p "$proj" --arg scope "$scope" '
     def rank: if .waits_on == "person" and .status != "idea" then 0
@@ -64,7 +64,7 @@ th_list() {
               elif .status == "waiting" then 3 elif .status == "idea" then 4 else 9 end;
     [.threads[] | select($scope == "all" or .project == $p)
      | select(.status | IN("done", "dropped") | not)]
-    | sort_by(rank, -(.updated_epoch // 0)) | .[]' "$LEDGER" |
+    | sort_by(rank, -(.updated_epoch // 0)) | .[]' "$TH_JOURNAL" |
   if [ "$json" = 1 ]; then cat
   else jq -r '[.status, .waits_on, .updated[:10], (.ticket // ""), .title, .next] | @tsv'
   fi
@@ -146,7 +146,7 @@ th_check() {
   command -v jq >/dev/null 2>&1 || return 0
   linked=$(_tr_linked "${proj:-$(th_project "$PWD")}")
   [ -n "$linked" ] || rm -f "$TH_DIR/check/unread"
-  [ -f "$LEDGER" ] || [ -n "$linked" ] || return 0
+  [ -f "$TH_JOURNAL" ] || [ -n "$linked" ] || return 0
   [ "$all" = 1 ] || [ -n "$proj" ] || proj=$(th_project "$PWD")
   _lock check "$tries" || return 0
   mkdir -p "$TH_DIR/check"
@@ -190,7 +190,7 @@ EOF
     map(select(.at >= $since) | {key: "\(.kind)|\(.project)|\(.id)", value: .r}) | from_entries' 2>/dev/null)
   [ -n "$res" ] || res='{}'
   [ -z "$linked" ] || _tr_settle "$linked" "$res"
-  [ -f "$LEDGER" ] || { _unlock check; return 0; }
+  [ -f "$TH_JOURNAL" ] || { _unlock check; return 0; }
   iso=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
   if ! _lock journal; then _unlock check; return 0; fi
   jq --argjson res "$res" --argjson all "$all" --arg proj "$proj" --argjson now "$now" --arg iso "$iso" "$TR_LINKS"'
@@ -208,15 +208,15 @@ EOF
                 note: ("closed by the live check: " + ([$c[] | "\(.id) \(.r.state)"] | join(", ")))}] | .[-20:])
           else . end
         end
-      end)' "$LEDGER" >"$LEDGER.check" 2>/dev/null || { rm -f "$LEDGER.check"; _unlock journal; _unlock check; return 0; }
-  closed=$(jq -r -n --slurpfile a "$LEDGER" --slurpfile b "$LEDGER.check" '
+      end)' "$TH_JOURNAL" >"$TH_JOURNAL.check" 2>/dev/null || { rm -f "$TH_JOURNAL.check"; _unlock journal; _unlock check; return 0; }
+  closed=$(jq -r -n --slurpfile a "$TH_JOURNAL" --slurpfile b "$TH_JOURNAL.check" '
     ($a[0].threads | map({key: .id, value: .status}) | from_entries) as $old
     | $b[0].threads[] | select(.status == "done" and ($old[.id] // "") != "done") | .id')
   for id in $closed; do
-    jq -c -n --arg at "$iso" --arg id "$id" --arg from "$(jq -r --arg id "$id" '.threads[] | select(.id == $id) | .status' "$LEDGER")" \
+    jq -c -n --arg at "$iso" --arg id "$id" --arg from "$(jq -r --arg id "$id" '.threads[] | select(.id == $id) | .status' "$TH_JOURNAL")" \
       '{at: $at, id: $id, from: $from, to: "done", session: "check"}' >>"$TH_DIR/events.jsonl"
   done
-  mv "$LEDGER.check" "$LEDGER"
+  mv "$TH_JOURNAL.check" "$TH_JOURNAL"
   _unlock journal
   _unlock check
   [ -z "$closed" ] || printf '%s\n' $closed
@@ -363,11 +363,11 @@ th_pulse() {
     done
     _tr_say_unread
   fi
-  if [ -n "$closed" ] && [ -f "$LEDGER" ]; then
+  if [ -n "$closed" ] && [ -f "$TH_JOURNAL" ]; then
     jq -c --arg ids "$closed" '($ids | split("\n")) as $ids | .threads[] | select(.id | IN($ids[])) | {
       group: "done",
       title: (.title + (if (.ticket // "") != "" then " (" + .ticket + ")" else "" end)),
-      next: (.history[-1].note // ""), id, status, url: (.pr // ""), refs: '"$TR_REFS"', since: .updated}' "$LEDGER"
+      next: (.history[-1].note // ""), id, status, url: (.pr // ""), refs: '"$TR_REFS"', since: .updated}' "$TH_JOURNAL"
   fi
   th_list --project "$proj" --json | jq -c --argjson now "$(date +%s)" --argjson days "$days" '{
     group: (if .waits_on == "person" or .status == "paused" then "you"
