@@ -117,24 +117,46 @@ Fact: a due is a period in hours, days or weeks, never minutes; default a day (m
 - An entry's state is computed at every read, never written. `plugins/hi/tests/register_test.sh::a state field: state is computed`, `plugins/hi/tests/register_test.sh::the entry file carries no state`
 - An entry's current state is read from its first source (the forge, the tracker, a job's exit) where it lives; the log shows history and holds a state only where the person's word is the source, a goal driven or parked. (metheoryt, 2026-12-20) Held by: nothing; not built: #437.
 
+## Direction
+The long-lived level of work: a node of the map (see *Map*). New ones open; an old one closes only
+when it is no longer relevant. While its work is ongoing it carries a **bar** (the level it is held
+to) and a **budget** (what it may spend). Goals sit under it (metheoryt, 2026-12-20); not built:
+#448.
+Code: none yet; today a standing goal stands for it.
+Makes up for: a person's focus drifts from what lasts to what is loud; an agent sees only the task
+in front of it.
+
+- Ongoing work is held by a direction with a bar and a budget; there is no standing goal. (metheoryt, 2026-12-20) Held by: nothing; not built: #448.
+
 ## Goal
-A moving part the person steers; its life is their word. *With an end*: a **done criterion**, an
-**appetite** (the time worth spending) and a **plan**. *Standing*: no end, a **bar** it is held to
-and a **budget**. A **driven** goal is one the person works themselves; the rest are **parked**
-where they stopped.
+A moving part the person steers, like an epic under a direction; its life is their word. A goal
+has a **done criterion**, an **appetite** (the time worth spending) and a **plan**; tickets are its
+steps. A **driven** goal is one the person works themselves; the rest are **parked** where they
+stopped.
 Code: `goal.sh`, `register.sh`.
 Makes up for: a person's estimates run optimistic and their attention holds a few things; an agent
 does not feel cost or time.
 
-States: open → driven ⇄ parked → done | dropped (with an end); open → closed (standing).
+States: open → driven ⇄ parked → done | dropped.
 
+- A goal always has an end: a done criterion. (metheoryt, 2026-12-20) Held by: nothing; not built: #448.
 - A goal carries exactly one of a done criterion and a bar. `plugins/hi/tests/register_test.sh::a goal with neither a done criterion nor a bar`, `plugins/hi/tests/register_test.sh::a goal with both a done criterion and a bar`
 - Each move is one decision in the log. `plugins/hi/tests/goal_test.sh::each transition is one decision, in order`
 - Done needs the result that confirms the done criterion. `plugins/hi/tests/goal_test.sh::done needs a result`
 - A dropped goal carries its reason. `plugins/hi/tests/goal_test.sh::drop needs a reason`
-- A standing goal is never driven and never done. `plugins/hi/tests/goal_test.sh::drive a standing goal`, `plugins/hi/tests/goal_test.sh::a standing goal is never done`
 - A goal another entry names as parent is neither done nor dropped. `plugins/hi/tests/goal_test.sh::a goal that is the parent of another entry is not done`
 - Any number of goals may be driven: driven and parked mark the person's focus, and driving one never warns about a count. (metheoryt, 2026-12-20) Held by: nothing; not built: #446.
+
+## Standing goal
+Being replaced by *Direction* (metheoryt, 2026-12-20); not built: #448. The rules below hold the
+code until then; the inbox stays one until the map exists.
+A goal with no end: a **bar** it is held to and a **budget**, in place of a done criterion and an
+appetite; `bar` is what makes a goal standing.
+Code: `goal.sh`, `register.sh`.
+
+States: open → closed.
+
+- A standing goal is never driven and never done; dropping it closes it. `plugins/hi/tests/goal_test.sh::drive a standing goal`, `plugins/hi/tests/goal_test.sh::a standing goal is never done`, `plugins/hi/tests/goal_test.sh::drop closes a standing goal`
 
 ## Inbox
 The standing goal "settle small items", parent the person: where small items land.
