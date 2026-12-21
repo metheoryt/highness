@@ -16,7 +16,7 @@ has() { if grep -qF -- "$3" "$1"; then ok "${1#"$PLUGIN"/}: $2"; else fail "${1#
 
 for f in "$S" "$A"; do
   rel=${f#"$PLUGIN"/}
-  if fm "$f" | grep -q '^name: [^ ]' && fm "$f" | grep -q '^description: [^ ]'; then
+  if fm "$f" | grep '^name: [^ ]' >/dev/null && fm "$f" | grep '^description: [^ ]' >/dev/null; then
     ok "$rel frontmatter has name and description"
   else
     fail "$rel frontmatter lacks name or description"
@@ -28,7 +28,7 @@ done
 tools=$(fm "$A" | sed -n 's/^tools: //p')
 [ -n "$tools" ] && ok "designer tools: $tools" || fail 'designer has no tools line (it would inherit every tool)'
 for t in Bash Edit Write NotebookEdit Agent WebFetch WebSearch; do
-  if printf '%s' "$tools" | tr ',' '\n' | sed 's/^ *//' | grep -qx "$t"; then fail "designer can $t"; else ok "designer has no $t"; fi
+  if printf '%s' "$tools" | tr ',' '\n' | sed 's/^ *//' | grep -x "$t" >/dev/null; then fail "designer can $t"; else ok "designer has no $t"; fi
 done
 # Outside research reaches it only as RESEARCH: the skill runs /hi:research in a fresh
 # subagent on a question from the problem alone, and goes on without it when the research fails.

@@ -179,7 +179,7 @@ $out
 EOF
     while IFS= read -r b; do
       [ -n "$b" ] || continue
-      printf '%s\n' "$out" | grep -Fxq -- "$b" && continue
+      printf '%s\n' "$out" | grep -Fx -- "$b" >/dev/null && continue
       printf '%s\t%s\tlocal\n' "$p" "$b"; hits=$((hits + 1))
     done <<EOF
 $loc

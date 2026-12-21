@@ -13,10 +13,10 @@ fail() { echo "  FAIL $1"; rc=1; }
 fm() { awk 'NR==1 { if ($0 != "---") exit; next } /^---$/ { exit } { print }' "$1"; }
 has() { if grep -qF -- "$2" "$S"; then ok "$1"; else fail "$1 (missing: $2)"; fi; }
 
-fm "$S" | grep -q '^name: debug$' && ok 'frontmatter name' || fail 'frontmatter name is not debug'
-fm "$S" | grep -q '^description: .*Use on your own, unasked' && ok 'description starts it unasked' \
+fm "$S" | grep '^name: debug$' >/dev/null && ok 'frontmatter name' || fail 'frontmatter name is not debug'
+fm "$S" | grep '^description: .*Use on your own, unasked' >/dev/null && ok 'description starts it unasked' \
   || fail 'description does not tell the model to start it unasked'
-if fm "$S" | grep -q 'disable-model-invocation'; then fail 'model invocation disabled'; else ok 'model may invoke it'; fi
+if fm "$S" | grep 'disable-model-invocation' >/dev/null; then fail 'model invocation disabled'; else ok 'model may invoke it'; fi
 len=$(fm "$S" | sed -n 's/^description: //p' | wc -c | tr -d ' ')
 [ "$len" -gt 0 ] && [ "$len" -le 1024 ] && ok "description fits ($len chars)" || fail "description is $len chars (1..1024)"
 

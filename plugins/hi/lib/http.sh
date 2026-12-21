@@ -26,7 +26,7 @@ set_base() {
   BASE=${1%/}
   # A whitelist, not a parse: the host must be the only thing curl could read as one. No user
   # info, query or fragment, so "https://other#@tracker" can never pass for tracker's host.
-  printf '%s\n' "$BASE" | grep -Eq '^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~%/-]*)?$' \
+  printf '%s\n' "$BASE" | grep -E '^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~%/-]*)?$' >/dev/null \
     || die 4 "$BASE_KEY '$BASE' is not a plain http(s) URL (scheme, host, optional port and path only)"
   local rest=${BASE#*://}
   rest=${rest%%/*}

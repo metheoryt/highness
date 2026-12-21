@@ -147,6 +147,19 @@ check 'asks: a stop notice folds into an open ask; alone only once the terminal 
 check 'asks: a stop notice keeps its columns' \
   "$(FAKE_INBOX="$T/inbox-stops.json" FAKE_TERMS='term_g term_i' FAKE_SETTLED=ctx_k bash "$C" asks | grep '^msg_sh')" \
   "$(printf 'msg_sh\tescalation\trun_abc123\tctx_h\t2026-01-02T10:00:00Z\tWorker term_h ended its turn')"
+# The open asks outgrow a pipe, ctx_f first: a reader that quits at its match kills the writer
+# with SIGPIPE, pipefail makes the match a miss, and the notice is listed (highness#478). A dispatch
+# with a dot is not Orca's shape: it counts as live with no call and no file named after it.
+long=$(printf '%100000s' '' | tr ' ' .)
+{ sed '$d' "$T/inbox-stops.json"
+  for i in 1 2 3 4 5; do
+    printf ',{"id":"msg_long%s","run_id":"run_abc123","type":"question","thread_id":"msg_long%s","created_at":"2026-01-02T09:00:00Z","body":"Long?","payload":"{\\"dispatchId\\":\\"ctx_%s%s\\"}"}\n' "$i" "$i" "$i" "$long"
+  done
+  echo ']}}'
+} >"$T/inbox-long.json"
+check 'asks: a stop notice folds into an open ask however long the list of asks' \
+  "$(FAKE_INBOX="$T/inbox-long.json" FAKE_TERMS='term_g term_i' FAKE_SETTLED=ctx_k bash "$C" asks | cut -f1 | tr '\n' ' ')" \
+  'msg_qf msg_sh msg_si msg_sj msg_sk msg_qr msg_qw msg_sn msg_long1 msg_long2 msg_long3 msg_long4 msg_long5 '
 # An ask Orca released (its "Decide it yourself" notice) stays the ticket's open ask for relay,
 # is no answer sent without relay, and is unanswered once its worker is gone (highness#155).
 bash "$C" record ABC-155 '{"run":"run_abc123","dispatch":"ctx_r"}'

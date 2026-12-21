@@ -164,7 +164,7 @@ th_check() {
     [ -f "$f" ] || continue
     key=$(jq -r '[.kind, .project] | @tsv' "$f" 2>/dev/null) || continue
     [ "$all" = 1 ] || [ "${key#*	}" = "$proj" ] || continue
-    printf '%s\n' "$links" | cut -f1,3 | grep -qxF "$key" || rm -f "$f"
+    printf '%s\n' "$links" | cut -f1,3 | grep -xF "$key" >/dev/null || rm -f "$f"
   done
   while IFS= read -r key; do
     [ -n "$key" ] || continue
