@@ -10,7 +10,7 @@
 #   repo   <git toplevel of the cwd>/.claude/highness.json   (committed by a team); when the
 #          toplevel has none, the file of the nearest umbrella above the clone: a checkout with
 #          .claude/highness.json and a repos.txt that lists the clone (relative to it, or to its
-#          `umbrella.dir`; see hi's lib/umbrella.sh). A clone the umbrella does not list gets none.
+#          `umbrella.dir`; see lib/umbrella.sh). A clone the umbrella does not list gets none.
 # The user file may also hold per-repo overlays, for repos a team cannot or will not commit a
 # file to: `repos.<owner/repo>` and `repos.<owner>`, keyed by the cwd's `origin` (host ignored,
 # lowercase, no .git), each an object of the same keys:

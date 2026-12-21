@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # crew.sh — hi-crew's facts about the ticket workers it started, and what they wait on.
 #
-# Facts, not status: a ticket's facts are its entry in hi's register (hi/lib/register.sh, the only
-# reader and writer; hi/reference/register.md), written when a worker starts and as things become
+# Facts, not status: a ticket's facts are its entry in the register (register.sh, the only
+# reader and writer; hi-crew/reference/register.md), written when a worker starts and as things become
 # known (PR url, ...): a small item keyed by the ticket key, parent the goal it serves (`parent`
 # in a record) or the inbox. Status ("waiting on you", "ready to merge") is derived when the
 # digest reads them, from these facts plus Orca and the forge. hi-crew's own files (specs, the
@@ -21,7 +21,7 @@
 #                                     or closed, the last facts it had
 #   crew.sh list                      one JSON object per line, every open ticket
 #   crew.sh goals                     the goals a ticket can serve (open, driven or parked; the
-#                                     inbox always), one JSON object per line: hi's goal.sh list
+#                                     inbox always), one JSON object per line: goal.sh list
 #   crew.sh groups                    the pulse's groups, one JSON object per line in the order
 #                                     shown: `group` driven, past-bar (a standing goal whose last
 #                                     report says past_bar), goals (the other live goals), then
@@ -45,7 +45,7 @@
 #   crew.sh close <KEY>               close <KEY> (the ticket is settled): a `closed` decision in the
 #                                     log carrying its facts; and drop the watch's notes on it
 #   crew.sh release <KEY>             remove <KEY>'s workspace, only once its PR shows merged (asked
-#                                     now; open and closed facts alike): through hi's wt.sh
+#                                     now; open and closed facts alike): through wt.sh
 #                                     remove-if-safe, which refuses a dirty or unpushed tree or a
 #                                     busy agent. Not merged, no PR, or unreadable: refused, exit 3
 #   crew.sh choice <KEY> <json>       append one answered ask to the log: the options with
@@ -252,7 +252,7 @@
 #                                     worker-start --worktree path:<path> --keep-open (a worker in
 #                                     an existing workspace otherwise closes when it reports).
 #                                     worker-start has no branch option
-#   crew.sh watch                    first the rise check (hi's register.sh rises), its time stamped
+#   crew.sh watch                    first the rise check (register.sh rises), its time stamped
 #                                     for the status line (lib/rise-check.sh status: red past
 #                                     crew.rise_check.stale_min, default 30), and a desktop
 #                                     notification, once per occurrence, for a standing goal
@@ -287,7 +287,7 @@
 #                                     it itself at its draft-PR step: {{CREW}} in the spec)
 #                                     A ticket's Orca workspace follows its PR: the PR linked on it
 #                                     (a github.com PR on a workspace of the same repo, a GitLab
-#                                     MR), and its board column moved through hi's wt.sh board
+#                                     MR), and its board column moved through wt.sh board
 #                                     (a column set by hand stays): merged → Done; else the
 #                                     tracker's done → Done, testing → QA, in_review → In review,
 #                                     when the root configures a tracker; else a draft PR → In
@@ -298,8 +298,8 @@
 #                                     (lib/jobs.sh tick; nothing when crew.jobs is unset), then
 #                                     stamps the busy worker slots, their max and the jobs
 #                                     running for the status line's ⚙️ 2/3+1 (rise-check.sh slots).
-#                                     Each look ends with its report to hi's register, as the
-#                                     recurring job `hi-crew-watch` (hi/reference/job.md).
+#                                     Each look ends with its report to the register, as the
+#                                     recurring job `hi-crew-watch` (hi-crew/reference/job.md).
 #                                     Run by the Orca automation below, from its precheck, which then
 #                                     exits 1 so no agent ever starts
 #   crew.sh watch-install [<cron>]    create or update that automation (default every 10 minutes)
@@ -334,7 +334,7 @@
 #                                     only through it; untrusted, the worker sits on the
 #                                     folder-trust dialog until Orca fails its Dispatch after 10
 #                                     minutes (highness#197). <repo>: a path or an Orca selector
-#                                     (path:, id:, name:). Prints hi's `wt.sh trust` row
+#                                     (path:, id:, name:). Prints `wt.sh trust` row
 #                                     (trusted|copied|untrusted|granted, main checkout, config
 #                                     file). Exit 1 untrusted: ask the person once; only on their
 #                                     own yes run it again with --grant. Exit 3: it cannot tell
@@ -405,14 +405,14 @@
 #   crew.sh sections --ack           take the last `sections` pass as read: the next one marks
 #                                     against it
 #   crew.sh orphaned                  open tickets whose workspace an Orca restart left with only
-#                                     orphaned terminals and no live agent (hi's orca.sh orphaned
+#                                     orphaned terminals and no live agent (orca.sh orphaned
 #                                     and agents), TSV: key, workspace, dispatch, state (live: Orca
 #                                     still counts the worker running, so nothing else shows it;
 #                                     done | lost: settled). `resume <KEY>` takes it up. No hi
 #                                     plugin or no Orca: nothing
 #   crew.sh orca                      the Orca executable this host should use
 #   crew.sh setup-status              what hi-crew needs on this machine and from this person, one
-#                                     row per item, name<TAB>state<TAB>detail (/hi:setup renders them):
+#                                     row per item, name<TAB>state<TAB>detail (/hi-crew:setup renders them):
 #                                       orchestration  on | off            Orca's orchestration CLI answers
 #                                       orca-skill     ok | missing        Orca's orchestration skill installed
 #                                       watch          ok | stale | disabled | missing | unknown
@@ -479,7 +479,7 @@ DIR="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/crew"
 WT_SH="${HI_WT_SH:-$HERE/wt.sh}"
 ORCA_SH="${HI_ORCA_SH:-$HERE/orca.sh}"
 # register.sh is the only reader and writer of the register and the log, where the facts and
-# choices live (hi/reference/register.md): HI_REGISTER_SH, else the one beside this script.
+# choices live (hi-crew/reference/register.md): HI_REGISTER_SH, else the one beside this script.
 register_path() {
   [ -n "${HI_REGISTER_SH:-}" ] && [ -f "$HI_REGISTER_SH" ] && { printf '%s\n' "$HI_REGISTER_SH"; return 0; }
   [ -f "$HERE/register.sh" ] && { printf '%s\n' "$HERE/register.sh"; return 0; }
@@ -487,7 +487,7 @@ register_path() {
 }
 reg() {
   [ -n "${REGISTER_SH:-}" ] || REGISTER_SH=$(register_path) \
-    || die "the ticket facts live in hi's register: no lib/register.sh beside $HERE"
+    || die "the ticket facts live in the register: no lib/register.sh beside $HERE"
   bash "$REGISTER_SH" "$@"
 }
 # ticket_report <KEY> <json>: a `report` about the ticket's entry in the log, from a fact hi-crew
@@ -685,8 +685,8 @@ past_bar() {
   done
 }
 
-# watch_report <exit> <started epoch>: the watch is a recurring job (hi/reference/job.md): each look
-# files one report about its entry `hi-crew-watch` through hi's job.sh, beside register.sh, adding
+# watch_report <exit> <started epoch>: the watch is a recurring job (hi-crew/reference/job.md): each look
+# files one report about its entry `hi-crew-watch` through job.sh, beside register.sh, adding
 # the entry when absent (due an hour: the register's due has no minutes, the default look is every
 # 10). Run from the watch's exit trap; no hi plugin or a report that fails changes nothing.
 watch_report() {
@@ -721,7 +721,7 @@ slots_stamp() {
   bash "$HERE/rise-check.sh" slots "$(stale_after)" "${busy:-0}" "$max" "${jobs:-0}" || :
 }
 
-# The rise check, on every look of the watch: hi's register.sh rises (what rose to the person, at
+# The rise check, on every look of the watch: register.sh rises (what rose to the person, at
 # read time; the pulse shows it), then its time stamped for the status line (lib/rise-check.sh;
 # stale after crew.rise_check.stale_min minutes, default 30: three looks of the default 10-minute
 # watch). A rise check that fails stamps nothing, so the status line turns red as for a dead watch.
@@ -753,7 +753,7 @@ rise_check() {
 # bar" is a fact a report brings: the goal's last `report` in the log says `past_bar: true`.
 # Nothing measures a bar yet, so until something files such reports no goal ranks there. A ticket
 # whose parent is no live goal (finished, or gone from the register) falls under the inbox.
-# `risen`: the entries that rose to the person (register.sh rises, hi/reference/register.md Rise)
+# `risen`: the entries that rose to the person (register.sh rises, hi-crew/reference/register.md Rise)
 # whose goal is this one; one whose goal is not live, under the inbox, as tickets are.
 # `items`: the pieces of work under it, each once. With `-` the section lines (cmd_sections) come on
 # stdin and every one lands in an item: {key, lines} for an open ticket's, {entry, title, refs,
@@ -914,7 +914,7 @@ cmd_link() {
   printf 'crew: %s serves %s (was %s)\n' "$ref" "$goal" 'not linked' >&2
 }
 
-# batch-report <did> [<skipped>]: the coordinator is a recurring job (hi/reference/job.md): its entry
+# batch-report <did> [<skipped>]: the coordinator is a recurring job (hi-crew/reference/job.md): its entry
 # `coordinator`, parent the person, owes a report a day, and each batch it handles files one. The
 # entry is added on the first report when absent. The report is the session's own word, so it
 # carries no confirmed_by.
@@ -929,7 +929,7 @@ cmd_batch_report() {
     | reg log append - || exit 2
 }
 
-# The fields of a ticket's entry the register owns (hi/reference/register.md): `kind` is the entry's
+# The fields of a ticket's entry the register owns (hi-crew/reference/register.md): `kind` is the entry's
 # kind, small-item for every ticket; a worker's own kind (review, …) is `worker_kind`. `parent` is
 # the goal the ticket serves, inbox by default; `key` is the ticket key, the entry's id.
 FACT_RESERVED='[ (if has("kind") and .kind != "small-item"
@@ -2551,7 +2551,7 @@ ws_link() { # <workspace> <pr url>
 }
 
 # Keep a ticket's Orca workspace in step with its PR, from the watch: the PR linked once, and the
-# board column (board_column) moved through hi's `wt.sh board`, which keeps a column the person
+# board column (board_column) moved through `wt.sh board`, which keeps a column the person
 # set by hand. Each is asked of Orca only when it changed since the last pass (notes
 # watch/<KEY>.linked and watch/<KEY>.board): every Orca call costs seconds. A move Orca or wt.sh
 # could not make is tried again next pass. No workspace, or no hi plugin: nothing.
@@ -3228,7 +3228,7 @@ cmd_setup_status() {
       printf 'crew.model\tunset\tworkers get the agent'"'"'s own default, which differs per person\n'
     fi
   done
-  # The person's preference files (prefs.sh): none yet is when /hi:setup offers /hi:meet.
+  # The person's preference files (prefs.sh): none yet is when /hi-crew:setup offers /hi-crew:meet.
   v=$(bash "$HERE/prefs.sh" --root "$(derive_root)" paths 2>/dev/null | awk 'NF { n++; if (n == 1) f = $0 } END { if (n) printf "%s%s", f, (n > 1 ? " (+" n - 1 " more)" : "") }')
   if [ -n "$v" ]; then printf 'preferences\tok\t%s\n' "$v"
   else printf 'preferences\tmissing\tnone of the files prefs.sh targets exists: %s\n' "$(bash "$HERE/prefs.sh" --root "$(derive_root)" targets 2>/dev/null | tail -1)"; fi
@@ -3491,7 +3491,7 @@ repo_dir() { # <repo>
   [ -n "$p" ] && [ -d "$p" ] && printf '%s\n' "$p"
 }
 
-# trust: see the header. The check itself is hi's `wt.sh trust`, which owns the Claude config
+# trust: see the header. The check itself is `wt.sh trust`, which owns the Claude config
 # layout and its lock.
 cmd_trust() {
   local repo='' d='' dset='' grant='' dir out rc
@@ -3531,7 +3531,7 @@ cmd_loads() {
   bash "$HERE/setup.sh" loads hi-crew "$dir" "$d" >/dev/null 2>&1
   case $? in
     0) exit 0 ;;
-    1) echo "hi-crew is not loaded in $dir under $d, so its hooks, the budget pause among them, do not run in a worker there (/hi:setup enables it at user scope)"; exit 1 ;;
+    1) echo "hi-crew is not loaded in $dir under $d, so its hooks, the budget pause among them, do not run in a worker there (/hi-crew:setup enables it at user scope)"; exit 1 ;;
     *) echo "cannot tell whether a worker in $dir loads hi-crew: claude plugin list failed under $d$(command -v "${HI_CLAUDE:-claude}" >/dev/null 2>&1 || echo ' (no claude on this PATH)')"; exit 3 ;;
   esac
 }
@@ -4082,7 +4082,7 @@ EOF
   if [ -n "$pid" ]; then
     acct=$(as_account 2>/dev/null) && acct=$(cd -P "$acct" 2>/dev/null && pwd -P) || acct=''
     [ -z "$acct" ] || [ "$acct" -ef "$cd" ] \
-      || die "resume: $key's session still runs in its pane $pane, but on the account at $cd, not $acct which workers run on: move it first (hi's /hi:account, or account.sh move --only $pane), then run resume again"
+      || die "resume: $key's session still runs in its pane $pane, but on the account at $cd, not $acct which workers run on: move it first (/hi-crew:account, or account.sh move --only $pane), then run resume again"
   fi
   if [ -z "$pid" ]; then
     tr=$(transcript_of "$ws" "$sid") || return 1
@@ -4157,7 +4157,7 @@ EOF
 }
 
 # ws_orphaned <workspace> [<orphaned paths>]: whether Orca left that workspace with only orphaned
-# terminals (an Orca restart) and no agent at all: no live agent terminal and no chat (hi's orca.sh
+# terminals (an Orca restart) and no agent at all: no live agent terminal and no chat (orca.sh
 # orphaned, then agents, which must answer and list none). Unknown is not orphaned: no hi plugin,
 # no Orca or an unreadable answer is exit 1. The paths, when given, spare the terminal list call.
 ws_orphaned() {

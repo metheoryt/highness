@@ -15,7 +15,7 @@ echo '  ok   no private names'
 # (../.., <root>/../, ../<a sibling plugin>). The plugin cache keeps each plugin alone. Nor does a
 # script read its plugin's reference/ or skills/ (lib/../reference): only the plugin that owns
 # them has them, while every plugin carries the script; what a script reads lives in lib/.
-CLIMB='\.\./\.\.|(PLUGIN|PLUGIN_ROOT)[}"]*/\.\./|\.\./(hi|hi-crew|hi-guard|hi-threads|hi-review|hi-docs)(/|\b)|HERE[}"]*/\.\./(reference|skills|hooks|agents|commands)/'
+CLIMB='\.\./\.\.|(PLUGIN|PLUGIN_ROOT)[}"]*/\.\./|\.\./(hi|hi-space|hi-crew|hi-guard|hi-threads|hi-review|hi-docs)(/|\b)|HERE[}"]*/\.\./(reference|skills|hooks|agents|commands)/'
 probe=$(printf 'x="$HERE/../../hi/lib/wt.sh"\nC=$PLUGIN/../hi-crew/lib/crew.sh\nT="$HERE/../reference/x.md"\nv="$HL_HERE/../.claude-plugin/plugin.json"\n' | grep -cE "$CLIMB")
 [ "$probe" = 3 ] || { echo "  FAIL self-check: the climb pattern matched $probe lines, want the 3 known-bad of 4"; exit 1; }
 hits=$(cd "$ROOT" && for d in lib plugins/*/lib plugins/*/skills plugins/*/reference plugins/*/hooks plugins/*/agents plugins/*/commands; do

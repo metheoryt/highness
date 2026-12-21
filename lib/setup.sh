@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # setup.sh — what a machine and a person need before the first /hi-crew:start, and what the repo
-# in the cwd needs on top. Read-only: /hi:setup renders the rows, proposes one fix per gap and runs
+# in the cwd needs on top. Read-only: /hi-crew:setup renders the rows, proposes one fix per gap and runs
 # each only on a yes.
 #
 # Usage:
 #   setup.sh status        one row per item: section<TAB>name<TAB>state<TAB>detail
 #   setup.sh profile       the Claude Code config dir Orca starts workers under<TAB>why
 #   setup.sh config-dirs   every Claude Code config dir Orca uses, the worker profile first, one
-#                          per line (what /hi:meet reads sessions from)
+#                          per line (what /hi-crew:meet reads sessions from)
 #   setup.sh loads <plugin> <repo dir> [<config dir>]
 #                          does a session in that repo, under that config dir (default: the worker
 #                          profile), load the plugin? Exit 0 yes, printing each entry as
@@ -42,7 +42,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLAUDE_BIN=${HI_CLAUDE:-claude}
 # Every plugin of this marketplace (.claude-plugin/marketplace.json; setup_test.sh holds them equal).
-PLUGINS='hi hi-crew hi-guard hi-threads hi-review hi-docs'
+PLUGINS='hi hi-space hi-crew hi-guard hi-threads hi-review hi-docs'
 
 _row() { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4"; }
 
@@ -277,9 +277,9 @@ rows_account_switch() {
   m=$(bash "$HERE/account.sh" restart-mode 2>/dev/null) || {
     _row machine account-switch unknown "cannot read Orca's setting \"When you switch accounts while Claude is running in terminals\""; return 0; }
   case "$m" in
-    keep) _row machine account-switch ok 'Never restart: an account switch leaves every session in place; /hi:account moves them, keeping each worker'"'"'s Dispatch' ;;
+    keep) _row machine account-switch ok 'Never restart: an account switch leaves every session in place; /hi-crew:account moves them, keeping each worker'"'"'s Dispatch' ;;
     restart) _row machine account-switch restarts 'Always restart: every account switch restarts the Claude sessions in new panes, and each hi-crew worker loses its Dispatch' ;;
-    ask) _row machine account-switch restarts 'Ask: a switch from the status bar asks (untick the workers), but one from the CLI, /hi:account or the pulse restarts every session and each hi-crew worker loses its Dispatch' ;;
+    ask) _row machine account-switch restarts 'Ask: a switch from the status bar asks (untick the workers), but one from the CLI, /hi-crew:account or the pulse restarts every session and each hi-crew worker loses its Dispatch' ;;
   esac
 }
 
@@ -316,7 +316,7 @@ rows_machine() {
       elif [ "$n" -eq 1 ]; then
         _row machine "plugin:$p" on "$(_entries "$hit") in $prof — $why"
       else
-        _row machine "plugin:$p" off "not enabled in $prof — $why"
+        _row machine "plugin:$p" off "not enabled in $prof — $why; install: CLAUDE_CONFIG_DIR='$prof' claude plugin install $p@highness --scope user"
       fi
       if [ "$n" -gt 0 ]; then
         loaded="$loaded $p"

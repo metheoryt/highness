@@ -4,13 +4,18 @@
     "name": "metheoryt"
   },
   "metadata": {
-    "description": "A harness for Claude Code agents: isolated workspaces, a Bash guard, writing skills."
+    "description": "A harness for Claude Code agents: design and building methods, isolated workspaces, a Bash guard, ticket workers, a journal of work threads, writing skills."
   },
   "plugins": [
     {
       "name": "hi",
       "source": "./plugins/hi",
-      "description": "Workspaces over Orca or git worktrees, set up per tree, repo setup, design rounds, a blind second design, debugging from the root cause and test-first development."
+      "description": "Design rounds, a blind second design before building, a rebuild from simple parts, debugging from the root cause and test-first development."
+    },
+    {
+      "name": "hi-space",
+      "source": "./plugins/hi-space",
+      "description": "Workspaces over Orca or git worktrees, set up per tree, and repo setup for them."
     },
     {
       "name": "hi-guard",
@@ -25,7 +30,7 @@
     {
       "name": "hi-crew",
       "source": "./plugins/hi-crew",
-      "description": "Ticket workers on Orca: start a worker on a ticket in its own workspace, and a digest of what the workers wait on you for."
+      "description": "Ticket workers on Orca: start a worker on a ticket in its own workspace, a digest of what the workers wait on you for, and the machine setup, account switch and preference seeding they need."
     },
     {
       "name": "hi-threads",

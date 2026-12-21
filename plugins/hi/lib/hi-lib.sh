@@ -33,6 +33,22 @@ _hl_field() {
   sed -n "s/^[[:space:]]*\"$1\":[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$HL_HERE/../.claude-plugin/plugin.json" 2>/dev/null | head -1
 }
 
+# hi_claim <notice> <session id>: whether this caller is the first to speak <notice> in that
+# session, for a SessionStart notice that several plugins register and one session hears once.
+# The claim is $state/<notice>/<session id>, an atomic mkdir; claims older than two days go. Exit 0
+# when this caller claimed it, or when there is no usable id (said rather than lost); 1 when
+# another copy already claimed it.
+hi_claim() {
+  local d
+  case "$2" in ''|*[!A-Za-z0-9_-]*) return 0 ;; esac
+  case "$1" in ''|*[!A-Za-z0-9_-]*) return 0 ;; esac
+  d="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/$1"
+  mkdir -p "$d" 2>/dev/null && find "$d" -mindepth 1 -maxdepth 1 -type d -mtime +2 -exec rmdir {} + 2>/dev/null
+  mkdir "$d/$2" 2>/dev/null && return 0
+  [ -d "$d/$2" ] && return 1
+  return 0
+}
+
 hi_plugin_enabled() {
   local out
   command -v jq >/dev/null 2>&1 || return 2

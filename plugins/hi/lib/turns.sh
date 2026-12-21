@@ -2,7 +2,7 @@
 # turns.sh: a reader over quiet sessions. It keeps what would otherwise be lost when one goes
 # still: the person's corrections of the agents, in their own words (`feedback` records in the
 # log), and loose ends (small items in the register, under the live goal they serve or the inbox).
-# Both are written through register.sh (hi's reference/register.md).
+# Both are written through register.sh (hi-crew's reference/register.md).
 #
 #   turns.sh run                 one run: read the sessions that are due, at most turns.max_sessions
 #   turns.sh rescan --days N     go back: read what was said in the last N days too, then one run

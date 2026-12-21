@@ -2,7 +2,7 @@
 # account-health.sh — can this Claude account run right now? (highness#115)
 #
 # Edit lib/account-health.sh, then run tests/sync-lib.sh, which copies lib/ into every plugin
-# (tests/config_copies_test.sh checks the copies). hi's account.sh sources it before a select,
+# (tests/config_copies_test.sh checks the copies). account.sh sources it before a select,
 # hi-crew's budget.sh before it reads the budget.
 #
 #   account-health.sh <config dir>    one line: state<TAB>detail; exit 0 when ok, 1 otherwise

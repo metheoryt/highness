@@ -118,7 +118,7 @@ Every Orca call hi and hi-crew make today:
 Worktree records and lineage, the GitHub Issues queue, `land` and `hi-guard` touch git, GitHub and
 Claude Code hooks. None of them touches Orca.
 
-`/hi:worktrees` already has a plain-git path, used when there is no Orca. Listing, create, land
+`/hi-space:worktrees` already has a plain-git path, used when there is no Orca. Listing, create, land
 and remove run on it unchanged under herdr. **Dispatch does not.** Its no-Orca path opens a tmux
 window, and herdr cannot see an agent behind tmux inside its pane. Dispatch would need a third
 branch that calls `herdr agent start` and `agent prompt`, beside Orca and tmux.

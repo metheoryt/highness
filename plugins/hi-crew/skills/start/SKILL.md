@@ -30,7 +30,7 @@ Below, `$O` stands for that executable.
 
 ## Before the first start
 
-- On a fresh box, `/hi:setup` (the hi plugin) checks and fixes everything below in one pass.
+- On a fresh box, `/hi-crew:setup` checks and fixes everything below in one pass.
 - Orchestration: if `$O orchestration run-current` fails, tell the user to set it up (Orca 1.4.254:
   Settings → Orchestration → Agent Orchestration; older Orca: Settings → Experimental) and stop.
 - `jq` must be installed (`crew.sh` needs it).
@@ -84,7 +84,7 @@ Below, `$O` stands for that executable.
   is not trusted (step 3 below) is never trusted by the watch: its tickets wait, their one try
   kept, and the log says so once per ticket. So do the tickets of a repo where the workers'
   account does not load hi-crew (`bash "$C" loads <repo>`): without its hooks the budget could
-  not pause a worker there. The pulse names them until `/hi:setup` has enabled it.
+  not pause a worker there. The pulse names them until `/hi-crew:setup` has enabled it.
 
 ## Start a ticket
 
@@ -139,7 +139,7 @@ Below, `$O` stands for that executable.
    prints nothing. Otherwise show its line as a warning in what you say, and start anyway: it
    never stops a manual start and never becomes a question. Exit 1 means no hi-crew hook runs in
    that worker (its dialogs, its state and its rules restated after a compaction are
-   lost); offer `/hi:setup` for it.
+   lost); offer `/hi-crew:setup` for it.
 4. **This session's Run.** `bash "$C" run` prints it when this session already has one; use it.
    None yet: `$O orchestration run-create --objective "hi-crew" --json`, then
    `bash "$C" run <run_id>` to register it; that also pins the coordinator root from the cwd, so

@@ -463,7 +463,7 @@ EOF
 # th_relay <cwd> <session> <brief file>: give a thread's own session the brief (the decisions the
 # person settled elsewhere). First that session's own inbox (_th_inbox), whatever it is doing and
 # wherever it runs — a main checkout, or a worktree that holds a second session. Where it is not
-# listed (not running, or a Claude Code without the inbox), hi's `wt.sh dispatch <worktree>
+# listed (not running, or a Claude Code without the inbox), `wt.sh dispatch <worktree>
 # --resume <session>`, the path hi-crew's hold.sh takes to resume a paused session: typed into the
 # live idle agent of that worktree, else `claude --resume <session>` in a new terminal there, the
 # brief its first prompt. One call, never a retry or a wait. One line on stdout, <outcome><TAB><detail>:

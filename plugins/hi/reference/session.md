@@ -10,8 +10,8 @@ The chat follows the user, not the skill.
 1. **The language of the user's latest message in this session that has words of theirs.** A user
    who writes Russian gets Russian, whatever language the skill text is in.
 2. **The first message of a session is the skill call itself.** Any word of another language in
-   its arguments (`/hi:worktrees что у меня`) sets that language.
-3. **No words of the user's yet** (`/hi:worktrees`, `/hi:worktrees KEY` as the first message; a
+   its arguments (`/hi:design как сделать кэш`) sets that language.
+3. **No words of the user's yet** (`/hi:reflect`, `/hi:debug KEY` as the first message; a
    ticket key, PR number, path or flag is not a word): `session.language` from the user's own
    config, when it is set — a language name such as `Russian`:
    `bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get --user .session.language`.
@@ -22,7 +22,7 @@ It covers everything the agent itself says to the user: prose, tables, footers, 
 
 It does not cover:
 
-- **Script output pasted verbatim** (`wt.sh` tables, `repo-setup.sh` rows): paste it as it is,
+- **Script output pasted verbatim** (`model.sh` lines): paste it as it is,
   never translated. Lines the agent adds around it follow the chat.
 - **Fixed tokens**: states, commands, paths, keys.
 - **Artifacts**: commits, branches, files written into a repo — English.
@@ -70,5 +70,6 @@ The skills run the plugin's scripts as `bash "$L/<script>"`, with
 
     L="${CLAUDE_PLUGIN_ROOT}/lib"
 
-If that placeholder was not filled in (the path does not exist), the launcher knows the root:
+If that placeholder was not filled in (the path does not exist), the launcher (written by hi-space
+or hi-crew, when either is enabled) knows the root:
 `L="$("$HOME/.local/bin/highness" root)/lib"`. Quote `$L`: the path may contain spaces.

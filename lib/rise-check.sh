@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # rise-check.sh — when the watch last ran the rise check, and the two facts that reach the person
-# as a desktop notification (hi/reference/register.md, Rise; the domain model's Status line and
+# as a desktop notification (hi-crew/reference/register.md, Rise; the domain model's Status line and
 # Urgent notification).
 #
 #   rise-check.sh stamp <stale-after-seconds>   the rise check ran now: the watch calls it on every

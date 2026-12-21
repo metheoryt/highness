@@ -56,7 +56,7 @@ GH="${HI_REVIEW_GH:-gh}"
 say() { printf 'review.sh: %s\n' "$*" >&2; }
 
 # head: a PRIVATE ref (never a branch, so it cannot collide with anyone's), forced so a force-push
-# does not fail the review. Serves fork PRs too, through the base repo. The same ref hi's wt.sh
+# does not fail the review. Serves fork PRs too, through the base repo. The same ref wt.sh
 # review-head writes, so a quick review and a review workspace share one fetch.
 #
 # The remote is the one whose URL names --repo (the PR's owner/repo), else origin: in a fork

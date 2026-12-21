@@ -398,7 +398,7 @@ QR=$(bash -c 'source /dev/stdin <<<"$(sed -n "/^q()/p" "$1")"; q "it'"'"'s a b"'
 check 'q quotes one shell word' "$(eval "printf %s $QR")" "it's a b"
 unset ORCA_CLI_COMMAND
 
-# --- setup-status: what /hi:setup shows for hi-crew (#25)
+# --- setup-status: what /hi-crew:setup shows for hi-crew (#25)
 cat >"$T/bin/setuporca" <<'EOF'
 #!/bin/sh
 case "$1 $2" in

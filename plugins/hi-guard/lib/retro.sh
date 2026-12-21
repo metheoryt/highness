@@ -42,7 +42,7 @@
 # team's add up), each {"id", "ask", "until": "YYYY-MM-DD", "where"?: ["owner" or "owner/repo", …]}.
 # Asked through the day `until`, on the tickets of the repos `where` names (absent: all). An entry
 # without a date, or malformed, is named and skipped. Answers, the tally and the read-outs are
-# records in hi's log (register.sh log; `crew` is retro-answer, retro-finding, retro-readout).
+# records in the register's log (register.sh log; `crew` is retro-answer, retro-finding, retro-readout).
 #
 # Where the comment goes: the config command crew.retro_comment, read at the ticket's root, with
 # {{TICKET}} {{BODY_FILE}} {{ROOT}} replaced by shell-quoted values; exit 0 means posted. Else
@@ -311,7 +311,7 @@ cmd_gather() {
 
 # --- questions (crew.retro_questions) and the tally of findings
 
-# Both are records in hi's log (register.sh), read back and counted at every read. The ticket is in
+# Both are records in the register's log (register.sh), read back and counted at every read. The ticket is in
 # `key`, never `entry`: a record with `entry` would count as the ticket's own report (its dues).
 rlog() { bash "$HERE/register.sh" log "$@"; }
 today() { local n=${HIGHNESS_NOW:-}; if [ -n "$n" ]; then printf '%s\n' "${n%%T*}"; else date +%Y-%m-%d; fi; }
