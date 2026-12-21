@@ -82,13 +82,20 @@ this skill" printed above, two levels up.
    and whose tickets are all resolved is closed in the journal and comes first, group `done`, its
    `next` saying why. An open one carries `live`, what the check found ("repo#12 merged; AB-3 In
    Review"): when it contradicts `next` (the PR to merge is merged), word the item from `live`.
+   `live` holds only what was read now. **A source that cannot be read now** is never shown as
+   current: its last value comes apart, in `last_known` (each `id`, `state`, `at`, the epoch it was
+   read, and `source`, where: the team's command or the forge's host). Say it with its age and
+   source, never as the state: "svc#2 was open 3 h ago (github.com); cannot be read now". An empty
+   `last_known` with nothing in `live` for a link means it was never read: say it cannot be read.
    `stale` is a thread with no PR and no ticket left untouched for days: nothing can check it.
    A thread in one item with a live line shows once, worded by the live line, with the thread's
    open items under it.
    **Linked work** (section `linked work`) is the same check over the entries with `refs` and no
    worker, journal or not. Group `done`: every ref settled, so the entry just left the register;
-   its item sits under the goal it served. Group `you`: a ref the check cannot read, said this one
-   time; the entry stays until it can be read or the person closes it (Show, the `entry` line).
+   its item sits under the goal it served. Group `you`: a ref the check cannot read, said on every
+   pulse while it stays unread (marked `new` only the first time), with its `last_known` value
+   (`ref`, `state`, `at`, `source`) when it was ever read, said with its age and source as above;
+   the entry stays until it can be read or the person closes it (Show, the `entry` line).
    **What moved since the last read**: an item with `mark` `new` (not there last time) or
    `changed` (its next step, group or state moved) is what moved since the person last read the
    pulse; no `mark` is as they last saw it. The first read marks nothing.

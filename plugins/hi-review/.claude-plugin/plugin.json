@@ -1,6 +1,6 @@
 {
   "name": "hi-review",
-  "version": "0.1.92",
+  "version": "0.1.93",
   "description": "Retired: its skills moved into the hi plugin under the same names (/hi:review, /hi:brief). Install hi and uninstall this. Hooks: one SessionStart notice that says so.",
   "license": "MIT"
 }

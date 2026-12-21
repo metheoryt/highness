@@ -124,7 +124,7 @@ Fact: a due is a period in hours, days or weeks, never minutes; default a day (m
 - A parent is never the entry itself or one below it. `plugins/hi-crew/tests/register_test.sh::its own parent`, `plugins/hi-crew/tests/register_test.sh::a parent below the entry makes a loop`
 - The due defaults to a day. `plugins/hi-crew/tests/register_test.sh::due defaults to a day`
 - An entry's state is computed at every read, never written. `plugins/hi-crew/tests/register_test.sh::a state field: state is computed`, `plugins/hi-crew/tests/register_test.sh::the entry file carries no state`
-- An entry's current state is read from its first source (the forge, the tracker, a job's exit) where it lives; the log shows history and holds a state only where the person's word is the source, a goal driven or parked. (metheoryt, 2026-12-20) Held by: nothing; not built: #442.
+- An entry's current state is read from its first source (the forge, the tracker, a job's exit) where it lives; the log shows history and holds a state only where the person's word is the source, a goal driven or parked. (metheoryt, 2026-12-20) Held, for the PRs and tickets the threads and linked work name, by `plugins/hi-threads/tests/last_known_test.sh::the ticket read now is live, the PR last known`, `plugins/hi-threads/tests/last_known_test.sh::linked work too`; not built: #442 (steps 2 and 3: a worker's facts from Orca, and the log that still holds the check's `done` for linked work).
 
 ## Direction
 The long-lived level of work: a node of the map (see *Map*). New ones open; an old one closes only
@@ -185,7 +185,8 @@ Leans on: the forge, the tracker, Orca.
 
 - A pointer's state is read from its source at every read; the register keeps only what the source cannot give. (metheoryt, 2026-12-20) Held by: nothing; not built: #442.
 - A worker's facts (workspace, dispatch, task) are read from Orca, not kept on the ticket's entry. (metheoryt, 2026-12-20) Held by: nothing; not built: #442.
-- The pulse reads each source live when it is opened; a source it cannot reach shows its last known value with its age and the source, never as current, and a worker's facts stay readable when Orca is down the same way. (metheoryt, 2026-12-20) Held by: nothing; not built: #442.
+- The pulse reads each source live when it is opened; a source it cannot reach shows its last known value with its age and the source, never as current. (metheoryt, 2026-12-20; on every pulse while it stays unreachable, metheoryt, 2026-12-22) `plugins/hi-threads/tests/last_known_test.sh::a state read now is live`, `plugins/hi-threads/tests/last_known_test.sh::it is shown apart, with when and where it was read`, `plugins/hi-threads/tests/last_known_test.sh::a thread whose merged PR is only last known stays open`, `plugins/hi-threads/tests/last_known_test.sh::and says it on every pulse while the forge stays down`, `plugins/hi-threads/tests/last_known_test.sh::the last value from github.com, with when it was read`
+- A worker's facts stay readable when Orca is down the same way: the last known copy, labelled with its age and source. (metheoryt, 2026-12-20) Held by: nothing; not built: #442 (step 2).
 
 ## Small item
 Being replaced by *Pointer to work* (metheoryt, 2026-12-20); not built: #442. The rules below hold
