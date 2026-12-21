@@ -115,13 +115,24 @@ has 'the last known Task, with when Orca said it' "$out" 'task_r1b, ctx_r1 (as O
 
 echo '-- consumers with Orca down'
 echo spec >"$T/state/crew/specs/R-1.md"; : >"$FAKE_LOG"
-HI_WORKER_TTL=0 bash "$C" resume R-1 >/dev/null 2>&1; rc=$?
+out=$(HI_WORKER_TTL=0 bash "$C" resume R-1 2>&1 >/dev/null); rc=$?
 check 'resume: a worker Orca cannot be asked about counts as live, so nothing starts' \
   "$([ "$rc" -ne 0 ] && echo refused || echo ran) $(calls worker-start)" 'refused 0'
-bash "$C" close G-1 2>/dev/null; rc=$?
+has 'resume: refused because it is not settled in Orca' "$out" 'is not settled in Orca'
+: >"$FAKE_LOG"
+HI_WORKER_TTL=0 bash "$C" watch >/dev/null 2>&1; rc=$?
+check 'a watch pass finishes with Orca down' "$rc" 0
+: >"$FAKE_LOG"; HI_WORKER_TTL=0 bash "$C" list --last >/dev/null
+check 'list --last (the hold hook'"'"'s) asks Orca nothing' "$(grep -c . "$FAKE_LOG")" 0
+out=$(HI_WORKER_TTL=0 bash "$HERE/../lib/retro.sh" gather A-1 2>/dev/null); rc=$?
+check 'retro gather works with Orca down' "$rc" 0
+has 'with the last known workspace' "$out" '/ws/a-orca'
+bash "$C" close A-1 2>/dev/null; rc=$?
 check 'close works with Orca down' "$rc" 0
-check 'and drops Orca'"'"'s kept answer about its dispatch' "$([ -f "$T/state/crew/orca/ctx_gone.json" ] && echo kept || echo gone)" gone
-check 'get --any still has the closed facts' "$(bash "$C" get --any G-1 | jq -r .workspace)" '/ws/g'
+check 'and drops Orca'"'"'s kept answer about its dispatch' "$([ -f "$T/state/crew/orca/ctx_a1.json" ] && echo kept || echo gone)" gone
+t=$(bash "$C" get --any A-1)
+check 'the closed facts keep what Orca last said' "$(f "$t" .workspace)" 'repo::/ws/a-orca'
+check 'labelled as history, never current' "$(f "$t" '.worker_read | "\(.current) \(.source) \(.at | type)"')" "false orca number"
 rm -f "$DOWN"
 
 exit "$fail"
