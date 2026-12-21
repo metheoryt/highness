@@ -420,7 +420,7 @@ Leans on: git worktrees, Orca.
 
 - An unsafe workspace (uncommitted or unpushed work) is not removed. `plugins/hi-space/tests/wt_remove_test.sh::unsafe: exit 3`
 - A workspace is not removed from inside it. `plugins/hi-space/tests/wt_remove_test.sh::remove from inside: exit 2`
-- A new session opens where its first write lands: a worker in a workspace of the repo it changes; a session for the person in the same directory as the session that spawns it, in a terminal of its own, making its own workspace when it later edits. (metheoryt, 2026-12-22) `plugins/hi-space/tests/wt_dispatch_test.sh::main checkout, new session: a new terminal`, `plugins/hi-space/tests/wt_dispatch_test.sh::main checkout, new session: nothing typed into the live session there`
+- A new session opens where its first write lands: a worker in a workspace of the repo it changes; a session for the person in the same directory as the session that spawns it, in a terminal of its own, making its own workspace when it later edits. (metheoryt, 2026-12-22) `plugins/hi-space/tests/wt_dispatch_test.sh::main checkout, new session: a new terminal`, `plugins/hi-space/tests/wt_dispatch_test.sh::main checkout, new session: nothing typed into the live session there` (in part: which directory the spawning session passes is the worktrees skill's text, not tested; the worker half is the workspace dispatch)
 
 ## Thread
 One line of work across sessions on a box (a task, a fix, a question, an idea), with what is left
