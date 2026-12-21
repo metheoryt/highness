@@ -77,7 +77,7 @@ case "$(tok "$got" setup)" in
   LEGACY*) pass "older form reports LEGACY, not CONFLICT" ;;
   *)       die "old form -> '$(tok "$got" setup)'" ;;
 esac
-printf '%s' "$got" | grep -q 'worktree-setup.sh' \
+printf '%s' "$got" | grep 'worktree-setup.sh' >/dev/null \
   && pass "LEGACY surfaces the current value" || die "LEGACY did not surface the value"
 
 # And the preferred form alone is plain WIRED.
@@ -160,7 +160,7 @@ fi
 # commandSourcePolicy: a third line, the raw value (empty when unset or the repo is absent).
 [ "$(tok "$got" policy)" = "" ] && pass "policy: unset is empty" || die "policy unset -> '$(tok "$got" policy)'"
 got="$(bash "$SCRIPT" "$DATA" "git@github.com:me/app.git" "$SETUP" "$TEARDOWN" "/base/app")"
-printf '%s\n' "$got" | grep -q "^policy	" && pass "policy: line present" || die "policy: no line -> '$got'"
+printf '%s\n' "$got" | grep "^policy	" >/dev/null && pass "policy: line present" || die "policy: no line -> '$got'"
 jq '(.projectHostSetups[] | select(.projectId=="github:me/app") | .hookSettings.commandSourcePolicy) = "run-both"' "$DATA" > "$DATA.pol"
 got="$(bash "$SCRIPT" "$DATA.pol" "git@github.com:me/app.git" "$SETUP" "$TEARDOWN" "/base/app")"
 [ "$(tok "$got" policy)" = "run-both" ] && pass "policy: run-both read" || die "policy -> '$(tok "$got" policy)'"

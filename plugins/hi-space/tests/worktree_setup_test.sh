@@ -37,7 +37,7 @@ mk_repo_with_worktree() {
 b="$(mk_repo_with_worktree)"; main="$b/main" wt="$b/wt-feature"
 run "$wt" "$setup" >/dev/null 2>&1; run "$main" "$setup" >/dev/null 2>&1; run "$wt" "$teardown" >/dev/null 2>&1
 check "neither script calls gortex" '[ ! -s "$calls" ]'
-check "setup leaves no gortex files in the git dir" '! ls "$(cd "$wt" && git rev-parse --absolute-git-dir)" | grep -q gortex'
+check "setup leaves no gortex files in the git dir" '! ls "$(cd "$wt" && git rev-parse --absolute-git-dir)" | grep gortex >/dev/null'
 check "no hi script names gortex" '! grep -rli gortex "$HERE/../lib"'
 
 # Case 6: repo-local setup script runs; first candidate wins.

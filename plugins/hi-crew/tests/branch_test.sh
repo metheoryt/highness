@@ -187,7 +187,7 @@ has 'unset: worker-start creates the workspace, as before' "$(cat "$T/starts")" 
 export HI_CREW_SETUP_POLL=0.2
 ws() { rm -rf "$T/ws"/c* "$T/ws/typed" "$T/starts.create"; bash "$C" workspace --repo path:"$T/root" --name AB-8 --branch feat/AB-8 --base origin/main "$@" 2>"$T/err"; }
 runner="$T/ws/c1/.git/orca/setup-runner.sh"
-running() { ps -A -o args= | grep -F "$runner" | grep -Fvq 'grep -F' && echo running || echo done; }
+running() { ps -A -o args= | grep -F "$runner" | grep -Fv 'grep -F' >/dev/null && echo running || echo done; }
 
 out=$(FAKE_POLICY=wait-for-setup FAKE_SETUP=2 ws); rc=$?
 check 'wait-for-setup: returns the path once the setup is done' "$rc $out $(running)" "0 $T/ws/c1 done"

@@ -1,5 +1,5 @@
 {
   "name": "hi-guard",
-  "version": "0.1.96",
+  "version": "0.1.97",
   "description": "A PreToolUse Bash hook that denies sudo, configured deny patterns and whatever your own guard.checks reject. Install it to keep agents from running what you deny. Hooks: one script before every Bash call."
 }

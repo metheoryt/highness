@@ -66,7 +66,7 @@ _expect() {
 # _ours setup|archive <command>: does the command run highness's worktree-setup / -teardown?
 _ours() {
   local w=setup; [ "$1" = archive ] && w=teardown
-  printf '%s' "$2" | grep -Eq "highness\"?[[:space:]]+worktree-$w([^a-z-]|\$)"
+  printf '%s' "$2" | grep -E "highness\"?[[:space:]]+worktree-$w([^a-z-]|\$)" >/dev/null
 }
 
 # _yaml_scripts <orca.yaml>: `setup<TAB>value` / `archive<TAB>value` for the slots it sets
@@ -116,7 +116,7 @@ row_yaml() {
   if [ ! -f "$f" ]; then _row orca-yaml none "no orca.yaml at $BASE"; return; fi
   tr=untracked; git -C "$BASE" ls-files --error-unmatch -- orca.yaml >/dev/null 2>&1 && tr=committed
   out=$(_yaml_scripts "$f")
-  if printf '%s\n' "$out" | grep -q '^flow'; then
+  if printf '%s\n' "$out" | grep '^flow' >/dev/null; then
     _row orca-yaml other "$tr; scripts: is in flow style ({…}), which this check does not read — use the block form"; return
   fi
   while IFS= read -r slot; do

@@ -1585,7 +1585,7 @@ cmd_asks() {
   printf '%s\n' "$rows" | while IFS= read -r line; do
     if [ "$(printf '%s' "$line" | cut -f2,6)" = "$(printf 'escalation\tfinished')" ]; then
       d=$(printf '%s' "$line" | cut -f4)
-      [ -n "$d" ] && printf '%s\n' "$open" | grep -qxF -- "$d" && continue
+      [ -n "$d" ] && printf '%s\n' "$open" | grep -xF -- "$d" >/dev/null && continue
       terminal_open "$(printf '%s' "$line" | cut -f7)" && continue
     fi
     printf '%s\n' "$line" | cut -f1-5,8
@@ -2189,12 +2189,12 @@ ws_runner_typed() { # <workspace path> <runner>
   for h in $(orca_terminal "$(orca_cmd)" list --worktree "path:$1" \
     | jq -r '.result.terminals[]?.handle // empty' 2>/dev/null); do
     orca_terminal "$(orca_cmd)" read --terminal "$h" \
-      | jq -r '.result.terminal.tail[]? // empty' 2>/dev/null | grep -Fq "$2" && return 0
+      | jq -r '.result.terminal.tail[]? // empty' 2>/dev/null | grep -F "$2" >/dev/null && return 0
   done
   return 1
 }
 
-ws_runner_running() { ps -A -o args= 2>/dev/null | grep -F "$1" | grep -Fvq 'grep -F'; }
+ws_runner_running() { ps -A -o args= 2>/dev/null | grep -F "$1" | grep -Fv 'grep -F' >/dev/null; }
 
 # Wait until the workspace's Orca setup is done, when its repo's policy is wait-for-setup and Orca
 # wrote a runner (none: setup is off for it). Orca reports nothing for a plain create, so: done is
@@ -2911,7 +2911,7 @@ cmd_watch() {
     [ -z "$m" ] || seen=$(reg log read --entry "$key" --kind report | jq -r '.message // empty' 2>/dev/null)
     [ -z "$m" ] || printf '%s\n' "$m" | while IFS= read -r m; do
         mid=$(printf '%s' "$m" | jq -r '.id')
-        printf '%s\n' "$seen" | grep -qxF -- "$mid" && continue
+        printf '%s\n' "$seen" | grep -xF -- "$mid" >/dev/null && continue
         st=''; [ -z "$pr" ] || st=$(wait_state "$t" "$pr" </dev/null) || st=''
         ticket_report "$key" "$(printf '%s' "$m" | jq -c --arg pr "$pr" --arg st "$st" '
           {crew: "worker_done", message: .id, dispatch: .dispatch, did: (.subject // ""),
@@ -3084,7 +3084,7 @@ slept_continue() {
   if [ -n "$pane" ] && orca_terminal "$(orca_cmd)" show --terminal "$pane" | jq -e '(.result.terminal.agentWait // null) != null' >/dev/null 2>&1; then
     pane_unblocked "$pane" || return 0
   fi
-  ! bash "$HERE/hold.sh" held | cut -f1 | grep -qxF -e "$ws" -e "$real" || return 0
+  ! bash "$HERE/hold.sh" held | cut -f1 | grep -xF -e "$ws" -e "$real" >/dev/null || return 0
   m=$(inbox) || return 0
   printf '%s' "$m" | jq -e --arg d "$d" "$JQ_ANSWER"'
     . as $m | [$m[] | select(.thread_id != null and .thread_id != .id and (orca_release | not)) | .thread_id] as $answered
@@ -3505,7 +3505,7 @@ as_busy() {
       st=$(jq -r '.state // empty' "$DIR/watch/$key.json" 2>/dev/null) || st=''
       case "$st" in (merged|closed) continue ;; esac
     fi
-    if [ -n "$d" ] && printf '%s\n' "$done" | grep -qxF "$d"; then
+    if [ -n "$d" ] && printf '%s\n' "$done" | grep -xF "$d" >/dev/null; then
       continue
     fi
     printf '%s\n' "$key"

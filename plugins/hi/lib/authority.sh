@@ -228,7 +228,7 @@ cmd_check() {
                         else null end)}')
 "
   done
-  printf '%s' "$rows" | grep -q '"mismatch":"' && rc=1
+  printf '%s' "$rows" | grep '"mismatch":"' >/dev/null && rc=1
   case "$fmt" in
     json) printf '%s' "$rows" ;;
     section)

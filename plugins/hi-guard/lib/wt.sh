@@ -118,9 +118,9 @@ _repo() {
 
 _valid_id() {
   case "$1" in
-    ticket) printf '%s' "$2" | grep -Eq '^([A-Za-z][A-Za-z0-9]*-[0-9]+|[a-z0-9][a-z0-9._-]*#[0-9]+)$' ;;
+    ticket) printf '%s' "$2" | grep -E '^([A-Za-z][A-Za-z0-9]*-[0-9]+|[a-z0-9][a-z0-9._-]*#[0-9]+)$' >/dev/null ;;
     review) case "$2" in ''|*[!0-9]*) return 1 ;; esac ;;
-    work)   printf '%s' "$2" | grep -Eq '^[a-z0-9][a-z0-9-]*$' ;;
+    work)   printf '%s' "$2" | grep -E '^[a-z0-9][a-z0-9-]*$' >/dev/null ;;
     *) return 1 ;;
   esac
 }
@@ -680,7 +680,7 @@ cmd_create() {
         return 2; }
       slug="$key" ;;
   esac
-  printf '%s' "$slug" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || { say "create: bad folder name [$slug]"; return 2; }
+  printf '%s' "$slug" | grep -E '^[A-Za-z0-9][A-Za-z0-9._-]*$' >/dev/null || { say "create: bad folder name [$slug]"; return 2; }
   # Every workspace wt.sh makes has a parent (his rule, 2026-09-26). Without --parent it is the
   # workspace this call stands in: a linked tree — ours, or one made in Orca's UI — or the main
   # checkout itself, which Orca also lists and nests under.
@@ -1386,7 +1386,7 @@ cmd_dispatch() {
   done
   [ -n "$brief" ] && [ -f "$brief" ] || { say 'dispatch: --brief <existing file> is required'; return 2; }
   if [ -n "$resume" ]; then
-    printf '%s' "$resume" | grep -Eq '^[0-9a-fA-F-]{8,64}$' || { say 'dispatch: --resume takes a session id'; return 2; }
+    printf '%s' "$resume" | grep -E '^[0-9a-fA-F-]{8,64}$' >/dev/null || { say 'dispatch: --resume takes a session id'; return 2; }
   fi
   # --config-dir runs the session on another Claude account;
   # `env` works whether the terminal runs the line through a shell or execs it.
@@ -1729,7 +1729,7 @@ AGENTS
   fi
   T=${HI_TMUX:-tmux}
   if [ "$T" != none ] && command -v "$T" >/dev/null 2>&1 &&
-     "$T" list-windows -t hi -F '#{window_name}' 2>/dev/null | grep -Fxq -- "$2"; then
+     "$T" list-windows -t hi -F '#{window_name}' 2>/dev/null | grep -Fx -- "$2" >/dev/null; then
     st=open
   fi
   printf '%s\n' "$st"
@@ -1790,7 +1790,7 @@ _in_trunk() {
   # would match any empty trunk commit.
   local ch
   ch=$(git -C "$MAIN" cherry "$t" "$1" 2>/dev/null) || return 1
-  [ -n "$ch" ] && ! printf '%s\n' "$ch" | grep -qv '^- ' && return 0
+  [ -n "$ch" ] && ! printf '%s\n' "$ch" | grep -v '^- ' >/dev/null && return 0
   # Squash-merged with the trunk moved on, then the branch deleted (highness#70): no trunk commit
   # carries the tree, and several commits squashed into one have no patch-equivalent. Yet when
   # every file the branch touched since the fork point reads the same in trunk as at <sha>,

@@ -41,7 +41,7 @@ check_id() {
     ''|*[!A-Za-z0-9._-]*|.*|person) die "bad id: '$1'" ;;
   esac
 }
-check_due() { printf '%s' "$1" | grep -Eq '^[1-9][0-9]*[hdw]$' || die "bad due: '$1' (a period such as 1h, 1d, 1w)"; }
+check_due() { printf '%s' "$1" | grep -E '^[1-9][0-9]*[hdw]$' >/dev/null || die "bad due: '$1' (a period such as 1h, 1d, 1w)"; }
 
 # tail_of <file>: its last lines, capped in bytes; nothing when the file is absent or empty.
 tail_of() { [ -n "$1" ] && [ -s "$1" ] || return 0; tail -n "$TAIL_LINES" "$1" | tail -c "$TAIL_BYTES"; }

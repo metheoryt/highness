@@ -80,7 +80,25 @@ echo '  ok   per-turn and per-tool hooks only in hi-guard, hi-crew and hi-thread
 bad=''
 for f in "$ROOT"/plugins/*/.claude-plugin/plugin.json; do
   d=$(jq -r '.description // ""' "$f")
-  printf '%s' "$d" | grep -qE '\. Install [^.]+\. Hooks: [^.]+(\([^)]*\))?[^.]*\.$' || bad="$bad ${f#"$ROOT"/}"
+  printf '%s' "$d" | grep -E '\. Install [^.]+\. Hooks: [^.]+(\([^)]*\))?[^.]*\.$' >/dev/null || bad="$bad ${f#"$ROOT"/}"
 done
 [ -z "$bad" ] || { echo "  FAIL a description does not end with \"Install … . Hooks: … .\":$bad"; exit 1; }
 echo '  ok   every plugin.json description ends with its install reason and its hooks'"'"' cost'
+
+# No pipe into a quiet grep (highness#478): it quits at its first match, the writer dies of SIGPIPE,
+# and under pipefail a value that is there reads as missing. `| grep … >/dev/null` reads to the end
+# (GNU, BSD and busybox grep). A quiet grep of a file has no writer to kill, and stays.
+QUIET='
+function scan(s) { if (s ~ /(^|[^|])\|[ \t]*grep([ \t]+-[A-Za-z0-9-]+)*[ \t]+(-[A-Za-z0-9]*q|--quiet|--silent)/) print FILENAME ":" FNR ": " s }
+FNR == 1 { held = "" }
+/^[ \t]*#/ { next }
+{ line = held $0; held = ""
+  if (line ~ /[^|]\|[ \t]*$/) { held = line; next }
+  scan(line) }'
+probe=$(printf 'a | grep -%s x\na | grep -F -%s x\na | grep --%s x\na |\n  grep -%s x\ngrep -q x f\na || grep -q x f\na | grep -F x >/dev/null\n# a | grep -q x\n' \
+  q xqF quiet Eq | awk "$QUIET" | grep -c .)
+[ "$probe" = 4 ] || { echo "  FAIL self-check: the quiet-grep scan flagged $probe lines, want the 4 known-bad"; exit 1; }
+hits=$(cd "$ROOT" && git ls-files -co --exclude-standard -- lib tests 'plugins/*/tests/*' 'plugins/*/bin/*' 'plugins/*/hooks/*' |
+  grep -v '\.md$' | grep -v '^tests/conventions_test\.sh$' | while IFS= read -r f; do [ -f "$f" ] && awk "$QUIET" "$f"; done)
+if [ -n "$hits" ]; then printf '  FAIL a pipe into a quiet grep (drop the q, send its output to /dev/null):\n%s\n' "$hits" | head -30; exit 1; fi
+echo '  ok   no pipe into a quiet grep'
