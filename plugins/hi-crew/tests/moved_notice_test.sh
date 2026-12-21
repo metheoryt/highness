@@ -26,9 +26,9 @@ list() { # <id>… → a plugin list, each enabled
 raw() { printf '{"hook_event_name":"SessionStart","source":"startup","session_id":"s-%s","cwd":"/"}' "$RANDOM" | bash "$N" hook hi 2>&1; }
 ctx() { raw | jq -r '.hookSpecificOutput.additionalContext // empty'; }
 
-# hi registers it at startup, the only hook hi carries.
+# hi registers it at startup, beside the accepted-commands notice (accept.sh).
 assert_eq "hi registers it at startup" 'startup bash "${CLAUDE_PLUGIN_ROOT}/lib/moved-notice.sh" hook hi' \
-  "$(jq -r '.hooks.SessionStart[] | "\(.matcher) \(.hooks[].command)"' "$PLUGINS/hi/hooks/hooks.json")"
+  "$(jq -r '.hooks.SessionStart[] | "\(.matcher) \(.hooks[].command)"' "$PLUGINS/hi/hooks/hooks.json" | grep moved-notice)"
 
 # unknown (the list failed): nothing said, nothing marked
 out=$(FAKE_LIST=fail raw)

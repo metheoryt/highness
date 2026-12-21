@@ -53,11 +53,10 @@ CONFIG="$HERE/config.sh"
 die() { printf 'forge: %s\n' "$2" >&2; exit "$1"; }
 usage() { die 3 'usage: forge.sh [--root DIR] status | pr view <url> | pr view --head <branch> | pr view --number <n> | repo | sections'; }
 
-ROOT_BAD='' NAMED=''
+ROOT_BAD=''
 if [ "${1:-}" = --root ]; then
   [ $# -ge 2 ] || usage
   cd "$2" 2>/dev/null || ROOT_BAD=$2
-  NAMED=1
   shift 2
 fi
 VERB=${1:-}; [ $# -gt 0 ] && shift

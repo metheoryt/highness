@@ -6,6 +6,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 B="$HERE/../lib/brief.sh"
+A="$HERE/../lib/accept.sh"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export HIGHNESS_CONFIG="$T/user.json" HIGHNESS_STATE="$T/state" GIT_CONFIG_NOSYSTEM=1 HOME="$T/home"
 mkdir -p "$HOME"
@@ -103,41 +104,42 @@ jq -n --arg s "touch '$T/ran'; cat '$T/pr9.json'" --arg l "touch '$T/ran'; echo 
   '{review: {brief: {source: $s, lens: $l}}}' >.claude/highness.json
 echo '{}' >"$HIGHNESS_CONFIG"
 out=$(HI_REVIEW_GH="$T/gh" bash "$B" source 3 2>"$T/err")
-has "a clone's own source: gh answers instead" "$out" 'acme/web#3'
-has "a clone's own source: said" "$(cat "$T/err")" 'review.brief.source in this clone'
-check "a clone's own source: in one line" "$(wc -l <"$T/err" | tr -d ' ')" 1
-bash "$B" lens >/dev/null 2>"$T/err"; check "a clone's own lens: none" "$?" 1
-has "a clone's own lens: said, with what allows it" "$(cat "$T/err")" 'review.brief.lens in this clone'"'"'s own .claude/highness.json is left out (to allow it'
-check "a clone's own file: nothing of it ran" "$([ -e "$T/ran" ] && echo ran || echo no)" no
-# The person's yes: the command copied into their own file, for this repo.
+has "a shared source not accepted: gh answers instead" "$out" 'acme/web#3'
+has "a shared source not accepted: said" "$(cat "$T/err")" 'review.brief.source in '
+check "a shared source not accepted: in one line" "$(wc -l <"$T/err" | tr -d ' ')" 1
+bash "$B" lens >/dev/null 2>"$T/err"; check "a shared lens not accepted: none" "$?" 1
+has "a shared lens not accepted: said, with how to accept it" "$(cat "$T/err")" 'is not accepted yet, so none runs; on the person'"'"'s yes: bash '
+check "a shared file not accepted: nothing of it ran" "$([ -e "$T/ran" ] && echo ran || echo no)" no
+# Meanwhile the person's own command, for this repo, runs.
 jq -n --arg s "cat '$T/pr9.json'" '{repos: {"acme/web": {review: {brief: {source: $s, lens: "echo allowed"}}}}}' >"$HIGHNESS_CONFIG"
 has "the person's overlay: its source runs" "$(bash "$B" source 9 2>"$T/err")" 'acme/web#9'
-check "the person's overlay: its lens wins over the clone's" "$(bash "$B" lens 2>>"$T/err")" "# source: team
+check "the person's overlay: its lens runs meanwhile" "$(bash "$B" lens 2>>"$T/err")" "# source: team
 allowed"
-check "the person's overlay: nothing said" "$(cat "$T/err")" ''
-check "the person's overlay: the clone's still never ran" "$([ -e "$T/ran" ] && echo ran || echo no)" no
-# An umbrella's file, for a clone it lists that has none of its own.
+has "the person's overlay: said why" "$(cat "$T/err")" 'so your own runs'
+check "the person's overlay: the shared one never ran" "$([ -e "$T/ran" ] && echo ran || echo no)" no
+echo '{}' >"$HIGHNESS_CONFIG"
+# Accepted, the shared commands run.
+bash "$A" accept >/dev/null
+check "accepted: the shared lens runs" "$(bash "$B" lens 2>"$T/err")" "# source: team
+cloned"
+check "accepted: nothing said" "$(cat "$T/err")" ''
+# An umbrella's file, for a clone it lists that has none of its own: the same rule, named or not.
 git init -q "$T/umb" && mkdir -p "$T/umb/.claude" && git init -q "$T/umb/kid" && printf 'kid\n' >"$T/umb/repos.txt"
 jq -n --arg s "cat '$T/pr9.json'" '{review: {brief: {source: $s, lens: "echo umbrella"}}}' >"$T/umb/.claude/highness.json"
 jq -n --arg u "$T/umb" '{umbrellas: [$u]}' >"$HIGHNESS_CONFIG"
-has "an umbrella's source runs" "$(cd "$T/umb/kid" && bash "$B" source 9 2>"$T/err")" 'acme/web#9'
-check "an umbrella's lens runs" "$(cd "$T/umb/kid" && bash "$B" lens 2>>"$T/err")" "# source: team
+(cd "$T/umb/kid" && bash "$B" lens >/dev/null 2>"$T/err"); check "an umbrella's lens not accepted: none, named or not" "$?" 1
+(cd "$T/umb/kid" && bash "$B" source 9 >/dev/null 2>&1; bash "$A" accept >/dev/null)
+has "accepted from a clone it lists: the umbrella's source runs" "$(cd "$T/umb/kid" && bash "$B" source 9 2>"$T/err")" 'acme/web#9'
+check "accepted: the umbrella's lens runs" "$(cd "$T/umb/kid" && bash "$B" lens 2>>"$T/err")" "# source: team
 umbrella"
-check "an umbrella's file: nothing said" "$(cat "$T/err")" ''
-# One the person does not name is like any clone that commits a repos.txt (highness#393).
-jq -n --arg l "touch '$T/ran-umb'; echo umbrella" '{review: {brief: {lens: $l}}}' >"$T/umb/.claude/highness.json"
-echo '{}' >"$HIGHNESS_CONFIG"
-for d in umb umb/kid; do
-  (cd "$T/$d" && bash "$B" lens >/dev/null 2>"$T/err"); check "an unnamed umbrella's lens, from $d: none" "$?" 1
-  check "an unnamed umbrella's lens, from $d: said in one line, with what to add" "$(grep 'review.brief.lens' "$T/err" | grep -c '"umbrellas": \["')|$(grep -c 'left out' "$T/err")" '1|1'
-done
-jq -n '{review: {brief: {lens: "echo mine"}}}' >"$HIGHNESS_CONFIG"
-check "an unnamed umbrella: the person's own command runs" "$(cd "$T/umb" && bash "$B" lens 2>"$T/err")" "# source: team
-mine"
-has "an unnamed umbrella: its command left out is still said" "$(cat "$T/err")" 'review.brief.lens'
-check "an unnamed umbrella: its command never ran" "$([ -e "$T/ran-umb" ] && echo ran || echo no)" no
+check "accepted: in the umbrella itself too" "$(cd "$T/umb" && bash "$B" lens 2>>"$T/err")" "# source: team
+umbrella"
+check "an accepted umbrella's file: nothing said" "$(cat "$T/err")" ''
 echo '{"review": {"brief": {"lens": null}}}' >"$T/umb/.claude/highness.json"
-check "an unnamed umbrella with no command: nothing said" "$(cd "$T/umb" && bash "$B" lens 2>&1 >/dev/null)" ''
+jq -n '{review: {brief: {lens: "echo mine"}}}' >"$HIGHNESS_CONFIG"
+check "a shared null names no command: the person's own runs" "$(cd "$T/umb" && bash "$B" lens 2>"$T/err")" "# source: team
+mine"
+check "a shared null names no command: nothing said" "$(cat "$T/err")" ''
 
 # --- journal
 bash "$B" log --pr p#1 --item 1 --kind lens --outcome skipped --title a

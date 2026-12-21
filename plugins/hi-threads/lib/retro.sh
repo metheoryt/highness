@@ -162,16 +162,14 @@ orca_clone() { # <host/owner/repo | /owner/repo>
     | if length == 1 then .[0] else empty end' 2>/dev/null) || return 1
   dir_origin "$p"
 }
-# Whether tracker.sh has somewhere to comment at <dir>: a kind, or the team's own command. With
-# <named> the dir is the coordinator's root; without it a clone's own committed command is left out,
-# as tracker.sh leaves it out (own-command.sh).
+# Whether tracker.sh has somewhere to comment at <dir>: a kind, or a comment command that counts
+# there (own-command.sh: a shared one once accepted). <named> is no longer read (highness#437).
 has_tracker() { # <dir> [<named>]
   [ -n "$1" ] && [ -d "$1" ] || return 1
   (cd "$1" && bash "$CONFIG" get '.tracker.kind' >/dev/null 2>&1) && return 0
-  (cd "$1" && NAMED=${2:-} OWN_MAP=tracker && . "$HERE/own-command.sh" && own_template comment >/dev/null 2>&1)
+  (cd "$1" && OWN_MAP=tracker && . "$HERE/own-command.sh" && own_template comment >/dev/null 2>&1)
 }
-# tracker.sh at <root>: given --root only when <named>, since tracker.sh takes that root's own
-# tracker.commands as named; else run from <root>, where a clone's own command is left out.
+# tracker.sh at <root>: with --root when <named>, else run from <root>; either reads <root>'s config.
 root_tracker() { # <root> <named> <tracker.sh args...>
   local r=$1 n=$2; shift 2
   if [ -n "$n" ]; then bash "$HERE/tracker.sh" --root "$r" "$@"
@@ -505,7 +503,8 @@ cmd_file() {
         else empty end' "$2" 2>/dev/null | head -1)
   [ -z "$x" ] || die "findings: $x"
   root=$(fact "$f" root); [ -n "$root" ] && [ -d "$root" ] || root=$(pwd -P)
-  sink=$(cd "$root" && bash "$CONFIG" get '.crew.retro_sink' 2>/dev/null) || sink=''
+  # A command: a shared file's runs once the person accepted it (lib/own-command.sh, highness#437).
+  sink=$(cd "$root" && OWN_MAP=crew && . "$HERE/own-command.sh" && own_key crew.retro_sink) || sink=''
   body=$(mktemp "${TMPDIR:-/tmp}/hi-retro.XXXXXX") || die 'no temp file'
   BODY_TMP=$body; trap 'rm -f "$BODY_TMP"' EXIT
   i=0
@@ -546,8 +545,8 @@ cmd_comment() {
   [ $# -ge 1 ] && [ $# -le 2 ] || die 'usage: comment <KEY> [<note file>]'
   local key=$1 f root named=1 marker list o ws kind host repo clone msg rc cmd body line out x
   f=$(facts "$key") || die "no facts for $key"
-  # The root the facts recorded is named; one taken from the cwd may be any clone, whose own file
-  # runs no command (lib/own-command.sh, highness#419).
+  # The root the facts recorded, else the cwd; a shared file's command there runs once accepted
+  # (lib/own-command.sh, highness#437).
   root=$(fact "$f" root); [ -n "$root" ] && [ -d "$root" ] || { root=$(pwd -P); named=''; }
   marker=$(cd "$root" && bash "$CONFIG" get '.crew.marker' 2>/dev/null) || marker='(agent)'
   list=$(printf '%s' "$f" | jq -r '(.retro_findings // [])[] | "- \(.kind): \(.title) — \(.result)"')
@@ -558,8 +557,8 @@ cmd_comment() {
     else printf '%s Retro of %s: no findings.\n' "$marker" "$key"; fi
     if [ $# -eq 2 ] && [ -s "$2" ]; then echo; cat "$2"; fi
   )
-  cmd=$(cd "$root" && NAMED=$named OWN_MAP=crew && . "$HERE/own-command.sh" \
-    && own_key crew.retro_comment 'it runs only from a ticket'"'"'s recorded root, or copy it into your own highness config') || cmd=''
+  cmd=$(cd "$root" && OWN_MAP=crew && . "$HERE/own-command.sh" \
+    && own_key crew.retro_comment) || cmd=''
   if [ -n "$cmd" ]; then
     body=$(mktemp "${TMPDIR:-/tmp}/hi-retro.XXXXXX") || die 'no temp file'
     BODY_TMP=$body; trap 'rm -f "$BODY_TMP"' EXIT

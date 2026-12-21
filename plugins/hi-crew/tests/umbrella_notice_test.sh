@@ -29,7 +29,8 @@ for d in "$U" "$U/kid" "$SAN/umb-wt"; do
   assert_contains "unnamed, from ${d#"$SAN"/}: the entry" "$out" "\"umbrellas\": [\"$U\"]"
   assert_contains "unnamed, from ${d#"$SAN"/}: the file" "$out" "$HIGHNESS_CONFIG"
 done
-assert_contains "says which keys stopped" "$out" 'authority, forge.commands'
+assert_contains "says which keys stopped" "$out" 'Left out until then: authority.'
+assert_not_contains "commands are accepted per value, never listed here (highness#437)" "$out" 'forge.commands'
 assert_not_contains "names no key the file lacks" "$out" 'review.brief'
 assert_contains "where a no goes" "$out" '"umbrellas_declined"'
 assert_not_contains "nothing of the file's own text" "$out" 'EVIL TEXT'

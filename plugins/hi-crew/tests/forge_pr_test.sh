@@ -20,6 +20,7 @@ export HIGHNESS_CONFIG="$T/user.json" HIGHNESS_STATE="$T/state" PATH="$T/bin:$PA
 git -C "$T/root" init -q; git -C "$T/root" remote add origin x
 origin() { git -C "$T/root" config remote.origin.url "$1"; }
 team() { printf '%s' "$1" >"$T/root/.claude/highness.json"; }
+own() { printf '%s' "$1" >"$T/root/.claude/highness.local.json"; }   # the person's own, never asks
 person() { printf '%s' "$1" >"$HIGHNESS_CONFIG"; }
 
 # Fake curl: logs argv, stdin and "URL query"; routes are "url substring<TAB>query substring (or
@@ -231,7 +232,7 @@ cat >"$FAKE/own.sh" <<'EOF'
 printf '%s\n' "$@" >"$FAKE/own"
 echo '{"state": "open", "number": 5, "url": "u", "extra": 1}'
 EOF
-team '{"forge": {"commands": {"pr_view": "sh \"$FAKE/own.sh\" url {{PR}}"}}}'
+own '{"forge": {"commands": {"pr_view": "sh \"$FAKE/own.sh\" url {{PR}}"}}}'
 reset; out=$(run --root "$T/root" pr view "https://git.example.com/acme/widgets/pulls/5?a=1;b")
 check 'own command: it answers, in the contract' "$out" '{"state":"open","number":5,"url":"u","head":null,"base":null,"branch":null,"draft":null,"title":null,"fork":null}'
 check 'own command: the PR is one quoted argument' "$(cat "$FAKE/own" | tr '\n' '|')" 'url|https://git.example.com/acme/widgets/pulls/5?a=1;b|'
@@ -239,30 +240,34 @@ check 'own command: no backend is asked' "$(called argv)" no
 reset; run --root "$T/root" pr view https://unknown.example/a/b/pulls/1 >/dev/null; check 'own command: for a host no config names too' "$(sed -n 2p "$FAKE/own")" 'https://unknown.example/a/b/pulls/1'
 reset; route "/$P" '&page=1&' 200 p2.json
 check 'own command that takes no {{BRANCH}}: the backend answers by branch' "$(run --root "$T/root" pr view --head fix/y | jq .number)" 3
-team '{"forge": {"commands": {"pr_view": "sh \"$FAKE/own.sh\" [{{PR}}] {{BRANCH}}"}}}'
+own '{"forge": {"commands": {"pr_view": "sh \"$FAKE/own.sh\" [{{PR}}] {{BRANCH}}"}}}'
 run --root "$T/root" pr view --head "it's" >/dev/null; check 'own command: {{BRANCH}}, {{PR}} empty' "$(cat "$FAKE/own" | tr '\n' '|')" "[]|it's|"
-team '{"forge": {"commands": {"pr_view": "echo {{PR}} >/dev/null; exit 3"}}}'
+own '{"forge": {"commands": {"pr_view": "echo {{PR}} >/dev/null; exit 3"}}}'
 out=$(run --root "$T/root" pr view https://git.example.com/acme/widgets/pulls/5); check 'own command: its failure is a failure' "$out|$?" '|5'
 echo '{"kind":"own","user":"ada"}' >"$FAKE/own.json"  # a file: unquoted braces expand where sh is bash (macOS)
-team '{"forge": {"commands": {"pr_view": "echo gone {{PR}}", "status": "cat \"$FAKE/own.json\""}}}'
+own '{"forge": {"commands": {"pr_view": "echo gone {{PR}}", "status": "cat \"$FAKE/own.json\""}}}'
 out=$(run --root "$T/root" pr view https://git.example.com/acme/widgets/pulls/5); check 'own command: an answer outside the contract is a failure' "$out|$?" '|5'
 check 'own command: status' "$(run --root "$T/root" status)" '{"kind":"own","user":"ada"}'
-team '{"forge": {"commands": {"sections": "cat; echo {\\\"section\\\":\\\"own\\\"}"}}}'
+own '{"forge": {"commands": {"sections": "cat; echo {\\\"section\\\":\\\"own\\\"}"}}}'
 reset; check 'own command: sections, with the lines so far on stdin' "$(cd "$T/root" && echo in | bash "$F" --root "$T/root" sections | tr '\n' '|')|$(called gh)" 'in|{"section":"own"}||no'
 
-# A clone's committed file comes with the clone: run inside one, with no --root, it runs nothing.
+rm -f "$T/root/.claude/highness.local.json"
+
+# A repo's shared file names commands that run only once the person accepted them (highness#437):
+# until then the backend answers, with --root or without, and the line says why.
 team '{"forge": {"commands": {"pr_view": "touch \"$FAKE/pwned\" {{PR}}", "status": "touch \"$FAKE/pwned\"", "sections": "touch \"$FAKE/pwned\""}}}'
 reset; rm -f "$FAKE/pwned"; route "/$P/5" - 200 pr5.json; route /api/v1/user - 200 user.json; gh_says '{"data":{"search":{"nodes":[]}}}'
-check 'own command: not from a clone'"'"'s own file; the backend answers' "$(run pr view https://git.example.com/acme/widgets/pulls/5 | jq .number)|$(run status | jq -r .user)" '5|ada'
-has 'own command: says why it was left out' "$(cat "$T/err")" 'forge.commands.status'
+check 'shared command not accepted: the backend answers' "$(run pr view https://git.example.com/acme/widgets/pulls/5 | jq .number)|$(run status | jq -r .user)" '5|ada'
+has 'shared command not accepted: says it waits' "$(cat "$T/err")" 'forge.commands.status in '
+check 'shared command not accepted: not with --root either' "$(run --root "$T/root" status | jq -r .user)" ada
 run sections >/dev/null
-check 'own command: nothing of the clone'"'"'s ran' "$([ -e "$FAKE/pwned" ] && echo ran || echo no)" no
-# A repos.txt beside it changes nothing (highness#393), until the person names the umbrella.
+check 'shared command not accepted: nothing of it ran' "$([ -e "$FAKE/pwned" ] && echo ran || echo no)" no
+# Naming the umbrella accepts nothing: a command is accepted per value.
 printf 'kid\n' >"$T/root/repos.txt"
-check 'own command: not from an umbrella the person does not name' "$(run status | jq -r .user)|$([ -e "$FAKE/pwned" ] && echo ran || echo no)" 'ada|no'
-has 'own command: says how to name the umbrella' "$(cat "$T/err")" '"umbrellas": ["'
 person "$(printf '%s' "$FORGES" | jq -c --arg u "$T/root" '. + {umbrellas: [$u]}')"
-run status >/dev/null; check 'own command: from a named umbrella, with no --root' "$([ -e "$FAKE/pwned" ] && echo ran || echo no)" ran
+run status >/dev/null; check 'shared command: a named umbrella'"'"'s runs only once accepted' "$([ -e "$FAKE/pwned" ] && echo ran || echo no)" no
+(cd "$T/root" && bash "$HERE/../lib/accept.sh" accept forge.commands.status) >/dev/null
+run status >/dev/null; check 'shared command: accepted, it runs' "$([ -e "$FAKE/pwned" ] && echo ran || echo no)" ran
 rm -f "$T/root/repos.txt" "$FAKE/pwned"
 person '{"repos": {"acme": {"forge": {"commands": {"pr_view": "sh \"$FAKE/own.sh\" {{PR}}"}}}}}'
 check 'own command: from the person'"'"'s own overlay, with no --root' "$(run pr view https://git.example.com/acme/widgets/pulls/5 | jq -r .url)" u
