@@ -87,7 +87,7 @@ echo '  ok   every plugin.json description ends with its install reason and its 
 
 # No pipe into a quiet grep (highness#478): it quits at its first match, the writer dies of SIGPIPE,
 # and under pipefail a value that is there reads as missing. `| grep … >/dev/null` reads to the end
-# (GNU, BSD and busybox grep). A quiet grep of a file has no writer to kill, and stays.
+# (measured on GNU and busybox grep). A quiet grep of a file has no writer to kill, and stays.
 QUIET='
 function scan(s) { if (s ~ /(^|[^|])\|[ \t]*grep([ \t]+-[A-Za-z0-9-]+)*[ \t]+(-[A-Za-z0-9]*q|--quiet|--silent)/) print FILENAME ":" FNR ": " s }
 FNR == 1 { held = "" }
