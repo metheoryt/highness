@@ -340,11 +340,12 @@ EOF
   pid=$!
   (sleep "${HI_THREADS_CHECK_TIMEOUT:-20}"; kill "$pid" 2>/dev/null) </dev/null >/dev/null 2>&1 &
   dog=$!
-  if wait "$pid"; then
-    jq -s -c --argjson at "$(date +%s)" --arg k "$3" --arg id "$4" --arg p "$2" --arg src "$8" '
+  # An answer is a JSON object with a state; an exit 0 that prints none is no answer either.
+  if wait "$pid" && jq -s -c --argjson at "$(date +%s)" --arg k "$3" --arg id "$4" --arg p "$2" --arg src "$8" '
       map(select(type == "object" and has("state"))) | first // empty
       | {at: $at, kind: $k, id: $id, project: $p, source: $src, r: .}' "$1.tmp" 2>/dev/null >"$1.new" \
-      && [ -s "$1.new" ] && mv "$1.new" "$1"
+      && [ -s "$1.new" ]; then
+    mv "$1.new" "$1"
   elif [ "$(jq -r '.r != null' "$1" 2>/dev/null)" = true ]; then
     # The source did not answer: the last value stays, with when it was read; only the try is new.
     jq -c --argjson t "$(date +%s)" '.tried = $t' "$1" >"$1.new" 2>/dev/null && mv "$1.new" "$1"

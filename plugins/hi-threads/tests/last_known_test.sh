@@ -21,6 +21,7 @@ mkdir -p "$T/proj" "$T/bin" "$T/down" "$T/state/threads"; git -C "$T/proj" init 
 cat >"$T/fake.sh" <<'EOF'
 #!/bin/sh
 [ -e "$DOWN/$1" ] && { echo 'connection refused' >&2; exit 1; }
+[ -e "$DOWN/$1.junk" ] && { echo "not json"; exit 0; }
 grep "^$2	" "$STATES" | cut -f2 | grep .
 EOF
 jq -n --arg f "$T/fake.sh" '{threads: {check: {pr: "sh \($f | @sh) pr {{PR}}", ticket: "sh \($f | @sh) ticket {{KEY}}"}}}' >"$T/user.json"
@@ -80,6 +81,19 @@ check 'the thread closes' "$(st half)" done
 check 'the linked work finishes' "$(there half-item)" gone
 check 'the linked work line goes once its refs are read' "$(printf '%s\n' "$p" | jq -c 'select(.id == "half-item" and .group == "you")')" ''
 check 'the open PR is live again' "$(line "$p" open | jq -c '[.live, .last_known]')" '["svc#1 open",[]]'
+echo '--- an exit 0 with no state is no answer: the value past its ttl is only last known'
+J="$T/state/threads/threads.json"
+jq --arg p "$T/proj" '.threads += [{id: "junk", project: $p, title: "junk", status: "waiting", waits_on: "person",
+  next: "n", open_items: [], pr: "svc#5", ticket: "AB-5", updated: "x", updated_epoch: 1}]' "$J" >"$J.n" && mv "$J.n" "$J"
+printf 'svc#5\t{"state":"merged"}\nAB-5\t{"state":"In Review","resolved":false}\n' >>"$STATES"
+pulse >/dev/null
+sed -i.bak 's/^AB-5	.*/AB-5	{"state":"Done","resolved":true}/' "$STATES"
+touch "$DOWN/pr.junk"; sleep 2
+p=$(cd "$T/proj" && HI_THREADS_PULSE_TTL=1 bash "$TR" pulse)
+check 'the thread stays open' "$(st junk)" waiting
+check 'the PR is last known, not live' "$(line "$p" "junk (AB-5)" | jq -c '[.live, [.last_known[] | .id + " " + .state]]')" '["AB-5 Done",["svc#5 merged"]]'
+rm -f "$DOWN/pr.junk"
+
 
 echo '--- GitHub, with no commands: a failed ask keeps the last value'
 echo '{}' >"$T/user.json"
