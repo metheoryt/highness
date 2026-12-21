@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# register.sh rises: a missed report, or a small item undecided in the inbox past its due, climbs one
+# register.sh rises: a missed report, or a pointer undecided in the inbox past its due, climbs one
 # level up its parent chain per due missed, and stops at the person.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -46,7 +46,7 @@ echo '--- a report resets it'
 reg log append '{"kind":"report","entry":"G-1","at":"2026-03-06T12:00:00Z","did":"step"}'
 assert_eq 'reported: no rise' 'none' "$(rise 2026-03-07T00:00:00Z G-1)"
 
-echo '--- a small item undecided in the inbox'
+echo '--- a pointer undecided in the inbox'
 reg add S-1 '{"kind":"pointer","parent":"inbox","created_at":"2026-03-01T00:00:00Z"}'
 reg log append '{"kind":"report","entry":"S-1","at":"2026-03-02T23:00:00Z"}'
 assert_eq 'reported, but no one decided for a due past its due: at the inbox' '1 inbox inbox undecided' "$(rise 2026-03-03T00:00:00Z S-1)"

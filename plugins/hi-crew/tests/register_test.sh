@@ -60,7 +60,7 @@ refused 'a goal with neither a done criterion nor a bar' add G-0 '{"kind":"goal"
 refused 'a goal with both a done criterion and a bar' add G-0 '{"kind":"goal","done_criterion":"x","bar":"y","parent":"person"}'
 refused 'a standing goal with an appetite' add G-0 '{"kind":"goal","bar":"x","appetite":"2w","parent":"person"}'
 refused 'a goal with an end with a budget' add G-0 '{"kind":"goal","done_criterion":"x","budget":"1h","parent":"person"}'
-refused 'goal limits on a small item' add T-1 '{"plan":"x"}'
+refused 'goal limits on a pointer' add T-1 '{"plan":"x"}'
 assert_eq 'a refused add writes nothing' 'inbox.json T-1.json' "$(ls "$T/state/register" | tr '\n' ' ' | sed 's/ $//')"
 assert_eq 'a refused merge leaves the entry as it was' 'pointer 12h' "$(reg get T-1 | jq -r '.kind + " " + .due')"
 

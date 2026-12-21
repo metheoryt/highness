@@ -53,7 +53,7 @@ bash "$C" autostart >/dev/null
 check 'slots: one start into the one free slot' "$(started_keys)" 'AB-1 '
 
 # --- the goal gate (highness#450): an unattended start is only on an open or driven goal, or under
-# the inbox. A ticket linked to none is a small item under the inbox and starts.
+# the inbox. A ticket linked to none is a pointer under the inbox and starts.
 G="$HERE/../../hi/lib/goal.sh"
 reset; cfg '{"max_active": 3}'
 bash "$G" open later '{"done_criterion":"some day","appetite":"1w"}' >/dev/null

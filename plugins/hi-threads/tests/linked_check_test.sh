@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The live check over the register's linked work (threads-read.sh, th_check): a small item with refs
+# The live check over the register's linked work (threads-read.sh, th_check): a pointer with refs
 # and no worker's key finishes, with a report, once every ref is merged, closed or resolved; one open
 # or unreadable ref leaves it as it is, and an unreadable one is said once in the pulse. With no
 # threads.check.* commands, GitHub is asked through forge.sh and gh. All of it with no journal.

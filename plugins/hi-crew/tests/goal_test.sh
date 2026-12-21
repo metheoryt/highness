@@ -76,7 +76,7 @@ refused 'drive the inbox' drive inbox
 err=$(goal drive NOPE 2>&1); rc=$?
 assert_status 'drive a goal that is not there: exit 1' 1 "$rc"
 reg add I-1 '{"kind":"pointer","parent":"inbox"}'
-refused 'drive a small item' drive I-1
+refused 'drive a pointer' drive I-1
 
 echo '--- any number of goals may be driven'
 goal open G-3 '{"done_criterion":"z"}' --drive
@@ -143,7 +143,7 @@ gone 'closed is final' 'it is closed since' drop S-1 'again'
 gone 'a goal that never was' 'no goal NOPE' drop NOPE 'x'
 assert_not_contains 'says nothing of a state it never had' "$(goal drop NOPE x 2>&1)" 'since'
 refused 'the inbox is never dropped' drop inbox 'tidy'
-refused 'drop a small item' drop I-1 'x'
+refused 'drop a pointer' drop I-1 'x'
 
 echo '--- list'
 assert_eq 'every live goal, by id, with its state' 'G-3:parked G-4:parked G-5:parked G-6:open G-8:open inbox:open' \

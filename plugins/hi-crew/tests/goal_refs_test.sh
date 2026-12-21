@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Work with no worker under a goal: crew.sh link <ref> <goal> keeps a small item holding the ref
+# Work with no worker under a goal: crew.sh link <ref> <goal> keeps a pointer holding the ref
 # (a PR or issue url, a ticket key, owner/repo#n), and crew.sh groups - joins the pulse's section
 # lines to what holds their ref: each thing once, under its goal, the live source's line before a
 # thread's note. Two things that only might be the same stay apart.
