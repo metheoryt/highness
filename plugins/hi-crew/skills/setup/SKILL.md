@@ -76,11 +76,9 @@ file a repo tracks is a printed proposal: the exact block and where it goes.
   `double:` names a plugin it loads twice. One fix per plugin, the same commands as the
   `plugin:<name>` rows above with `CLAUDE_CONFIG_DIR='<dir>'`. `profile:<dir> unknown`: its
   plugin list failed; say it was not checked. `ok` needs nothing.
-- `plugin:<name> retired` (`hi-docs`, `hi-review`): a stub left for one release; its skills are in
-  `hi` under the same names (`/hi:write-doc`, `/hi:review`, …). The detail ends with the exact
-  uninstall line for each copy, a project pin's from its project dir; run each on a yes, and offer
-  `hi` first when its row is `off`. `retired:<file> retired`: the same for live project pins in
-  that file, from any profile.
+- `gone:<dir> gone`: that config dir still has a highness plugin the marketplace no longer carries;
+  Claude Code loads nothing of it. The detail ends with the exact uninstall line for each install, a
+  project pin's from its project dir; run each on a yes.
 - `pins:<file> stale`: project-scope pins of highness plugins whose project dir is gone (an old
   worktree): a workspace reopened at that path loads the pinned, older code. `claude plugin
   uninstall --scope project` cannot drop them (it only sees the project of its cwd, and needs

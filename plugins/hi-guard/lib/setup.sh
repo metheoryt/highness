@@ -18,13 +18,13 @@
 # Sections and rows:
 #   machine  jq, orca, account-switch (Orca's restart-on-switch setting: ok only at Never
 #            restart), launcher, plugin:<name> (each highness plugin in the worker profile: on,
-#            off or double, with its source: a skills-dir link or a marketplace; a retired one,
-#            hi-docs or hi-review, only when enabled: retired, with its uninstall line),
+#            off or double, with its source: a skills-dir link or a marketplace),
+#            gone:<dir> (only when that config dir, the worker profile or another Orca uses, still
+#            has a highness plugin the marketplace no longer carries: its uninstall lines),
 #            profile:<dir> (every other Claude config dir Orca uses: ok, or gaps against the
 #            worker profile's set), pins:<installed_plugins.json> (stale project pins) or pins ok,
 #            drift:<installed_plugins.json> (live project pins at another version than the user
-#            install) or drift ok, retired:<installed_plugins.json> (live project pins of a retired
-#            plugin, each with its uninstall line), hi-crew (its crew.sh),
+#            install) or drift ok, hi-crew (its crew.sh),
 #            hi-crew-user (whether every config dir Orca uses enables hi-crew at user scope, so
 #            a worker loads it in any repo: ok, or gaps naming the dirs that do not),
 #            session-state (that hi-crew registers the session-state hooks),
@@ -43,11 +43,9 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLAUDE_BIN=${HI_CLAUDE:-claude}
-# Every plugin of this marketplace (.claude-plugin/marketplace.json; setup_test.sh holds the two
-# lists together equal to it). RETIRED: the stubs whose skills moved into hi (highness#457), kept in
-# the marketplace for one release so an update reaches them; enabled, each is a row to uninstall.
+# Every plugin of this marketplace (.claude-plugin/marketplace.json; setup_test.sh holds the
+# list equal to it).
 PLUGINS='hi hi-space hi-crew hi-guard hi-threads'
-RETIRED='hi-docs hi-review'
 
 _row() { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4"; }
 
@@ -101,37 +99,25 @@ _enabled() { # <plugin list> <name>
       | [.id, .scope, (.installPath // "")] | @tsv' 2>/dev/null
 }
 
-# The lines that uninstall the entries _enabled printed, from the config dir <dir>: a user entry
-# directly, a project or local one from its project dir (installed_plugins.json names it).
-_uninstall() { # <config dir> <_enabled lines>
-  local d=$1 id sc ip pp out=''
-  while IFS='	' read -r id sc ip; do
+# The gone:<dir> row, when <plugin list> has a highness plugin that left the marketplace
+# (highness#459). Claude Code loads nothing of it and says so only in `claude plugin list`, as an
+# error on an enabled entry; a project pin seen from outside its project reads enabled false with
+# no error. An enabled entry without one loads: a newer release's plugin, not a gone one. A
+# project pin is uninstalled from its project dir; one whose dir is gone is left out.
+_gone_row() { # <config dir> <plugin list>
+  local id sc pp out=''
+  while IFS='	' read -r id sc pp; do
     [ -n "$id" ] || continue
-    case "$id:$sc" in
-      *@skills-dir:*) out="$out${out:+; }rm '$d/skills/${id%@*}' (a link to a working copy: the link only, never its target)" ;;
-      *:user|*:) out="$out${out:+; }CLAUDE_CONFIG_DIR='$d' claude plugin uninstall $id --scope user" ;;
-      *) pp=$(jq -r --arg k "$id" --arg s "$sc" '.plugins[$k][]? | select(.scope == $s) | .projectPath // empty' \
-           "$d/plugins/installed_plugins.json" 2>/dev/null | head -1)
-         out="$out${out:+; }${pp:+cd '$pp' && }CLAUDE_CONFIG_DIR='$d' claude plugin uninstall $id --scope $sc" ;;
-    esac
+    [ -z "$pp" ] || [ -d "$pp" ] || continue
+    out="$out${out:+; }${pp:+cd '$pp' && }CLAUDE_CONFIG_DIR='$1' claude plugin uninstall $id --scope $sc"
   done <<EOF
-$2
+$(printf '%s' "$2" | jq -r --arg live " $PLUGINS " '
+    .[]? | select((.id // "") | endswith("@highness"))
+      | (.id | sub("@highness$"; "")) as $n | select($live | contains(" " + $n + " ") | not)
+      | select(.enabled != true or ((.errors // []) | length > 0))
+      | [.id, (.scope // "user"), (.projectPath // "")] | @tsv' 2>/dev/null)
 EOF
-  printf '%s' "$out"
-}
-
-# Project or local pins of the retired plugins in <installed_plugins.json>, live ones (a gone
-# dir is _stale_pins's): each a line that uninstalls it, from its project dir.
-_retired_pins() { # <installed_plugins.json> <config dir>
-  local id sc pp p
-  jq -r '.plugins // {} | to_entries[] | .key as $k | .value[]?
-         | select(.scope == "project" or .scope == "local") | [$k, .scope, (.projectPath // "")] | @tsv' \
-    "$1" 2>/dev/null | while IFS='	' read -r id sc pp; do
-    [ -n "$pp" ] && [ -d "$pp" ] || continue
-    for p in $RETIRED; do
-      case "$id" in "$p"@*) printf "cd '%s' && CLAUDE_CONFIG_DIR='%s' claude plugin uninstall %s --scope %s\n" "$pp" "$2" "$id" "$sc"; break ;; esac
-    done
-  done
+  [ -z "$out" ] || _row machine "gone:$1" gone "not in the highness marketplace any more, so Claude Code loads nothing of it; uninstall: $out"
 }
 
 # The main checkout of the repo <dir> is in (for a worktree too); exit 1 outside a repo.
@@ -229,7 +215,7 @@ _stale_pins() { # <installed_plugins.json>
          | select(.scope == "project" or .scope == "local") | [$k, (.projectPath // "")] | @tsv' \
     "$1" 2>/dev/null | while IFS='	' read -r id pp; do
     [ -n "$pp" ] && [ ! -d "$pp" ] || continue
-    for p in $PLUGINS $RETIRED; do
+    for p in $PLUGINS; do
       case "$id" in "$p"@*) printf '%s\t%s\n' "$id" "$pp"; break ;; esac
     done
   done
@@ -250,7 +236,7 @@ _drift() { # <installed_plugins.json>
             ($u.version // ""), ($u.gitCommitSha // "")] | @tsv' \
     "$1" 2>/dev/null | while IFS='	' read -r id sc pp pv ps uv us; do
     [ -n "$pp" ] && [ -d "$pp" ] || continue
-    case " $PLUGINS $RETIRED " in *" ${id%@*} "*) ;; *) continue ;; esac
+    case " $PLUGINS " in *" ${id%@*} "*) ;; *) continue ;; esac
     [ "$pv" = unknown ] && pv=''; [ "$uv" = unknown ] && uv=''
     if [ -n "$pv" ] && [ -n "$uv" ] && [ "$pv" != "$uv" ]; then :
     elif [ -n "$ps" ] && [ -n "$us" ] && [ "$ps" != "$us" ]; then
@@ -263,7 +249,7 @@ _drift() { # <installed_plugins.json>
 # The rows for every other config dir, and the stale pins and drift of all of them.
 # <worker profile> <the plugins the worker profile loads, space-separated>
 rows_profiles() {
-  local prof=$1 want=$2 d list p hits n off dbl state file files='' phys pins any='' drift anyd='' ret
+  local prof=$1 want=$2 d list p hits n off dbl state file files='' phys pins any='' drift anyd=''
   while IFS= read -r d; do
     [ -n "$d" ] || continue
     file="$d/plugins/installed_plugins.json"
@@ -278,15 +264,14 @@ $phys
         pins=$(_stale_pins "$file" | awk -F'\t' '{ printf "%s%s → %s", (NR > 1 ? "; " : ""), $1, $2 }')
         if [ -n "$pins" ]; then _row machine "pins:$file" stale "$pins"; any=1; fi
         drift=$(_drift "$file" | awk -F'\t' '{ printf "%s%s: %s at %s (%s) vs %s (user)", (NR > 1 ? "; " : ""), $1, $3, $4, $2, $5 }')
-        if [ -n "$drift" ]; then _row machine "drift:$file" drift "$drift"; anyd=1; fi
-        ret=$(_retired_pins "$file" "$d" | awk '{ printf "%s%s", (NR > 1 ? "; " : ""), $0 }')
-        if [ -n "$ret" ]; then _row machine "retired:$file" retired "project pins of plugins whose skills moved into hi; uninstall: $ret"; fi ;;
+        if [ -n "$drift" ]; then _row machine "drift:$file" drift "$drift"; anyd=1; fi ;;
       esac
     fi
     [ "$d" = "$prof" ] && continue
     if ! list=$(_plugin_list "$d") || ! printf '%s' "$list" | jq -e 'type == "array"' >/dev/null 2>&1; then
       _row machine "profile:$d" unknown "$CLAUDE_BIN plugin list --json failed"; continue
     fi
+    _gone_row "$d" "$list"
     off=''; dbl=''
     for p in $PLUGINS; do
       hits=$(_enabled "$list" "$p")
@@ -363,11 +348,7 @@ rows_machine() {
         [ "$p" = hi-crew ] && crew="$(printf '%s\n' "$hit" | head -1 | cut -f3)/lib/crew.sh"
       fi
     done
-    for p in $RETIRED; do
-      hit=$(_enabled "$list" "$p")
-      [ -n "$hit" ] || continue
-      _row machine "plugin:$p" retired "its skills are in hi now (/hi:…); uninstall: $(_uninstall "$prof" "$hit")"
-    done
+    _gone_row "$prof" "$list"
     rows_profiles "$prof" "$loaded"
     row_crew_user "$prof"
   fi

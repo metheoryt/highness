@@ -15,7 +15,7 @@ echo '  ok   no private names'
 # (../.., <root>/../, ../<a sibling plugin>). The plugin cache keeps each plugin alone. Nor does a
 # script read its plugin's reference/ or skills/ (lib/../reference): only the plugin that owns
 # them has them, while every plugin carries the script; what a script reads lives in lib/.
-CLIMB='\.\./\.\.|(PLUGIN|PLUGIN_ROOT)[}"]*/\.\./|\.\./(hi|hi-space|hi-crew|hi-guard|hi-threads|hi-review|hi-docs)(/|\b)|HERE[}"]*/\.\./(reference|skills|hooks|agents|commands)/'
+CLIMB='\.\./\.\.|(PLUGIN|PLUGIN_ROOT)[}"]*/\.\./|\.\./(hi|hi-space|hi-crew|hi-guard|hi-threads)(/|\b)|HERE[}"]*/\.\./(reference|skills|hooks|agents|commands)/'
 probe=$(printf 'x="$HERE/../../hi/lib/wt.sh"\nC=$PLUGIN/../hi-crew/lib/crew.sh\nT="$HERE/../reference/x.md"\nv="$HL_HERE/../.claude-plugin/plugin.json"\n' | grep -cE "$CLIMB")
 [ "$probe" = 3 ] || { echo "  FAIL self-check: the climb pattern matched $probe lines, want the 3 known-bad of 4"; exit 1; }
 hits=$(cd "$ROOT" && for d in lib plugins/*/lib plugins/*/skills plugins/*/reference plugins/*/hooks plugins/*/agents plugins/*/commands; do
@@ -27,12 +27,11 @@ echo '  ok   no path climbs out of a plugin root'
 # require it. So no text of a plugin (its skills, references, agents, hooks, manifest) sends the
 # agent or the person to another plugin's /<plugin>: command unless the same paragraph names the
 # check: "enabled", "installed", or the command being among the session's skills. lib/ is shared
-# by every plugin, so it is not scanned; nor are the retired stubs, whose one job is to point at hi.
+# by every plugin, so it is not scanned.
 LIVE='hi hi-space hi-crew hi-guard hi-threads'
-RETIRED='hi-docs hi-review'
 have=$(cd "$ROOT/plugins" && ls -d */ | tr -d / | sort | tr '\n' ' ' | sed 's/ $//')
-want=$(printf '%s\n' $LIVE $RETIRED | sort | tr '\n' ' ' | sed 's/ $//')
-[ "$have" = "$want" ] || { echo "  FAIL plugins/ holds [$have], this test knows [$want]: add the new one to LIVE or RETIRED"; exit 1; }
+want=$(printf '%s\n' $LIVE | sort | tr '\n' ' ' | sed 's/ $//')
+[ "$have" = "$want" ] || { echo "  FAIL plugins/ holds [$have], this test knows [$want]: add the new one to LIVE"; exit 1; }
 XREF='
 function flush(   m, s, hit) {
   if (para != "" && para !~ gate) {
@@ -68,7 +67,7 @@ echo '  ok   no plugin sends anyone to another plugin'"'"'s command without chec
 # call after each turn). Every other plugin hooks at most SessionStart and SessionEnd.
 PER_TURN='hi-guard hi-crew hi-threads'
 bad=''
-for p in $LIVE $RETIRED; do
+for p in $LIVE; do
   h="$ROOT/plugins/$p/hooks/hooks.json"; [ -f "$h" ] || continue
   ev=$(jq -r '.hooks | keys[] | select(. != "SessionStart" and . != "SessionEnd")' "$h" | tr '\n' ' ')
   case " $PER_TURN " in *" $p "*) ;; *) [ -z "$ev" ] || bad="$bad $p($ev)" ;; esac

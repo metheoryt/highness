@@ -1,6 +1,6 @@
 # highness
 
-Public Claude Code plugin marketplace of five plugins, each self-sufficient and serving one direction: `hi` (the craft: design rounds and `/hi:reflect`, a blind second design before building; `/hi:rebuild`; `/hi:debug` and `/hi:tdd`, root cause before a fix and the test first; writing, research and the domain model; pull request reviews and briefs), `hi-space` (workspaces), `hi-guard` (Bash guard), `hi-crew` (ticket workers on Orca, with setup, account and meet), `hi-threads` (a journal of work threads across sessions). `hi-docs` and `hi-review` are retired stubs for one release (their skills are in `hi`); the release after, they leave the marketplace.
+Public Claude Code plugin marketplace of five plugins, each self-sufficient and serving one direction: `hi` (the craft: design rounds and `/hi:reflect`, a blind second design before building; `/hi:rebuild`; `/hi:debug` and `/hi:tdd`, root cause before a fix and the test first; writing, research and the domain model; pull request reviews and briefs), `hi-space` (workspaces), `hi-guard` (Bash guard), `hi-crew` (ticket workers on Orca, with setup, account and meet), `hi-threads` (a journal of work threads across sessions).
 
 `docs/domain.md` is the domain model: the terms, their states and the rules with the test that holds each. Read it before a change.
 
