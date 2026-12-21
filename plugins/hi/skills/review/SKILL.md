@@ -1,9 +1,9 @@
 ---
 name: review
-description: Review a GitHub pull request and submit it as one review — from the current session with no workspace (quick mode), or as a hi-crew worker in its own review workspace whose diff is cut into slices for several reviewer subagents and whose verdict question comes back to this session (deep mode). A read-only reviewer subagent drafts the findings, a second reviewer pass tries to break each one before any card is shown, one question picks the verdict, and the review is posted with that verdict in a single call. For a repo without a review bot; where one already runs (crew.bots, review.bots, or a bot's review on the PR), it points at /hi-review:brief. Use when the user wants to review a PR, names a PR number or URL to review, or asks for a quick or a deep review. Args: <PR number or URL> [quick|deep].
+description: Review a GitHub pull request and submit it as one review — from the current session with no workspace (quick mode), or as a hi-crew worker in its own review workspace whose diff is cut into slices for several reviewer subagents and whose verdict question comes back to this session (deep mode). A read-only reviewer subagent drafts the findings, a second reviewer pass tries to break each one before any card is shown, one question picks the verdict, and the review is posted with that verdict in a single call. For a repo without a review bot; where one already runs (crew.bots, review.bots, or a bot's review on the PR), it points at /hi:brief. Use when the user wants to review a PR, names a PR number or URL to review, or asks for a quick or a deep review. Args: <PR number or URL> [quick|deep].
 ---
 
-# /hi-review:review
+# /hi:review
 
 **Session rules** (`${CLAUDE_PLUGIN_ROOT}/reference/session.md`, read before the first reply): chat
 in the user's language (no words of theirs yet: `session.language` in their config), the review
@@ -25,15 +25,15 @@ this skill" printed above, two levels up. Every call runs from a checkout of the
    say `needs gh (authenticated: gh auth login) and jq` and stop.
 2. The PR: a number, or a URL (owner/repo from it). This checkout must be that repo
    (`gh repo view --json nameWithOwner -q .nameWithOwner`); otherwise say
-   `run /hi-review:review from a checkout of <owner/repo>` and stop. `<o>/<r>` below is that value.
+   `run /hi:review from a checkout of <owner/repo>` and stop. `<o>/<r>` below is that value.
 3. `gh pr view <n> --json number,title,body,author,headRefName,baseRefName,headRefOid,state,closingIssuesReferences`
    and `ME=$(gh api user --jq .login)`. Merged or closed → say so and stop.
 4. **Brief or review.** `bash "$R" bots <o>/<r> <n>` prints the repo's known review bots: the
    team's (`crew.bots`, `review.bots`) and any bot that submitted a review on the PR. A login
    printed (exit 0, or 3 with logins) → a bot already hunts the bugs here, and a review would
-   repeat its job under the person's name. Ask once: **Brief** (`/hi-review:brief`: 2–4 items only
+   repeat its job under the person's name. Ask once: **Brief** (`/hi:brief`: 2–4 items only
    the person can judge, and it can post their review too) / **Review anyway**. Brief → run the
-   `hi-review:brief` skill (Skill tool) on this PR and stop here. Nothing printed with exit 3 →
+   `hi:brief` skill (Skill tool) on this PR and stop here. Nothing printed with exit 3 →
    one line that the PR's reviews could not be read, and go on.
 5. **The mode.** Quick (this session, no workspace) and deep serve; quick is the default.
    - The author is `ME`, or `own` is in the args → say `own mode (checking your own PR) is not
@@ -94,7 +94,7 @@ What the change was asked to do, before any finding:
 
 ## 5. Draft
 
-One `hi-review:reviewer` subagent (Agent tool, `subagent_type: "hi-review:reviewer"`) with
+One `hi:reviewer` subagent (Agent tool, `subagent_type: "hi:reviewer"`) with
 `PHASE=review`, `PLUGIN=${CLAUDE_PLUGIN_ROOT}`, `WT=$(git rev-parse --show-toplevel)`,
 `BASE_SHA=$BASE`, `HEAD_SHA=$HEAD`, `INTENT` (step 3's lines, or the miss line), `CI`, `THREADS`,
 `VIEW` and `VOICE` when set. A `NEED_CONTEXT`, `NEED_PERMISSION` or `GIT_ERROR` reply → surface
@@ -102,7 +102,7 @@ it and stop. Keep its `graph:` line, if any, for the cards.
 
 ## 6. Verify
 
-Nothing reaches a card unverified. A **second, fresh** `hi-review:reviewer` subagent — a new
+Nothing reaches a card unverified. A **second, fresh** `hi:reviewer` subagent — a new
 Agent call, never the drafting one resumed, so it does not defend its own draft — with
 `PHASE=verify`, the same `PLUGIN`, `WT`, `BASE_SHA`, `HEAD_SHA`, `INTENT`, `VIEW` and `VOICE`, and
 every finding and `UNANCHORED` line as `FINDINGS_IN`. Over about ten findings, split them into

@@ -1,6 +1,6 @@
 # research
 
-The team's research store, kept by `/hi-docs:research`: one file per question, each with dated
+The team's research store, kept by `/hi:research`: one file per question, each with dated
 sections of sourced findings. Read it before searching the web.
 
 ## Sources

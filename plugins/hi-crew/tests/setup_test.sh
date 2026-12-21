@@ -115,11 +115,29 @@ assert_eq "plugins: no claude → unknown" unknown "$(row "$out" machine plugins
 # --- every highness plugin is checked: the list is the marketplace's (#60) ------------------
 MKT=$(cd "$HERE/../../.." && pwd -P)/.claude-plugin/marketplace.json
 want=$(jq -r '[.plugins[].name] | sort | join(" ")' "$MKT")
-have=$(sed -n "s/^PLUGINS='\(.*\)'$/\1/p" "$S" | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')
-assert_eq "setup.sh checks every plugin of the marketplace" "$want" "$have"
+have=$({ sed -n "s/^PLUGINS='\(.*\)'$/\1/p" "$S"; sed -n "s/^RETIRED='\(.*\)'$/\1/p" "$S"; } | tr ' ' '\n' | grep . | sort | tr '\n' ' ' | sed 's/ $//')
+assert_eq "setup.sh checks every plugin of the marketplace, live or retired" "$want" "$have"
 out=$(cd "$SANDBOX" && bash "$S" status)
 assert_eq "plugin:hi-threads is checked" off "$(row "$out" machine plugin:hi-threads)"
-assert_eq "plugin:hi-review is checked" off "$(row "$out" machine plugin:hi-review)"
+assert_eq "plugin:hi-space is checked" off "$(row "$out" machine plugin:hi-space)"
+assert_contains "off: names its install line" "$(detail "$out" machine plugin:hi-space)" "claude plugin install hi-space@highness --scope user"
+assert_eq "a retired plugin not enabled: no row" "" "$(row "$out" machine plugin:hi-review)"
+
+# --- a retired plugin enabled: its uninstall line, project pins from their dir (#457) -----------
+PROJ="$SANDBOX/proj"; mkdir -p "$PROJ" "$CLAUDE_CONFIG_DIR/plugins"
+jq -n --arg pp "$PROJ" '{version: 2, plugins: {"hi-docs@highness": [{scope: "project", projectPath: $pp, version: "0.1.88"}],
+  "hi-review@highness": [{scope: "user", version: "0.1.88"}]}}' >"$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+out=$(cd "$SANDBOX" && FAKE_PLUGINS="$(plugins hi@highness:user hi-review@highness:user "hi-docs@highness:project:$PROJ")" bash "$S" status)
+assert_eq "retired hi-review: retired" retired "$(row "$out" machine plugin:hi-review)"
+assert_contains "retired hi-review: its user uninstall line" "$(detail "$out" machine plugin:hi-review)" \
+  "CLAUDE_CONFIG_DIR='$CLAUDE_CONFIG_DIR' claude plugin uninstall hi-review@highness --scope user"
+assert_contains "retired hi-docs: uninstalled from its project dir" "$(detail "$out" machine plugin:hi-docs)" \
+  "cd '$PROJ' && CLAUDE_CONFIG_DIR='$CLAUDE_CONFIG_DIR' claude plugin uninstall hi-docs@highness --scope project"
+assert_eq "retired pins: a row for the file" retired "$(row "$out" machine "retired:$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json")"
+assert_contains "retired pins: the project's line" "$(detail "$out" machine "retired:$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json")" \
+  "cd '$PROJ' && CLAUDE_CONFIG_DIR='$CLAUDE_CONFIG_DIR' claude plugin uninstall hi-docs@highness --scope project"
+assert_not_contains "a retired plugin is no gap of another profile" "$out" "off: hi-docs"
+rm -f "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
 
 # --- every Claude config dir Orca uses (#60) -------------------------------------------------
 # The worker profile acc-1 (P, above), a second Orca profile home, and one more dir Orca observed.
@@ -241,9 +259,9 @@ rm -f "$XDG_CONFIG_HOME/highness/config.json"
 
 # A disabled or another project's plugin does not count (Claude lists the latter with enabled
 # false from any cwd whose settings do not enable it).
-out=$(cd "$SANDBOX" && FAKE_PLUGINS='[{"id":"hi-guard@highness","scope":"user","enabled":false},{"id":"hi-docs@highness","scope":"project","enabled":false,"projectPath":"/other"}]' bash "$S" status)
+out=$(cd "$SANDBOX" && FAKE_PLUGINS='[{"id":"hi-guard@highness","scope":"user","enabled":false},{"id":"hi-threads@highness","scope":"project","enabled":false,"projectPath":"/other"}]' bash "$S" status)
 assert_eq "a disabled plugin is off" off "$(row "$out" machine plugin:hi-guard)"
-assert_eq "another project's plugin is off" off "$(row "$out" machine plugin:hi-docs)"
+assert_eq "another project's plugin is off" off "$(row "$out" machine plugin:hi-threads)"
 
 # --- loads, and hi-crew at user scope in every config dir (#347) ------------------------------
 # A claude that answers as 2.1.348 does (measured): every installed entry, with `enabled` from the

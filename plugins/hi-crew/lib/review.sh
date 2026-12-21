@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# review.sh — the deterministic parts of /hi-review:review: fetching a PR's head, checking that an
+# review.sh — the deterministic parts of /hi:review: fetching a PR's head, checking that an
 # inline comment's anchor is in the diff, reading threads and the person's pending review, and
 # building and posting the one review. The model decides what to say; this decides what GitHub
 # will accept, so a test can pin it.
@@ -287,7 +287,7 @@ cmd_post() {
     say "post: the review was not posted; the payload is still in $f"; return 3; }
 }
 
-# bots: is there a review bot on this repo, so that /hi-review:brief fits better than a review that
+# bots: is there a review bot on this repo, so that /hi:brief fits better than a review that
 # repeats the bot's job? A login the team lists (crew.bots, review.bots, through config.sh so a
 # person's repos.<owner> overlay counts), or a bot (a Bot account, a [bot] login, a listed one) that
 # submitted a review on the PR. Reviews only, never comments: CI bots comment on every PR. The

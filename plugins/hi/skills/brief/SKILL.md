@@ -1,9 +1,9 @@
 ---
 name: brief
-description: The review entry for a PR where a review bot already runs (without one, /hi-review:review). Prepares the person's review as a brief of 2-4 items for them to decide, picked by their review lens, instead of a list of findings — the bot finds the bugs, the person adds their judgment. Context from zero, per item the agent's own view and recommendation, then the question; where people's reviews agree or clash; a bold idea, if any; apart, at most three defects no one raised, each verified by a second pass. A large diff is read in slices by reviewer subagents, as deep review does. Ends by offering to post the person's review through the review skill's submit, one verdict question, never without their yes. Journals each item's outcome. Use when the user says "brief me on PR <n>", "what should I look at in <PR>", "подготовь выжимку по PR", «что мне посмотреть в PR», "how are my briefs doing", or the team's tooling offers a brief for a PR waiting on their review. Args: <PR number or URL>, or `stats`.
+description: The review entry for a PR where a review bot already runs (without one, /hi:review). Prepares the person's review as a brief of 2-4 items for them to decide, picked by their review lens, instead of a list of findings — the bot finds the bugs, the person adds their judgment. Context from zero, per item the agent's own view and recommendation, then the question; where people's reviews agree or clash; a bold idea, if any; apart, at most three defects no one raised, each verified by a second pass. A large diff is read in slices by reviewer subagents, as deep review does. Ends by offering to post the person's review through the review skill's submit, one verdict question, never without their yes. Journals each item's outcome. Use when the user says "brief me on PR <n>", "what should I look at in <PR>", "подготовь выжимку по PR", «что мне посмотреть в PR», "how are my briefs doing", or the team's tooling offers a brief for a PR waiting on their review. Args: <PR number or URL>, or `stats`.
 ---
 
-# /hi-review:brief
+# /hi:brief
 
 **Session rules** (`${CLAUDE_PLUGIN_ROOT}/reference/session.md`, read before the first reply): chat
 in the user's language (no words of theirs yet: `session.language` in their config); 2–4 options per
@@ -13,7 +13,7 @@ session. The brief is for the person; what they decide reaches the PR only throu
 
 **Brief or review.** This is the entry for a PR where a review bot already runs: the bot finds the
 bugs, the brief brings what only the person's judgment adds. On a repo without a review bot,
-`/hi-review:review` (quick, or deep for a large diff) reviews the code itself.
+`/hi:review` (quick, or deep for a large diff) reviews the code itself.
 
 Every shell call starts with
 
@@ -85,8 +85,8 @@ keeps for them, and `# source: personal`, their own notes); both are theirs.
 2. **Past problems**: what the touched code has been through, from what this session can reach:
    `git log` on the touched paths, the tracker the intent text names, earlier review threads. Look
    for this only to judge whether a bold idea (below) holds.
-3. **A diff of several slices** (step 1) is read through one `hi-review:reviewer` subagent per
-   slice (Agent tool, `subagent_type: "hi-review:reviewer"`), launched, retried and named as
+3. **A diff of several slices** (step 1) is read through one `hi:reviewer` subagent per
+   slice (Agent tool, `subagent_type: "hi:reviewer"`), launched, retried and named as
    worker step 3 of `${CLAUDE_PLUGIN_ROOT}/reference/deep.md` says. Each gets `PHASE=review`,
    `PLUGIN=${CLAUDE_PLUGIN_ROOT}`, `WT=<the checkout>`, `BASE_SHA`, `HEAD_SHA`, `INTENT` (1 above),
    `THREADS` (`bash "$R" threads <repo> <number>` for a GitHub PR, else none), `SLICE`, `SLICE_OF`
@@ -133,7 +133,7 @@ them first.
 
 Nothing reaches the person unverified. What is left goes to a second pass:
 
-1. A fresh `hi-review:reviewer` subagent (Agent tool, `subagent_type: "hi-review:reviewer"`),
+1. A fresh `hi:reviewer` subagent (Agent tool, `subagent_type: "hi:reviewer"`),
    never one of step 3.3's resumed, with `PHASE=verify`, `PLUGIN=${CLAUDE_PLUGIN_ROOT}`,
    `WT=<the checkout>`, `BASE_SHA` and `HEAD_SHA` from step 1's `H`, `INTENT` (step 3's text) and
    the defects as `FINDINGS_IN`, one per line: `<path>:<line> | blocking | <what goes wrong and the
@@ -157,7 +157,7 @@ In the chat's language, plain words, no identifiers the person did not use:
    each, numbered after the items, with the file and line, what goes wrong and the fix.
 4. One closing line: answer by number, or skip any.
 
-When the message already numbers something else the person can answer (a `/hi-crew:pulse` list),
+When the message already numbers something else the person can answer (a `/hi-crew:pulse` list, where hi-crew is enabled),
 label the items and the defects with letters (A, B, C) instead, and close with "answer by letter":
 one message never uses a label twice. The journal below still takes the item's place as a number
 (A is 1).

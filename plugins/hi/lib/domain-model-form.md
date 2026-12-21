@@ -1,6 +1,6 @@
 # The domain model's form
 
-The shape of the file `/hi-docs:domain-model` writes, and the one `/hi:rebuild` reads. Kept apart
+The shape of the file `/hi:domain-model` writes, and the one `/hi:rebuild` reads. Kept apart
 from the skills, in the `lib/` every plugin carries, so any skill can read the form alone. One file
 per system; everything in it hangs under a term.
 

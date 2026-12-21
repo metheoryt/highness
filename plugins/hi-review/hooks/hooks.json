@@ -4,7 +4,10 @@
       {
         "matcher": "startup|resume|clear",
         "hooks": [
-          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/lib/umbrella-notice.sh\" hook" }
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/lib/moved-notice.sh\" hook hi-review"
+          }
         ]
       }
     ]

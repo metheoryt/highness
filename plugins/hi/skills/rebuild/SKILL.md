@@ -10,7 +10,7 @@ in the user's language (no words of theirs yet: `session.language` in their conf
 to the subagents, the model's lines and the tickets stay in English.
 
 The path to a system that stays simple has three steps: the **model** says what is there
-(`/hi-docs:domain-model`), **clarification** checks it with its owner (`/hi-docs:domain-model
+(`/hi:domain-model`), **clarification** checks it with its owner (`/hi:domain-model
 clarify`), and **rebuild** asks how it would be built from the model alone. Rebuild does not
 check the model against the code. A designer who has not seen the code designs the architecture
 blind, as `/hi:reflect` does for a proposal, and only then is the design compared with the code
@@ -33,7 +33,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/lib/domain.sh" file   # <path> TAB setting | pointer
 bash "${CLAUDE_PLUGIN_ROOT}/lib/domain.sh" form   # the form the model follows
 ```
 
-Read the form, then the model. No model: say so, offer `/hi-docs:domain-model` when it is among
+Read the form, then the model. No model: say so, offer `/hi:domain-model` when it is among
 this session's skills, and stop. A model due a clarification session
 (`bash "${CLAUDE_PLUGIN_ROOT}/lib/domain.sh" due` prints `yes` for this repo) may no longer say
 what the owner means: say so in one line and offer `clarify` first; go on if they say go on.
@@ -147,7 +147,7 @@ with a recommendation. An answer may redesign rather than pick (the second trial
 runs at different times): take it, push it one step further, and say what it changes in the steps
 before you write anything. Then, for each answer:
 
-- **A change to the model's rules**: write it as their marked rule, as `/hi-docs:domain-model
+- **A change to the model's rules**: write it as their marked rule, as `/hi:domain-model
   clarify` does: a term the change replaces gets the form's `Being replaced by` line.
 - **A step they take**: one ticket per step, in the repo's tracker (the one the team's config
   names; else the forge's issues): what changes, why (the difference and their answer) and what

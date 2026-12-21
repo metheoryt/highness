@@ -22,3 +22,66 @@ hits=$(cd "$ROOT" && for d in lib plugins/*/lib plugins/*/skills plugins/*/refer
   [ -d "$d" ] && grep -rnHE "$CLIMB" "$d"; done)
 if [ -n "$hits" ]; then printf '  FAIL a path climbs out of its plugin root:\n%s\n' "$hits" | head -30; exit 1; fi
 echo '  ok   no path climbs out of a plugin root'
+
+# A plugin works alone (highness#457): it may use another only when that one is enabled, never
+# require it. So no text of a plugin (its skills, references, agents, hooks, manifest) sends the
+# agent or the person to another plugin's /<plugin>: command unless the same paragraph names the
+# check: "enabled", "installed", or the command being among the session's skills. lib/ is shared
+# by every plugin, so it is not scanned; nor are the retired stubs, whose one job is to point at hi.
+LIVE='hi hi-space hi-crew hi-guard hi-threads'
+RETIRED='hi-docs hi-review'
+have=$(cd "$ROOT/plugins" && ls -d */ | tr -d / | sort | tr '\n' ' ' | sed 's/ $//')
+want=$(printf '%s\n' $LIVE $RETIRED | sort | tr '\n' ' ' | sed 's/ $//')
+[ "$have" = "$want" ] || { echo "  FAIL plugins/ holds [$have], this test knows [$want]: add the new one to LIVE or RETIRED"; exit 1; }
+XREF='
+function flush(   m, s, hit) {
+  if (para != "" && para !~ gate) {
+    s = para
+    while (match(s, "/(" others "):[a-z-]+")) {
+      m = substr(s, RSTART, RLENGTH)
+      if (m !~ "^/" own ":") { hit = m; break }
+      s = substr(s, RSTART + RLENGTH)
+    }
+    if (hit != "") print pfile ":" start ": " hit
+  }
+  para = ""; start = 0
+}
+FNR == 1 { flush() }
+/^[[:space:]]*$/ { flush(); next }
+{ if (para == "") { start = FNR; pfile = FILENAME }; para = para " " $0 }
+END { flush() }'
+GATE="enabled|installed|among (this session's|the session's|your|its) skills|among this session|among the session|among your"
+OTHERS=$(printf '%s' "$LIVE" | tr ' ' '|')
+probe=$(printf 'Run /hi-crew:start now.\n\nWhen hi-crew is enabled, /hi-crew:start.\n\nOur own /hi:reflect.\n' >"${TMPDIR:-/tmp}/hi-xref.$$.md" &&
+  awk -v own=hi -v others="$OTHERS" -v gate="$GATE" "$XREF" "${TMPDIR:-/tmp}/hi-xref.$$.md" | grep -c .); rm -f "${TMPDIR:-/tmp}/hi-xref.$$.md"
+[ "$probe" = 1 ] || { echo "  FAIL self-check: the cross-plugin scan flagged $probe of 1 known-bad paragraph"; exit 1; }
+hits=$(cd "$ROOT" && for p in $LIVE; do
+  fs=$(find "plugins/$p" -path "plugins/$p/lib" -prune -o -path "plugins/$p/tests" -prune -o -type f \( -name '*.md' -o -name '*.json' \) -print)
+  [ -z "$fs" ] || awk -v own="$p" -v others="$OTHERS" -v gate="$GATE" "$XREF" $fs
+done)
+if [ -n "$hits" ]; then printf '  FAIL another plugin'"'"'s command with no check that it is enabled:\n%s\n' "$hits" | head -30; exit 1; fi
+echo '  ok   no plugin sends anyone to another plugin'"'"'s command without checking it is enabled'
+
+# A plugin with an every-turn or every-tool-call hook carries nothing beyond its own direction, so
+# installing it is the only switch for that cost: hi-guard (one check before each Bash call),
+# hi-crew (session state and the budget hold, which its workers need) and hi-threads (a model
+# call after each turn). Every other plugin hooks at most SessionStart and SessionEnd.
+PER_TURN='hi-guard hi-crew hi-threads'
+bad=''
+for p in $LIVE $RETIRED; do
+  h="$ROOT/plugins/$p/hooks/hooks.json"; [ -f "$h" ] || continue
+  ev=$(jq -r '.hooks | keys[] | select(. != "SessionStart" and . != "SessionEnd")' "$h" | tr '\n' ' ')
+  case " $PER_TURN " in *" $p "*) ;; *) [ -z "$ev" ] || bad="$bad $p($ev)" ;; esac
+done
+[ -z "$bad" ] || { echo "  FAIL per-turn or per-tool hooks outside $PER_TURN:$bad"; exit 1; }
+echo '  ok   per-turn and per-tool hooks only in hi-guard, hi-crew and hi-threads'
+
+# Each plugin.json description ends with its install reason and its hooks' cost:
+# "... Install it <why>. Hooks: <what they cost>."
+bad=''
+for f in "$ROOT"/plugins/*/.claude-plugin/plugin.json; do
+  d=$(jq -r '.description // ""' "$f")
+  printf '%s' "$d" | grep -qE '\. Install [^.]+\. Hooks: [^.]+(\([^)]*\))?[^.]*\.$' || bad="$bad ${f#"$ROOT"/}"
+done
+[ -z "$bad" ] || { echo "  FAIL a description does not end with \"Install … . Hooks: … .\":$bad"; exit 1; }
+echo '  ok   every plugin.json description ends with its install reason and its hooks'"'"' cost'

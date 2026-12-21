@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# brief.sh — the deterministic parts of /hi-review:brief: reading a pull request through the team's
+# brief.sh — the deterministic parts of /hi:brief: reading a pull request through the team's
 # adapter (or gh), reading the person's review lens, and the journal of what became of each item.
 # The model decides what the brief says; this decides where its inputs come from and keeps the
 # record a team measures the briefs by.

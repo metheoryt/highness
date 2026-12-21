@@ -10,7 +10,7 @@
 # session, or once the person answered: a yes is `umbrellas`, a no `umbrellas_declined`, both in
 # their own file. Unanswered, the next session says it again.
 #
-# hi-space, hi-crew and hi-review each register it, since a person may have any of them and each loses
+# hi-space and hi-crew each register it, since a person may have any of them and each loses
 # something; the first to claim the session speaks ($state/umbrella-notice/<session id>).
 # The text names the file's keys only by the fixed names below, never by the file's own words: an
 # unknown clone must not speak to the agent through it.

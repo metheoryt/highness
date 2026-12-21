@@ -1,9 +1,9 @@
 ---
 name: write-doc
-description: Write or restructure a document that teammates must read and act on — a domain model, design doc, spec, investigation report, findings list, or a long wiki page — so it reads in short sittings, from the general to the particular, with the point first and only the important things emphasised. Use when drafting such a document, when the user says a document is too long, too dense or "written for the author", when splitting a page into sub-pages, or before handing a document to a reviewer. Pair with /hi-docs:reader-test before anyone reads it.
+description: Write or restructure a document that teammates must read and act on — a domain model, design doc, spec, investigation report, findings list, or a long wiki page — so it reads in short sittings, from the general to the particular, with the point first and only the important things emphasised. Use when drafting such a document, when the user says a document is too long, too dense or "written for the author", when splitting a page into sub-pages, or before handing a document to a reviewer. Pair with /hi:reader-test before anyone reads it.
 ---
 
-# /hi-docs:write-doc
+# /hi:write-doc
 
 **Session rules** (`${CLAUDE_PLUGIN_ROOT}/reference/session.md`, read before the first reply): chat
 in the user's language (no words of theirs yet: `session.language` in their config), artifacts in
@@ -174,7 +174,7 @@ the person who will fix it — never in the claim sentence.
    name a check that is not available in this session, or that needs something missing yet (a
    PR), skip it and say so in one line. A full rewrite such a check proposes is a proposal: merge
    it through this skill's rules, never adopt it wholesale.
-3. Run `/hi-docs:reader-test` on the overview and each sub-page, last.
+3. Run `/hi:reader-test` on the overview and each sub-page, last.
 4. Report to the user: page links, reading time per page, the cut file's path, claims the code
    contradicted or left unverified, what the team's check and the reader-test found and what was
    fixed, what is still open.

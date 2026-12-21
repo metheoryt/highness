@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # lib/domain.sh — where a repo's domain model and its form are, and when its owner is due a
-# clarification session (`/hi-docs:domain-model clarify`). It reads the config and git, and keeps
+# clarification session (`/hi:domain-model clarify`). It reads the config and git, and keeps
 # no state: the newest person's mark in the model is the last session.
 #
 # Usage:
@@ -117,7 +117,7 @@ cmd_due() { # <root> [--section]
         | ($dir | split("/") | last) as $name
         | {section: "domain model", group: "you", id: $dir,
            title: "\($name): clarify the domain model with its owner",
-           next: ("/hi-docs:domain-model clarify in \($dir): "
+           next: ("/hi:domain-model clarify in \($dir): "
              + (if $marked == "yes" then "since the last session (\($last)), "
                 else "since the model was written (\($last); no person'"'"'s mark yet), " end)
              + "\($ch) merged changes to \($rel) and \($ideas) gained \($it) items")}'

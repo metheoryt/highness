@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hi-docs: every skill has frontmatter, names nothing outside highness, and every
+# hi's writing skills: every skill has frontmatter, names nothing outside highness, and every
 # reference/... or lib/... path it names exists in the plugin. bash 3.2 compatible.
 set -uo pipefail
 PLUGIN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -50,7 +50,7 @@ has write-doc 'claims checked in the written text' 'checked against the code, in
 has write-doc 'stable external identifiers' 'stay stable'
 has write-doc 'team conventions from config' 'get .docs.conventions'
 has write-doc 'the team'"'"'s own check before review' 'The team'"'"'s own check.'
-has write-doc 'ends with the reader test' '/hi-docs:reader-test'
+has write-doc 'ends with the reader test' '/hi:reader-test'
 has reader-test 'no author context' 'Never pass the author'"'"'s notes'
 has reader-test 'expected answers first' 'Write down the answer you expect'
 has reader-test 'expert calibration' 'Calibrate to the reader.'

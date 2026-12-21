@@ -1,6 +1,6 @@
 # Review methodology
 
-Read by the `hi-review:reviewer` subagent, in both of its phases. Heuristics, not a checklist:
+Read by the `hi:reviewer` subagent, in both of its phases. Heuristics, not a checklist:
 skip what a change does not warrant.
 
 ## Intent first

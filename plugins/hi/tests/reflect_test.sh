@@ -30,13 +30,13 @@ tools=$(fm "$A" | sed -n 's/^tools: //p')
 for t in Bash Edit Write NotebookEdit Agent WebFetch WebSearch; do
   if printf '%s' "$tools" | tr ',' '\n' | sed 's/^ *//' | grep -qx "$t"; then fail "designer can $t"; else ok "designer has no $t"; fi
 done
-# Outside research reaches it only as RESEARCH: the skill runs /hi-docs:research in a fresh
-# subagent on a question from the problem alone, and goes on without it when hi-docs is absent.
+# Outside research reaches it only as RESEARCH: the skill runs /hi:research in a fresh
+# subagent on a question from the problem alone, and goes on without it when the research fails.
 has "$A" 'the designer takes RESEARCH as an input' '`RESEARCH` (design only, optional)'
-has "$S" 'outside view runs /hi-docs:research' 'only when `/hi-docs:research` is among this session'
+has "$S" 'outside view runs /hi:research' 'with `/hi:research`, of this same plugin'
 has "$S" 'the research question comes from the problem alone' 'Write one question from `PROBLEM` alone'
 has "$S" 'research runs in a fresh subagent' 'a fresh subagent that has seen nothing of this run'
-has "$S" 'without hi-docs it goes on' 'Without `hi-docs`, say in one line'
+has "$S" 'a failed research goes on' 'When the research fails, say in one line'
 
 # Both calls go to the plugin-qualified agent.
 n=$(grep -cF 'subagent_type: "hi:designer"' "$S")

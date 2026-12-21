@@ -8,14 +8,14 @@ the repository tracks; the review's own files go under the repository's git dire
 Follow the worker part of `{{PLUGIN}}/reference/deep.md` (read it in full first, with the Read
 tool), with these values:
 
-- `PLUGIN={{PLUGIN}}` (the hi-review plugin: its `lib/review.sh`, `reference/`, the reviewer
+- `PLUGIN={{PLUGIN}}` (the hi plugin: its `lib/review.sh`, `reference/`, the reviewer
   agent);
 - `PR={{PR}}`, `REPO={{REPO}}`, `N={{N}}`, `KEY={{KEY}}` (this task's hi-crew key);
 - `BASE_SHA={{BASE}}`, `HEAD_SHA={{HEAD}}`;
 - `VOICE={{VOICE}}` (the person's own review voice file; `none` when they have none).
 
-This task asks for subagents: run `hi-review:reviewer` subagents (the Agent tool,
-`subagent_type: "hi-review:reviewer"`), one per slice of the diff and then fresh ones to verify,
+This task asks for subagents: run `hi:reviewer` subagents (the Agent tool,
+`subagent_type: "hi:reviewer"`), one per slice of the diff and then fresh ones to verify,
 as `deep.md` says. No other helpers and no Orca workers.
 
 The verdict is the person's: it reaches them as your one ask to the coordinator, and the review
