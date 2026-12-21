@@ -218,6 +218,7 @@ out=$(bash "$ACC" move --only term_6 --wait 0); rc=$?
 rm -f "$SANDBOX/nostart"
 assert_status 'not seen starting: exit 1' 1 "$rc"
 assert_contains 'unconfirmed: look at the pane' "$out" "unconfirmed	term_6	s-six"
+assert_contains 'unconfirmed: names the lost connectors too' "$out" 'look at the pane (a dialog?); lost connectors: Meetings, Google Docs'
 
 echo '== this session moves last'
 rm -f "$A"/sessions/*.json; rm -rf "${HI_PROC:?}"/*
@@ -309,7 +310,7 @@ t0=$(date +%s)
 out=$(HI_MOVE_START_WAIT=60 bash "$ACC" move --wait 0); rc=$?
 rm -f "$SANDBOX/nostart"
 assert_status 'folder trust after the relaunch: exit 1' 1 "$rc"
-assert_contains 'named, not unconfirmed' "$out" 'dialog	term_tr	s-tr	relaunched on b@x, but waits on'
+assert_contains 'named, not unconfirmed' "$out" 'dialog	term_tr	s-tr	relaunched on b@x (lost connectors: Meetings, Google Docs), but waits on'
 assert_eq 'said at once, not after the wait' yes "$([ $(($(date +%s) - t0)) -lt 30 ] && echo yes || echo no)"
 clean
 session "$A" 405 s-up idle term_up ptr

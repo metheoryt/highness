@@ -528,14 +528,14 @@ EOF
   done
   [ -n "$k" ] || k=$(screen_settled "$ORCA" "$h") || k=''
   if [ -n "$k" ]; then
-    dialog_row "$h" "$sid" "$k" "relaunched on $(email_of "$to"), but "
+    dialog_row "$h" "$sid" "$k" "relaunched on $(email_of "$to")${lost:+ (lost connectors: $lost)}, but "
     return 1
   fi
   if started "$to" "$sid" >/dev/null; then
     printf 'moved\t%s\t%s\t%s%s\n' "$h" "$sid" "$(email_of "$to")" "${lost:+; lost connectors: $lost}"
     return 0
   fi
-  printf 'unconfirmed\t%s\t%s\trelaunched, but not seen running on %s: look at the pane (a dialog?)\n' "$h" "$sid" "$(email_of "$to")"
+  printf 'unconfirmed\t%s\t%s\trelaunched, but not seen running on %s: look at the pane (a dialog?)%s\n' "$h" "$sid" "$(email_of "$to")" "${lost:+; lost connectors: $lost}"
   return 1
 }
 
