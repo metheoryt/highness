@@ -200,7 +200,7 @@ act_is_runner() { # <pid> <id>
 act_alive() { # <meta>
   local id; id=$(jq -r .id "$1")
   act_is_runner "$(jq -r '.pid // ""' "$1")" "$id" && return 0
-  ps -A -ww -o args= 2>/dev/null | grep -F -- "bash -e " | grep -F -- "/$id.sh" | grep -Fvq 'grep -F'
+  ps -A -ww -o args= 2>/dev/null | grep -F -- "bash -e " | grep -F -- "/$id.sh" | grep -Fv 'grep -F' >/dev/null
 }
 
 # act_approve <KEY> <id> <head the person was shown> <answer json>: write the yes on the action and

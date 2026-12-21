@@ -270,7 +270,7 @@ parse_dw() { # sets FILE LINES UNDER from <file> <lines> [--under <heading>]
   [ -n "$FILE" ] && [ -n "$LINES" ] || die 'usage: diff|write <file> <lines> [--under <heading>]'
   [ -f "$LINES" ] || die "no lines file: $LINES"
   # diff refuses what write refuses, so a person never approves a change that cannot be applied.
-  cmd_targets | grep -qxF "$FILE" || die "$FILE is not one of the preference files (prefs.sh targets)"
+  cmd_targets | grep -xF "$FILE" >/dev/null || die "$FILE is not one of the preference files (prefs.sh targets)"
 }
 
 cmd_diff() {

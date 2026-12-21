@@ -117,7 +117,7 @@ command -v jq >/dev/null 2>&1 || die 3 'jq is required'
 # is the only thing that can be read as one.
 if [ -n "$PR" ]; then
   case "$PR" in *$'\n'*) die 3 'a pull request url is one line' ;; esac
-  printf '%s\n' "$PR" | grep -Eq '^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)*/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pulls?/[0-9]+([/?#].*)?$' \
+  printf '%s\n' "$PR" | grep -E '^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)*/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pulls?/[0-9]+([/?#].*)?$' >/dev/null \
     || die 3 "'$PR' is not a pull request url"
   rest=$(printf '%s\n' "$PR" | sed -E 's,^https?://,,; s,(/pulls?/[0-9]+)[/?#].*$,\1,')
   URL_HOST=${rest%%/*}
@@ -161,8 +161,8 @@ if [ -z "$PR" ]; then
     *) die 4 'the origin is not on a forge' ;;
   esac
   SLUG=$(printf '%s\n' "$rest" | awk -F/ 'NF >= 3 { print $(NF-1) "/" $NF }')
-  printf '%s\n' "$SLUG" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' || die 4 'the origin does not name owner/repo'
-  printf '%s\n' "$URL_HOST" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*(:[0-9]+)?$' || die 4 'the origin does not name a host'
+  printf '%s\n' "$SLUG" | grep -E '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' >/dev/null || die 4 'the origin does not name owner/repo'
+  printf '%s\n' "$URL_HOST" | grep -E '^[A-Za-z0-9][A-Za-z0-9._-]*(:[0-9]+)?$' >/dev/null || die 4 'the origin does not name a host'
 fi
 
 forge_cfg() { bash "$CONFIG" get --user ".forges[$(printf '%s' "$FHOST" | jq -R .)].$1"; }

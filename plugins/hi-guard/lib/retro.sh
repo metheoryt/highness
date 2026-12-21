@@ -143,7 +143,7 @@ repo_origin() { # <value> [<root>] [<workspace>] [<pr url>]
 # The same for the repo a PR url is in: what is left to go by once the workspace is removed.
 pr_origin() { # <pr url>
   local r
-  printf '%s\n' "${1:-}" | grep -Eq '^https?://[^/]+/([^/]+/)*[^/]+/[^/]+/pulls?/[0-9]+' || return 1
+  printf '%s\n' "${1:-}" | grep -E '^https?://[^/]+/([^/]+/)*[^/]+/[^/]+/pulls?/[0-9]+' >/dev/null || return 1
   r=$(printf '%s\n' "$1" | sed -E 's#^https?://##; s#/pulls?/[0-9].*$##' | awk -F/ '{ print $1 "/" $(NF-1) "/" $NF }')
   orca_clone "$r" && return 0
   case "$r" in

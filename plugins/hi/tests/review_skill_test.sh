@@ -13,7 +13,7 @@ fm() { awk 'NR==1 { if ($0 != "---") exit; next } /^---$/ { exit } { print }' "$
 for f in "$PLUGIN"/skills/*/SKILL.md "$PLUGIN"/agents/*.md; do
   [ -e "$f" ] || { fail "no skill or agent at $f"; continue; }
   rel=${f#"$PLUGIN"/}
-  if fm "$f" | grep -q '^name: [^ ]' && fm "$f" | grep -q '^description: [^ ]'; then
+  if fm "$f" | grep '^name: [^ ]' >/dev/null && fm "$f" | grep '^description: [^ ]' >/dev/null; then
     ok "$rel frontmatter has name and description"
   else
     fail "$rel frontmatter lacks name or description"
@@ -29,7 +29,7 @@ done
 tools=$(fm "$PLUGIN/agents/reviewer.md" | sed -n 's/^tools: //p')
 case "$tools" in *Bash*) ok 'reviewer has Bash (git diff, git show)' ;; *) fail 'reviewer lacks Bash' ;; esac
 for t in Edit Write NotebookEdit Agent; do
-  if printf '%s' "$tools" | tr ',' '\n' | sed 's/^ *//' | grep -qx "$t"; then fail "reviewer can $t"; else ok "reviewer has no $t"; fi
+  if printf '%s' "$tools" | tr ',' '\n' | sed 's/^ *//' | grep -x "$t" >/dev/null; then fail "reviewer can $t"; else ok "reviewer has no $t"; fi
 done
 
 # The skill names the agent by its plugin-qualified name.
