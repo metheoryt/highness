@@ -51,8 +51,12 @@ echo '{}' >"$HIGHNESS_CONFIG"
 # The next attended session shows it once, old against new.
 txt=$(hook "$R")
 assert_contains "the notice: the key, old against new" "$txt" '- forge.commands.sections: accepted null, now "echo A"'
-assert_contains "the notice: how to accept, on a yes only" "$txt" "Only on their own yes, run in this directory: bash $A accept"
-assert_eq "shown once: the next session hears nothing" '' "$(hook "$R")"
+assert_contains "the notice: how to accept, on a yes only" "$txt" "Only on their own yes, run: bash $A accept"
+assert_contains "the notice: a worker says and runs nothing" "$txt" 'say and run nothing'
+# A session that heard it but told no one (a worker) uses nothing up: the next one hears it again.
+assert_contains "not marked by the hook: the next session hears it too" "$(hook "$R")" 'now "echo A"'
+(cd "$R" && bash "$A" seen)
+assert_eq "shown once: told, the next session hears nothing" '' "$(hook "$R")"
 assert_eq "a headless session hears nothing" '' "$(CLAUDE_CODE_ENTRYPOINT=sdk-cli hook "$R")"
 assert_eq "no shared config: nothing" '' "$(hook "$SANDBOX")"
 
@@ -72,6 +76,7 @@ assert_contains "and says so" "$out" 'so the last accepted one runs'
 assert_eq "forge.sh: the last accepted command runs" 'A' "$(sections "$R")"
 txt=$(hook "$R")
 assert_contains "the change, old against new" "$txt" '- forge.commands.sections: accepted "echo A", now "echo B"'
+(cd "$R" && bash "$A" seen)
 assert_eq "the change is shown once" '' "$(hook "$R")"
 # Undone before anyone accepted it: nothing is pending any more.
 team '{"forge":{"commands":{"sections":"echo A"}},"crew":{"process":"team process"}}'

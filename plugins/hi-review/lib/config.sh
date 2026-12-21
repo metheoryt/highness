@@ -177,13 +177,19 @@ _name_it() {
 # toplevel's, its main checkout's (a fresh linked worktree has no ignored files), and the one beside
 # the team file (an umbrella's). One git tracks is no one's own and does not count: a clone could
 # commit it.
-_local_file() {
-  local top t
-  top=$(git rev-parse --show-toplevel 2>/dev/null) || return 1
-  top=$(cd "$top" 2>/dev/null && pwd -P) || return 1
+_local_file() { # [<team file>]: the one _team_file found, when the caller has it
+  # One git call: every hook reads the config, and guard's on every Bash call.
+  local out top common t=${1:-}
+  out=$(git rev-parse --show-toplevel --git-common-dir 2>/dev/null) || return 1
+  top=$(printf '%s\n' "$out" | sed -n 1p); common=$(printf '%s\n' "$out" | sed -n 2p)
+  [ -n "$top" ] || return 1
   _local_in "$top" && return 0
-  _local_in "$(_main_checkout "$top")" && return 0
-  t=$(_team_file 2>/dev/null) || return 1
+  case "$common" in /*) ;; *) common="$(pwd)/$common" ;; esac
+  case "$common" in */.git) _local_in "${common%/.git}" && return 0 ;; esac
+  # An umbrella's, only where the clone has no team file of its own.
+  [ -f "$top/.claude/highness.json" ] && return 1
+  [ -n "$t" ] || [ $# -gt 0 ] || t=$(_team_file 2>/dev/null) || return 1
+  [ -n "$t" ] || return 1
   _local_in "${t%/.claude/highness.json}"
 }
 _local_in() { # <dir>: its local file, when it has one git does not track
@@ -194,9 +200,12 @@ _local_in() { # <dir>: its local file, when it has one git does not track
 }
 
 _files() {
-  local user
-  [ "$TEAM" = 1 ] && _local_file
-  [ "$TEAM" = 1 ] && _team_file
+  local user t
+  if [ "$TEAM" = 1 ]; then
+    t=$(_team_file) || t=''
+    _local_file "$t"
+    [ -z "$t" ] || printf '%s\n' "$t"
+  fi
   user=$(_user_file)
   [ -f "$user" ] && printf '%s\n' "$user"
   return 0
