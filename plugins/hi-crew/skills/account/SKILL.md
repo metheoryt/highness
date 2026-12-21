@@ -49,8 +49,8 @@ stayed on the old account), so run step 2 after any switch.
    checks the account first: `dead` or `limited` exits 5 with the reason and selects nothing.
    Say why to the person; `select --force` only on their word, after they heard the reason.
 2. **What would move.** `bash "$L/account.sh" move --dry-run` (add `--only <handle|session>` for
-   some of them): `would-move` rows (handle, session, the relaunch line) and `self` for this
-   session. `dialog` rows (step 3) can come first, and make it exit 1: a pane already waits on the
+   some of them): `would-move` rows (handle, session, the relaunch line, any `lost
+   connectors:`) and `self` for this session. `dialog` rows (step 3) can come first, and make it exit 1: a pane already waits on the
    person, and the rest can still move. It reads every agent pane's screen once, so it takes about
    10 seconds with 30 panes. Show the person the sessions as a short list: the workspace (from `account.sh
    sessions`, its cwd) and whether it is idle. Moving all of them is the default; ask only
@@ -58,7 +58,8 @@ stayed on the old account), so run step 2 after any switch.
 3. **Move.** `bash "$L/account.sh" move [--only …] [--wait <seconds>]` (default wait 600). Each
    row:
    - `moved`: running again on the new account. `lost connectors:` names the claude.ai
-     connectors the new account does not have; the session has been told.
+     connectors the new account does not have. The session has not been told: only the person
+     learns it, from your report.
    - `busy`: still mid-turn when the wait ran out. Nothing was typed into it (that could answer
      a permission prompt). Offer to run the move again later.
    - `dialog`: the pane waits on a question only the person may answer, named in the row: the
@@ -75,9 +76,10 @@ stayed on the old account), so run step 2 after any switch.
    - `failed` / `unconfirmed`: what the row says, with the pane to look at. Never retype into a
      pane without looking at it first.
    - `self`: this session. It moves in the background once this turn ends, so end the turn
-     right after the report. Its log is the path the row names.
-4. **Report.** Say how many moved, which are busy or need a hand, and the lost connectors. When
-   the move crossed organizations, add one line: the first turn of each moved session rereads its
+     right after the report. Its log is the path the row names;
+     the row also names the connectors it loses.
+4. **Report.** Say how many moved, which are busy or need a hand, and the lost connectors, session by
+   session; add that the sessions themselves do not know. When the move crossed organizations, add one line: the first turn of each moved session rereads its
    chat, so it is slower and costs more (Claude cannot reuse thinking written under another
    organization).
 
