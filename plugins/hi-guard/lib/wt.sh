@@ -68,7 +68,7 @@ U
   cat >&2 <<'U'
        wt.sh dispatch <path> --brief <file> [--name N] [--resume ID] [--config-dir D] [--pretool CMD]
                     (a live agent session there gets the brief; else a new terminal;
-                    the main checkout takes --resume only, always in a new terminal;
+                    the main checkout: always a new terminal, a new session or --resume;
                     exit 3: that session is mid-turn, or already runs in the main checkout;
                     exit 5: typed into it, but not seen taken — look before resending;
                     exit 6: the new session opened on a dialog, e.g. folder trust — answer it)
@@ -1399,11 +1399,13 @@ cmd_dispatch() {
     cfg=$CLAUDE_CONFIG_DIR
   fi
   [ -n "$cfg" ] && env="env CLAUDE_CONFIG_DIR=$(_q "$cfg") "
-  # The main checkout is no workspace, so a new session there is refused. A session that ran in it can
-  # go on (--resume, highness#265), always in a terminal of its own: the live agents there are
-  # other sessions, and typing the brief into one would hand it to the wrong chat.
-  if [ -n "$resume" ] && [ -d "$path" ] && [ "$(hi_path "$path")" = "$MAIN" ]; then
-    if _session_live "$resume"; then
+  # The main checkout is no workspace. A session for the person opens there, where the session that
+  # spawns it runs (highness#465), and makes its own workspace when it later edits; one that ran
+  # there can go on (--resume, highness#265). Always in a terminal of its own: the live agents
+  # there are other sessions (a coordinator often), and typing the brief into one would hand it
+  # to the wrong chat.
+  if [ -d "$path" ] && [ "$(hi_path "$path")" = "$MAIN" ]; then
+    if [ -n "$resume" ] && _session_live "$resume"; then
       printf '%s\t%s\t%s\n' "$resume" busy ''
       say "dispatch: session $resume already runs — not resuming it twice; give it the brief there: $brief"
       return 3
@@ -1415,9 +1417,18 @@ cmd_dispatch() {
   fi
   wt=$(_col "$row" 1); sel=$(_col "$row" 2); kind=$(_col "$row" 5); key=$(_col "$row" 6)
   [ -n "$name" ] || name=$(_col "$row" 7)
+  [ -n "$name" ] || name=${wt##*/}
+  if [ "$kind" = main ]; then   # several sessions share this tree: the brief is named after its own
+    if [ -n "$resume" ]; then
+      uuid=$(printf '%s' "$resume" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    else
+      uuid=$(_uuid)
+      [ -n "$uuid" ] || { say 'dispatch: cannot make a session id (no HI_UUID, uuidgen or /proc uuid)'; return 1; }
+    fi
+  fi
   mkdir -p "$STORE/briefs" || return 1
   dst="$STORE/briefs/${wt##*/}.md"
-  [ "$kind" != main ] || dst="$STORE/briefs/${wt##*/}-$resume.md"   # several sessions share this tree
+  [ "$kind" != main ] || dst="$STORE/briefs/${wt##*/}-$uuid.md"
   [ "$brief" -ef "$dst" ] || cp "$brief" "$dst" || return 1
   # A workspace with a live agent session gets the brief in that session, never a second one
   # beside it (a second session overwrote the recorded one). Busy → refuse: typing into
@@ -1533,7 +1544,7 @@ EOF
     uuid=$(printf '%s' "$resume" | LC_ALL=C tr '[:upper:]' '[:lower:]')
     line="$env$(_q "$CLAUDE") $dirs --resume $uuid${DISPATCH_FLAGS:+ $DISPATCH_FLAGS} $(_q "Read $dst and follow it.")"
   else
-    uuid=$(_uuid)
+    [ "$kind" = main ] || uuid=$(_uuid)
     [ -n "$uuid" ] || { say 'dispatch: cannot make a session id (no HI_UUID, uuidgen or /proc uuid)'; return 1; }
     line="$env$(_q "$CLAUDE") $dirs --session-id $uuid --name $(_q "$name")${DISPATCH_FLAGS:+ $DISPATCH_FLAGS} $(_q "Read $dst and follow it.")"
   fi
