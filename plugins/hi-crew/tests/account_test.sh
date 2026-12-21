@@ -306,12 +306,24 @@ echo '== the relaunch lands on a question'
 clean; touch "$SANDBOX/nostart"
 session "$A" 404 s-tr idle term_tr ptr
 printf '%s\n' "$TRUST" >"$SANDBOX/scr-after.term_tr"
-t0=$(date +%s)
-out=$(HI_MOVE_START_WAIT=60 bash "$ACC" move --wait 0); rc=$?
+# What the move waits for, not how long it took, so a loaded box changes nothing (highness#482): a
+# stand-in sleep notes the seconds asked for once the relaunch line is typed, and returns at once.
+NOSLEEP="$SANDBOX/nosleep"; mkdir -p "$NOSLEEP"; export WAITED="$SANDBOX/waited"; rm -f "$WAITED"
+cat >"$NOSLEEP/sleep" <<'S'
+#!/bin/sh
+! grep -q 'claude --resume' "$LOG" || printf '%s\n' "$1" >>"$WAITED"
+S
+chmod +x "$NOSLEEP/sleep"
+out=$(PATH="$NOSLEEP:$PATH" HI_MOVE_START_WAIT=60 bash "$ACC" move --wait 0); rc=$?
 rm -f "$SANDBOX/nostart"
 assert_status 'folder trust after the relaunch: exit 1' 1 "$rc"
 assert_contains 'named, not unconfirmed' "$out" 'dialog	term_tr	s-tr	relaunched on b@x (lost connectors: Meetings, Google Docs), but waits on'
-assert_eq 'said at once, not after the wait' yes "$([ $(($(date +%s) - t0)) -lt 30 ] && echo yes || echo no)"
+assert_eq 'said at once: no wait after the relaunch' '' "$(cat "$WAITED" 2>/dev/null)"
+clean; touch "$SANDBOX/nostart"   # the same with no question: the waits are noted
+session "$A" 406 s-mute idle term_mute ptr
+PATH="$NOSLEEP:$PATH" HI_MOVE_START_WAIT=3 bash "$ACC" move --wait 0 >/dev/null
+rm -f "$SANDBOX/nostart"
+assert_contains 'with no question it does wait' "$(tr '\n' ' ' <"$WAITED" 2>/dev/null)" '1 1 1 '
 clean
 session "$A" 405 s-up idle term_up ptr
 printf '%s\n' "$ACCT" >"$SANDBOX/scr-after.term_up"
