@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # worktree-setup.sh — this repo's own worktree delegate.
 #
-# Scaffolded by /hi:repo-setup. The hi plugin's worktree-setup (`highness worktree-setup`,
+# Scaffolded by /hi-space:repo-setup. The hi-space plugin's worktree-setup (`highness worktree-setup`,
 # run by `wt.sh create` and by a repo's orca.yaml) runs it inside every fresh worktree, after
 # it links .claude/settings.local.json from the main checkout.
 # It lives at .orca/worktree-setup.sh (committed) or at <git-common-dir>/hi/worktree-setup.sh

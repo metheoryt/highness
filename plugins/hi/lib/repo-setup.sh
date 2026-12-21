@@ -240,9 +240,9 @@ EOF
 row_launcher() {
   local f=$LAUNCHER t
   if [ ! -e "$f" ] && [ ! -L "$f" ]; then
-    _row launcher missing "$f — written at the next Claude Code session start with the hi plugin enabled"; return
+    _row launcher missing "$f — written at the next Claude Code session start with hi-space or hi-crew enabled"; return
   fi
-  grep -q '^# highness launcher' "$f" 2>/dev/null || { _row launcher foreign "$f is not the hi launcher"; return; }
+  grep -q '^# highness launcher' "$f" 2>/dev/null || { _row launcher foreign "$f is not the highness launcher"; return; }
   t=$(sed -n "s/^exec bash '\(.*\)' \"\\\$@\"\$/\1/p" "$f" | sed "s/'\\\\''/'/g")
   if [ -n "$t" ] && [ -f "$t" ]; then _row launcher ok "$f → $t"
   else _row launcher stale "$f → ${t:-?} (gone; the next session start rewrites it)"; fi

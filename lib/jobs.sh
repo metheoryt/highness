@@ -56,10 +56,10 @@
 # briefs, resumes, continuations) are not counted. With fewer than 100 prompts nothing is learned
 # and the default 1-6 is used. crew.queue.off_hours (same syntax as `when`) overrides it.
 #
-# The register: each job is a recurring-job entry in hi's register, its name the entry's id, added
-# when absent with a due from `every`; each finished run files one report about it through hi's
+# The register: each job is a recurring-job entry in the register, its name the entry's id, added
+# when absent with a due from `every`; each finished run files one report about it through
 # job.sh (exit status, start, duration, its log's tail on failure; 75 as skipped). No hi plugin:
-# none, and the queue runs as before (hi/reference/job.md).
+# none, and the queue runs as before (hi-crew/reference/job.md).
 #
 # RUNS: $STATE/jobs/runs.tsv, one line per finished run: name, start, end (epoch), exit code, then
 # the 5-hour and 7-day used % before and after. A window that reset during the run reads "-" for
@@ -163,8 +163,8 @@ off_hours() {
 
 # ── the register ─────────────────────────────────────────────────────────────
 
-# Each job is a recurring-job entry in hi's register, its name the entry's id, and each finished run
-# files one report about it through hi's job.sh (hi/reference/job.md). job.sh: HI_JOB_SH, else
+# Each job is a recurring-job entry in the register, its name the entry's id, and each finished run
+# files one report about it through job.sh (hi-crew/reference/job.md). job.sh: HI_JOB_SH, else
 # beside HI_REGISTER_SH, else the one beside this script. None found: the queue runs as before.
 job_sh() {
   local r

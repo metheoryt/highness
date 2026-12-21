@@ -3,7 +3,7 @@
 # (cache/<marketplace>/<plugin>/<version>) with no sibling plugin beside it (highness#252, #336,
 # #344): every plugin carries all of lib/, so its scripts reach their peers inside its own root.
 # Run from such a layout with no `claude` on PATH: crew.sh trust and release, threads-read.sh relay,
-# hi-crew's hi-guard probe (only where hi-guard is enabled) and hi's meet.sh prefs.
+# hi-crew's hi-guard probe (only where hi-guard is enabled) and hi-crew's meet.sh prefs.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
@@ -47,7 +47,7 @@ git init -q "$T/repo"; git -C "$T/repo" commit -q --allow-empty -m init
 REPO=$(cd "$T/repo" && pwd -P)
 
 # --- every plugin alone: nothing beside it in its cache
-for p in hi hi-crew hi-docs hi-guard hi-review hi-threads; do
+for p in hi hi-space hi-crew hi-docs hi-guard hi-review hi-threads; do
   d=$(install "$p" "$T/alone-$p")
   check "$p alone: the whole lib/" "$(cd "$d/lib" && find . -type f | sort | tr '\n' ' ')" "$(cd "$ROOT/lib" && find . -type f | sort | tr '\n' ' ')"
 done
@@ -76,10 +76,10 @@ out=$(HI_SESSIONS_DIRS='' bash "$T/alone-hi-threads/highness/hi-threads/$V/lib/t
 check 'relay: sent, exit 0' "$(printf '%s' "$out" | cut -f1)|$rc" 'sent|0'
 check 'relay: hi-threads'"'"'s own wt.sh ran' "$(cut -d' ' -f1 "$WT_LOG" | sort -u)" hi-threads
 
-# --- meet.sh prefs, from hi alone (highness#336): its own prefs.sh, no claude needed
-H=$(cd "$T/alone-hi/highness/hi/$V" && pwd -P)
-check 'meet prefs: hi'"'"'s own prefs.sh' "$(bash "$H/lib/meet.sh" prefs 2>&1)" "$H/lib/prefs.sh"
-check 'meet prefs: HI_PREFS still wins' "$(HI_PREFS="$C/lib/prefs.sh" bash "$H/lib/meet.sh" prefs 2>&1)" "$(cd "$C/lib" && pwd -P)/prefs.sh"
+# --- meet.sh prefs, from hi-crew alone (highness#336, #457): its own prefs.sh, no claude needed
+H=$(cd "$T/alone-hi-crew/highness/hi-crew/$V" && pwd -P)
+check 'meet prefs: hi-crew'"'"'s own prefs.sh' "$(bash "$H/lib/meet.sh" prefs 2>&1)" "$H/lib/prefs.sh"
+check 'meet prefs: HI_PREFS still wins' "$(HI_PREFS="$T/alone-hi/highness/hi/$V/lib/prefs.sh" bash "$H/lib/meet.sh" prefs 2>&1)" "$(cd "$T/alone-hi/highness/hi/$V/lib" && pwd -P)/prefs.sh"
 
 # --- the hi-guard probe, from hi-crew alone: its own guard.sh, only where hi-guard is enabled
 fake_claude() { # <hi-guard enabled: true|false|absent>

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # umbrella-notice.sh — tells the person, through their session, that an umbrella they work in stopped
 # counting until their own config names it (`umbrellas`, config.sh; highness#393). An update reaches
-# people who read no release notes and run neither the pulse nor /hi:setup.
+# people who read no release notes and run neither the pulse nor /hi-crew:setup.
 #
 #   umbrella-notice.sh hook    the SessionStart hook (its JSON on stdin); prints the hook's answer
 #
@@ -10,7 +10,7 @@
 # session, or once the person answered: a yes is `umbrellas`, a no `umbrellas_declined`, both in
 # their own file. Unanswered, the next session says it again.
 #
-# hi, hi-crew and hi-review each register it, since a person may have any of them and each loses
+# hi-space, hi-crew and hi-review each register it, since a person may have any of them and each loses
 # something; the first to claim the session speaks ($state/umbrella-notice/<session id>).
 # The text names the file's keys only by the fixed names below, never by the file's own words: an
 # unknown clone must not speak to the agent through it.
@@ -39,12 +39,8 @@ lost=$(jq -r --arg said "$said" '. as $f
   | join(", ")' "$file" 2>/dev/null)
 [ -n "$lost" ] || exit 0
 
-case "$sid" in
-  ''|*[!A-Za-z0-9_-]*) ;;
-  *) d="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/umbrella-notice"
-     mkdir -p "$d" 2>/dev/null && find "$d" -mindepth 1 -maxdepth 1 -type d -mtime +2 -exec rmdir {} + 2>/dev/null
-     mkdir "$d/$sid" 2>/dev/null || [ ! -d "$d/$sid" ] || exit 0 ;;
-esac
+. "$HERE/hi-lib.sh"
+hi_claim umbrella-notice "$sid" || exit 0
 
 jq -n --arg how "$how" --arg lost "$lost" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext:
 "highness: part of this umbrella'"'"'s team file does not count on this machine until the person says the umbrella is theirs.

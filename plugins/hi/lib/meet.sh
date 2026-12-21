@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # meet.sh — what a person's own past Claude Code sessions say about how they work: the counting
-# and the evidence behind /hi:meet's draft. Read-only against the sessions; it writes only its own
+# and the evidence behind /hi-crew:meet's draft. Read-only against the sessions; it writes only its own
 # cache (and nothing at all leaves the machine). The lines a person accepts are written by
 # hi-crew's prefs.sh, never here.
 #
@@ -41,11 +41,11 @@
 # The person's own words: an interactive session's (entrypoint cli) user turns typed by a human
 # (`origin.kind` human when present), not meta, not a subagent's, not a compaction summary, a
 # command's output, an Orca relay or a dispatched worker's brief; <pasted_content> and
-# <system-reminder> blocks are cut out first. Sessions that ran /hi:meet itself are left out, and
+# <system-reminder> blocks are cut out first. Sessions that ran /hi-crew:meet itself are left out, and
 # so are a dispatched worker's (its first turn is Orca's brief, typed.jq's worker).
 # Every quote goes through scrub: home paths, emails, URLs, @handles, phone numbers, IP
 # addresses and anything shaped like a token or a key are masked. Other people's names cannot be
-# masked by pattern: /hi:meet's draft never quotes them.
+# masked by pattern: /hi-crew:meet's draft never quotes them.
 #
 # Cache: ${HIGHNESS_STATE:-${XDG_STATE_HOME:-~/.local/state}/highness}/meet, mode 0700.
 # Seams: HI_MEET_DIRS (newline-separated config dirs, replacing the discovery), HI_PREFS (the
@@ -150,9 +150,9 @@ def project: (.cwd | split("/") | map(select(. != "")) | last // "") | scrub;
   + map(select(.u == ""))
 | group_by(.s)
 | map(sort_by(.n))
-# A session that ran /hi:meet, or one Orca dispatched as a worker: its turns are the
+# A session that ran /hi-crew:meet, or one Orca dispatched as a worker: its turns are the
 # coordinator'"'"'s, not the person'"'"'s. Only its first turn tells (typed.jq'"'"'s worker).
-| map(select((any(.[]; .t == "u" and (.raw | test("<command-name>/?hi:meet</command-name>")))
+| map(select((any(.[]; .t == "u" and (.raw | test("<command-name>/?(hi-crew|hi):meet</command-name>")))
              or (first(.[] | select(.t == "u" and (.meta | not) and .raw != "")) // {raw: ""} | .raw | worker)) | not))
 | .[]
 | . as $rows
@@ -407,7 +407,7 @@ cmd_rule() {
       "## Proposed team rule", "",
       "- " + ($l.text | scrub), "",
       "## Why", "",
-      "One person kept asking for this in their own Claude Code sessions: \(n($ids | length; "session")) across \(n($in | map(.project) | unique | length; "project")), \($in | map(.date) | min // "?") to \($in | map(.date) | max // "?") (counted by /hi:meet on their machine). Their words stay with them; written here, it becomes the team'"'"'s rule only if the team agrees in review."'
+      "One person kept asking for this in their own Claude Code sessions: \(n($ids | length; "session")) across \(n($in | map(.project) | unique | length; "project")), \($in | map(.date) | min // "?") to \($in | map(.date) | max // "?") (counted by /hi-crew:meet on their machine). Their words stay with them; written here, it becomes the team'"'"'s rule only if the team agrees in review."'
 }
 
 cmd_clean() { rm -rf "$DIR"; }

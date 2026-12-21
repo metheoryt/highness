@@ -187,7 +187,7 @@ cmd_resume() {
   return 0
 }
 
-# repoint <config dir>: after the sessions moved to another account (hi's /hi:account), every
+# repoint <config dir>: after the sessions moved to another account (/hi-crew:account), every
 # stopped session waits on that account now: rewrite the markers to it, check its budget, and
 # resume what it allows. Without this a marker keeps the old account, so the resume waits for the
 # old account's window, and a relaunch would go back to it (highness#106).

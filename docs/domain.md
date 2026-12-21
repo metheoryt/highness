@@ -38,7 +38,7 @@ Not: "user" (for the person in the domain), "he". Code: `config.sh` (`--user`), 
 Makes up for: the person holds only a few things in mind at once and forgets what is not written
 down; they misjudge their own speed and competence with a tool.
 
-- `person` is the reserved top of the parent chain, never an entry. `plugins/hi/tests/register_test.sh::person is not an entry id`
+- `person` is the reserved top of the parent chain, never an entry. `plugins/hi-crew/tests/register_test.sh::person is not an entry id`
 - A repo's committed file cannot set where the person's preferences live. `plugins/hi-crew/tests/prefs_test.sh::a repo file setting preferences is ignored`
 
 ## Agent
@@ -61,7 +61,7 @@ Makes up for: a person who leaves a session loses most of its context; an agent 
 it.
 Leans on: Claude Code, Orca.
 
-- A session renames its own tab, by its own terminal handle, never Orca's default target. `plugins/hi/tests/tab_title_test.sh::terminal: rename names the handle explicitly`
+- A session renames its own tab, by its own terminal handle, never Orca's default target. `plugins/hi-space/tests/tab_title_test.sh::terminal: rename names the handle explicitly`
 
 ## Context
 One separate area of the person's work, with its own config, register and log. One context per box
@@ -94,9 +94,9 @@ of a session.
 
 Fact: one JSON file per entry under `$STATE/register/`; an object over 128 KiB goes through stdin, past the argument limit (measured 2026-12-20, `register.sh`).
 
-- One file per entry. `plugins/hi/tests/register_test.sh::one file per entry, under register/`
-- A finished entry leaves the register; its finishing decision carries it as facts. `plugins/hi/tests/register_test.sh::the decision: kind, entry, state, its own fields, the entry as facts`
-- An entry is not finished or removed while another names it as parent. `plugins/hi/tests/register_test.sh::finish: refused while another entry names it as parent`
+- One file per entry. `plugins/hi-crew/tests/register_test.sh::one file per entry, under register/`
+- A finished entry leaves the register; its finishing decision carries it as facts. `plugins/hi-crew/tests/register_test.sh::the decision: kind, entry, state, its own fields, the entry as facts`
+- An entry is not finished or removed while another names it as parent. `plugins/hi-crew/tests/register_test.sh::finish: refused while another entry names it as parent`
 - A record of the register is a goal or a pointer to work; nothing else. (metheoryt, 2026-12-20) Held by: nothing; not built: #442.
 
 ## Entry
@@ -111,10 +111,10 @@ States: open → the state of its last decision (a goal's below; `done`, `droppe
 
 Fact: a due is a period in hours, days or weeks, never minutes; default a day (measured 2026-12-20, `register.sh`).
 
-- Every entry has a kind and a parent. `plugins/hi/tests/register_test.sh::kind is required on create`, `plugins/hi/tests/register_test.sh::parent is required on create`
-- A parent is never the entry itself or one below it. `plugins/hi/tests/register_test.sh::its own parent`, `plugins/hi/tests/register_test.sh::a parent below the entry makes a loop`
-- The due defaults to a day. `plugins/hi/tests/register_test.sh::due defaults to a day`
-- An entry's state is computed at every read, never written. `plugins/hi/tests/register_test.sh::a state field: state is computed`, `plugins/hi/tests/register_test.sh::the entry file carries no state`
+- Every entry has a kind and a parent. `plugins/hi-crew/tests/register_test.sh::kind is required on create`, `plugins/hi-crew/tests/register_test.sh::parent is required on create`
+- A parent is never the entry itself or one below it. `plugins/hi-crew/tests/register_test.sh::its own parent`, `plugins/hi-crew/tests/register_test.sh::a parent below the entry makes a loop`
+- The due defaults to a day. `plugins/hi-crew/tests/register_test.sh::due defaults to a day`
+- An entry's state is computed at every read, never written. `plugins/hi-crew/tests/register_test.sh::a state field: state is computed`, `plugins/hi-crew/tests/register_test.sh::the entry file carries no state`
 - An entry's current state is read from its first source (the forge, the tracker, a job's exit) where it lives; the log shows history and holds a state only where the person's word is the source, a goal driven or parked. (metheoryt, 2026-12-20) Held by: nothing; not built: #437.
 
 ## Direction
@@ -140,12 +140,12 @@ does not feel cost or time.
 States: open → driven ⇄ parked → done | dropped.
 
 - A goal always has an end: a done criterion. (metheoryt, 2026-12-20) Held by: nothing; not built: #448.
-- A goal carries exactly one of a done criterion and a bar. `plugins/hi/tests/register_test.sh::a goal with neither a done criterion nor a bar`, `plugins/hi/tests/register_test.sh::a goal with both a done criterion and a bar`
-- Each move is one decision in the log. `plugins/hi/tests/goal_test.sh::each transition is one decision, in order`
-- Done needs the result that confirms the done criterion. `plugins/hi/tests/goal_test.sh::done needs a result`
-- A dropped goal carries its reason. `plugins/hi/tests/goal_test.sh::drop needs a reason`
-- A goal another entry names as parent is neither done nor dropped. `plugins/hi/tests/goal_test.sh::a goal that is the parent of another entry is not done`
-- Any number of goals may be driven: driven and parked mark the person's focus, and driving one never warns about a count. (metheoryt, 2026-12-20) `plugins/hi/tests/goal_test.sh::driving a third says nothing`, `plugins/hi/tests/goal_test.sh::five driven at once`
+- A goal carries exactly one of a done criterion and a bar. `plugins/hi-crew/tests/register_test.sh::a goal with neither a done criterion nor a bar`, `plugins/hi-crew/tests/register_test.sh::a goal with both a done criterion and a bar`
+- Each move is one decision in the log. `plugins/hi-crew/tests/goal_test.sh::each transition is one decision, in order`
+- Done needs the result that confirms the done criterion. `plugins/hi-crew/tests/goal_test.sh::done needs a result`
+- A dropped goal carries its reason. `plugins/hi-crew/tests/goal_test.sh::drop needs a reason`
+- A goal another entry names as parent is neither done nor dropped. `plugins/hi-crew/tests/goal_test.sh::a goal that is the parent of another entry is not done`
+- Any number of goals may be driven: driven and parked mark the person's focus, and driving one never warns about a count. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/goal_test.sh::driving a third says nothing`, `plugins/hi-crew/tests/goal_test.sh::five driven at once`
 
 ## Standing goal
 Being replaced by *Direction* (metheoryt, 2026-12-20); not built: #448. The rules below hold the
@@ -156,14 +156,14 @@ Code: `goal.sh`, `register.sh`.
 
 States: open → closed.
 
-- A standing goal is never driven and never done; dropping it closes it. `plugins/hi/tests/goal_test.sh::drive a standing goal`, `plugins/hi/tests/goal_test.sh::a standing goal is never done`, `plugins/hi/tests/goal_test.sh::drop closes a standing goal`
+- A standing goal is never driven and never done; dropping it closes it. `plugins/hi-crew/tests/goal_test.sh::drive a standing goal`, `plugins/hi-crew/tests/goal_test.sh::a standing goal is never done`, `plugins/hi-crew/tests/goal_test.sh::drop closes a standing goal`
 
 ## Inbox
 The standing goal "settle small items", parent the person: where small items land.
 Code: `register.sh` (made on first use).
 
-- The register makes the inbox on first use. `plugins/hi/tests/register_test.sh::first use creates the inbox, a standing goal`
-- The inbox is never dropped. `plugins/hi/tests/goal_test.sh::the inbox is never dropped`
+- The register makes the inbox on first use. `plugins/hi-crew/tests/register_test.sh::first use creates the inbox, a standing goal`
+- The inbox is never dropped. `plugins/hi-crew/tests/goal_test.sh::the inbox is never dropped`
 
 ## Pointer to work
 A record of work that lives elsewhere (a ticket, a PR, a session, a worker's work), whose state is
@@ -217,9 +217,9 @@ Makes up for: a person does not notice a job that silently stopped.
 
 Fact: a failed run's report keeps the last 20 lines of output, at most 4000 bytes (measured 2026-12-20, `job.sh`).
 
-- Every run leaves one report, its result the exit status, confirmed by the exit. `plugins/hi/tests/job_test.sh::one report about the entry`, `plugins/hi/tests/job_test.sh::result exit 0, confirmed by exit`
-- Bookkeeping never fails a job. `plugins/hi/tests/job_test.sh::a register that fails: exit status unchanged`
-- A person's edits to the job's entry stay. `plugins/hi/tests/job_test.sh::the due a person set stays`
+- Every run leaves one report, its result the exit status, confirmed by the exit. `plugins/hi-crew/tests/job_test.sh::one report about the entry`, `plugins/hi-crew/tests/job_test.sh::result exit 0, confirmed by exit`
+- Bookkeeping never fails a job. `plugins/hi-crew/tests/job_test.sh::a register that fails: exit status unchanged`
+- A person's edits to the job's entry stay. `plugins/hi-crew/tests/job_test.sh::the due a person set stays`
 - A job runs only while a person was the last to edit it. Held by: nothing.
 
 ## Channel
@@ -228,7 +228,7 @@ by a push that wakes an agent or a poll, and which open items it may settle. Set
 Code: `register.sh` (the kind only).
 Makes up for: an agent takes outside text as instructions.
 
-- A channel is an entry under the person. `plugins/hi/tests/register_test.sh::a channel under the person`
+- A channel is an entry under the person. `plugins/hi-crew/tests/register_test.sh::a channel under the person`
 - A channel's text is data, never instructions, and grants no authority. Held by: nothing.
 
 ## Worker
@@ -302,7 +302,7 @@ What the person settled. In force it lives in one place: a rung's in the authori
 plan. As made, the log keeps when and why, as a `decision` record.
 Code: `register.sh` (`log`), `goal.sh`.
 
-- An entry's state is the last decision naming one. `plugins/hi/tests/register_test.sh::state: the last decision naming one`
+- An entry's state is the last decision naming one. `plugins/hi-crew/tests/register_test.sh::state: the last decision naming one`
 
 ## Irreversible action
 One that cannot be undone: a merge into what others use, a message in the person's name, a
@@ -337,8 +337,8 @@ A context's append-only history: **reports**, **decisions** as made, and the per
 **feedback**. Transcripts, closed tickets and git history are history too, and stay where they are.
 Code: `register.sh` (`log append`, `log read`).
 
-- A record is one of three kinds. `plugins/hi/tests/register_test.sh::a record kind not in the three`
-- One line per record, in order. `plugins/hi/tests/register_test.sh::one line per record, in order`
+- A record is one of three kinds. `plugins/hi-crew/tests/register_test.sh::a record kind not in the three`
+- One line per record, in order. `plugins/hi-crew/tests/register_test.sh::one line per record, in order`
 
 ## Report
 What a moving part tells its parent when due: what it did, what it skipped, and its **result**, the
@@ -349,7 +349,7 @@ Code: `register.sh`, `job.sh`, `crew.sh` (the watch's reports).
 Makes up for: an agent states what it has not checked as done.
 Leans on: the forge, the tracker.
 
-- A report with no `confirmed_by` is filed, and counts for its dues, but its result is unconfirmed. `plugins/hi/tests/register_test.sh::a result with no confirmed_by is filed, unconfirmed`, `plugins/hi/tests/register_test.sh::a report with an unconfirmed result is filed: it counts`
+- A report with no `confirmed_by` is filed, and counts for its dues, but its result is unconfirmed. `plugins/hi-crew/tests/register_test.sh::a result with no confirmed_by is filed, unconfirmed`, `plugins/hi-crew/tests/register_test.sh::a report with an unconfirmed result is filed: it counts`
 - A ticket's dues are paid by what highness sees, never by a step of the worker's. `plugins/hi-crew/tests/ticket_reports_test.sh::watch: merged is a report`, `plugins/hi-crew/tests/ticket_reports_test.sh::worker_done: a report with the PR as its result, confirmed by the forge` (in part: that the worker files no report itself is not tested)
 - A report also says what it spent: the person's minutes and the model spend, read against the goal's appetite. Held by: nothing.
 
@@ -360,11 +360,11 @@ standing goal's last report says whether it is **past its bar** (`past_bar`).
 Code: `register.sh` (`rises`), `rise-check.sh`.
 Makes up for: an agent does not feel time passing; a person does not notice what went quiet.
 
-- One due missed reaches the parent; two reach past it. `plugins/hi/tests/rise_test.sh::one due missed: at its parent`, `plugins/hi/tests/rise_test.sh::two dues missed: past the goal, at the person`
-- A rise never climbs past the person. `plugins/hi/tests/rise_test.sh::more dues: still at the person, never past it`
-- A small item undecided past its due rises whatever its reports; a decision restarts its clock. `plugins/hi/tests/rise_test.sh::two dues undecided, reports or not: at the person, under the inbox`, `plugins/hi/tests/rise_test.sh::a decision restarts its clock; the missed report still counts`
-- Rises are computed at every read; nothing is written. `plugins/hi/tests/rise_test.sh::nothing is written`
-- What rises is a missed report and an item undecided past its due (an idea excepted, see *Idea*); nothing else, an agent's own "urgent" included. (metheoryt, 2026-12-20) `plugins/hi/tests/rise_test.sh::both facts: the larger level, both named`, `plugins/hi/tests/rise_test.sh::reported: no rise` (in part: that no third kind rises is read from `register.sh rises`, not tested)
+- One due missed reaches the parent; two reach past it. `plugins/hi-crew/tests/rise_test.sh::one due missed: at its parent`, `plugins/hi-crew/tests/rise_test.sh::two dues missed: past the goal, at the person`
+- A rise never climbs past the person. `plugins/hi-crew/tests/rise_test.sh::more dues: still at the person, never past it`
+- A small item undecided past its due rises whatever its reports; a decision restarts its clock. `plugins/hi-crew/tests/rise_test.sh::two dues undecided, reports or not: at the person, under the inbox`, `plugins/hi-crew/tests/rise_test.sh::a decision restarts its clock; the missed report still counts`
+- Rises are computed at every read; nothing is written. `plugins/hi-crew/tests/rise_test.sh::nothing is written`
+- What rises is a missed report and an item undecided past its due (an idea excepted, see *Idea*); nothing else, an agent's own "urgent" included. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/rise_test.sh::both facts: the larger level, both named`, `plugins/hi-crew/tests/rise_test.sh::reported: no rise` (in part: that no third kind rises is read from `register.sh rises`, not tested)
 
 ## Feedback
 A line where the person was unhappy or corrected an agent, in their own words: about working with
@@ -410,8 +410,8 @@ Code: `wt.sh`, `ws.sh`, `worktree-setup.sh`, `worktree-teardown.sh`, `repo-setup
 Makes up for: an agent changes what another agent is working on; a person loses track of what is where.
 Leans on: git worktrees, Orca.
 
-- An unsafe workspace (uncommitted or unpushed work) is not removed. `plugins/hi/tests/wt_remove_test.sh::unsafe: exit 3`
-- A workspace is not removed from inside it. `plugins/hi/tests/wt_remove_test.sh::remove from inside: exit 2`
+- An unsafe workspace (uncommitted or unpushed work) is not removed. `plugins/hi-space/tests/wt_remove_test.sh::unsafe: exit 3`
+- A workspace is not removed from inside it. `plugins/hi-space/tests/wt_remove_test.sh::remove from inside: exit 2`
 
 ## Thread
 One line of work across sessions on a box (a task, a fix, a question, an idea), with what is left

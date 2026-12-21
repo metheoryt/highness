@@ -124,7 +124,7 @@ for t in tests/*_test.sh plugins/*/tests/*_test.sh; do
 done
 [ "$n" -gt 0 ] || { echo 'tests/run.sh: no *_test.sh found'; exit 1; }
 # The slowest first, by the last run's times: a long file that starts late holds the whole run up
-# (plugins/hi/ sorts last, and its wt_* files are among the longest). A file with no time yet goes
+# (plugins/hi-space/ sorts late, and its wt_* files are among the longest). A file with no time yet goes
 # first. The times live in the git dir, out of the working tree; no git dir, the listed order.
 times=$(git rev-parse --git-path hi-run-times 2>/dev/null) || times=''
 order=$files

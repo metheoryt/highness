@@ -30,7 +30,7 @@ this skill" printed above, two levels up.
    in the order shown, one JSON object per line: the live goal (`id`, `done_criterion` or `bar`, `state`), its `group` (`driven`,
    `past-bar`: a standing goal whose last report says it is past its bar, `goals`: the other live
    goals, `inbox`, always last), `tickets`, the keys of the open tickets it holds, and `risen`:
-   what rose to the person under that goal (hi's reference/register.md, Rise), one object each —
+   what rose to the person under that goal (reference/register.md, Rise), one object each —
    `id`, `kind`, `title` when it has one, `why` (`missed`: its report is owed since `owed_at`,
    `missed` dues over; `undecided`: a small item in the inbox no one decided for `undecided` dues
    past its due), `level`. Only facts rise; nothing else ranks an item there.
@@ -96,7 +96,7 @@ this skill" printed above, two levels up.
    autostart has started nothing for over an hour because every pass stopped short (the budget,
    no coordinator, no root). It also prints "autostart skips <KEY, …>: <why>", with no wait, for
    labelled tickets it does not start because the workers' account does not load hi-crew in their
-   repo: the budget could not pause them there. Offer `/hi:setup`, which enables it; they start on
+   repo: the budget could not pause them there. Offer `/hi-crew:setup`, which enables it; they start on
    the next pass. Nothing otherwise. Neither starts a worker or makes an event, so these
    lines are the only place they show. `bash "$C" account` names the config dir whose budget it reads.
    When the hold is the budget, `bash "${CLAUDE_PLUGIN_ROOT}/lib/budget.sh" room` lists Orca's
@@ -104,13 +104,12 @@ this skill" printed above, two levels up.
    other account gets a `no room on …` line on stderr with its state, a dead one (payment past
    due, disabled, logged out) named as such and never offered. Offer
    a switch to one of them; never switch on your own: which plan pays is the person's call. On
-   their yes: hi's `/hi:account` selects it and moves the live sessions onto it, each in its own
+   their yes: `/hi-crew:account` selects it and moves the live sessions onto it, each in its own
    pane with its chat. Orca fails a moved worker's Dispatch when its Claude exits (Orca 1.4.271):
    after the move, `bash "$C" resume <KEY>` for each worker it moved gives it a new Dispatch in
    that same pane and session. Never run `$O account select` here yourself: unless
    Orca's account-switch setting is "Never restart", Orca then restarts every session in a new
-   pane and each worker loses its Dispatch; `/hi:account` checks it first. Without the hi plugin,
-   the person switches in the status bar, unticks the workers, and restarts them by hand. Then
+   pane and each worker loses its Dispatch; `/hi-crew:account` checks it first. Then
    `bash "${CLAUDE_PLUGIN_ROOT}/lib/hold.sh" repoint <its config dir>`: the workers the budget
    paused now wait on the new account, which lets them continue.
    No open tickets: skip steps 2–6. No tickets, no sections and no held autostart: say there is
