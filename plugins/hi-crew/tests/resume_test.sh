@@ -484,10 +484,19 @@ fresh; transcripts; rm -f "$FAKE_LOG.send" "$FAKE_LOG.create" "$P/sid1.jsonl"
 out=$(FAKE_PANE=term_pane FAKE_SCREEN="$T/account.scr" bash "$C" resume AB-1 2>&1); rc=$?
 asked 'account question, no session found' 'This session belongs to another account'
 # The relaunch brings the question up: said at once, not after the whole wait for the session.
-t0=$(date +%s)
-inpane FAKE_SCREEN_SENT="$T/trust.scr" HI_RESUME_START_WAIT=60
+# What it waits for, not how long it took, so a loaded box changes nothing (highness#482): a stand-in
+# sleep notes the seconds asked for once the relaunch line is typed, and returns at once.
+mkdir -p "$T/nosleep"; export WAITED="$T/waited"; rm -f "$WAITED"
+cat >"$T/nosleep/sleep" <<'EOF'
+#!/bin/sh
+[ ! -s "$FAKE_LOG.send" ] || printf '%s\n' "$1" >>"$WAITED"
+EOF
+chmod +x "$T/nosleep/sleep"
+inpane PATH="$T/nosleep:$PATH" FAKE_SCREEN_SENT="$T/trust.scr" HI_RESUME_START_WAIT=60
 asked 'relaunched onto folder trust' 'folder-trust'
-[ $(($(date +%s) - t0)) -lt 30 ] && ok 'relaunched onto folder trust: no long wait' || no 'relaunched onto folder trust: no long wait'
+check 'relaunched onto folder trust: no wait after the relaunch' "$(cat "$WAITED" 2>/dev/null)" ''
+inpane PATH="$T/nosleep:$PATH" HI_RESUME_START_WAIT=3
+check 'relaunched, no question: it does wait' "$(tr '\n' ' ' <"$WAITED" 2>/dev/null)" '1 1 1 '
 inpane FAKE_START=1 FAKE_SCREEN_SENT="$T/account.scr"
 asked 'relaunched, listed, on the account question' 'This session belongs to another account'
 inpane FAKE_START=1 FAKE_PANE_GONE=closed FAKE_CREATE=1 FAKE_SCREEN_SENT="$T/account.scr"
