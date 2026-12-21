@@ -64,7 +64,7 @@ url on a host other than github.com cannot be read; a ticket key can, through `t
 | `refs` | on a `small-item`: what the work is called where it lives, a list of PR or issue urls, ticket or epic keys (`AB-3`), `owner/repo#12`. Kept as given; hi-crew's `crew.sh` compares them (its `REFS`). An entry with `refs` and no `key` is work linked to a goal with no worker (`crew.sh link`), with a `title` and, when known, the `session` and `cwd` it came from: never a status or a next step, which are read live. When a worker starts on that work, its ticket takes the goal and the refs, and the entry leaves with the state `joined`. |
 | `created_at`, `updated_at` | UTC times, set by `add`. |
 | `source` | `turns` on a loose end: a `small-item` hi-crew's reader over quiet sessions (`lib/turns.sh`) made, with no `key`, the `session` and `cwd` it came from, and `refs` only when settling them would settle it. |
-| anything else | kept as given (hi-crew's ticket facts: `title`, `pr`, `workspace`, `dispatch`…). |
+| anything else | kept as given (hi-crew's ticket facts: `title`, `pr`, `workspace`, `dispatch`…). A worker's `task`, `run`, `workspace` and `terminal` are Orca's: `crew.sh get` and `list` read them from Orca by the `dispatch` and lay them over the entry, with `worker_read` (`current`, `at`, `source`, `tried`; never written to the entry). The entry's own copy is the start's, the last known value until Orca is read; Orca's answers are kept in `crew/orca/<dispatch>.json` (`at`, `source`, `tried`, `r`). |
 
 `state`, `reported_at`, `owed_at` and `missed` are refused: they are computed, never written.
 

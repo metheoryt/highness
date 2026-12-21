@@ -17,9 +17,13 @@
 #   crew.sh record <KEY> <json>       merge a JSON object into <KEY>'s facts (creates them; a key
 #                                     closed before starts clean). `kind` is the entry's
 #                                     (small-item); a worker's own kind is worker_kind
-#   crew.sh get [--any] <KEY>         <KEY>'s open facts; exit 1 when there are none. --any: open
-#                                     or closed, the last facts it had
-#   crew.sh list                      one JSON object per line, every open ticket
+#   crew.sh get [--any] [--last] <KEY>   <KEY>'s open facts; exit 1 when there are none. --any: open
+#                                     or closed, the last facts it had. A worker's task, run,
+#                                     workspace and terminal are read from Orca (worker_facts), with
+#                                     `worker_read` {current, at, source, tried, state, liveness,
+#                                     gone}: not current, they are the last known copy. --last asks
+#                                     Orca nothing (a hook)
+#   crew.sh list [--last]             one JSON object per line, every open ticket, read as get does
 #   crew.sh goals                     the goals a ticket can serve (open, driven or parked; the
 #                                     inbox always), one JSON object per line: goal.sh list
 #   crew.sh groups                    the pulse's groups, one JSON object per line in the order
@@ -601,7 +605,7 @@ worker_start() {
 unseen_start() {
   local d pane=${1:-} k='' at
   d=$(printf '%s' "$OC_OUT" | jq -r '.result.dispatchId // ""' 2>/dev/null)
-  [ -n "$pane" ] || pane=$("$(orca_cmd)" orchestration worker-show --dispatch "$d" --json 2>/dev/null </dev/null \
+  [ -n "$pane" ] || pane=$(worker_show "$d" \
     | jq -r '.result.terminal // empty | strings' 2>/dev/null) || pane=''
   [ -z "$pane" ] || k=$(screen_settled "$(orca_cmd)" "$pane") || k=''
   at=${pane:+ (pane $pane)}
@@ -935,7 +939,8 @@ cmd_batch_report() {
 FACT_RESERVED='[ (if has("kind") and .kind != "small-item"
       then "kind \(.kind | tojson) is the register entry'"'"'s kind (small-item for a ticket); a worker'"'"'s own kind is worker_kind" else empty end),
     (if has("key") and .key != $key then "key \(.key | tojson) is not \($key)" else empty end),
-    (["id", "state", "due"][] as $f | select(has($f)) | "\($f) is the register'"'"'s") ] | join(", ")'
+    (["id", "state", "due"][] as $f | select(has($f)) | "\($f) is the register'"'"'s"),
+    (if has("worker_read") then "worker_read is when Orca was read, never recorded" else empty end) ] | join(", ")'
 
 # An open ticket is its entry in the register; a closed one is gone from it (reference/register.md,
 # "Finished entries leave the register"), its last facts on its `closed` decision in the log.
@@ -985,14 +990,20 @@ facts_write() {
 # get <KEY>: the open ticket's facts; get --any <KEY>: open, else the last facts it had closed.
 cmd_get() {
   local any=''
-  [ "${1:-}" != --any ] || { any=1; shift; }
-  [ $# -eq 1 ] || die 'usage: get [--any] <KEY>'
+  while :; do
+    case "${1:-}" in
+      --any) any=1; shift ;;
+      --last) HI_WORKER_READ=last; shift ;;
+      *) break ;;
+    esac
+  done
+  [ $# -eq 1 ] || die 'usage: get [--any] [--last] <KEY>'
   keyfile "$1" >/dev/null || exit 2
   need_jq
   fold_old
   local t
   if t=$(reg get "$1" 2>/dev/null) && printf '%s' "$t" | jq -e 'has("key")' >/dev/null 2>&1; then
-    printf '%s\n' "$t"; return 0
+    worker_facts "$t"; return 0
   fi
   [ -n "$any" ] || return 1
   t=$(reg log read --entry "$1" --kind decision | jq -c "$CLOSED_FACTS" | tail -1)
@@ -1002,9 +1013,15 @@ cmd_get() {
 
 # list: every open ticket's facts, one line each, by key. A ticket is a small item with a `key`.
 cmd_list() {
+  [ "${1:-}" != --last ] || { HI_WORKER_READ=last; shift; }
+  [ $# -eq 0 ] || die 'usage: list [--last]'
   need_jq
   fold_old
-  reg list --kind small-item | jq -c 'select(has("key"))'
+  local all t
+  all=$(reg list --kind small-item | jq -c 'select(has("key"))') || return $?
+  [ -n "$all" ] || return 0
+  printf '%s\n' "$all" | worker_refresh
+  printf '%s\n' "$all" | while IFS= read -r t; do worker_facts "$t"; done
 }
 
 # facts_ever: every facts copy there is, open ones and each closed copy in the log (a key closed
@@ -1113,6 +1130,11 @@ cmd_close() {
     | {crew: "close", did: "closed"}
       + (if $pr != "" and ($s == "merged" or $s == "closed") then {result: "PR \($s): \($pr)", confirmed_by: "forge"} else {} end)')"
   reg finish "$1" '{"crew":"closed","state":"closed"}' || exit 1
+  # Orca's answers about its dispatches: a closed ticket's facts are the copy in the log.
+  local d
+  for d in $(printf '%s' "$t" | jq -r '(.dispatch // empty), (.resumed // [] | .[]?) | strings' 2>/dev/null); do
+    rm -f "$(worker_file "$d")" 2>/dev/null
+  done
   # The watch's notes on it (last PR state, the dialog and tool call told), so a ticket opened
   # again under the same key starts from a first look. Named one by one: a glob on "<KEY>.*"
   # would also take a key that extends this one ("A-1" and "A-1.2").
@@ -1583,7 +1605,7 @@ dispatch_live() { [ "$(dispatch_end "$1")" = live ]; }
 dispatch_end() {
   local out e
   [ -n "$1" ] || { echo live; return 0; }
-  out=$("$(orca_cmd)" orchestration worker-show --dispatch "$1" --json 2>/dev/null </dev/null)
+  out=$(worker_show "$1")
   e=$(printf '%s' "$out" | jq -r '
     if .ok == false then (if (.error.code // "") == "dispatch_not_found" then "lost" else "live" end)
     else (.result.stage // "") as $s | (.result.state // "") as $t
@@ -1597,6 +1619,117 @@ dispatch_end() {
     ! inbox 2>/dev/null </dev/null | jq -e --arg d "$1" 'any(.[]; .type == "worker_done" and .dispatch == $d)' >/dev/null 2>&1 || e=done
   fi
   printf '%s\n' "${e:-live}"
+}
+
+# A worker's facts are read from Orca, not kept as the truth on the ticket's entry (highness#442,
+# step 2). The entry keeps what `record` wrote (the dispatch: the one way to reach the worker in
+# Orca, which cannot be asked who works a ticket; and the start's copy of the rest). Orca's last
+# answer about each dispatch is kept in $DIR/orca/<dispatch>.json, the shape of the live check's
+# cache (threads-read.sh): `at` (epoch) and `source` of the last answer, `r` that answer, `tried`
+# the last attempt that got none. dispatch_not_found is an answer (the worker is gone); any other
+# failure is none, and keeps `r` and `at`. Never on the entry: a read then writes nothing that a
+# concurrent `record` could lose.
+WORKER_TTL=${HI_WORKER_TTL:-60}
+worker_file() {
+  case "$1" in ''|*[!A-Za-z0-9_-]*) return 1 ;; esac
+  printf '%s/orca/%s.json\n' "$DIR" "$1"
+}
+
+# worker_keep <dispatch> <answer json, or '' for none> <source>
+worker_keep() {
+  local f; f=$(worker_file "$1") || return 0
+  mkdir -p "$DIR/orca" 2>/dev/null || return 0
+  if [ -n "$2" ]; then
+    printf '%s' "$2" | jq -c --argjson at "$(date +%s)" --arg d "$1" --arg s "$3" \
+      '{at: $at, dispatch: $d, source: $s, r: .}' >"$f.$$" 2>/dev/null
+  elif [ -f "$f" ]; then
+    jq -c --argjson t "$(date +%s)" '.tried = $t' "$f" >"$f.$$" 2>/dev/null
+  else
+    jq -nc --argjson t "$(date +%s)" --arg d "$1" --arg s "$3" '{dispatch: $d, source: $s, tried: $t, r: null}' >"$f.$$"
+  fi && mv "$f.$$" "$f" 2>/dev/null || rm -f "$f.$$"
+  return 0
+}
+
+# worker_show <dispatch> [<ttl seconds>]: the one read of a worker from Orca (worker-show). Prints
+# Orca's answer, its error dispatch_not_found included, and keeps it; exit 1 and nothing printed when
+# Orca did not answer. With a ttl, an answer or a failed attempt younger than it is not asked again.
+worker_show() {
+  local f out ttl=${2:-0}
+  f=$(worker_file "$1") || return 1
+  if [ "$ttl" -gt 0 ] && [ -f "$f" ]; then
+    out=$(jq -c --argjson now "$(date +%s)" --argjson ttl "$ttl" '
+      if .r != null and .at != null and ($now - .at) < $ttl and (.tried // 0) < .at then .r
+      elif .tried != null and ($now - .tried) < $ttl and (.tried >= (.at // 0)) then "none"
+      else empty end' "$f" 2>/dev/null) || out=''
+    case "$out" in '"none"') return 1 ;; ?*) printf '%s\n' "$out"; return 0 ;; esac
+  fi
+  out=$("$(orca_cmd)" orchestration worker-show --dispatch "$1" --json 2>/dev/null </dev/null)
+  out=$(printf '%s' "$out" | jq -c 'select((.ok == true and (.result | type) == "object")
+    or (.ok == false and (.error.code // "") == "dispatch_not_found"))' 2>/dev/null) || out=''
+  if [ -z "$out" ]; then worker_keep "$1" '' orca; return 1; fi
+  worker_keep "$1" "$out" orca
+  printf '%s\n' "$out"
+}
+
+# The facts with what Orca last said of their dispatch laid over them ($c: the cache file's object,
+# or null): task, run, workspace and terminal as Orca has them, and `worker_read`, when and where
+# that was read. `current` only for an answer inside the ttl with no later failed attempt; else the
+# values are the last known, never current, and say so. No answer kept yet: the start's copy.
+WORKER_OVERLAY='
+  ($c[0] // null) as $c
+  | if (.dispatch // "") == "" then .
+    elif $c == null or $c.dispatch != .dispatch then . + {worker_read: {current: false, at: null, source: "record"}}
+    else ($c.r // null) as $r
+      | ($c.at != null and ($now - $c.at) <= $ttl and ($c.tried // 0) < $c.at) as $cur
+      | . + (if ($r.ok // false) then ($r.result // {}) as $x
+              | {task: $x.taskId, run: $x.runId, workspace: $x.workspace, terminal: $x.terminal}
+              | with_entries(select((.value | type) == "string" and .value != ""))
+            else {} end)
+        + {worker_read: ({current: $cur, at: $c.at, source: $c.source}
+            + (if $c.tried != null then {tried: $c.tried} else {} end)
+            + (if ($r.ok // false) then ($r.result | {state, stage, liveness} | with_entries(select(.value != null)))
+               elif $r != null then {gone: true} else {} end))}
+    end'
+
+# worker_facts <facts json>: the facts as Orca has them now (asked unless an answer inside the ttl
+# is kept), else as last known. HI_WORKER_READ=last asks nothing: a hook must stay fast.
+worker_facts() {
+  local d f
+  d=$(printf '%s' "$1" | jq -r '.dispatch // empty | strings' 2>/dev/null)
+  [ -n "$d" ] && f=$(worker_file "$d") || { printf '%s\n' "$1"; return 0; }
+  [ "${HI_WORKER_READ:-}" = last ] || worker_show "$d" "$WORKER_TTL" >/dev/null
+  printf '%s' "$1" | jq -c --slurpfile c <(cat "$f" 2>/dev/null || :) --argjson now "$(date +%s)" \
+    --argjson ttl "$WORKER_TTL" "$WORKER_OVERLAY" 2>/dev/null || printf '%s\n' "$1"
+}
+
+# worker_refresh: of the facts on stdin (one per line), those whose dispatch has no answer inside the
+# ttl are asked about in one worker-list per Run (always --run: without it the scope is the calling
+# terminal's binding); one not on its Run's first page is asked about alone. A Run Orca does not
+# list is a failed attempt for each of its dispatches.
+worker_refresh() {
+  [ "${HI_WORKER_READ:-}" != last ] || { cat >/dev/null; return 0; }
+  local now pairs run rows d row f
+  now=$(date +%s)
+  pairs=$(jq -r 'select((.dispatch // "" | strings) != "" and (.run // "" | strings) != "") | [.run, .dispatch] | @tsv' 2>/dev/null) || return 0
+  [ -n "$pairs" ] || return 0
+  pairs=$(printf '%s\n' "$pairs" | while IFS="$TAB" read -r run d; do
+    f=$(worker_file "$d") || continue
+    [ -f "$f" ] && jq -e --argjson now "$now" --argjson ttl "$WORKER_TTL" \
+      '([.at // 0, .tried // 0] | max) as $l | ($now - $l) < $ttl' "$f" >/dev/null 2>&1 && continue
+    printf '%s\t%s\n' "$run" "$d"
+  done)
+  [ -n "$pairs" ] || return 0
+  for run in $(printf '%s\n' "$pairs" | cut -f1 | sort -u); do
+    rows=$("$(orca_cmd)" orchestration worker-list --run "$run" --limit 100 --json 2>/dev/null </dev/null \
+      | jq -c 'select(.ok == true) | [.result.workers[]?]' 2>/dev/null) || rows=''
+    for d in $(printf '%s\n' "$pairs" | awk -F'\t' -v r="$run" '$1 == r { print $2 }'); do
+      if [ -z "$rows" ]; then worker_keep "$d" '' orca; continue; fi
+      row=$(printf '%s' "$rows" | jq -c --arg d "$d" --arg r "$run" \
+        'first(.[] | select(.dispatchId == $d)) | {ok: true, result: (. + {runId: (.runId // $r)})}' 2>/dev/null) || row=''
+      if [ -n "$row" ]; then worker_keep "$d" "$row" orca; else worker_show "$d" >/dev/null; fi
+    done
+  done
+  return 0
 }
 
 cmd_reports() {
@@ -1849,6 +1982,8 @@ spec_mode() {
 # Every error is silence: a session start must never fail on it.
 cmd_reentry() {
   local in cwd real t='' tr msg
+  # A SessionStart hook asks Orca nothing: it reads the last known facts, labelled as such.
+  HI_WORKER_READ=last
   in=$(head -c 16384 2>/dev/null); cat >/dev/null 2>&1
   command -v jq >/dev/null 2>&1 || return 0
   cwd=$(printf '%s' "$in" | jq -r '.cwd // empty' 2>/dev/null)
@@ -1902,7 +2037,10 @@ reentry_worker() { # <facts json> <closed | ''>
   if [ -f "$spec" ]; then printf 'The whole spec, for everything else: %s\n' "$spec"
   else printf "No copy of the spec was saved; it is the first prompt of this session's transcript.\n"; fi
   printf '%s' "$1" | jq -r '(select(.url) | "Ticket: \(.url)"), (select(.pr) | "Your PR: \(.pr)"),
-    (select(.dispatch) | "Your Task and Dispatch, for ask and worker_done: \(.task // "?"), \(.dispatch)")'
+    (select(.dispatch) | "Your Task and Dispatch, for ask and worker_done: \(.task // "?"), \(.dispatch)"
+      + (.worker_read // {} | if .current == true or .current == null then ""
+         elif .at != null then " (as Orca said at \(.at | todate); not read now)"
+         else " (as recorded at your start; not read from Orca)" end))'
   # In a subshell: a root or an authority list that cannot be read leaves the lines above.
   rules=$(spec_rules "$(facts_root "$1")"; MODE=$(spec_mode "$1") KEY=$key PR=$pr RULES=1 spec_render
     [ "$kind" != ticket ] || [ -z "$(decided "$key")" ] \
@@ -2926,7 +3064,7 @@ slept_continue() {
   key=$(printf '%s' "$t" | jq -r .key); run=$(printf '%s' "$t" | jq -r '.run // empty')
   ws=$(printf '%s' "$t" | jq -r "$WS_PATH")
   [ -n "$ws" ] && real=$(cd "$ws" 2>/dev/null && pwd -P) && d=$(worker_dispatch "$t") || return 0
-  show=$("$(orca_cmd)" orchestration worker-show --dispatch "$d" --json 2>/dev/null </dev/null) || return 0
+  show=$(worker_show "$d") || return 0
   printf '%s' "$show" | jq -e '.ok == true and ((.result.stage // "") | test("^(settled|terminal_missing)$") | not)
     and ((.result.state // "failed") | test("^(succeeded|failed|cancelled|canceled|abandoned|stopped)$") | not)' >/dev/null 2>&1 || return 0
   tr=$(session_of "$ws" "$d") && tr=$(transcript_of "$ws" "$tr") && id=$(slept_error "$tr") || return 0
@@ -3993,7 +4131,7 @@ TAB=$(printf '\t')
 lost_pane() {
   local h
   [ -n "$1" ] || return 1
-  h=$("$(orca_cmd)" orchestration worker-show --dispatch "$1" --json 2>/dev/null \
+  h=$(worker_show "$1" \
     | jq -r 'select(.ok == true) | .result | select((.terminalState // "") == "retained") | .terminal // empty' 2>/dev/null)
   [ -n "$h" ] || return 1
   # A closed pane still answers ok, with connected false (measured, Orca 1.4.271).
@@ -4182,8 +4320,7 @@ cmd_orphaned() {
     d=$(worker_dispatch "$facts") || d=''
     if [ -z "$d" ]; then st=lost
     elif dispatch_live "$d"; then st=live
-    elif "$(orca_cmd)" orchestration worker-show --dispatch "$d" --json 2>/dev/null </dev/null \
-        | jq -e '.result.state == "succeeded"' >/dev/null 2>&1; then st=done
+    elif worker_show "$d" | jq -e '.result.state == "succeeded"' >/dev/null 2>&1; then st=done
     else st=lost
     fi
     printf '%s\t%s\t%s\t%s\n' "$key" "$ws" "${d:--}" "$st"
@@ -4562,7 +4699,7 @@ case "$sub" in
   dispatch) cmd_dispatch "$@" ;;
   record) cmd_record "$@" ;;
   get) cmd_get "$@" ;;
-  list) cmd_list ;;
+  list) cmd_list "$@" ;;
   goals) cmd_goals "$@" ;;
   groups) cmd_groups "$@" ;;
   link) cmd_link "$@" ;;

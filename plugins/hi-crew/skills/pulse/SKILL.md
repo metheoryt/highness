@@ -22,6 +22,9 @@ this skill" printed above, two levels up.
 ## 1. Gather
 
 1. `bash "$C" list`: one line per open ticket (facts: key, title, repo, workspace, dispatch, pr…).
+   A worker's task, run, workspace and terminal are read from Orca; `worker_read.current` false
+   means Orca did not answer now: say where you show them "as Orca said <`at` as a time> (not
+   read now)", or "as recorded at its start" when `at` is null, never as current.
    Facts with a `worker_kind` (not a ticket: a worker `crew.sh dispatch` started, such as a deep review)
    have no PR of their own and no ticket: show them by their title and what they wait on, skip
    step 6 for them, and read their asks and reports as the file their `guide` names says.
