@@ -59,8 +59,13 @@ assert_eq "dispatch from the umbrella: session recorded in the clone" "$(printf 
 assert_eq "dispatch from the umbrella: nothing in the umbrella's git dir" no "$([ -d "$U/.git/hi" ] && echo yes || echo no)"
 out=$(cd "$SANDBOX/wt/app" && HI_TMUX=none bash "$WT" dispatch spike --brief "$SANDBOX/brief.md" 2>/dev/null); rc=$?
 assert_status "dispatch from outside any repo: a relative path works too" 0 "$rc"
-HI_TMUX=none bash "$WT" dispatch "$A" --brief "$SANDBOX/brief.md" >/dev/null 2>&1
-assert_status "dispatch from the umbrella: the clone's main checkout is still not a workspace" 1 "$?"
+# A clone's main checkout is no workspace, but a session for the person may open there (highness#465):
+# a new session in the clone's own main checkout, its brief in the clone's store.
+out=$(HI_TMUX=none HI_UUID=dddddddd-1111-2222-3333-444444444444 bash "$WT" dispatch "$A" --brief "$SANDBOX/brief.md" 2>/dev/null); rc=$?
+assert_status "dispatch from the umbrella to the clone's main checkout: a new session" 0 "$rc"
+assert_eq "dispatch from the umbrella to the clone's main checkout: brief in the clone's store" yes \
+  "$([ -f "$A/.git/hi/briefs/${A##*/}-dddddddd-1111-2222-3333-444444444444.md" ] && echo yes || echo no)"
+assert_contains "dispatch from the umbrella to the clone's main checkout: it opens there" "$(printf '%s\n' "$out" | sed -n 2p | cut -d'&' -f1)" "$(cd "$A" && pwd -P)"
 
 bash "$WT" --repo "$A" create --kind work --key spike2 --name 'spike2' --base main --branch work/spike2 --parent "$U" >/dev/null 2>"$SANDBOX/err"
 assert_status "--parent at the umbrella is refused" 2 "$?"

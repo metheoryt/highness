@@ -406,7 +406,6 @@ assert_not_contains "no --pretool: no hooks in --settings" "$(printf '%s\n' "$ou
 bash "$WT" dispatch "$P" >/dev/null 2>&1;                               assert_status "no --brief: 2" 2 "$?"
 bash "$WT" dispatch "$P" --brief "$SANDBOX/none.md" >/dev/null 2>&1;    assert_status "missing brief file: 2" 2 "$?"
 bash "$WT" dispatch "$SANDBOX" --brief "$SANDBOX/brief.md" >/dev/null 2>&1; assert_status "not a workspace: 1" 1 "$?"
-bash "$WT" dispatch "$R" --brief "$SANDBOX/brief.md" >/dev/null 2>&1;   assert_status "main checkout: 1" 1 "$?"
 bash "$WT" dispatch '' --brief "$SANDBOX/brief.md" >/dev/null 2>&1;     assert_status "empty path: 2" 2 "$?"
 
 # --resume in the main checkout (highness#265): a new terminal there, never a session already in it
@@ -423,6 +422,24 @@ assert_not_contains "main checkout, --resume: nothing typed into the other sessi
 assert_not_contains "main checkout, --resume: it may edit its own tree" "$(logged)" "Edit(/$RP/**)"
 assert_eq "main checkout, --resume: the brief is named after the session" yes "$([ -f "$R/.git/hi/briefs/app-$SID.md" ] && echo yes || echo no)"
 assert_not_contains "main checkout, --resume: no record to complain about" "$(cat "$SANDBOX/err")" "could not record"
+# A session for the person opens where the session that spawns it runs (highness#465): a dispatch to
+# the main checkout with no --resume starts a new session there with the brief, in a new terminal,
+# and the live session already there (a coordinator, often) gets nothing typed.
+NID=bbbbbbbb-1111-2222-3333-444444444444; reset_log
+out=$(HI_UUID=$NID bash "$WT" dispatch "$R" --name rebuild --brief "$SANDBOX/brief.md" 2>"$SANDBOX/err"); rc=$?
+assert_status "main checkout, new session: exit 0" 0 "$rc"
+assert_eq "main checkout, new session: a new terminal" "$NID	orca	h1" "$out"
+assert_contains "main checkout, new session: a fresh session id" "$(logged)" "--session-id $NID"
+assert_not_contains "main checkout, new session: nothing resumed" "$(logged)" "--resume"
+assert_contains "main checkout, new session: in the main checkout" "$(logged)" "terminal create --worktree id:R::"
+assert_not_contains "main checkout, new session: nothing typed into the live session there" "$(logged)" "terminal send"
+assert_contains "main checkout, new session: it reads the brief" "$(logged)" "Read $R/.git/hi/briefs/app-$NID.md and follow it."
+assert_eq "main checkout, new session: the brief is named after the session" yes "$([ -f "$R/.git/hi/briefs/app-$NID.md" ] && echo yes || echo no)"
+assert_not_contains "main checkout, new session: no record to complain about" "$(cat "$SANDBOX/err")" "could not record"
+reset_log
+out=$(HI_UUID=cccccccc-1111-2222-3333-444444444444 bash "$WT" dispatch "$R" --brief "$SANDBOX/brief.md" 2>/dev/null); rc=$?
+assert_status "main checkout, no --name: exit 0" 0 "$rc"
+assert_contains "main checkout, no --name: named after the checkout" "$(logged)" "--name app"
 mkdir -p "$SANDBOX/sessions"; printf '{"sessionId":"%s"}\n' "$SID" > "$SANDBOX/sessions/$$.json"; reset_log
 out=$(HI_SESSIONS_DIRS="$SANDBOX/sessions" bash "$WT" dispatch "$R" --resume "$SID" --brief "$SANDBOX/brief.md" 2>/dev/null); rc=$?
 assert_status "main checkout, that session runs: exit 3" 3 "$rc"

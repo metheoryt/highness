@@ -23,7 +23,10 @@ clones; when they are cloned into a subdirectory, the umbrella's `.claude/highne
 as `umbrella.dir`) work on a nested clone runs per clone as `bash "$L/wt.sh" --repo <clone> …`, the clones
 from `bash "$L/umbrella.sh" repos --paths`. The table is one table across clones (and the
 umbrella's own) with a repo column; a create goes to the clone the work belongs to (ask when that
-is unclear). Only a change to the umbrella's own files (`repos.txt`, its docs and config) gets a
+is unclear). A new session opens where its first write lands: a worker, which edits, in a
+workspace of the repo it changes; a session for the person, which starts by talking (a rebuild, a
+design talk, a question to work through), in the same directory as the session that spawns it —
+`wt.sh dispatch <the main checkout it runs in> --brief <file>`, the umbrella's root included — and it makes its own workspace when it later edits. Only a change to the umbrella's own files (`repos.txt`, its docs and config) gets a
 workspace of the umbrella: `wt.sh create --umbrella …` from the umbrella — a plain `create` there
 refuses, so a nested change never lands in it. A nested workspace made from a workspace of the
 umbrella records `umbrella: <that workspace>` (`rec get … umbrella`) and goes under it with `↳`.
@@ -109,9 +112,10 @@ the options "Remove the <n> safe ones" (recommended, only the 🗑 rows), "Let m
   often Claude Code's folder trust or external CLAUDE.md imports, when the person never answered
   it for the repo's main checkout — show the user the
   screen tail and the terminal; it waits there until someone answers). Stdout:
-  `session<TAB>via<TAB>handle`; `via=print` → line 2 is the command for the user to run. The main
-  checkout takes only `--resume <session>`, a session that ran there: it opens in a new terminal,
-  and exit 3 means that session already runs.
+  `session<TAB>via<TAB>handle`; `via=print` → line 2 is the command for the user to run. At the main
+  checkout a dispatch always opens a new terminal and never types into a session already there:
+  a new session with the brief (a session for the person, above), or `--resume <session>`, one
+  that ran there, where exit 3 means that session already runs.
 - **"Land it"** (a `ticket` or `work` workspace whose branch goes straight onto the trunk, no PR) →
   first `bash "$L/config.sh" get .land.via` in the workspace: `pr` means this trunk is changed only
   through pull requests, so never offer or run `land`; offer to push the branch and open one. Else
