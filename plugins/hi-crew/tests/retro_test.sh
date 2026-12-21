@@ -257,16 +257,16 @@ echo '{}' >"$HIGHNESS_CONFIG"
 
 # The root's own tracker command: the body as a file and on stdin, values quoted, no kind needed.
 mkdir -p "$ROOT/.claude"
-tracker_comment "cat >'$T/stdin'; cp {{BODY_FILE}} '$T/body'; printf '%s|' {{TICKET}} {{ROOT}} >'$T/args'" >"$ROOT/.claude/highness.json"
+tracker_comment "cat >'$T/stdin'; cp {{BODY_FILE}} '$T/body'; printf '%s|' {{TICKET}} {{ROOT}} >'$T/args'" >"$ROOT/.claude/highness.local.json"
 : >"$GH_LOG"; bash "$R" comment fjclone-5 || no 'comment: tracker.commands.comment posts'
 check 'comment: tracker.commands.comment at the root' "$(cat "$T/args")$(grep -c . "$GH_LOG")" "fjclone-5|$ROOT|0"
 check '... with the body as a file and on stdin' "$(head -1 "$T/body")|$(cmp "$T/body" "$T/stdin" && echo same)" '<!-- hi:retro -->|same'
-tracker_comment 'echo down >&2; exit 3' >"$ROOT/.claude/highness.json"
+tracker_comment 'echo down >&2; exit 3' >"$ROOT/.claude/highness.local.json"
 bash "$C" record fjclone-5 '{"retro_at": null}'
 out=$(bash "$R" comment fjclone-5 2>&1); rc=$?
 check 'comment: its failure is a failure, not recorded' "$rc|$(bash "$C" get fjclone-5 | jq -r .retro_at)" '2|null'
 has '... and is named' "$out" 'tracker.commands.comment failed (exit 3): down'
-rm -f "$ROOT/.claude/highness.json"
+rm -f "$ROOT/.claude/highness.local.json"
 
 # No gh on the machine: a PATH with everything but gh.
 mkdir -p "$T/nogh"
@@ -341,7 +341,7 @@ case "$2" in *again*) echo "dup TEAM-1" ;; *) echo "noise"; echo "TEAM-2" ;; esa
 EOF
 chmod +x "$T/sink"
 mkdir -p "$ROOT/.claude"
-printf '%s\n' "{\"crew\":{\"retro_sink\":\"'$T/sink' {{KIND}} {{TITLE}} {{BODY_FILE}} {{TICKET}} {{ROOT}}\"}}" >"$ROOT/.claude/highness.json"
+printf '%s\n' "{\"crew\":{\"retro_sink\":\"'$T/sink' {{KIND}} {{TITLE}} {{BODY_FILE}} {{TICKET}} {{ROOT}}\"}}" >"$ROOT/.claude/highness.local.json"
 git -C "$ROOT" add .claude/highness.json >/dev/null 2>&1
 export SINK_LOG="$T/sink.log"; : >"$SINK_LOG"; : >"$GH_LOG"
 cat >"$T/s.json" <<EOF
@@ -353,7 +353,7 @@ check 'sink result per finding' "$out" $'tool\tit\'s quoted; $(echo no)\tTEAM-2\
 check 'sink got the values verbatim' "$(sed -n 1p "$SINK_LOG")" "tool|it's quoted; \$(echo no)|proj-8|$ROOT"
 check 'home path scrubbed from the body' "$(sed -n 2p "$SINK_LOG")" 'under ~/deep'
 check 'gh not used when a sink is set' "$(grep -c . "$GH_LOG")" 0
-printf '%s\n' '{"crew":{"retro_sink":"false"}}' >"$ROOT/.claude/highness.json"
+printf '%s\n' '{"crew":{"retro_sink":"false"}}' >"$ROOT/.claude/highness.local.json"
 if bash "$R" file proj-8 "$T/d.json" >/dev/null; then no 'failing sink exits 1'; else ok 'failing sink exits 1'; fi
 
 # --- the configured comment command (highness#122: a tracker no built-in kind covers): it wins
@@ -365,7 +365,7 @@ cat "$2" >>"$POST_LOG"
 echo "posted"
 EOF
 chmod +x "$T/poster"
-printf '%s\n' "{\"crew\":{\"retro_comment\":\"'$T/poster' {{TICKET}} {{BODY_FILE}} {{ROOT}}\"},\"tracker\":{\"kind\":\"youtrack\"}}" >"$ROOT/.claude/highness.json"
+printf '%s\n' "{\"crew\":{\"retro_comment\":\"'$T/poster' {{TICKET}} {{BODY_FILE}} {{ROOT}}\"},\"tracker\":{\"kind\":\"youtrack\"}}" >"$ROOT/.claude/highness.local.json"
 export POST_LOG="$T/post.log"; : >"$POST_LOG"; : >"$GH_LOG"
 bash "$C" record proj-8 '{"retro_at": null}'
 bash "$R" comment proj-8 || no 'comment command posts'
@@ -374,13 +374,14 @@ check 'comment command body starts with the retro mark' "$(sed -n 2p "$POST_LOG"
 has 'comment command body lists what was filed' "$(cat "$POST_LOG")" '(agent) Retro of proj-8: what it found.'
 check 'gh not used when a comment command is set' "$(grep -c . "$GH_LOG")" 0
 check 'retro_at recorded after the command' "$(bash "$C" get proj-8 | jq -r '.retro_at | test("^[0-9]{4}-")')" 'true'
-printf '%s\n' '{"crew":{"retro_comment":"echo down >&2; exit 3"}}' >"$ROOT/.claude/highness.json"
+printf '%s\n' '{"crew":{"retro_comment":"echo down >&2; exit 3"}}' >"$ROOT/.claude/highness.local.json"
 bash "$C" record proj-8 '{"retro_at": null}'
 out=$(bash "$R" comment proj-8 2>&1); rc=$?
 check 'failing comment command exits 2' "$rc" 2
 has 'failing comment command is named' "$out" 'crew.retro_comment exit 3: down'
 check 'no retro_at when the command failed' "$(bash "$C" get proj-8 | jq -r '.retro_at')" 'null'
-printf '%s\n' '{"crew":{"retro_sink":"false"}}' >"$ROOT/.claude/highness.json"
+rm -f "$ROOT/.claude/highness.local.json"
+printf '%s\n' '{"crew":{"retro_sink":"false"}}' >"$ROOT/.claude/highness.local.json"
 
 # --- close without a retro warns
 bash "$C" record proj-9 '{"title":"Nine"}'

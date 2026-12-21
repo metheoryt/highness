@@ -300,19 +300,20 @@ jq -n --arg p "$CK/proj" --arg o "$CK/other" --argjson now "$now" --argjson old 
 mkdir -p "$CK/state/threads"; mv "$CK/state/threads.json" "$CK/state/threads/threads.json"
 ck() { (cd "$CK/proj" && HIGHNESS_STATE="$CK/state" HIGHNESS_CONFIG="$CK/person.json" CK_LOG="$CK/log" CK_STATES="$CK/states" bash "$TH" "$@"); }
 CL="$CK/state/threads/threads.json"
-# The commands above are each clone's own committed file: never run, since any clone could name
-# any command; the pulse says what was left out, as the check runs where no one reads stderr.
+# The commands above are each repo's shared file: they run once the person accepted them
+# (highness#437); until then the pulse says they wait, as the check runs where no one reads stderr.
 ag=$(ck pulse 2>/dev/null)
-check 'check: a clone'"'"'s own command is not run' "$([ -e "$CK/log" ] && echo ran || echo 'not run')" 'not run'
+check 'check: a shared command not accepted is not run' "$([ -e "$CK/log" ] && echo ran || echo 'not run')" 'not run'
 check 'check: nothing closed by it' "$(jq -r '.threads[] | select(.id == "A") | .status' "$CL")" 'waiting'
-check 'pulse: says the clone'"'"'s commands were left out' \
-  "$(printf '%s\n' "$ag" | jq -r 'select(.section == "threads check") | (.id | split("|")[2]) as $k | [.group, (.next | startswith("threads: threads.check.\($k) in this clone" + "'"'"'" + "s own .claude/highness.json is left out (to allow it, copy it into your own highness config"))] | @tsv' | sort -u)" "you	true"
+check 'pulse: says the shared commands wait' \
+  "$(printf '%s\n' "$ag" | jq -r 'select(.section == "threads check") | (.id | split("|")[2]) as $k | [.group, (.next | test("^threads: threads.check.\($k) in .* is not accepted yet"))] | @tsv' | sort -u)" "you	true"
 check 'pulse: one line per project and kind' "$(printf '%s\n' "$ag" | jq -r 'select(.section == "threads check") | .id' | sort | tr '\n' ' ')" "left-out|$CK/proj|pr left-out|$CK/proj|ticket "
-check 'check: and on stderr, for a run by hand' "$(ck check --ttl 0 2>&1 >/dev/null | grep -c 'is left out')" '2'
-# The person's own file counts: from here on the commands are theirs.
-printf '{"threads":{"check":{"pr":"sh \\\"%s\\\" {{PR}}","ticket":"sh \\\"%s\\\" {{KEY}}"}}}' "$CK/fake.sh" "$CK/fake.sh" >"$CK/person.json"
+check 'check: and on stderr, for a run by hand' "$(ck check --ttl 0 2>&1 >/dev/null | grep -c 'is not accepted yet')" '2'
+# The person accepts them: from here on they run.
+echo '{}' >"$CK/person.json"
+for d in proj other; do (cd "$CK/$d" && HIGHNESS_STATE="$CK/state" bash "$HERE/../lib/accept.sh" accept threads.check.pr threads.check.ticket) >/dev/null; done
 ag=$(ck pulse)
-check 'pulse: the person'"'"'s own command runs, and nothing is said left out' "$(printf '%s\n' "$ag" | grep -c '"threads check"')" '0'
+check 'pulse: accepted, the shared command runs, and nothing is said' "$(printf '%s\n' "$ag" | grep -c '"threads check"')" '0'
 check 'check: every PR merged and every ticket resolved — closed' "$(jq -r '.threads[] | select(.id == "A") | [.status, .waits_on, (.open_items | length)] | @tsv' "$CL")" "done	none	0"
 check 'check: the reason in the history' "$(jq -r '.threads[] | select(.id == "A") | .history[-1] | [.session, .note] | @tsv' "$CL")" "check	closed by the live check: svc#1 merged, AB-1 Done"
 check 'check: one event, from the check' "$(jq -r 'select(.id == "A") | [.from, .to, .session] | @tsv' "$CK/state/threads/events.jsonl")" "waiting	done	check"
@@ -346,24 +347,24 @@ reply '{"ops":[]}'
 check 'check: a paused thread it closed is done' "$(jq -r '.threads[] | select(.id == "P") | .status' "$CL")" 'done'
 check 'check: and the next turn posts no comment for it' "$([ -s "$CK/posted" ] && echo posted || echo none)" 'none'
 
-# An umbrella's team file runs its check commands only once the person names the umbrella.
+# An umbrella's team file follows the same rule, named or not: its check commands run once accepted.
 UM="$CK/umb"; mkdir -p "$UM/.claude" "$CK/ustate/threads"; git -C "$UM" init -q; : >"$UM/repos.txt"
 UMP=$(cd "$UM" && pwd -P)
 printf '{"threads":{"check":{"pr":"sh \\\"%s\\\" {{PR}}"}}}' "$CK/fake.sh" >"$UM/.claude/highness.json"
 jq -n --arg p "$UMP" '{threads: [{id: "UA", project: $p, title: "umb", status: "waiting", waits_on: "person", next: "", open_items: [], pr: "svc#1", ticket: "", updated: "x", updated_epoch: 1}]}' >"$CK/ustate/threads/threads.json"
 uk() { (cd "$UM" && HIGHNESS_STATE="$CK/ustate" HIGHNESS_CONFIG="$CK/uperson.json" CK_LOG="$CK/ulog" CK_STATES="$CK/states" bash "$TH" "$@"); }
-echo '{}' >"$CK/uperson.json"
-out=$(uk pulse 2>/dev/null)
-check 'check: an umbrella the person does not name — not run' "$([ -e "$CK/ulog" ] && echo ran || echo 'not run')" 'not run'
-check 'pulse: and says how to name it' "$(printf '%s\n' "$out" | jq -r 'select(.section == "threads check") | .next' | grep -c 'your own config does not name; if it is yours, set "umbrellas"')" '1'
 jq -n --arg u "$UMP" '{umbrellas: [$u]}' >"$CK/uperson.json"
 out=$(uk pulse 2>/dev/null)
-check 'check: a named umbrella'"'"'s command runs' "$(cat "$CK/ulog" 2>/dev/null) $(jq -r '.threads[0].status' "$CK/ustate/threads/threads.json")" 'svc#1 done'
-check 'pulse: nothing said left out' "$(printf '%s\n' "$out" | grep -c '"threads check"')" '0'
+check 'check: a named umbrella'"'"'s command not accepted — not run' "$([ -e "$CK/ulog" ] && echo ran || echo 'not run')" 'not run'
+check 'pulse: and says it waits' "$(printf '%s\n' "$out" | jq -r 'select(.section == "threads check") | .next' | grep -c 'is not accepted yet')" '1'
+(cd "$UM" && HIGHNESS_STATE="$CK/ustate" bash "$HERE/../lib/accept.sh" accept) >/dev/null
+out=$(uk pulse 2>/dev/null)
+check 'check: accepted, the umbrella'"'"'s command runs' "$(cat "$CK/ulog" 2>/dev/null) $(jq -r '.threads[0].status' "$CK/ustate/threads/threads.json")" 'svc#1 done'
+check 'pulse: nothing said' "$(printf '%s\n' "$out" | grep -c '"threads check"')" '0'
 # Said for as long as the project has something to check: once its threads close, no more.
-echo '{}' >"$CK/uperson.json"
+printf '{"threads":{"check":{"pr":"sh \\\"%s\\\" {{PR}} #changed"}}}' "$CK/fake.sh" >"$UM/.claude/highness.json"
 jq '.threads[0] += {status: "waiting", pr: "svc#2"}' "$CK/ustate/threads/threads.json" >"$CK/u.n" && mv "$CK/u.n" "$CK/ustate/threads/threads.json"
-check 'pulse: left out again, said again' "$(uk pulse 2>/dev/null | grep -c '"threads check"')" '1'
+check 'pulse: changed, said again' "$(uk pulse 2>/dev/null | grep -c '"threads check"')" '1'
 jq '.threads[0].status = "done"' "$CK/ustate/threads/threads.json" >"$CK/u.n" && mv "$CK/u.n" "$CK/ustate/threads/threads.json"
 check 'pulse: nothing left to check, nothing said' "$(uk pulse 2>/dev/null | grep -c '"threads check"')" '0'
 
@@ -394,7 +395,7 @@ touch "$CK/state/threads/backfilled/r1" "$CK/state/threads/backfilled/r2" "$CK/s
 st() { jq -r --arg id "$1" '.threads[] | select(.id == $id) | .status' "$CL"; }
 rm -f "$CK/posted"
 # The age is the user's: one journal for every project, so a repo's own setting is not read.
-printf '{"threads":{"check":{"pr":"sh \\\"%s\\\" {{PR}}","ticket":"sh \\\"%s\\\" {{KEY}}"},"sweep":{"imported_days":1}}}' "$CK/fake.sh" "$CK/fake.sh" >"$CK/proj/.claude/highness.json"
+printf '{"threads":{"check":{"pr":"sh \\\"%s\\\" {{PR}}","ticket":"sh \\\"%s\\\" {{KEY}}"},"sweep":{"imported_days":1}}}' "$CK/fake.sh" "$CK/fake.sh" >"$CK/proj/.claude/highness.local.json"
 jq '.threads.sweep.imported_days = 15' "$CK/user.json" >"$CK/user.n" && mv "$CK/user.n" "$CK/user.json"
 out=$(cd "$CK/proj" && HIGHNESS_STATE="$CK/state" HIGHNESS_CONFIG="$CK/user.json" CK_LOG="$CK/log" CK_STATES="$CK/states" bash "$TH" sweep)
 check 'sweep: another project'"'"'s landed thread is closed' "$(st F1)" 'done'
@@ -415,12 +416,12 @@ check 'age-out: one event each, from the sweep' "$(jq -r 'select(.session == "sw
 check 'sweep: posts no ticket comment' "$([ -s "$CK/posted" ] && echo posted || echo none)" 'none'
 check 'sweep: never deletes a thread' "$(jq '.threads | length' "$CL")" '20'
 jq '.threads |= map(if .id == "IM" then .updated_epoch = 0 else . end)' "$CL" >"$CL.n" && mv "$CL.n" "$CL"
-jq '.threads.sweep.imported_days = 0' "$CK/person.json" >"$CK/user0.json"
+jq -n '{threads: {sweep: {imported_days: 0}}}' >"$CK/user0.json"
 (cd "$CK/proj" && HIGHNESS_STATE="$CK/state" HIGHNESS_CONFIG="$CK/user0.json" CK_LOG="$CK/log" CK_STATES="$CK/states" bash "$TH" sweep >/dev/null)
 check 'age-out: 0 days turns it off' "$(st IM)" 'waiting'
 
 # After a turn the job sweeps once in threads.sweep.hours, not every turn.
-printf '{"threads":{"check":{"pr":"sh \\\"%s\\\" {{PR}}","ticket":"sh \\\"%s\\\" {{KEY}}"}}}' "$CK/fake.sh" "$CK/fake.sh" >"$CK/proj/.claude/highness.json"
+printf '{"threads":{"check":{"pr":"sh \\\"%s\\\" {{PR}}","ticket":"sh \\\"%s\\\" {{KEY}}"}}}' "$CK/fake.sh" "$CK/fake.sh" >"$CK/proj/.claude/highness.local.json"
 jq --argjson now "$now" '.threads += [{id: "F2", project: "'"$CK/other"'", title: "later", status: "waiting", waits_on: "person", next: "", open_items: [], pr: "svc#9", ticket: "", updated: "x", updated_epoch: $now}]' "$CL" >"$CL.n" && mv "$CL.n" "$CL"
 pr() { a 'more' >>"$CK/t.jsonl"; u 'again' >>"$CK/t.jsonl"; (cd "$CK/proj" && HIGHNESS_STATE="$CK/state" HIGHNESS_CONFIG="$CK/person.json" CK_LOG="$CK/log" CK_STATES="$CK/states" bash "$TH" process "$CK/t.jsonl" sck "$CK/proj"); }
 pr

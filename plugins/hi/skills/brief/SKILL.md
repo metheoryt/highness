@@ -37,13 +37,11 @@ it in two or three plain sentences, and stop.
 `bash "$B" source <pr>` prints `<json file><TAB><diff file><TAB><summary>`. Exit 3 → surface its
 stderr and stop. Merged or closed → say so and stop.
 
-A stderr line that says `review.brief.source` or `review.brief.lens` (step 2) `in this clone's own
-.claude/highness.json is left out`, whatever the exit: tell the person in one line that the repo
-names a command of its own and it was not run, show the command from that file, and that they allow
-it by copying it into their own highness config under `repos.<owner/repo>.review.brief`. Never run
-it or write that file yourself; go on with what the script gave. When the line says the command `in
-the team file is left out` because their config does not name the umbrella, pass on that line, with
-the `umbrellas` entry it gives; adding it is the person's decision, like the copy.
+A stderr line that says `review.brief.source` or `review.brief.lens` (step 2) `is not accepted
+yet`, whatever the exit: tell the person in one line that the repo's shared file names that command
+and it was not run (the line says what ran instead), show the command from that file, and that a yes
+accepts it. Run the `accept.sh accept` the line names only on their yes; go on with what the script
+gave.
 
 Read the JSON file with the Read tool: the title, the body, the author, and the people's and bots'
 `reviews`, `threads` and `comments`.

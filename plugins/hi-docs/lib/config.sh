@@ -11,11 +11,14 @@
 #          toplevel has none, the file of the nearest umbrella above the clone: a checkout with
 #          .claude/highness.json and a repos.txt that lists the clone (relative to it, or to its
 #          `umbrella.dir`; see lib/umbrella.sh). A clone the umbrella does not list gets none.
+#   local  <git toplevel>/.claude/highness.local.json   (the person's own, git-ignored; else the main
+#          checkout's, else the one beside the team file); read before the team file and with it,
+#          never by --user or --personal. Not counted while git tracks it (_local_file).
 # The user file may also hold per-repo overlays, for repos a team cannot or will not commit a
 # file to: `repos.<owner/repo>` and `repos.<owner>`, keyed by the cwd's `origin` (host ignored,
 # lowercase, no .git), each an object of the same keys:
 #   {"repos": {"acme": {"docs": {"conventions": "~/notes/acme-docs.md"}}}}
-# A key is taken from the first source that sets it: repo file, user `repos.<owner/repo>`, user
+# A key is taken from the first source that sets it: local file, repo file, user `repos.<owner/repo>`, user
 # `repos.<owner>`, user top level. `list` concatenates the arrays of all of them in that order,
 # which is how deny patterns from a team and from one person add up.
 #
@@ -27,11 +30,16 @@
 #                                                  person says "leave it to the default" on
 #                                                  purpose); exit 1 when no source does
 #   config.sh files [--user|--personal]            the files that exist, repo first
+#   config.sh team                      the team file that applies here, then the main checkout of
+#                                       its directory (what an accepted command is recorded under,
+#                                       accept.sh); exit 1 when none does
+#   config.sh local                     the local file that counts here; exit 1 when none does
 #   config.sh root                      the directory whose team file applies here (the toplevel, or
 #                                       the umbrella), physical path; exit 1 when no team file does
 #   config.sh trusted                   exit 0 when the team file that applies here is that of an
-#                                       umbrella the person names, so a key that runs a command or
-#                                       widens what agents may do is honoured from it; 1 for a
+#                                       umbrella the person names, so a key that widens what agents
+#                                       may do is honoured from it (a command is accepted per value
+#                                       instead, accept.sh); 1 for a
 #                                       clone's own file, or none; 3 for an umbrella they do not
 #                                       name, with one line on stdout: what to add, and where
 #
@@ -164,8 +172,30 @@ _name_it() {
     "$(jq -nr --argjson have "$have" --arg p "$p" '"[" + ($have + [$p] | map(tojson) | join(", ")) + "]"')" "$user"
 }
 
+# The local file: .claude/highness.local.json, the person's own values for this repo, which git does
+# not track (as Claude Code's settings.local.json beside settings.json). The first that exists of: the
+# toplevel's, its main checkout's (a fresh linked worktree has no ignored files), and the one beside
+# the team file (an umbrella's). One git tracks is no one's own and does not count: a clone could
+# commit it.
+_local_file() {
+  local top t
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || return 1
+  top=$(cd "$top" 2>/dev/null && pwd -P) || return 1
+  _local_in "$top" && return 0
+  _local_in "$(_main_checkout "$top")" && return 0
+  t=$(_team_file 2>/dev/null) || return 1
+  _local_in "${t%/.claude/highness.json}"
+}
+_local_in() { # <dir>: its local file, when it has one git does not track
+  local f="$1/.claude/highness.local.json"
+  [ -f "$f" ] || return 1
+  git -C "$1" ls-files --error-unmatch -- .claude/highness.local.json >/dev/null 2>&1 && return 1
+  printf '%s\n' "$f"
+}
+
 _files() {
   local user
+  [ "$TEAM" = 1 ] && _local_file
   [ "$TEAM" = 1 ] && _team_file
   user=$(_user_file)
   [ -f "$user" ] && printf '%s\n' "$user"
@@ -247,11 +277,14 @@ case "${1:-}" in
   has)   [ -n "${2:-}" ] || { echo "usage: config.sh has $F <jq-path>" >&2; exit 2; }; _has "$2" ;;
   files) _files ;;
   root)  f=$(_team_file) || exit 1; d=${f%/.claude/highness.json}; (cd "$d" && pwd -P) ;;
+  team)  f=$(_team_file) || exit 1; d=$(cd "${f%/.claude/highness.json}" 2>/dev/null && pwd -P) || exit 1
+         printf '%s\n%s\n' "$f" "$(_main_checkout "$d")" ;;
+  local) _local_file ;;
   trusted) f=$(_team_file) || exit 1; d=$(cd "${f%/.claude/highness.json}" 2>/dev/null && pwd -P) || exit 1
          _is_umbrella "$d" || exit 1
          d=$(_main_checkout "$d")
          _named "$d" .umbrellas && exit 0
          _named "$d" .umbrellas_declined && exit 1
          _name_it "$d"; exit 3 ;;
-  *) echo "usage: config.sh get|list|has $F <jq-path> | files $F | root | trusted" >&2; exit 2 ;;
+  *) echo "usage: config.sh get|list|has $F <jq-path> | files $F | root | team | local | trusted" >&2; exit 2 ;;
 esac

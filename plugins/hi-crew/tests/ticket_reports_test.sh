@@ -36,7 +36,7 @@ export ORCA_CLI_COMMAND="$T/bin/orca" SENT="$T/sent" FAKE_INBOX="$T/inbox.json"
 inbox() { { echo '{"ok":true,"result":{"messages":['; printf '%s\n' "$@" | paste -sd, -; echo ']}}'; } >"$FAKE_INBOX"; }
 inbox
 mkdir -p "$ROOT/.claude"
-printf '{"crew":{"pr_state":"cat {{ROOT}}/state-$(basename {{PR}}).json"}}' >"$ROOT/.claude/highness.json"
+printf '{"crew":{"pr_state":"cat {{ROOT}}/state-$(basename {{PR}}).json"}}' >"$ROOT/.claude/highness.local.json"
 ORCA_TERMINAL_HANDLE=term_coord bash "$C" run run_1
 
 # --- relay: the answered ask is a report, with no confirmed result (the coordinator wrote it)

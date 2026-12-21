@@ -60,7 +60,7 @@ check 'trust: exit 0' "$rc|$(cat "$T/err")" '0|'
 check 'trust: the row from wt.sh' "$(printf '%s' "$out" | cut -f1)" trusted
 check 'trust: hi-crew'"'"'s own wt.sh ran' "$(cut -d' ' -f1 "$WT_LOG" | sort -u)" hi-crew
 mkdir -p "$T/ws" "$T/repo/.claude"
-printf '{"crew":{"pr_state":"cat {{ROOT}}/state.json"}}' >"$T/repo/.claude/highness.json"
+printf '{"crew":{"pr_state":"cat {{ROOT}}/state.json"}}' >"$T/repo/.claude/highness.local.json"
 printf '{"state":"merged"}\n' >"$T/repo/state.json"
 bash "$C/lib/crew.sh" record K-1 "{\"pr\":\"https://github.com/a/b/pull/1\",\"workspace\":\"$T/ws\",\"root\":\"$REPO\"}" \
   || no 'record from the cache layout'

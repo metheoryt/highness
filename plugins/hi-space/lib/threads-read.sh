@@ -123,7 +123,7 @@ _tr_linked() {
 # th_check [--all | --project <dir>] [--ttl S] [--wait]: the live check. A thread is a model's
 # notes, so a PR it names may have merged and a ticket closed since the note was written. The check
 # asks the forge and the tracker through the team's own commands, from the config at the thread's
-# project (the person's own file or a named umbrella's, never a clone's own: _tr_command):
+# project (a shared file's once the person accepted it: _tr_command):
 #   threads.check.pr      {{PR}} the reference as the journal holds it ("repo#12", or the PR's URL)
 #                         → one JSON object, {"state": "open|merged|closed", ...}
 #   threads.check.ticket  {{KEY}} a ticket key or "repo#4" → {"state": "<name>", "resolved": true|false}
@@ -254,17 +254,16 @@ _tr_settle() {
 }
 
 # _tr_command <project> <kind>: the project's threads.check.<kind> command, by lib/own-command.sh's
-# rule: from the person's own file or the team file of an umbrella they name, never from a clone's
-# own committed file, which would run whatever the clone's author wrote. The line that says what was
-# left out goes to stderr and, since the check runs where no one reads stderr, to
-# check/left-out/ for the pulse (_tr_say_left_out); a lookup that leaves nothing out clears it.
-TR_ALLOW='to allow it, copy it into your own highness config under repos.<owner/repo>'
+# rule: from a repo's shared file once the person has accepted the value; the local file's and the
+# person's own always. The line that says one waits goes to stderr and, since the check runs where no
+# one reads stderr, to check/left-out/ for the pulse (_tr_say_left_out); a lookup with nothing
+# waiting clears it.
 _tr_command() {
   local o
   mkdir -p "$TH_DIR/check/left-out"
   o="$TH_DIR/check/left-out/$(printf '%s' "$1|$2" | cksum | cut -d' ' -f1).json"
-  (cd "$1" 2>/dev/null && CONFIG="$TR_HERE/config.sh" NAMED='' OWN_MAP=threads \
-    && . "$TR_HERE/own-command.sh" && own_key "threads.check.$2" "$TR_ALLOW") 2>"$o.err" || :
+  (cd "$1" 2>/dev/null && CONFIG="$TR_HERE/config.sh" OWN_MAP=threads \
+    && . "$TR_HERE/own-command.sh" && own_key "threads.check.$2") 2>"$o.err" || :
   if [ -s "$o.err" ]; then
     cat "$o.err" >&2
     jq -nc --arg p "$1" --arg k "$2" --rawfile l "$o.err" '{project: $p, kind: $k, line: ($l | rtrimstr("\n"))}' >"$o"
@@ -274,10 +273,11 @@ _tr_command() {
   rm -f "$o.err"
 }
 
-# The commands the check left out (_tr_command), one pulse line each, for as long as they are.
+# The check commands that wait for the person's yes (_tr_command), one pulse line each, for as long
+# as they do.
 _tr_say_left_out() {
   cat "$TH_DIR"/check/left-out/*.json 2>/dev/null | jq -c '{section: "threads check", group: "you",
-    title: "the live check of \(.project) does not run its threads.check.\(.kind) command", next: .line,
+    title: "the threads.check.\(.kind) command of \(.project) waits for your yes", next: .line,
     id: "left-out|\(.project)|\(.kind)"}' 2>/dev/null
   return 0
 }
@@ -345,8 +345,8 @@ _tr_q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 # folds into one count. `refs` are the PRs and tickets the thread names, each as the journal holds it.
 # Before them, as section "linked work": the register's entries the check just finished (group
 # "done", with the `goal` each served), and the refs it could not read (_tr_say_unread). First of
-# all, as section "threads check": each check command a clone's own file named and the check left
-# out (_tr_say_left_out).
+# all, as section "threads check": each check command that waits for the person's yes
+# (_tr_say_left_out).
 th_pulse() {
   local proj closed days id
   proj=$(th_project "$PWD")

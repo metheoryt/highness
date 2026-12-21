@@ -2182,8 +2182,8 @@ gh_state() { # <pr url> <marker> <bots json array> [<finding patterns json array
         rerequested: ($again | unique) }'
 }
 
-# lib/forge.sh's `pr view` at <root>: given --root only when <named>, since forge.sh takes that root's
-# own forge.commands as named; else run from <root>, where a clone's own command is left out.
+# lib/forge.sh's `pr view` at <root>: with --root when <named>, else run from <root>; either reads
+# <root>'s config, whose shared forge.commands run once accepted (lib/own-command.sh).
 forge_view() { # <root> <pr url> <named>
   if [ -n "$3" ]; then bash "$HERE/forge.sh" --root "$1" pr view "$2"
   else (cd "$1" && bash "$HERE/forge.sh" pr view "$2"); fi
@@ -2195,7 +2195,7 @@ pr_view() { # <root> <pr url> <named>
   local e out rc
   e=$(mktemp "${TMPDIR:-/tmp}/hi-crew-pr.XXXXXX") || { echo 'no temp file'; return 1; }
   out=$(forge_view "$1" "$2" "${3:-}" 2>"$e" </dev/null); rc=$?
-  grep ' is left out' "$e" >&2
+  grep ' is not accepted yet' "$e" >&2
   if [ $rc -ne 0 ]; then
     printf 'could not read %s: %s\n' "$2" "$(grep . "$e" | tail -1 | sed 's/^forge: //')"; rm -f "$e"; return 1
   fi
@@ -2355,11 +2355,12 @@ root_pinned() {
   return 0
 }
 
-# crew.<key>, a command, at <root> as lib/own-command.sh reads it: the person's file and a named
-# umbrella's count, <root>'s own file only when <named>; a clone's command left out is said on stderr.
+# crew.<key>, a command, at <root> as lib/own-command.sh reads it: a shared file's value once the
+# person accepted it, the local file's and the person's own always; a wait is said on stderr.
+# <named> is no longer read (highness#437).
 team_command() { # <root> <named> <key>
-  (cd "$1" && NAMED=$2 OWN_MAP=crew && . "$HERE/own-command.sh" \
-    && own_key "crew.$3" 'it runs only from a ticket'"'"'s recorded root, or copy it into your own highness config')
+  (cd "$1" && OWN_MAP=crew && . "$HERE/own-command.sh" \
+    && own_key "crew.$3")
 }
 
 # The logins that are not people, as a JSON array: the forge Actions users (whose CI jobs write
@@ -2488,9 +2489,8 @@ fill() {
 
 # The tracker adapter (lib/tracker.sh) as one shell command reading its config at <root>: what
 # {{TRACKER}} becomes in pulse.sections, the autostart candidates and crew.process.
-# Given --root only when <named> (highness#428), since tracker.sh takes that root's own
-# tracker.commands as named; else plain, to be run from <root>, where a clone's own command is left
-# out (lib/own-command.sh). A root that may be derived from the cwd is never <named>.
+# Given --root when <named>, else plain, to be run from <root>: either reads <root>'s config, whose
+# shared tracker.commands run once accepted (lib/own-command.sh).
 tracker_cmd() { # <root> <named>
   if [ -n "${2:-}" ]; then printf 'bash %s --root %s' "$(q "$HERE/tracker.sh")" "$(q "$1")"
   else printf 'bash %s' "$(q "$HERE/tracker.sh")"; fi
@@ -2577,9 +2577,8 @@ ws_sync() { # <facts json> <pr state json>
 # The team's own digest sections (config pulse.sections), so the digest covers more than the
 # workers without hi knowing the team's tracker or forge. Each section is {"name", "command"}; the
 # command runs from the root pinned for the Run, else the team file's root (derive_root: an
-# umbrella, from a child clone it lists). It is taken from the person's own file, a named
-# umbrella's or the pinned root's, never a clone's own (lib/own-command.sh), which gives one line
-# with section "sections" instead
+# umbrella, from a child clone it lists). From a shared file it runs once the person has accepted it
+# (lib/own-command.sh); until then one line with section "sections" says so
 # with {{ROOT}}, {{MARKER}} and {{TRACKER}} filled in, and prints
 # one JSON object per line: {"group": "you|others|sprint|later|done", "title", "next", "url", "since"}
 # (all but title optional). `{{TRACKER}} sections` is the person's tickets from the configured
@@ -2629,7 +2628,6 @@ sections_mark() {
       else . end'
 }
 
-SECTIONS_ALLOW='to allow it, copy it into your own highness config under repos.<owner/repo>, or pin this root for the Run: crew.sh root <dir>'
 sections_raw() {
   local root secs n i name cmd line out rc team='' named left tracker
   # The root pinned for the Run, else the one derived from the cwd. Only a root the person pinned
@@ -2639,14 +2637,14 @@ sections_raw() {
   # The person's open work threads from the hi-threads journal, when that plugin keeps one here.
   bash "$HERE/threads-read.sh" pulse 2>/dev/null | jq -c '{section: "threads"} + .' 2>/dev/null
   # `agenda.sections` is the old name a team config may still use; `pulse.sections` wins when set.
-  # They run commands, so lib/own-command.sh's rule decides whose file names them: the person's own,
-  # a named umbrella's, or the pinned root's; a clone's own is left out, and the pulse says so.
+  # They run commands, so lib/own-command.sh's rule decides: a shared file's sections run once the
+  # person has accepted them, and the pulse says when they wait.
   left=$(mktemp "${TMPDIR:-/tmp}/hi-sections.XXXXXX") || left=/dev/null
-  secs=$(cd "$root" && NAMED=$named OWN_MAP=pulse && . "$HERE/own-command.sh" \
-    && { own_key pulse.sections "$SECTIONS_ALLOW" 'arrays | tojson' \
-         || own_key agenda.sections "$SECTIONS_ALLOW" 'arrays | tojson'; } 2>"$left") || secs=''
+  secs=$(cd "$root" && OWN_MAP=pulse && . "$HERE/own-command.sh" \
+    && { own_key pulse.sections 'arrays | tojson' \
+         || own_key agenda.sections 'arrays | tojson'; } 2>"$left") || secs=''
   [ "$left" = /dev/null ] || { jq -Rc --arg r "$root" 'select(length > 0) | {section: "sections", group: "you",
-    title: "the pulse does not run the sections \($r) names", next: .}' "$left"; rm -f "$left"; }
+    title: "the sections \($r) names wait for your yes", next: .}' "$left"; rm -f "$left"; }
   [ -n "$secs" ] && [ "$secs" != null ] || secs='[]'
   tracker=$(tracker_cmd "$root" "$named")
   n=$(printf '%s' "$secs" | jq 'if type == "array" then length else 0 end' 2>/dev/null) || n=0
@@ -2667,16 +2665,13 @@ sections_raw() {
     [ -n "$out" ] && printf '%s\n' "$out" && team="$team$out"$'\n'
   done
   # The built-in forge sections (lib/forge.sh): what the team's sections and the workers' PRs
-  # already show is not listed again. --root only for a pinned root: forge.sh takes it as named, and
-  # would run a derived clone's own forge.commands.sections. The line it says when it leaves one out
-  # becomes a pulse item too.
+  # already show is not listed again. The line it says when a command waits for the person's
+  # acceptance (lib/own-command.sh) becomes a pulse item too.
   left=$(mktemp "${TMPDIR:-/tmp}/hi-sections.XXXXXX") || left=/dev/null
   { printf '%s' "$team"; cmd_list | jq -c 'select(.pr) | {url: .pr}'; } \
-    | if [ -n "$named" ]; then bash "$HERE/forge.sh" --root "$root" sections
-      else (cd "$root" && bash "$HERE/forge.sh" sections 2>"$left"); fi
-  [ "$left" = /dev/null ] || { jq -Rc --arg r "$root" --arg allow "$SECTIONS_ALLOW" 'select(test(" is left out"))
-    | {section: "sections", group: "you", title: "the pulse does not run the forge sections \($r) names",
-       next: sub("name the root with --root to use it"; $allow)}' "$left"; rm -f "$left"; }
+    | (cd "$root" && bash "$HERE/forge.sh" sections 2>"$left")
+  [ "$left" = /dev/null ] || { jq -Rc --arg r "$root" 'select(test(" is not accepted yet"))
+    | {section: "sections", group: "you", title: "a forge command \($r) names waits for your yes", next: .}' "$left"; rm -f "$left"; }
   # Where the context's authority list and its enforcers disagree (lib/authority.sh), probed in the
   # root's repo: nothing when no list is declared or nothing disagrees.
   bash "$HERE/authority.sh" --root "$root" check --section 2>/dev/null
@@ -3756,8 +3751,7 @@ cmd_take() {
   how=$(take_how "$root") || { echo "crew: no take configured for $key (crew.autostart.take, tracker.kind)" >&2; return 1; }
   marker=$(cd "$root" 2>/dev/null && bash "$CONFIG" get '.crew.marker') || marker='(agent)'
   text="$marker $TAKE_PREFIX for workspace ${ws##*/}, dispatch ${d:-none}."
-  # A root the facts do not record may be derived from the cwd, any clone: its tracker runs from
-  # inside it, without --root, so the clone's own tracker.commands are left out (highness#428).
+  # The tracker runs at <root>; its shared tracker.commands run once accepted (lib/own-command.sh).
   if [ -n "$(facts_named "$facts")" ]; then named=1; else named=$(root_pinned); fi
   tr=$(tracker_cmd "$root" "$named")
   if [ "$how" = default ]; then
@@ -3778,7 +3772,7 @@ cmd_take() {
             && err="$err; moved back to $role" || err="$err; moving it back to $role failed too"
         fi
       else
-        printf '%s\n' "$cur" | grep ' is left out' >&2
+        printf '%s\n' "$cur" | grep ' is not accepted yet' >&2
       fi
     fi
   elif [ -z "$excl" ] && ! err=$(take_check "$key" "$root" "$named"); then
