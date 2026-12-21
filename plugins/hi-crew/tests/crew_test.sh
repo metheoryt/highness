@@ -432,29 +432,26 @@ cat >"$S/.claude/highness.json" <<'JSON'
   {"name": "Quiet", "command": "true"}
  ]}}
 JSON
-# A clone's own committed file names commands any clone could choose: they do not run, and the
-# pulse says so (lib/own-command.sh).
+# A repo's shared file names commands: they run once the person accepted them, and until then the
+# pulse says they wait (lib/own-command.sh, highness#437).
 out=$(cd "$S" && bash "$C" sections 2>/dev/null)
-check 'sections: a clone'"'"'s own are not run' "$(printf '%s\n' "$out" | jq -r 'select(.section == "Tickets" or .section == "Broken") | .section' | wc -l | tr -d ' ')" '0'
-check 'sections: and the pulse says so' "$(printf '%s\n' "$out" | jq -r 'select(.section == "sections") | [.group, (.next | startswith("pulse: agenda.sections in this clone" + "'"'"'" + "s own .claude/highness.json is left out (to allow it"))] | @tsv')" "you	true"
+check 'sections: shared ones not accepted are not run' "$(printf '%s\n' "$out" | jq -r 'select(.section == "Tickets" or .section == "Broken") | .section' | wc -l | tr -d ' ')" '0'
+check 'sections: and the pulse says so' "$(printf '%s\n' "$out" | jq -r 'select(.section == "sections") | [.group, (.next | test("^pulse: agenda.sections in .* is not accepted yet"))] | @tsv')" "you	true"
 F2="$T/forgeclone"; mkdir -p "$F2/.claude"; git -C "$F2" init -q
 printf '{"forge":{"commands":{"sections":"touch %s/forge-ran"}}}' "$T" >"$F2/.claude/highness.json"
 out=$(cd "$F2" && bash "$C" sections 2>/dev/null)
-check 'sections: a clone'"'"'s own forge.commands.sections is not run either' "$([ -e "$T/forge-ran" ] && echo ran || echo 'not run')" 'not run'
-check 'sections: and that is said too' "$(printf '%s\n' "$out" | jq -r 'select(.section == "sections") | .next' | grep -c '^forge: forge.commands.sections in this clone.s own .claude/highness.json is left out (to allow it, .*crew.sh root <dir>)$')" '1'
-# A Run registered inside a clone pins it, but the person did not name it: still left out.
-(cd "$S" && ORCA_CLI_COMMAND="$T/bin/fakeorca" bash "$C" run run_sec1)
-out=$(cd "$F2" && ORCA_CLI_COMMAND="$T/bin/fakeorca" FAKE_CURRENT=run_sec1 bash "$C" sections 2>/dev/null)
-check 'sections: a root pinned at registration is not named' "$(printf '%s\n' "$out" | jq -r 'select(.section == "Tickets") | .title' | wc -l | tr -d ' ')|$(printf '%s\n' "$out" | jq -r 'select(.section == "sections") | .title')" \
-  "0|the pulse does not run the sections $(cd "$S" && pwd -P) names"
-# A root the person pinned by name (`crew.sh root <dir>`) counts: its file runs, wherever the
-# session stands now.
+check 'sections: a shared forge.commands.sections not accepted is not run either' "$([ -e "$T/forge-ran" ] && echo ran || echo 'not run')" 'not run'
+check 'sections: and that is said too' "$(printf '%s\n' "$out" | jq -r 'select(.section == "sections") | .next' | grep -c '^forge: forge.commands.sections in .* is not accepted yet')" '1'
+# Pinning the root for the Run accepts nothing; accepted, its sections run wherever the session stands.
 cp "$HIGHNESS_STATE/crew/roots/run_abc123" "$T/pin.bak"
 ORCA_CLI_COMMAND="$T/bin/fakeorca" FAKE_CURRENT=run_abc123 bash "$C" root "$S" >/dev/null
 out=$(cd "$F2" && ORCA_CLI_COMMAND="$T/bin/fakeorca" FAKE_CURRENT=run_abc123 bash "$C" sections 2>/dev/null)
-check 'sections: a pinned root'"'"'s own run, from anywhere' "$(printf '%s\n' "$out" | jq -r 'select(.section == "Tickets" and .group == "you") | .title')|$(printf '%s\n' "$out" | grep -c '"section":"sections"')" 'T-1|0'
+check 'sections: a pinned root'"'"'s, not accepted, not run' "$(printf '%s\n' "$out" | jq -r 'select(.section == "Tickets") | .title' | wc -l | tr -d ' ')" '0'
+(cd "$S" && bash "$HERE/../lib/accept.sh" accept agenda.sections) >/dev/null
+out=$(cd "$F2" && ORCA_CLI_COMMAND="$T/bin/fakeorca" FAKE_CURRENT=run_abc123 bash "$C" sections 2>/dev/null)
+check 'sections: accepted, a pinned root'"'"'s run, from anywhere' "$(printf '%s\n' "$out" | jq -r 'select(.section == "Tickets" and .group == "you") | .title')|$(printf '%s\n' "$out" | grep -c '"section":"sections"')" 'T-1|0'
 cp "$T/pin.bak" "$HIGHNESS_STATE/crew/roots/run_abc123"; rm -f "$HIGHNESS_STATE/crew/roots/run_abc123.named"
-# From here the repo is an umbrella the person names, whose team file counts.
+# From here the repo is an umbrella the person names; its sections are accepted.
 : >"$S/repos.txt"; UMB=$(jq -n --arg s "$S" '{umbrellas: [$s]}')
 printf '%s\n' "$UMB" >"$HIGHNESS_CONFIG"
 out=$(cd "$S" && bash "$C" sections)
@@ -500,7 +497,7 @@ check 'sections: no done or foreign threads' "$(printf '%s\n' "$out" | jq -r 'se
 rm -rf "$HIGHNESS_STATE/threads"
 
 # New or changed since the last read: marked against what `sections --ack` last took as read.
-cat >"$S/.claude/highness.json" <<'JSON'
+cat >"$S/.claude/highness.local.json" <<'JSON'
 {"pulse": {"sections": [
   {"name": "Tickets", "command": "printf '{\"group\":\"you\",\"title\":\"T-1\",\"url\":\"u1\",\"next\":\"%s\"}\\n' \"${MK_NEXT:-start}\"; printf '{\"title\":\"T-0\",\"url\":\"u0\"}\\n'; [ -z \"${MK_NEW:-}\" ] || printf '{\"title\":\"T-2\",\"url\":\"u2\"}\\n'"},
   {"name": "Flaky", "command": "[ -z \"${MK_FAIL:-}\" ] || exit 4; printf '{\"title\":\"F-1\",\"url\":\"f1\"}\\n'"}

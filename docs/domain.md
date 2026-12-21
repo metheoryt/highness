@@ -83,15 +83,16 @@ Code: `config.sh` (`root`, `trusted`), `umbrella.sh`.
 
 ## Config
 A context's settings as data: the person's own file (`~/.config/highness/config.json`, with
-per-repo overlays) and a repo's committed `.claude/highness.json`, read key by key, the repo's file
-first.
-Not: "settings" (Claude Code's own file). Code: `config.sh`, `own-command.sh`.
+per-repo overlays), a repo's committed `.claude/highness.json` (the **shared file**) and its
+git-ignored `.claude/highness.local.json` (the **local file**), read key by key: the local file,
+then the shared one, then the person's.
+Not: "settings" (Claude Code's own file). Code: `config.sh`, `own-command.sh`, `accept.sh`.
 Makes up for: a rule kept only in a prompt is followed only probably; a value written down is not
 forgotten.
 
-- A key that runs a command, from a clone's own committed file, does not run. `plugins/hi-crew/tests/jobs_test.sh::a job in the repo file does not run`, `plugins/hi-crew/tests/autostart_take_test.sh::a repo file: its take command is not run`
-- A repo's shared config is kept; a command it names runs once the person has accepted that value: a changed command is shown once, old against new, and unattended runs go on with the last accepted value meanwhile; other edits never ask. (metheoryt, 2026-12-20) Held by: nothing; not built: #437.
-- A git-ignored local file in the repo overrides the shared one with the person's own values, which never ask. (metheoryt, 2026-12-20) Held by: nothing; not built: #437.
+- A key only the person sets (their jobs, the autostart take) is never read from a repo's file. `plugins/hi-crew/tests/jobs_test.sh::a job in the repo file does not run`, `plugins/hi-crew/tests/autostart_take_test.sh::a repo file: its take command is not run`
+- A repo's shared config is kept; a command it names runs once the person has accepted that value: a changed command is shown once, old against new, and unattended runs go on with the last accepted value meanwhile; other edits never ask. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/accept_test.sh::a shared command never accepted: none runs`, `plugins/hi-crew/tests/accept_test.sh::accepted: the shared command runs`, `plugins/hi-crew/tests/accept_test.sh::changed: the last accepted one runs`, `plugins/hi-crew/tests/accept_test.sh::not accepted, the person's own runs`, `plugins/hi-crew/tests/accept_test.sh::the change, old against new`, `plugins/hi-crew/tests/accept_test.sh::the change is shown once`, `plugins/hi-crew/tests/accept_test.sh::and is never pending`
+- A git-ignored local file in the repo overrides the shared one with the person's own values, which never ask. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/accept_test.sh::the local file wins, silently`, `plugins/hi-crew/tests/accept_test.sh::the main checkout's local file counts in a worktree`, `plugins/hi-crew/tests/accept_test.sh::a tracked local file does not count`
 
 ## Register
 A context's store of what is being done: one **entry** per moving part. Finished entries leave it
@@ -123,7 +124,7 @@ Fact: a due is a period in hours, days or weeks, never minutes; default a day (m
 - A parent is never the entry itself or one below it. `plugins/hi-crew/tests/register_test.sh::its own parent`, `plugins/hi-crew/tests/register_test.sh::a parent below the entry makes a loop`
 - The due defaults to a day. `plugins/hi-crew/tests/register_test.sh::due defaults to a day`
 - An entry's state is computed at every read, never written. `plugins/hi-crew/tests/register_test.sh::a state field: state is computed`, `plugins/hi-crew/tests/register_test.sh::the entry file carries no state`
-- An entry's current state is read from its first source (the forge, the tracker, a job's exit) where it lives; the log shows history and holds a state only where the person's word is the source, a goal driven or parked. (metheoryt, 2026-12-20) Held by: nothing; not built: #437.
+- An entry's current state is read from its first source (the forge, the tracker, a job's exit) where it lives; the log shows history and holds a state only where the person's word is the source, a goal driven or parked. (metheoryt, 2026-12-20) Held by: nothing; not built: #442.
 
 ## Direction
 The long-lived level of work: a node of the map (see *Map*). New ones open; an old one closes only

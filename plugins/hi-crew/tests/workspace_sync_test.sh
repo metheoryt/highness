@@ -44,7 +44,7 @@ printf '{"role":"%s"}\n' "${FAKE_ROLE:-active}"
 EOF
 chmod +x "$T/bin/orca" "$T/bin/wt.sh" "$T/bin/tracker.sh"
 export ORCA_CLI_COMMAND="$T/bin/orca" HI_WT_SH="$T/bin/wt.sh" HI_TRACKER_SH="$T/bin/tracker.sh"
-printf '{"crew":{"pr_state":"cat {{ROOT}}/state.json"}}' >"$T/root/.claude/highness.json"
+printf '{"crew":{"pr_state":"cat {{ROOT}}/state.json"}}' >"$T/root/.claude/highness.local.json"
 st() { printf '%s\n' "$1" >"$ROOT/state.json"; }
 pass() { : >"$LOG"; bash "$C" watch; }
 logged() { grep -c "$1" "$LOG" | tr -d ' '; }
@@ -79,7 +79,7 @@ st '{"state":"closed"}'; pass
 check 'closed unmerged: no board move' "$(logged ' board ')" 0
 
 # --- the tracker role, when the root configures a tracker
-printf '{"crew":{"pr_state":"cat {{ROOT}}/state.json"},"tracker":{"kind":"github"}}' >"$T/root/.claude/highness.json"
+printf '{"crew":{"pr_state":"cat {{ROOT}}/state.json"},"tracker":{"kind":"github"}}' >"$T/root/.claude/highness.local.json"
 st '{"state":"open","draft":true}'
 FAKE_ROLE=testing pass
 check 'tracker testing: QA' "$(grep '^wt ' "$LOG")" "wt --repo $WS board $WS qa"
@@ -98,7 +98,7 @@ FAKE_ROLE=done pass
 check 'no PR, ticket done in the tracker: Done' "$(grep '^wt ' "$LOG" | grep -c "board $WS5 done")" 1
 check 'no PR: nothing to link' "$(logged "^orca .*$WS5")" 0
 bash "$C" close K-5 2>/dev/null
-printf '{"crew":{"pr_state":"cat {{ROOT}}/state.json"}}' >"$T/root/.claude/highness.json"
+printf '{"crew":{"pr_state":"cat {{ROOT}}/state.json"}}' >"$T/root/.claude/highness.local.json"
 
 # --- link guards: another repo's workspace, already linked, a GitLab MR
 rm -f "$T/state/crew/watch/K-1.linked"; FAKE_PROJECT=github:acme/other pass

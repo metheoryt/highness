@@ -73,11 +73,10 @@ die() { printf 'tracker: %s\n' "$2" >&2; exit "$1"; }
 usage() { die 3 'usage: tracker.sh [--root DIR] status | sections | candidates [LABEL] | read KEY | move KEY ROLE | [--github OWNER/REPO] comment KEY'; }
 command -v jq >/dev/null 2>&1 || die 3 'jq is required'
 
-NAMED='' GITHUB=''
+GITHUB=''
 if [ "${1:-}" = --root ]; then
   [ -n "${2:-}" ] || usage
   cd "$2" 2>/dev/null || die 4 "no such directory: $2"
-  NAMED=1
   shift 2
 fi
 if [ "${1:-}" = --github ]; then

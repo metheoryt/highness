@@ -69,14 +69,14 @@ check 'an old note: the next comment wakes' "$(bash "$C" events | cut -f5)" '1 n
 # crew.finding_patterns set or changed: the findings it recounts on the PR are no round; the next
 # new one is.
 bash "$C" events --ack; : >"$SENT"
-cp "$WR/.claude/highness.json" "$W/cfg.bak"
-jq '.crew.finding_patterns = ["Outside the diff"]' "$W/cfg.bak" >"$WR/.claude/highness.json"
+cp "$WR/.claude/highness.local.json" "$W/cfg.bak"
+jq '.crew.finding_patterns = ["Outside the diff"]' "$W/cfg.bak" >"$WR/.claude/highness.local.json"
 st5 '{"state":"open","ci":"failure","head":"c4c4c4c4c4","people":3,"people_at":"2026-01-06T00:00:00Z","findings":9,"approvals":["lead","new"]}'
 check 'new finding patterns: the recount is no event' "$(bash "$C" events)$(cat "$SENT")" ''
 check 'the note keeps the patterns' "$(jq -c .fp "$W/state/crew/watch/W-5.json")" '["Outside the diff"]'
 st5 '{"state":"open","ci":"failure","head":"c4c4c4c4c4","people":3,"people_at":"2026-01-06T00:00:00Z","findings":10,"approvals":["lead","new"]}'; st5 '{"state":"open","ci":"failure","head":"c4c4c4c4c4","people":3,"people_at":"2026-01-06T00:00:00Z","findings":10,"approvals":["lead","new"]}'; st5 '{"state":"open","ci":"failure","head":"c4c4c4c4c4","people":3,"people_at":"2026-01-06T00:00:00Z","findings":10,"approvals":["lead","new"]}'
 check 'then a new finding wakes the worker' "$(bash "$C" events | cut -f5,6)" "$(printf '1 new finding(s) from review bots\tworker')"
-mv "$W/cfg.bak" "$WR/.claude/highness.json"
+mv "$W/cfg.bak" "$WR/.claude/highness.local.json"
 bash "$C" events --ack; : >"$SENT"
 st5 '{"state":"open","ci":"failure","head":"c4c4c4c4c4","people":3,"people_at":"2026-01-06T00:00:00Z","findings":8,"approvals":["lead","new"]}'
 check 'patterns removed: no event' "$(bash "$C" events)$(cat "$SENT")" ''
@@ -106,12 +106,12 @@ s5 '"approvals":["new"],"rerequested":["rev"],"bot_comments":2'; s5 '"approvals"
 check 'a bot comment wakes the worker' "$(bash "$C" events | cut -f5,6)" "$(printf '1 new comment(s) from review bots\tworker')"
 case "$(cat "$SENT")" in *'send --to dispatch:ctx_new'*'W-5: 1 new comment(s) from review bots'*) ok 'the bot comment goes to the Dispatch' ;; *) no "bot comment send: $(cat "$SENT")" ;; esac
 bash "$C" events --ack; : >"$SENT"
-cp "$WR/.claude/highness.json" "$W/cfg.bak"
-jq '.crew.bot_ignore_patterns = ["all clear"]' "$W/cfg.bak" >"$WR/.claude/highness.json"
+cp "$WR/.claude/highness.local.json" "$W/cfg.bak"
+jq '.crew.bot_ignore_patterns = ["all clear"]' "$W/cfg.bak" >"$WR/.claude/highness.local.json"
 s5 '"approvals":["new"],"rerequested":["rev"],"bot_comments":3'
 check 'new ignore patterns: the recount is no event' "$(bash "$C" events)$(cat "$SENT")" ''
 check 'the note keeps the ignore patterns' "$(jq -c .ip "$W/state/crew/watch/W-5.json")" '["all clear"]'
-mv "$W/cfg.bak" "$WR/.claude/highness.json"
+mv "$W/cfg.bak" "$WR/.claude/highness.local.json"
 bash "$C" events --ack; : >"$SENT"
 # A bot dripping findings over 40 minutes is one round, sent once the bots stand still; a CI
 # failure and a person's comment on the way are not held; a push restarts the wait.
@@ -129,25 +129,25 @@ d5 failure d2 4 12 4; d5 failure d2 4 12 4
 check 'a drip: one round with all of it' "$(bash "$C" events | grep 'review bots' | cut -f5,6)" "$(printf '4 new finding(s) and 1 new comment(s) from review bots\tworker')"
 d5 failure d2 4 12 4; d5 failure d2 4 12 4
 check 'a drip: told once' "$(bash "$C" events | grep -c 'review bots')" 1
-cp "$WR/.claude/highness.json" "$W/cfg.bak"
-jq '.crew.bot_quiet = 0' "$W/cfg.bak" >"$WR/.claude/highness.json"
+cp "$WR/.claude/highness.local.json" "$W/cfg.bak"
+jq '.crew.bot_quiet = 0' "$W/cfg.bak" >"$WR/.claude/highness.local.json"
 bash "$C" events --ack
 d5 failure d2 4 13 4
 check 'crew.bot_quiet 0: sent on the pass that sees it' "$(bash "$C" events | cut -f5)" '1 new finding(s) from review bots'
-mv "$W/cfg.bak" "$WR/.claude/highness.json"
+mv "$W/cfg.bak" "$WR/.claude/highness.local.json"
 # A team's own crew.pr_state gets the bots and the finding patterns as JSON, and the marker.
-cp "$WR/.claude/highness.json" "$W/cfg.bak"
+cp "$WR/.claude/highness.local.json" "$W/cfg.bak"
 jq '.crew.bots = ["gatekeeper"] | .crew.finding_patterns = ["Outside the diff"]
     | .crew.bot_ignore_patterns = ["all clear"]
     | .crew.bot_summons = ["@teambot recheck"]
     | .crew.pr_state = "jq -nc --argjson b {{BOTS}} --argjson p {{FINDING_PATTERNS}} --argjson i {{BOT_IGNORE_PATTERNS}} --argjson s {{BOT_SUMMONS}} --arg m {{MARKER}} '"'"'{state: \"open\", b: $b, p: $p, i: $i, s: any($s[]; . == \"@teambot recheck\"), n: ($s | length), m: $m}'"'"'"' \
-  "$W/cfg.bak" >"$WR/.claude/highness.json"
+  "$W/cfg.bak" >"$WR/.claude/highness.local.json"
 bash "$C" record W-6 "{\"pr\":\"https://forge/pr/6\",\"run\":\"run_w1\",\"root\":\"$WR\"}"
 bash "$C" watch
 check 'a team pr_state gets {{BOTS}}, {{FINDING_PATTERNS}}, {{BOT_IGNORE_PATTERNS}}, {{BOT_SUMMONS}} and {{MARKER}}' \
   "$(jq -c '{b, p, i, s, n, m}' "$W/state/crew/watch/W-6.json")" \
   '{"b":["forgejo-actions","gatekeeper","gitea-actions","github-actions"],"p":["Outside the diff"],"i":["all clear"],"s":true,"n":3,"m":"[bot]"}'
-mv "$W/cfg.bak" "$WR/.claude/highness.json"
+mv "$W/cfg.bak" "$WR/.claude/highness.local.json"
 bash "$C" close W-6 2>/dev/null
 unset FAKE_WORKERS
 bash "$C" close W-5 2>/dev/null; bash "$C" events --ack; : >"$SENT"

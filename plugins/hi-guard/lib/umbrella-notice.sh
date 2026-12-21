@@ -33,9 +33,7 @@ file=$(bash "$CONFIG" files 2>/dev/null | head -1)
 said=1; bash "$CONFIG" has --personal .crew.merge >/dev/null 2>&1 || said=''
 lost=$(jq -r --arg said "$said" '. as $f
   | [ (if ($f.authority | type) == "array" then "authority" else empty end),
-      (if $said == "" and (try $f.crew.merge catch null) == "on_green" then "crew.merge" else empty end),
-      ("forge.commands", "tracker.commands", "review.brief.source", "review.brief.lens"
-       | . as $k | select(try ($f | getpath($k | split("."))) catch null)) ]
+      (if $said == "" and (try $f.crew.merge catch null) == "on_green" then "crew.merge" else empty end) ]
   | join(", ")' "$file" 2>/dev/null)
 [ -n "$lost" ] || exit 0
 
@@ -46,6 +44,6 @@ jq -n --arg how "$how" --arg lost "$lost" '{hookSpecificOutput: {hookEventName: 
 "highness: part of this umbrella'"'"'s team file does not count on this machine until the person says the umbrella is theirs.
 \($how)
 - Left out until then: \($lost). With no authority list in force, agents fall back to the default rights, often without the right to merge. The rest of the file still applies.
-- Tell the person this once, in their language, in your first reply, after what they asked for, and ask whether the umbrella is theirs. Say what a yes grants: the team file of that folder, now and after every later change to it, may run commands on their machine and set what agents may do without asking. Anyone can commit a repos.txt, so for a folder they do not know the answer is no.
+- Tell the person this once, in their language, in your first reply, after what they asked for, and ask whether the umbrella is theirs. Say what a yes grants: the team file of that folder, now and after every later change to it, may set what agents may do without asking. Anyone can commit a repos.txt, so for a folder they do not know the answer is no.
 - Only on their own yes, add the entry above to their file. On a no, add the same path to \"umbrellas_declined\" there instead. Keep everything else in the file, and create it when it is missing. Either answer ends this notice; with no answer, change nothing.
 - When you are a worker that another agent started, say and change nothing: the person hears it in their own session."}}'
