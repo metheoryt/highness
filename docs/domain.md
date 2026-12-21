@@ -206,6 +206,7 @@ Leans on: the tracker.
 - An idea is a ticket like any other work, labelled as an idea. (metheoryt, 2026-12-20) Held by: nothing; not built: #443.
 - When an agent starts or plans work, the open ideas that touch it are named to the person. (metheoryt, 2026-12-20) Held by: nothing; not built: #443.
 - A coordinating session with nothing to do but wait on its workers offers an open idea to talk through. (metheoryt, 2026-12-20) Held by: nothing; not built: #443.
+- An idea never rises as undecided: it is no debt, and is brought back when work touches it, not on a clock. (metheoryt, 2026-12-21) Held by: nothing; not built: #443.
 
 ## Recurring job
 An entry that runs on a schedule, its due its period. Every run leaves a report, so a job that
@@ -363,7 +364,7 @@ Makes up for: an agent does not feel time passing; a person does not notice what
 - A rise never climbs past the person. `plugins/hi/tests/rise_test.sh::more dues: still at the person, never past it`
 - A small item undecided past its due rises whatever its reports; a decision restarts its clock. `plugins/hi/tests/rise_test.sh::two dues undecided, reports or not: at the person, under the inbox`, `plugins/hi/tests/rise_test.sh::a decision restarts its clock; the missed report still counts`
 - Rises are computed at every read; nothing is written. `plugins/hi/tests/rise_test.sh::nothing is written`
-- What rises is a missed report and an item undecided past its due; nothing else, an agent's own "urgent" included. (metheoryt, 2026-12-20) `plugins/hi/tests/rise_test.sh::both facts: the larger level, both named`, `plugins/hi/tests/rise_test.sh::reported: no rise` (in part: that no third kind rises is read from `register.sh rises`, not tested)
+- What rises is a missed report and an item undecided past its due (an idea excepted, see *Idea*); nothing else, an agent's own "urgent" included. (metheoryt, 2026-12-20) `plugins/hi/tests/rise_test.sh::both facts: the larger level, both named`, `plugins/hi/tests/rise_test.sh::reported: no rise` (in part: that no third kind rises is read from `register.sh rises`, not tested)
 
 ## Feedback
 A line where the person was unhappy or corrected an agent, in their own words: about working with
