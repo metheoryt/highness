@@ -95,7 +95,7 @@ cmd_mark() {
 key_for() {
   local k
   command -v jq >/dev/null 2>&1 || return 1
-  k=$(bash "$HERE/crew.sh" list 2>/dev/null \
+  k=$(bash "$HERE/crew.sh" list --last 2>/dev/null \
     | jq -r --arg p "$1" 'select(.autostart == true and ('"$WS_PATH"') == $p) | .key' 2>/dev/null | head -1)
   [ -n "$k" ] && printf '%s\n' "$k"
 }

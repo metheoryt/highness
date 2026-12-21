@@ -1129,6 +1129,12 @@ cmd_close() {
     ($n[0] // {} | if type == "object" then .state // "" else "" end) as $s
     | {crew: "close", did: "closed"}
       + (if $pr != "" and ($s == "merged" or $s == "closed") then {result: "PR \($s): \($pr)", confirmed_by: "forge"} else {} end)')"
+  # What Orca last said goes into the facts the log keeps, labelled as read then: after close they
+  # are the only copy, and history, never current.
+  local last
+  last=$(printf '%s' "$t" | jq -c 'select(.worker_read) | ({task, run, workspace, terminal} | with_entries(select(.value != null)))
+      + {worker_read: (.worker_read + {current: false})}' 2>/dev/null) || last=''
+  [ -z "$last" ] || printf '%s' "$last" | reg add "$1" - >/dev/null || warn "$1: Orca's last answer about its worker is not in the closed facts"
   reg finish "$1" '{"crew":"closed","state":"closed"}' || exit 1
   # Orca's answers about its dispatches: a closed ticket's facts are the copy in the log.
   local d
