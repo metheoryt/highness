@@ -207,21 +207,32 @@ live 10 18000 10 604800
 check '--dry-run says what would start' "$(line "$(tick --dry-run)" d)" 'would start'
 check '... and starts nothing' "$(ran d)" no
 
-# --- detached: the tick returns at once, the job outlives the tick's process group
+# --- detached: the tick returns while its job runs, the job outlives the tick's process group
+# Order, not seconds, so a loaded box changes nothing (highness#479): the job holds until the gate
+# opens, and the test opens it only after the tick returned. A tick that waits for its job sits there
+# until the job gives up, and finds that mark. The 300 rounds only end a broken run.
+cat >"$T/gated.sh" <<'EOF'
+out=$1; touch "$out/started"
+i=0; while [ ! -e "$out/gate" ] && [ -d "$out" ] && [ $i -lt 300 ]; do sleep 0.2; i=$((i + 1)); done
+[ -e "$out/gate" ] || { touch "$out/gave-up"; exit 1; }
+touch "$out/bg"
+EOF
 for ss in 1 0; do
   reset
-  add bg '{"run": "sleep 2; touch \"'"$T"'/out/bg\""}'
-  s=$(date +%s)
+  add bg '{"run": "sh \"'"$T"'/gated.sh\" \"'"$T"'/out\""}'
   if command -v setsid >/dev/null 2>&1; then
-    # The tick in a group of its own, killed when it returns: how a precheck's timeout ends it.
+    # The tick in a group of its own, killed below: how a precheck's timeout ends it.
     HI_JOBS_SETSID=$ss setsid bash -c 'echo $$ >"$1/tick.pgid"; HI_JOBS_FOREGROUND= bash "$2" tick >/dev/null' _ "$T" "$JS"
-    kill -TERM -- "-$(cat "$T/tick.pgid")" 2>/dev/null || :
   else
     HI_JOBS_FOREGROUND= bash "$JS" tick >/dev/null
   fi
-  check "setsid=$ss: a detached start returns at once" "$([ $(( $(date +%s) - s )) -lt 2 ] && echo yes)" yes
+  check "setsid=$ss: a detached start returns before its job ends" "$(ran gave-up)" no
+  # Killed once the job runs: until then it may not have left the tick's group yet.
+  i=0; while [ "$(ran started)" = no ] && [ $i -lt 300 ]; do sleep 0.2; i=$((i + 1)); done
+  [ ! -f "$T/tick.pgid" ] || kill -TERM -- "-$(cat "$T/tick.pgid")" 2>/dev/null || :
   check '... and list says it runs' "$(bash "$JS" list | cut -f2)" running
-  i=0; while ! jq -e .last_ok "$T/state/jobs/bg.json" >/dev/null 2>&1 && [ $i -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
+  touch "$T/out/gate"
+  i=0; while ! jq -e '.last_ok // .failed_at' "$T/state/jobs/bg.json" >/dev/null 2>&1 && [ $i -lt 300 ]; do sleep 0.2; i=$((i + 1)); done
   check '... it finished after the tick'"'"'s group was killed' "$(ran bg)" yes
   check '... and is recorded done' "$(jq -r '.last_ok // "none"' "$T/state/jobs/bg.json")" 2000000000
 done
