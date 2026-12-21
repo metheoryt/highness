@@ -65,7 +65,7 @@ out=$(HI_TMUX=none HI_UUID=dddddddd-1111-2222-3333-444444444444 bash "$WT" dispa
 assert_status "dispatch from the umbrella to the clone's main checkout: a new session" 0 "$rc"
 assert_eq "dispatch from the umbrella to the clone's main checkout: brief in the clone's store" yes \
   "$([ -f "$A/.git/hi/briefs/${A##*/}-dddddddd-1111-2222-3333-444444444444.md" ] && echo yes || echo no)"
-assert_contains "dispatch from the umbrella to the clone's main checkout: it opens there" "$out" "cd $(cd "$A" && pwd -P)"
+assert_contains "dispatch from the umbrella to the clone's main checkout: it opens there" "$(printf '%s\n' "$out" | sed -n 2p | cut -d'&' -f1)" "$(cd "$A" && pwd -P)"
 
 bash "$WT" --repo "$A" create --kind work --key spike2 --name 'spike2' --base main --branch work/spike2 --parent "$U" >/dev/null 2>"$SANDBOX/err"
 assert_status "--parent at the umbrella is refused" 2 "$?"
