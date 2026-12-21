@@ -30,8 +30,11 @@
 #   - relaunches it with its own flags (--plugin-dir, the permission mode, --model…) read from
 #     its argv, minus any earlier --resume/--continue/--session-id. macOS gives the argv as one
 #     text: a session whose arguments cannot be told apart there is `skipped`, with the reason.
-#   - claude.ai connectors are per account. One the new account lacks is named in the row and,
-#     through --append-system-prompt, to the session itself, so it does not find out mid-task.
+#   - claude.ai connectors are per account. One the new account lacks is named in the row, for
+#     the person. The session is not told: a resumed one keeps its recorded system prompt (until
+#     it is compacted, says `claude --help`), so it does not see an --append-system-prompt on the
+#     relaunch line (measured, highness#356), and a message typed into its pane would start a turn
+#     nobody asked for.
 #   - waits until the session runs again under the new account (`moved`); else `unconfirmed`:
 #     look at the pane.
 #   - a question of Claude Code's that only the person may answer (the session belongs to another
@@ -197,7 +200,9 @@ pargv() {
   fi
 }
 
-# The note a moved session gets, by its first and last words: an earlier one is found by them.
+# The note an earlier version put on the relaunch line, by its first and last words. The resumed
+# session did not see it (highness#356), but one moved then still has it among its arguments: it is
+# found by them and dropped, or macOS would refuse to move that session again.
 NOTE_HEAD='This session moved from the Claude account'
 NOTE_TAIL='say so if a task needs one.'
 
@@ -206,7 +211,7 @@ NOTE_TAIL='say so if a task needs one.'
 # - no word or one between two flags is certain. Several are one argument only when together they
 #   name a file that exists and no shorter part of them does: `--plugin-dir ~/Library/Application
 #   Support/orca/…` (highness#325);
-# - the note of an earlier move is known by its first and last words, and left out;
+# - the note an earlier version left is known by its first and last words, and left out;
 # - another --append-system-prompt or --system-prompt is prose, which can hold words that look like
 #   flags, so it is refused whatever it shows;
 # - `ps` shows an empty argument as a double or trailing space, and a newline as \012 (measured,
@@ -405,7 +410,7 @@ NL='
 '
 
 # relaunch_args: an argv (pargv) on stdin, the session's flags from it, without arg0, any earlier
-# resume and the note of an earlier move, one per line.
+# resume and the note an earlier version left, one per line.
 relaunch_args() {
   NOTE="$NOTE_HEAD" awk '
     NR == 1 { next }
@@ -470,9 +475,12 @@ waiting_panes() {
       done
 }
 
+# lost_list <from> <to>: the lost connectors on one line, for a row.
+lost_list() { cmd_lost "$1" "$2" | paste -sd, - | sed 's/,/, /g'; }
+
 # move_one <handle> <session> <from dir> <pid> <to dir> <deadline> <dry> <cwd>: prints one result row.
 move_one() {
-  local h=$1 sid=$2 from=$3 pid=$4 to=$5 deadline=$6 dry=$7 cwd=${8:-} lost note line a i k argv
+  local h=$1 sid=$2 from=$3 pid=$4 to=$5 deadline=$6 dry=$7 cwd=${8:-} lost line a i k argv
   if k=$(screen_waits "$ORCA" "$h"); then dialog_row "$h" "$sid" "$k"; return 1; fi
   if [ -z "$(penv "$pid" ORCA_CLAUDE_PROFILE_POINTER)" ]; then
     printf 'skipped\t%s\t%s\tits pane has no Orca claude wrapper: restart it there by hand\n' "$h" "$sid"
@@ -483,19 +491,15 @@ move_one() {
       "$h" "$sid" "$argv" "$sid"
     return 1
   fi
-  lost=$(cmd_lost "$from" "$to" | paste -sd, - | sed 's/,/, /g')
+  lost=$(lost_list "$from" "$to")
   line="claude --resume $sid"
   while IFS= read -r a; do
     [ -n "$a" ] && line="$line $(_q "$a")"
   done <<EOF
 $(printf '%s\n' "$argv" | relaunch_args)
 EOF
-  if [ -n "$lost" ]; then
-    note="$NOTE_HEAD $(email_of "$from") to $(email_of "$to"). The claude.ai connectors $lost are not available on this account; $NOTE_TAIL"
-    line="$line --append-system-prompt $(_q "$note")"
-  fi
   if [ "$dry" = 1 ]; then
-    printf 'would-move\t%s\t%s\t%s\n' "$h" "$sid" "$line"
+    printf 'would-move\t%s\t%s\t%s%s\n' "$h" "$sid" "$line" "${lost:+${TAB}lost connectors: $lost}"
     return 0
   fi
   if ! idle_wait "$h" "$from" "$pid" "$deadline"; then
@@ -544,7 +548,7 @@ only_named() {
 }
 
 cmd_move() {
-  local waits only='' wait=600 dry=0 to org rows row h sid from pid self='' selfrow='' rc=0 r deadline orgs_differ=0
+  local waits only='' wait=600 dry=0 to org rows row h sid from pid self='' selfrow='' rc=0 r deadline orgs_differ=0 lost
   while [ $# -gt 0 ]; do
     case "$1" in
       --only) only="$only$NL${2:-}"; shift 2 ;;
@@ -594,8 +598,9 @@ EOF
   done
   if [ -n "$selfrow" ]; then
     h=$(printf '%s' "$selfrow" | cut -f1); sid=$(printf '%s' "$selfrow" | cut -f2)
+    lost=$(lost_list "$(printf '%s' "$selfrow" | cut -f4)" "$to")
     if [ "$dry" = 1 ]; then
-      printf 'self\t%s\t%s\tthis session; it would move once its turn ends\n' "$h" "$sid"
+      printf 'self\t%s\t%s\tthis session; it would move once its turn ends%s\n' "$h" "$sid" "${lost:+; lost connectors: $lost}"
     elif [ "${HI_ACCOUNT_DETACH:-1}" = 0 ]; then
       move_one "$h" "$sid" "$(printf '%s' "$selfrow" | cut -f4)" "$self" "$to" "$deadline" 0 "$(printf '%s' "$selfrow" | cut -f6)" || rc=1
     else
@@ -608,7 +613,7 @@ EOF
       else
         HI_ACCOUNT_SELF='-' nohup bash "$0" move --only "$h" --wait "$wait" >>"$log" 2>&1 </dev/null &
       fi
-      printf 'self\t%s\t%s\tthis session moves once its turn ends (log: %s)\n' "$h" "$sid" "$log"
+      printf 'self\t%s\t%s\tthis session moves once its turn ends (log: %s)%s\n' "$h" "$sid" "$log" "${lost:+; lost connectors: $lost}"
     fi
   fi
   [ "$orgs_differ" = 0 ] || [ "$dry" = 1 ] || say "the first turn of a session moved to another organization rereads its chat: Claude cannot reuse thinking written under another one, so that turn is slower and costs more"

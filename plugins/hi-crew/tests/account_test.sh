@@ -108,12 +108,13 @@ rm -f "$SYS/.claude.json" "$HOME/.claude.json"
 
 echo '== move --dry-run'
 out=$(bash "$ACC" move --dry-run --only term_1)
-assert_contains 'the relaunch keeps its flags' "$out" "would-move	term_1	s-one	claude --resume s-one --plugin-dir /x/agent-view --dangerously-skip-permissions --model haiku"
+assert_contains 'the relaunch keeps its flags' "$out" "would-move	term_1	s-one	claude --resume s-one --plugin-dir /x/agent-view --dangerously-skip-permissions --model haiku	lost connectors: Meetings, Google Docs"
 assert_not_contains 'an earlier --resume is dropped' "$out" old-id
-assert_contains 'the lost connectors reach the session' "$out" "--append-system-prompt 'This session moved from the Claude account a@x to b@x. The claude.ai connectors Meetings, Google Docs are not available"
+# A resumed session keeps its recorded system prompt, so a note there would never be read (highness#356).
+assert_not_contains 'no note to the session on the relaunch line' "$out" --append-system-prompt
 session "$A" 110 s-again idle term_again ptr --model haiku --append-system-prompt 'This session moved from the Claude account x to a@x.' --append-system-prompt 'keep me'
 out=$(bash "$ACC" move --dry-run --only term_again)
-assert_eq 'a second move drops the earlier note, keeps another prompt' 1 "$(printf '%s' "$out" | grep -o 'This session moved' | wc -l | tr -d ' ')"
+assert_not_contains 'the note an earlier version left is dropped' "$out" 'This session moved'
 assert_contains 'the other appended prompt stays' "$out" "--append-system-prompt 'keep me'"
 rm -rf "$HI_PROC/110" "$A/sessions/110.json"
 # macOS: no cmdline, only `ps -o args=`, the arguments joined by spaces (highness#325, #341).
@@ -126,10 +127,11 @@ mac() {
   HI_PS="$SHIM/ps" bash "$ACC" move --dry-run --only term_mac
   rm -rf "$HI_PROC/111" "$A/sessions/111.json" "$SHIM/ps"
 }
-# moves <what> <ps line> <the flags the relaunch line must carry>: the note about connectors follows.
-moves() { assert_contains "macOS: $1" "$(mac "$2")" "would-move	term_mac	s-mac	claude --resume s-mac$3 --append-system-prompt 'This session moved from the Claude account a@x to b@x."; }
+# moves <what> <ps line> <the flags the relaunch line must carry>: the line ends there, the lost connectors follow.
+moves() { assert_contains "macOS: $1" "$(mac "$2")" "would-move	term_mac	s-mac	claude --resume s-mac$3	lost connectors: Meetings, Google Docs"; }
 refused() { assert_contains "macOS: $1: refused, says why" "$(mac "$2")" "skipped	term_mac	s-mac	macOS shows its arguments as one text, and $3"; }
 PD="$SANDBOX/Library/Application Support/orca/agent view"; mkdir -p "$PD"
+# The note an earlier version put on the line: a session it moved still carries it.
 NOTE='--append-system-prompt This session moved from the Claude account b@x to a@x. The claude.ai connectors Gmail, Google Docs are not available on this account; say so if a task needs one.'
 moves 'a plugin dir with spaces stays one argument' "claude --plugin-dir $PD --dangerously-skip-permissions --model haiku" \
   " --plugin-dir '$PD' --dangerously-skip-permissions --model haiku"
@@ -161,19 +163,18 @@ HI_PS="$SHIM/ps" bash "$ACC" move --only term_mac --wait 0 >/dev/null; rc=$?
 assert_status 'macOS: refused: exit 1' 1 "$rc"
 assert_eq 'macOS: refused: nothing typed, the session runs on' '' "$(grep 'terminal send' "$LOG")"
 rm -rf "$HI_PROC/111" "$A/sessions/111.json" "$SHIM/ps"
-# From the system account to another one (highness#325): the note names them in that order.
+# From the system account to another one (highness#325).
 printf '%s\n' '{"claudeAiMcpEverConnected":["claude.ai Gmail","claude.ai Slack"]}' >"$HOME/.claude.json"
 session "$SYS" 112 s-sys idle term_sys ptr --model haiku
 out=$(bash "$ACC" move --dry-run --only term_sys)
-assert_contains 'from the system account: the note says from it to the selected one' "$out" \
-  "This session moved from the Claude account sys@x to b@x. The claude.ai connectors Slack are not available"
-# macOS again: the note of an earlier move the other way is dropped whole.
+assert_contains 'from the system account: its lost connector is named' "$out" \
+  "claude --resume s-sys --model haiku	lost connectors: Slack"
+# macOS again: the note of an earlier move is dropped whole.
 rm -f "$HI_PROC/112/cmdline"
 printf '#!/bin/sh\necho "claude --model haiku --append-system-prompt This session moved from the Claude account b@x to sys@x. The claude.ai connectors Gmail are not available on this account; say so if a task needs one. --name x"\n' >"$SHIM/ps"; chmod +x "$SHIM/ps"
 out=$(HI_PS="$SHIM/ps" bash "$ACC" move --dry-run --only term_sys)
-assert_not_contains 'macOS: the earlier note, reversed, is not carried over' "$out" 'b@x to sys@x'
-assert_contains 'macOS: the new note goes from the system account to the selected one' "$out" \
-  "--model haiku --name x --append-system-prompt 'This session moved from the Claude account sys@x to b@x."
+assert_contains 'macOS: from the system account, the earlier note is not carried over' "$out" \
+  "claude --resume s-sys --model haiku --name x	lost connectors: Slack"
 rm -rf "$HI_PROC/112" "$SYS/sessions/112.json" "$SHIM/ps" "$HOME/.claude.json"
 assert_not_contains 'a session already on the target is left' "$(bash "$ACC" move --dry-run)" term_3
 assert_eq 'dry-run types nothing' '' "$(grep 'terminal send' "$LOG")"
@@ -185,6 +186,7 @@ assert_status 'moved: exit 0' 0 "$rc"
 assert_contains 'a moved row with the lost connectors' "$out" "moved	term_1	s-one	b@x; lost connectors: Meetings, Google Docs"
 assert_contains '/exit typed first' "$(grep 'terminal send' "$LOG" | head -1)" '--text /exit'
 assert_contains 'then the relaunch line' "$(grep 'terminal send' "$LOG" | sed -n 2p)" '--text claude --resume s-one'
+assert_not_contains 'no note typed for the session' "$(cat "$LOG")" --append-system-prompt
 assert_contains 'the organization note' "$(cat "$SANDBOX/err")" 'thinking written under another one'
 
 echo '== busy is never typed into'
@@ -228,7 +230,12 @@ term_self" "$(printf '%s\n' "$out" | cut -f2)"
 rm -f "$B"/sessions/*.json
 session "$A" 203 s-self2 idle term_self2 ptr
 out=$(HI_ACCOUNT_SELF=203 bash "$ACC" move --dry-run)
-assert_contains 'dry-run names this session as self' "$out" "self	term_self2	s-self2"
+assert_contains 'dry-run names this session as self, with what it loses' "$out" "self	term_self2	s-self2	this session; it would move once its turn ends; lost connectors: Meetings, Google Docs"
+# The detached move writes its row to a log, so the row printed now is the one the person sees.
+printf '#!/bin/sh\nexit 0\n' >"$SHIM/setsid"; chmod +x "$SHIM/setsid"
+out=$(PATH="$SHIM:$PATH" HI_ACCOUNT_SELF=203 bash "$ACC" move --wait 0)
+assert_contains 'the self row names the lost connectors' "$out" "account-move.log); lost connectors: Meetings, Google Docs"
+rm -f "$SHIM/setsid"
 
 echo '== a busy session holds back no idle one'
 rm -f "$A"/sessions/*.json "$B"/sessions/*.json; rm -rf "${HI_PROC:?}"/*
