@@ -21,7 +21,7 @@ _q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
 # _field <plugin root> <name>: a string field of that root's plugin.json, without jq.
 _field() {
-  sed -n "s/^[[:space:]]*\"$2\":[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$1/.claude-plugin/plugin.json" 2>/dev/null | head -1
+  sed -n "s/^[[:space:]]*\"$2\":[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$1/.claude-plugin/plugin.json" 2>/dev/null | sed -n 1p
 }
 
 main() {

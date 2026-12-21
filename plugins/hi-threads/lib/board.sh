@@ -84,7 +84,7 @@ case "${1:-}" in
   id)
     want=$(label_of_column "${2:-}") || { say "unknown column [${2:-}]"; exit 2; }
     s=$(the_set) || exit 1
-    id=$(printf '%s\n' "$s" | awk -F'\t' -v l="$want" '$2 == l { print $1; exit }')
+    id=$(printf '%s\n' "$s" | awk -F'\t' -v l="$want" '$2 == l { if (!f++) print $1 }')
     [ -n "$id" ] || { say "Orca has no \"$want\" column"; exit 1; }
     printf '%s\n' "$id" ;;
   missing)

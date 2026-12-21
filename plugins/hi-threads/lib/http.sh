@@ -53,7 +53,7 @@ load_auth() {
     token=$(printenv "$env" 2>/dev/null) || token=''
   fi
   if [ -z "$token" ] && cmd=$(cred token_command); then
-    token=$(sh -c "$cmd" 2>/dev/null </dev/null | head -1) || token=''
+    token=$(sh -c "$cmd" 2>/dev/null </dev/null | sed -n 1p) || token=''
   fi
   [ -n "$token" ] || die 1 "no token for $HOST: $CREDS.\"$HOST\" has no token_env that is set and no token_command that prints one"
   scheme=$AUTH_SCHEME
@@ -101,7 +101,7 @@ check() {
     401|403) die 2 "$KIND at $BASE rejected the credential for $HOST (HTTP $CODE): renew the token" ;;
     *) msg=$(printf '%s' "$RESP" | jq -r '
          [(.errorMessages // [])[], ((.errors // {}) | to_entries[] | "\(.key): \(.value)"),
-          .error_description, .error, .message] | map(select(type == "string" and . != "")) | first // empty' 2>/dev/null | head -1)
+          .error_description, .error, .message] | map(select(type == "string" and . != "")) | first // empty' 2>/dev/null | sed -n 1p)
        [ -z "$AUTH_SECRET" ] || msg=${msg//"$AUTH_SECRET"/***}
        die 5 "$KIND at $BASE answered HTTP $CODE: $msg" ;;
   esac

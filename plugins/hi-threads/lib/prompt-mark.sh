@@ -115,7 +115,7 @@ case "${1:-}" in
   check)
     [ -n "${2:-}" ] || { echo 'prompt-mark.sh check: <workspace> is required' >&2; exit 2; }
     ws=$(cd "$2" 2>/dev/null && pwd -P) || exit 1
-    hit=$(list | awk -F'\t' -v w="$ws" '$1 == w || index($1, w "/") == 1 { print $2 "\t" $3 "\t" $5; exit }')
+    hit=$(list | awk -F'\t' -v w="$ws" '$1 == w || index($1, w "/") == 1 { if (!f++) print $2 "\t" $3 "\t" $5 }')
     [ -n "$hit" ] || exit 1
     printf '%s\n' "$hit" ;;
   *) echo 'usage: prompt-mark.sh hook | list | check <workspace>' >&2; exit 2 ;;

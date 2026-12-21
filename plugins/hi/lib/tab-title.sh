@@ -36,14 +36,14 @@ cmd_set() {
   o=$(bash "$HERE/orca.sh" resolve 2>/dev/null) || { echo 'tab-title: Orca CLI not found; nothing renamed' >&2; return 0; }
   if [ -n "${ORCA_TERMINAL_HANDLE:-}" ]; then
     out=$("$o" terminal rename --terminal "$ORCA_TERMINAL_HANDLE" --title "$title" --json 2>&1) \
-      || { echo "tab-title: Orca refused the rename: $(printf '%s' "$out" | head -c 300)" >&2; return 0; }
+      || { echo "tab-title: Orca refused the rename: ${out:0:300}" >&2; return 0; }
     if "$o" terminal show --terminal "$ORCA_TERMINAL_HANDLE" --json 2>/dev/null \
         | jq -e '.result.terminal.orphaned == true' >/dev/null 2>&1; then
       echo "tab-title: stored, but this tab is orphaned on this host (opened from another Orca window?); that window may keep the old name" >&2
     fi
   else
     out=$("$o" chat rename --name "$title" --json 2>&1) \
-      || { echo "tab-title: Orca refused the rename: $(printf '%s' "$out" | head -c 300)" >&2; return 0; }
+      || { echo "tab-title: Orca refused the rename: ${out:0:300}" >&2; return 0; }
   fi
   printf 'tab-title: %s\n' "$title"
 }

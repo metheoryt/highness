@@ -85,6 +85,14 @@ case "$out" in *'"/elsewhere"'*) no 'denials of other sessions dropped' ;; *) ok
 has 'choices handed over' "$out" '"took":"own"'
 has 'no authority conflict: the denial hit no rung given to the agent' "$out" $'## authority conflicts (a denial inside a rung the list gives the agent)\nnone'
 
+# More denials than the limit, and more than a pipe holds: the rows alone, no "none" after them (highness#481).
+cp "$HIGHNESS_STATE/denials.jsonl" "$T/denials.keep"
+jq -nc 'range(300) | {time: "2026-01-01T10:00:04Z", session: "tr", cwd: "/ws", tool: "Bash", command: ("x" * 1000), by: "hi-guard"}' \
+  >"$HIGHNESS_STATE/denials.jsonl"
+check 'denials past the limit: the first rows, no none' \
+  "$(HI_RETRO_LINES=3 bash "$R" gather proj-7 | awk '/^## / { on = /^## denials/; next } on && NF' | cut -c1-9 | sort | uniq -c | awk '{ print $1, $2 }')" '3 {"time":"'
+mv "$T/denials.keep" "$HIGHNESS_STATE/denials.jsonl"
+
 # --- authority conflicts (highness-233): a denial inside a rung the list gives the agent
 printf '%s\n' '{"time":"2026-01-01T10:00:04Z","session":"tr","cwd":"/ws","tool":"Bash","command":"gh pr merge 7 --squash","by":"hi-guard","rule":"deny_patterns","decision":"deny","reason":"r"}' \
   '{"time":"2026-01-01T10:00:05Z","session":"tr","cwd":"/ws","tool":"Bash","command":"terraform apply","by":"hi-guard","rule":"deny_patterns","decision":"deny","reason":"r"}' \

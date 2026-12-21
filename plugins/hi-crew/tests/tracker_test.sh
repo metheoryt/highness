@@ -97,6 +97,11 @@ has "token_command's token is used" "$(cat "$FAKE/stdin")" "$(printf 'ada@exampl
 person '{"trackers": {"example.atlassian.net": {"auth": "bearer", "token_command": "echo pat-1"}}}'
 reset; route GET rest/api/2/myself 200 myself.json
 run status >/dev/null; has "bearer auth" "$(cat "$FAKE/stdin")" 'Authorization: Bearer pat-1'
+# More output than a pipe holds after the token: the writer must not die of the reader's leaving (highness#481).
+person '{"trackers": {"example.atlassian.net": {"auth": "bearer", "token_command": "echo pat-big; seq 1 200000"}}}'
+reset; route GET rest/api/2/myself 200 myself.json
+run status >/dev/null 2>&1; check "token_command with 1 MB after its first line" "$?" 0
+has "... its first line is the token" "$(cat "$FAKE/stdin")" 'Authorization: Bearer pat-big'
 person '{"trackers": {"example.atlassian.net": {"email": "a@b", "token_command": "true"}}}'
 run status 2>/dev/null; check "a token_command that prints nothing → exit 1" "$?" 1
 export HI_TEST_TOKEN=s3cret-token

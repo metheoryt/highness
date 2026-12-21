@@ -124,6 +124,12 @@ echo '[{"kind":"brief","title":"WT fails on a dirty tree!","body":"b","repo":"te
 has 'a second ticket: filed' "$(bash "$R" file proj-5 "$T/f2.json")" 'https://github.com/x/y/issues/1'
 check '... once' "$(grep -c '^create' "$GH_LOG")" 1
 check 'seen twice: off the list' "$(part proj-3 'seen once')" none
+# More rows than the limit, and more than a pipe holds: the rows alone, no "none" after them (highness#481).
+cp "$HIGHNESS_STATE/log.jsonl" "$T/log.keep"
+jq -nc 'range(300) | {at: "2026-05-11T00:00:00Z", kind: "report", entry: "proj-4", key: "proj-4", crew: "retro-finding",
+  finding: "tool", title: "many \(.) \("x" * 1000)", repo: null, body: "b"}' >>"$HIGHNESS_STATE/log.jsonl"
+check 'seen once, past the limit: the first rows' "$(HI_RETRO_LINES=3 part proj-5 'seen once' | cut -c1-4 | sort | uniq -c | awk '{ print $1, $2 }')" '3 many'
+mv "$T/log.keep" "$HIGHNESS_STATE/log.jsonl"
 echo '[{"kind":"tool","title":"Первая","body":"b"}]' >"$T/c1.json"; echo '[{"kind":"tool","title":"Вторая","body":"b"}]' >"$T/c2.json"
 bash "$R" file proj-4 "$T/c1.json" >/dev/null
 check 'two titles in Cyrillic are two findings' "$(bash "$R" file proj-5 "$T/c2.json" | cut -f3)" tallied

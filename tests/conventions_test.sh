@@ -102,3 +102,74 @@ hits=$(cd "$ROOT" && git ls-files -co --exclude-standard -- lib tests 'plugins/*
   grep -v '\.md$' | grep -v '^tests/conventions_test\.sh$' | while IFS= read -r f; do [ -f "$f" ] && awk "$QUIET" "$f"; done)
 if [ -n "$hits" ]; then printf '  FAIL a pipe into a quiet grep (drop the q, send its output to /dev/null):\n%s\n' "$hits" | head -30; exit 1; fi
 echo '  ok   no pipe into a quiet grep'
+
+# The same with any other reader that stops early (highness#481): head, an awk that exits before its
+# END, sed q, grep -m. Read to the end instead: `sed -n 1p`, `sed -n 1,5p`, `awk 'NR <= n'`,
+# `{ if (!f++) print }`. An awk program is read to its closing quote, over several lines. Not seen: a
+# `while read` loop left by break. Tests are not scanned: their outputs are small and fixed.
+EARLY='
+function program(s,  n, a, i, r) { n = split(s, a, "\047"); for (i = 2; i <= n; i += 2) r = r " " a[i]; return r }
+function no_end(s,  i, d, c, r) { # the program without its END block
+  if (!match(s, /(^|[^A-Za-z0-9_])END[ \t]*\{/)) return s
+  r = substr(s, 1, RSTART); i = RSTART + RLENGTH
+  for (d = 1; d > 0 && i <= length(s); i++) { c = substr(s, i, 1); if (c == "{") d++; if (c == "}") d-- }
+  return r " " substr(s, i) }
+function hit(s) { print FILENAME ":" FNR ": " s }
+function scan(s,  t) {
+  if (s ~ (PIPE "head([^A-Za-z0-9_=-]|$)")) { hit(s); return }
+  if (s ~ (PIPE "grep([ \t]+-[A-Za-z0-9-]+)*[ \t]+(-[A-Za-z0-9]*m|--max-count)")) { hit(s); return }
+  if (s ~ (PIPE "sed[ \t][^|]*[ \t\047\";{0-9$/]q[ \t]*[0-9]*([;}\047\" \t)]|$)")) { hit(s); return }
+  for (t = s; match(t, PIPE "awk[ \t]"); ) {
+    t = substr(t, RSTART + RLENGTH)
+    if (no_end(program(t)) ~ /(^|[^A-Za-z0-9_])exit([^A-Za-z0-9_]|$)/) { hit(s); return } } }
+function open_awk(s) { return match(s, PIPE "awk[ \t]") && split(substr(s, RSTART), Q, "\047") % 2 == 0 }
+BEGIN { PIPE = "(^|[^|])[|][ \t]*([A-Z_]+=[^ \t]*[ \t]+)*" }
+FNR == 1 { held = "" }
+/^[ \t]*#/ { next }
+{ line = held $0; held = ""
+  if (line ~ /[^|][|][ \t]*$/ || open_awk(line)) { held = line " "; next }
+  if (line ~ /\\$/) { held = substr(line, 1, length(line) - 1); next }
+  scan(line) }'
+bad=$(cat <<'EOF'
+a | head -1
+a | head -n "$N" | b
+x=$(a | LC_ALL=C head)
+a |
+  head -5
+a \
+  | head -c 3
+a | grep -m1 x
+a | grep -F -m 1 x
+a | sed 5q
+a | sed -n '/x/{p;q;}'
+a | awk -F'\t' '$1 == 2 { print; exit }'
+a | awk -v x="$y" '
+  $1 == x { print; exit }
+  END { print 1 }'
+a | awk 'END { exit !f } /x/ { exit }'
+EOF
+)
+good=$(cat <<'EOF'
+head -1 f
+a || head -1 f
+a | sed -n 1p
+a | sed 's/q/x/'
+a | sed -n "1,${N}p"
+a | awk 'NR <= n'
+a | awk '{ f = 1 } END { exit !f }'
+a | awk '
+  { f = 1 }
+  END { if (f) { print "x"; exit }
+    print "y" }'
+a | awk '{ print }' || exit 1
+awk 'NF { print; exit }' f
+a | header
+# a | head -1
+EOF
+)
+probe=$(printf '%s\n' "$bad" | awk "$EARLY" | grep -c .); clean=$(printf '%s\n' "$good" | awk "$EARLY")
+[ "$probe" = 12 ] && [ -z "$clean" ] || { echo "  FAIL self-check: the early-reader scan flagged $probe lines, want the 12 known-bad, and of the known-good: [$clean]"; exit 1; }
+hits=$(cd "$ROOT" && git ls-files -co --exclude-standard -- lib 'plugins/*/bin/*' 'plugins/*/hooks/*' |
+  grep -v '\.md$' | while IFS= read -r f; do [ -f "$f" ] && awk "$EARLY" "$f"; done)
+if [ -n "$hits" ]; then printf '  FAIL a pipe into a reader that stops early (read to the end: sed -n 1p, awk NR <= n):\n%s\n' "$hits" | sed -n 1,30p; exit 1; fi
+echo '  ok   no pipe into a reader that stops early'

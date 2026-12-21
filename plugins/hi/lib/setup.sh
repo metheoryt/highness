@@ -313,7 +313,7 @@ rows_machine() {
   if command -v jq >/dev/null 2>&1; then _row machine jq ok "$(command -v jq)"
   else _row machine jq missing 'hi and hi-crew read every Orca and Claude Code answer with jq'; fi
 
-  js=$(bash "$HERE/orca.sh" available 2>/dev/null | head -1)
+  js=$(bash "$HERE/orca.sh" available 2>/dev/null | sed -n 1p)
   if [ "$js" = ok ]; then
     O=$(bash "$HERE/orca.sh" resolve 2>/dev/null)
     ver=$("$O" status --json 2>/dev/null | jq -r '.result.runtime.appVersion // ""' 2>/dev/null)
@@ -345,7 +345,7 @@ rows_machine() {
       fi
       if [ "$n" -gt 0 ]; then
         loaded="$loaded $p"
-        [ "$p" = hi-crew ] && crew="$(printf '%s\n' "$hit" | head -1 | cut -f3)/lib/crew.sh"
+        [ "$p" = hi-crew ] && crew="$(printf '%s\n' "$hit" | sed -n 1p | cut -f3)/lib/crew.sh"
       fi
     done
     _gone_row "$prof" "$list"

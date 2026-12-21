@@ -127,7 +127,7 @@ umb_resolve_pr() {
   slug=$(printf '%s' "$slug" | tr '[:upper:]' '[:lower:]')
   case "$slug" in */*) ;; *) umb_say "cannot read owner/repo from [$ref]"; return 2 ;; esac
   rows=$(umb_repos) || return 1
-  hit=$(printf '%s\n' "$rows" | awk -F'\t' -v s="$slug" '$2 == s { print $1; exit }')
+  hit=$(printf '%s\n' "$rows" | awk -F'\t' -v s="$slug" '$2 == s { if (!f++) print $1 }')
   [ -n "$hit" ] || { umb_say "$slug is not cloned in this umbrella (see repos.txt)"; return 1; }
   printf '%s\n' "$hit"
 }

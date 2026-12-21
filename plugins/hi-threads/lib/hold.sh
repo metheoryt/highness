@@ -96,7 +96,7 @@ key_for() {
   local k
   command -v jq >/dev/null 2>&1 || return 1
   k=$(bash "$HERE/crew.sh" list --last 2>/dev/null \
-    | jq -r --arg p "$1" 'select(.autostart == true and ('"$WS_PATH"') == $p) | .key' 2>/dev/null | head -1)
+    | jq -r --arg p "$1" 'select(.autostart == true and ('"$WS_PATH"') == $p) | .key' 2>/dev/null | sed -n 1p)
   [ -n "$k" ] && printf '%s\n' "$k"
 }
 
