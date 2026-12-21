@@ -123,7 +123,7 @@ Fact: a due is a period in hours, days or weeks, never minutes; default a day (m
 - A parent is never the entry itself or one below it. `plugins/hi-crew/tests/register_test.sh::its own parent`, `plugins/hi-crew/tests/register_test.sh::a parent below the entry makes a loop`
 - The due defaults to a day. `plugins/hi-crew/tests/register_test.sh::due defaults to a day`
 - An entry's state is computed at every read, never written. `plugins/hi-crew/tests/register_test.sh::a state field: state is computed`, `plugins/hi-crew/tests/register_test.sh::the entry file carries no state`
-- An entry's current state is read from its first source (the forge, the tracker, a job's exit) where it lives; the log shows history and holds a state only where the person's word is the source, a goal driven or parked. (metheoryt, 2026-12-20) Held by: nothing; not built: #437.
+- An entry's current state is read from its first source (the forge, the tracker, a job's exit) where it lives; the log shows history and holds a state only where the person's word is the source, a goal driven or parked. (metheoryt, 2026-12-20) Held by: nothing; not built: #442.
 
 ## Direction
 The long-lived level of work: a node of the map (see *Map*). New ones open; an old one closes only
