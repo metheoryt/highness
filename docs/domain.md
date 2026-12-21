@@ -185,7 +185,8 @@ Leans on: the forge, the tracker, Orca.
 
 - A pointer's state is read from its source at every read; the register keeps only what the source cannot give. (metheoryt, 2026-12-20) Held by: nothing; not built: #442.
 - A worker's facts (workspace, dispatch, task) are read from Orca, not kept on the ticket's entry. (metheoryt, 2026-12-20) Held by: nothing; not built: #442.
-- The pulse reads each source live when it is opened; a source it cannot reach shows its last known value with its age and the source, never as current, and a worker's facts stay readable when Orca is down the same way. (metheoryt, 2026-12-20) Held by: nothing; not built: #442.
+- The pulse reads each source live when it is opened; a source it cannot reach shows its last known value with its age and the source, never as current. (metheoryt, 2026-12-20; on every pulse while it stays unreachable, metheoryt, 2026-12-22) `plugins/hi-threads/tests/last_known_test.sh::a state read now is live`, `plugins/hi-threads/tests/last_known_test.sh::it is shown apart, with when and where it was read`, `plugins/hi-threads/tests/last_known_test.sh::a thread whose merged PR is only last known stays open`, `plugins/hi-threads/tests/last_known_test.sh::and says it on every pulse while the forge stays down`, `plugins/hi-threads/tests/last_known_test.sh::the last value from github.com, with when it was read`, `plugins/hi-threads/tests/last_known_test.sh::the PR is last known, not live`
+- A worker's facts stay readable when Orca is down the same way: the last known copy, labelled with its age and source. (metheoryt, 2026-12-20) Held by: nothing; not built: #442 (step 2).
 
 ## Small item
 Being replaced by *Pointer to work* (metheoryt, 2026-12-20); not built: #442. The rules below hold

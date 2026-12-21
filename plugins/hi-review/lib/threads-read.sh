@@ -132,13 +132,17 @@ _tr_linked() {
 # event with session "check"); every other thread with links carries what was found in `check`.
 # A result is kept for --ttl seconds (default 300) under check/; a command that fails, prints no
 # such object or runs past HI_THREADS_CHECK_TIMEOUT seconds (default 20) leaves its link
-# unchecked, and a thread with an unchecked link stays open. One check at a time: without --wait
+# unchecked, and a thread with an unchecked link stays open.
+# The last value read stays (highness#442): each file keeps `r` and `at` from the last answer,
+# `source` (the team's command, or the host GitHub was asked on) and `tried`, the last attempt that
+# got no answer. A link not read in this pass shows that value apart, in the thread's `check.last`
+# and linked work's `last_known`, never in `check.links`: it closes and finishes nothing. One check at a time: without --wait
 # it gives up when another runs. Prints the ids it closed.
 #
 # The register's linked work (_tr_linked) is checked in the same pass, every project's, and with no
 # journal too: _tr_settle. With a command not set, GitHub is asked in its place (th_ask), for both.
 th_check() {
-  local all=0 proj='' ttl=300 tries=1 now iso links kind id p cmd memo m key f n=0 res closed linked arg own
+  local all=0 proj='' ttl=300 tries=1 now iso links kind id p cmd memo m key f n=0 res closed linked arg own src last lastv
   while [ $# -gt 0 ]; do
     case "$1" in --all) all=1 ;; --project) proj=$2; shift ;; --ttl) ttl=$2; shift ;; --wait) tries=150 ;; esac
     shift
@@ -166,20 +170,24 @@ th_check() {
     [ -n "$key" ] || continue
     kind=$(printf '%s' "$key" | cut -f1); id=$(printf '%s' "$key" | cut -f2); p=$(printf '%s' "$key" | cut -f3)
     f="$TH_DIR/check/$(printf '%s' "$p" | cksum | cut -d' ' -f1)-$kind-$(printf '%s' "$id" | tr -c 'A-Za-z0-9_.-' '_').json"
-    [ "$(jq -r '.at // 0' "$f" 2>/dev/null || echo 0)" -gt $((now - ttl)) ] && continue
+    last=$(jq -r '"\(.at // 0) \([.at // 0, .tried // 0] | max)"' "$f" 2>/dev/null) || last='0 0'
+    [ "${last% *}" -gt $((now - ttl)) ] && continue
     m="$memo/$(printf '%s' "$p|$kind" | cksum | cut -d' ' -f1)"
     [ -f "$m" ] || _tr_command "$p" "$kind" >"$m"
     cmd=$(cat "$m")
     [ -d "$p" ] || continue
-    arg=$id own=1
+    arg=$id own=1 src="the threads.check.$kind command"
     if [ -n "$cmd" ]; then
       # The ticket command takes a key or repo#4: a GitHub issue's url goes to it as owner/repo#4.
       case "$kind:$id" in ticket:http*) arg=$(_tr_issue "$id") ;; esac
     else
       case "$kind:$id" in pr:http*|ticket:http*|ticket:*/*'#'*) ;; *) continue ;; esac
+      # GitHub is asked again only past the ttl of its last answer or its last failure.
+      [ "${last#* }" -gt $((now - ttl)) ] && continue
       cmd="bash $(_tr_q "$TR_HERE/threads-read.sh") ask $kind {{KEY}}" own=''
+      case "$id" in http*) src=$(printf '%s' "$id" | sed -E 's,^[^/]*//([^/]+)/.*$,\1,') ;; *) src=github.com ;; esac
     fi
-    _tr_run "$f" "$p" "$kind" "$id" "$cmd" "$arg" "$own" &
+    _tr_run "$f" "$p" "$kind" "$id" "$cmd" "$arg" "$own" "$src" &
     n=$((n + 1)); [ "$n" -lt "${HI_THREADS_CHECK_JOBS:-8}" ] || { wait; n=0; }
   done <<EOF
 $links
@@ -187,13 +195,20 @@ EOF
   wait
   rm -rf "$memo"
   res=$(cat "$TH_DIR"/check/*.json 2>/dev/null | jq -s -c --argjson since $((now - ttl - 60)) '
-    map(select(.at >= $since) | {key: "\(.kind)|\(.project)|\(.id)", value: .r}) | from_entries' 2>/dev/null)
+    map(select(.at >= $since and (.tried // 0) <= .at) | {key: "\(.kind)|\(.project)|\(.id)", value: .r}) | from_entries' 2>/dev/null)
   [ -n "$res" ] || res='{}'
-  [ -z "$linked" ] || _tr_settle "$linked" "$res"
+  # The last value of each link this pass did not read: apart from the current ones, with when and
+  # where it was read, so it is shown labelled and never settles anything.
+  lastv=$(cat "$TH_DIR"/check/*.json 2>/dev/null | jq -s -c --argjson since $((now - ttl - 60)) '
+    map(select((.at < $since or (.tried // 0) > .at) and (.r | type) == "object") | {key: "\(.kind)|\(.project)|\(.id)",
+      value: ({state: .r.state} + (if .kind == "ticket" then {resolved: (.r.resolved == true)} else {} end)
+              + {at, source: (.source // "an earlier check")})}) | from_entries' 2>/dev/null)
+  [ -n "$lastv" ] || lastv='{}'
+  [ -z "$linked" ] || _tr_settle "$linked" "$res" "$lastv"
   [ -f "$TH_JOURNAL" ] || { _unlock check; return 0; }
   iso=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
   if ! _lock journal; then _unlock check; return 0; fi
-  jq --argjson res "$res" --argjson all "$all" --arg proj "$proj" --argjson now "$now" --arg iso "$iso" "$TR_LINKS"'
+  jq --argjson res "$res" --argjson lastv "$lastv" --argjson all "$all" --arg proj "$proj" --argjson now "$now" --arg iso "$iso" "$TR_LINKS"'
     def finished: if .kind == "pr" then (.r.state // "" | ascii_downcase | IN("merged", "closed"))
                   else .r.resolved == true end;
     .threads |= map(
@@ -201,7 +216,8 @@ EOF
       else .project as $p
       | [links[] | . + {r: $res["\(.kind)|\($p)|\(.id)"]}] as $c
       | if ($c | length) == 0 then .
-        else .check = {at: $iso, links: [$c[] | select(.r != null) | {kind, id, state: .r.state} + (if .kind == "ticket" then {resolved: (.r.resolved == true)} else {} end)]}
+        else .check = {at: $iso, links: [$c[] | select(.r != null) | {kind, id, state: .r.state} + (if .kind == "ticket" then {resolved: (.r.resolved == true)} else {} end)],
+                       last: [$c[] | select(.r == null) | {kind, id} + ($lastv["\(.kind)|\($p)|\(.id)"] // empty)]}
         | if all($c[]; .r != null and finished) then
             .status = "done" | .waits_on = "none" | .next = "" | .open_items = [] | .updated = $iso | .updated_epoch = $now
             | .history = ((.history // []) + [{at: $iso, session: "check",
@@ -229,17 +245,19 @@ EOF
 # refs that could not be read are kept in check/unread for the pulse. Prints the ids it finished.
 _tr_settle() {
   local row id refs
-  printf '%s\n' "$1" | jq -c --slurpfile res <(printf '%s' "$2") '
+  printf '%s\n' "$1" | jq -c --slurpfile res <(printf '%s' "$2") --slurpfile lastv <(printf '%s' "${3:-"{}"}") '
     .project as $p
-    | [.links[] | . + {r: (if .kind then $res[0]["\(.kind)|\($p)|\(.id)"] else null end)}] as $c
+    | [.links[] | . + {r: (if .kind then $res[0]["\(.kind)|\($p)|\(.id)"] else null end),
+                       last: (if .kind then $lastv[0]["\(.kind)|\($p)|\(.id)"] else null end)}] as $c
     | {id, title, refs,
        unread: [$c[] | select(.r == null) | .ref],
+       last_known: [$c[] | select(.r == null and .last != null) | {ref} + (.last | {state, at, source})],
        settled: all($c[]; .r != null and ((.r.state // "" | tostring | ascii_downcase) as $s
          | if .kind == "pr" then ($s | IN("merged", "closed"))
            else .r.resolved == true or ($s == "merged" and (.id | test("#|/issues/"))) end)),
        by: (if any($c[]; .kind == "pr" or (.r.state // "" | tostring | ascii_downcase) == "merged") then "forge" else "tracker" end),
        result: ([$c[] | "\(.id) \(.r.state)"] | join(", "))}' >"$TH_DIR/check/linked"
-  jq -c 'select(.settled | not) | {id, title, refs, unread}' "$TH_DIR/check/linked" >"$TH_DIR/check/unread"
+  jq -c 'select(.settled | not) | {id, title, refs, unread, last_known}' "$TH_DIR/check/linked" >"$TH_DIR/check/unread"
   jq -c 'select(.settled)' "$TH_DIR/check/linked" | while IFS= read -r row; do
     id=$(printf '%s' "$row" | jq -r .id)
     # Linked to more, or taken by a worker, while the answers came: left for the next check.
@@ -306,7 +324,7 @@ th_ask() {
 # One link's command, with a watchdog; the result lands in <file> only when it is a JSON object
 # with a state. <arg> is what {{PR}} and {{KEY}} become. <own> is empty for th_ask: its failure is
 # kept too, as no answer, so GitHub is asked again only past the ttl.
-_tr_run() { # <file> <project> <kind> <id> <command> <arg> <own>
+_tr_run() { # <file> <project> <kind> <id> <command> <arg> <own> <source>
   local line pid dog
   line=$(TR_ROOT=$(_tr_q "$2") TR_PR=$(_tr_q "$6") TR_KEY=$(_tr_q "$6") awk '
     function rep(s, ph, val,   out, i) {
@@ -322,14 +340,18 @@ EOF
   pid=$!
   (sleep "${HI_THREADS_CHECK_TIMEOUT:-20}"; kill "$pid" 2>/dev/null) </dev/null >/dev/null 2>&1 &
   dog=$!
-  if wait "$pid"; then
-    jq -s -c --argjson at "$(date +%s)" --arg k "$3" --arg id "$4" --arg p "$2" '
+  # An answer is a JSON object with a state; an exit 0 that prints none is no answer either.
+  if wait "$pid" && jq -s -c --argjson at "$(date +%s)" --arg k "$3" --arg id "$4" --arg p "$2" --arg src "$8" '
       map(select(type == "object" and has("state"))) | first // empty
-      | {at: $at, kind: $k, id: $id, project: $p, r: .}' "$1.tmp" 2>/dev/null >"$1.new" \
-      && [ -s "$1.new" ] && mv "$1.new" "$1"
+      | {at: $at, kind: $k, id: $id, project: $p, source: $src, r: .}' "$1.tmp" 2>/dev/null >"$1.new" \
+      && [ -s "$1.new" ]; then
+    mv "$1.new" "$1"
+  elif [ "$(jq -r '.r != null' "$1" 2>/dev/null)" = true ]; then
+    # The source did not answer: the last value stays, with when it was read; only the try is new.
+    jq -c --argjson t "$(date +%s)" '.tried = $t' "$1" >"$1.new" 2>/dev/null && mv "$1.new" "$1"
   elif [ -z "$7" ]; then
-    jq -nc --argjson at "$(date +%s)" --arg k "$3" --arg id "$4" --arg p "$2" \
-      '{at: $at, kind: $k, id: $id, project: $p, r: null}' >"$1.new" && mv "$1.new" "$1"
+    jq -nc --argjson at "$(date +%s)" --arg k "$3" --arg id "$4" --arg p "$2" --arg src "$8" \
+      '{at: $at, kind: $k, id: $id, project: $p, source: $src, r: null}' >"$1.new" && mv "$1.new" "$1"
   fi
   rm -f "$1.tmp" "$1.new"
   kill "$dog" 2>/dev/null
@@ -340,7 +362,8 @@ _tr_q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 # One JSON line per thread, in the shape hi-crew's pulse.sections commands print, after a live
 # check (th_check --wait, --ttl 60): first the threads the check just closed, group "done"; then
 # the open ones. `resume` is the line that reopens the session the thread was last worked in;
-# `live` what the check found ("repo#12 merged; AB-3 In Review"); `stale` is true for a thread with
+# `live` what the check read now ("repo#12 merged; AB-3 In Review"); `last_known` the links it
+# could not read now, each with its last value, `at` (the epoch it was read) and `source`; `stale` is true for a thread with
 # no PR and no ticket untouched for threads.check.stale_days days (default 3), which a digest
 # folds into one count. `refs` are the PRs and tickets the thread names, each as the journal holds it.
 # Before them, as section "linked work": the register's entries the check just finished (group
@@ -377,6 +400,7 @@ th_pulse() {
     next: ((.next // "") + (if (.open_items | length) > 0 then " [+\(.open_items | length) open]" else "" end)),
     id, open_items, status, waits_on,
     live: ([.check.links[]? | "\(.id) \(.state)"] | join("; ")),
+    last_known: [.check.last[]? | {id, state, at, source}],
     stale: ((.pr // "") == "" and (.ticket // "") == "" and (.updated_epoch // 0) < ($now - $days * 86400)),
     url: (.pr // ""), refs: '"$TR_REFS"', since: .updated,
     session: (.last_session // ""), cwd: (.last_cwd // ""),
@@ -384,17 +408,19 @@ th_pulse() {
              then "cd \(.last_cwd | @sh) && claude --resume \(.last_session)" else "" end)}'
 }
 
-# The refs the last check could not read, one line per entry, each ref once: check/said keeps what a
-# pulse has said, until the ref is read or its entry leaves.
+# The refs the last check could not read, one line per entry, on every pulse while they stay
+# unread (the owner's call, 2026-12-22, highness#442): with the last value of each that was ever
+# read (`last_known`: state, `at` the epoch it was read, `source`), else none. The time of the read,
+# never an age, so the line stays the same from one read to the next and the pulse marks it new
+# only the first time. check/said, where an older copy kept what it had said once, goes.
 _tr_say_unread() {
-  local u="$TH_DIR/check/unread" s="$TH_DIR/check/said"
+  local u="$TH_DIR/check/unread"
+  rm -f "$TH_DIR/check/said" "$TH_DIR/check/said.new"
   [ -f "$u" ] || return 0
-  [ -f "$s" ] || : >"$s"
-  jq -c --slurpfile said "$s" '.id as $id | (.unread - [$said[] | select(.id == $id) | .unread[]]) as $new
-    | select($new | length > 0)
+  jq -c 'select(.unread | length > 0)
     | {section: "linked work", group: "you", title: (.title // .id),
-       next: "cannot read \($new | join(", ")): the item stays open until it can be read or you close it", id, refs}' "$u"
-  jq -c '{id, unread}' "$u" >"$s.new" && mv "$s.new" "$s"
+       next: "cannot read \(.unread | join(", ")): the item stays open until it can be read or you close it", id, refs,
+       last_known: (.last_known // [])}' "$u"
 }
 
 # _th_session_dirs: the session registries of every Claude config dir on this machine, each once:

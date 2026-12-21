@@ -88,8 +88,10 @@ check 'a finished item is a done line, with its goal' "$(line later)|$(printf '%
 check 'an unreadable ref is said' "$(line unread)" 'linked work|you|cannot read AB-404: the item stays open until it can be read or you close it'
 check 'a ref no command takes too' "$(line bare)" 'linked work|you|cannot read #8: the item stays open until it can be read or you close it'
 check 'an open item says nothing' "$(line half)" ''
-p=$(HI_THREADS_PULSE_TTL=0 run pulse)
-check 'said once' "$p" ''
+p2=$(HI_THREADS_PULSE_TTL=0 run pulse)
+check 'said again on every pulse, the same line, while it stays unread' \
+  "$(printf '%s\n' "$p2" | jq -c 'select(.id == "unread")')" "$(printf '%s\n' "$p" | jq -c 'select(.id == "unread")')"
+check 'the finished one is not said again' "$(printf '%s\n' "$p2" | grep -c '"title of later"')" 0
 
 echo '--- the project is where the item came from; a directory that is gone, the one at hand'
 mkdir -p "$T/elsewhere"
