@@ -107,8 +107,9 @@ _uninstall() { # <config dir> <_enabled lines>
   local d=$1 id sc ip pp out=''
   while IFS='	' read -r id sc ip; do
     [ -n "$id" ] || continue
-    case "$sc" in
-      user|'') out="$out${out:+; }CLAUDE_CONFIG_DIR='$d' claude plugin uninstall $id --scope user" ;;
+    case "$id:$sc" in
+      *@skills-dir:*) out="$out${out:+; }rm '$d/skills/${id%@*}' (a link to a working copy: the link only, never its target)" ;;
+      *:user|*:) out="$out${out:+; }CLAUDE_CONFIG_DIR='$d' claude plugin uninstall $id --scope user" ;;
       *) pp=$(jq -r --arg k "$id" --arg s "$sc" '.plugins[$k][]? | select(.scope == $s) | .projectPath // empty' \
            "$d/plugins/installed_plugins.json" 2>/dev/null | head -1)
          out="$out${out:+; }${pp:+cd '$pp' && }CLAUDE_CONFIG_DIR='$d' claude plugin uninstall $id --scope $sc" ;;

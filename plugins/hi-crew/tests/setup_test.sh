@@ -137,6 +137,9 @@ assert_eq "retired pins: a row for the file" retired "$(row "$out" machine "reti
 assert_contains "retired pins: the project's line" "$(detail "$out" machine "retired:$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json")" \
   "cd '$PROJ' && CLAUDE_CONFIG_DIR='$CLAUDE_CONFIG_DIR' claude plugin uninstall hi-docs@highness --scope project"
 assert_not_contains "a retired plugin is no gap of another profile" "$out" "off: hi-docs"
+out=$(cd "$SANDBOX" && FAKE_PLUGINS="$(plugins hi-review@skills-dir:user)" bash "$S" status)
+assert_contains "retired, a skills-dir link: remove the link, not uninstall" "$(detail "$out" machine plugin:hi-review)" \
+  "rm '$CLAUDE_CONFIG_DIR/skills/hi-review' (a link"
 rm -f "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
 
 # --- every Claude config dir Orca uses (#60) -------------------------------------------------

@@ -77,7 +77,7 @@ case "$plugin" in
     for p in $stubs; do lines="$lines
   claude plugin uninstall $p@$market"; done
     _say "highness: $stubs no longer carry skills: their skills moved into the hi plugin under the same names, /hi:write-doc, /hi:reader-test, /hi:research, /hi:domain-model, /hi:review and /hi:brief (and the hi:reviewer subagent). The lines that finish the move:$lines
-- A plugin installed in a project's .claude/settings.json (project scope) is uninstalled from that project with --scope project; /hi-crew:setup names each such pin.
+- A plugin installed in a project's .claude/settings.json (project scope) is uninstalled from that project with --scope project, and a copy linked into a profile's skills/ dir is removed by deleting that link (never its target); /hi-crew:setup names each such copy.
 - Tell the person this once, in their language, in your first reply, after what they asked for. Run a line only on their own yes; the change loads at the next session start.
 - When you are a worker that another agent started, say and change nothing." ;;
   *) echo "moved-notice.sh: no notice for [$plugin]" >&2; exit 2 ;;
