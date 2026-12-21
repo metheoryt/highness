@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Check and fix what a machine and a person need before the first /hi-crew:start — jq, Orca and its orchestration, the highness launcher, which highness plugins each Claude profile Orca uses loads (missing, loaded twice, stale project pins, project pins at another version than the user install), the hi-crew watch, the board columns hi moves workspaces between, the person's highness config (crew.agent, crew.model, session.language, a repo overlay, their preferences file, offering /hi-crew:meet when there is none) — and then the repo in the cwd (an Orca project, plus every /hi-space:repo-setup row). One status table, then one proposed fix per gap, each run only on a yes. Never writes a file a repo tracks. Use on a fresh box, when the user asks to set up or check hi / hi-crew / highness, "why does hi-crew not work here", or before a first /hi-crew:start.
+description: Check and fix what a machine and a person need before the first /hi-crew:start — jq, Orca and its orchestration, the highness launcher, which highness plugins each Claude profile Orca uses loads (missing, loaded twice, stale project pins, project pins at another version than the user install), the hi-crew watch, the board columns hi moves workspaces between, the person's highness config (crew.agent, crew.model, session.language, a repo overlay, their preferences file, offering /hi-crew:meet when there is none) — and then the repo in the cwd (an Orca project, plus every repo-setup row). One status table, then one proposed fix per gap, each run only on a yes. Never writes a file a repo tracks. Use on a fresh box, when the user asks to set up or check hi / hi-crew / highness, "why does hi-crew not work here", or before a first /hi-crew:start.
 ---
 
 # /hi-crew:setup
@@ -51,7 +51,7 @@ file a repo tracks is a printed proposal: the exact block and where it goes.
   `hi-crew` its permission-dialog marker and the watch's dialog wake-ups are dead; without
   `hi-guard`, no `sudo` and deny-pattern guard; without `hi-threads`, no journal of work threads
   and no threads section in `/hi-crew:pulse`. `hi-crew` is needed (it writes the launcher Orca's worktree hooks call); `hi`, `hi-guard` and
-  `hi-threads` are recommended; `hi-space`, `hi-review` and `hi-docs` are optional (offer, do not push). The
+  `hi-threads` are recommended; `hi-space` is optional (offer, do not push). The
   fix, on a yes:
 
       CLAUDE_CONFIG_DIR='<profile from the detail>' claude plugin install <name>@highness --scope user
@@ -76,6 +76,11 @@ file a repo tracks is a printed proposal: the exact block and where it goes.
   `double:` names a plugin it loads twice. One fix per plugin, the same commands as the
   `plugin:<name>` rows above with `CLAUDE_CONFIG_DIR='<dir>'`. `profile:<dir> unknown`: its
   plugin list failed; say it was not checked. `ok` needs nothing.
+- `plugin:<name> retired` (`hi-docs`, `hi-review`): a stub left for one release; its skills are in
+  `hi` under the same names (`/hi:write-doc`, `/hi:review`, …). The detail ends with the exact
+  uninstall line for each copy, a project pin's from its project dir; run each on a yes, and offer
+  `hi` first when its row is `off`. `retired:<file> retired`: the same for live project pins in
+  that file, from any profile.
 - `pins:<file> stale`: project-scope pins of highness plugins whose project dir is gone (an old
   worktree): a workspace reopened at that path loads the pinned, older code. `claude plugin
   uninstall --scope project` cannot drop them (it only sees the project of its cwd, and needs

@@ -1,6 +1,6 @@
 # Cards: how a drafted review is shown before anything is posted
 
-Read by `/hi-review:review` before rendering. The person reads every card, then answers one
+Read by `/hi:review` before rendering. The person reads every card, then answers one
 question; what they see is exactly what would be posted.
 
 ## Drafted-finding card

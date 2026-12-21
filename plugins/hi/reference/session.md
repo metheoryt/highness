@@ -25,7 +25,13 @@ It does not cover:
 - **Script output pasted verbatim** (`model.sh` lines): paste it as it is,
   never translated. Lines the agent adds around it follow the chat.
 - **Fixed tokens**: states, commands, paths, keys.
-- **Artifacts**: commits, branches, files written into a repo — English.
+- **Artifacts**: commits, branches, files written into a repo, the document being written and its
+  cut files — English, unless the user or the team's conventions set another language for them.
+- **Outward text** (a ticket comment, a chat message to a colleague): the language of the place it
+  lands, never the chat's by default.
+- **A review itself** (`/hi:review`, `/hi:brief`: its body and inline comments): the language of
+  the pull request — its title, body and existing threads — never the chat's by default. The
+  person's voice file (`review.voice`) may say otherwise.
 
 ## Who builds
 
@@ -73,3 +79,10 @@ The skills run the plugin's scripts as `bash "$L/<script>"`, with
 If that placeholder was not filled in (the path does not exist), the launcher (written by hi-space
 or hi-crew, when either is enabled) knows the root:
 `L="$("$HOME/.local/bin/highness" root)/lib"`. Quote `$L`: the path may contain spaces.
+
+## Nothing reaches GitHub unasked
+
+For `/hi:review` and `/hi:brief`: the only write to GitHub is the review the person chose in the
+verdict question, and the deletion of their own pending review it replaces. No reply in anyone's
+thread, no label, no re-request, no resolved thread: those are the person's, listed as
+`action for you:` lines.

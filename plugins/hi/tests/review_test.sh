@@ -213,7 +213,7 @@ has 'task: the plugin by absolute path' "$out" "PLUGIN=$(cd "$HERE/.." && pwd -P
 has 'task: the shas' "$out" "BASE_SHA=$BASE"
 has 'task: the workspace' "$out" '`/ws/rv-7`'
 has 'task: no voice' "$out" 'VOICE=none'
-has 'task: subagents asked for' "$out" 'subagent_type: "hi-review:reviewer"'
+has 'task: subagents asked for' "$out" 'subagent_type: "hi:reviewer"'
 has 'task: the post is the person action' "$out" 'never by you'
 hasnt 'task: every placeholder filled' "$out" '{{'
 has 'task: a voice file' "$(bash "$R" task --pr-url https://github.com/o/r/pull/7 --key k --base b --head h --workspace w --voice /v.md)" 'VOICE=/v.md'

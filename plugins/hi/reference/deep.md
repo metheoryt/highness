@@ -1,8 +1,8 @@
 # Deep mode — a review worker under the person's coordinator session
 
-Read by `/hi-review:review` when the args say `deep`, by the worker that review starts, and by a
+Read by `/hi:review` when the args say `deep`, by the worker that review starts, and by a
 coordinator Orca wakes for that worker (the worker's hi-crew facts name this file as `guide`).
-`/hi-review:brief` reads a large diff through the same slices: worker step 3 below.
+`/hi:brief` reads a large diff through the same slices: worker step 3 below.
 
 Deep mode is the quick review (`skills/review/SKILL.md`) moved into its own session and workspace:
 
@@ -16,7 +16,7 @@ Deep mode is the quick review (`skills/review/SKILL.md`) moved into its own sess
   prepared hi-crew action that runs only on the person's yes, given there.
 
 The machinery is hi-crew's (`crew.sh dispatch`, `relay`, `action`, `resume`); this file is only
-what is review-specific. Below, `$PLUGIN` is the hi-review plugin directory, and
+what is review-specific. Below, `$PLUGIN` is the hi plugin directory, and
 
 ```bash
 R="$PLUGIN/lib/review.sh"
@@ -30,7 +30,7 @@ the coordinator reads what the worker wrote there.
 
 ## Coordinator: start the review
 
-From `/hi-review:review <pr> deep`, in the person's session (it becomes, or already is, a hi-crew
+From `/hi:review <pr> deep`, in the person's session (it becomes, or already is, a hi-crew
 coordinator).
 
 1. **What it needs.** hi-crew enabled, for its hooks and its watch:
@@ -73,7 +73,7 @@ coordinator).
 ## Coordinator: when Orca wakes you
 
 `$O orchestration check --run "$(bash "$C" run)"`; a message from the dispatch of facts with
-`kind: "review"` is handled here, every other one as `/hi-crew:start` says.
+`kind: "review"` is handled here, every other one as `/hi-crew:start` says (hi-crew is enabled here: step 1 checked it).
 
 - **The verdict ask.** It names the cards file and one action per verdict.
   1. Read the cards file in full with the Read tool and show it verbatim: those cards are what
@@ -86,7 +86,7 @@ coordinator).
      the free-text answer.
   4. Relay the answer with hi-crew's relay, the only way a worker is answered
      (`bash "$C" relay "$KEY" --id <message_id> [--action <id> --head <sha>] <reply-file>`, reply
-     file as `/hi-crew:start` describes, one point: the verdict). A verdict → `--action` with that
+     file as `/hi-crew:start` describes, hi-crew being enabled here; one point: the verdict). A verdict → `--action` with that
      verdict's id and `--head` the `HEAD now` its action-show printed: the post runs once, here,
      and the worker hears its outcome. `still runs` means it goes on without this session: end the turn,
      never ask for the verdict again. Terminal only or
@@ -112,7 +112,7 @@ is the review workspace.
    gortex tools happen to cover it (highness never indexes a workspace), else none
    (`graph: unavailable` is the reviewer's to say).
 3. **Slices.** `bash "$R" slices "$BASE_SHA" "$HEAD_SHA"`. One slice → one reviewer, as step 5 of
-   the skill. Several → one `hi-review:reviewer` subagent per slice with `PHASE=review`, all
+   the skill. Several → one `hi:reviewer` subagent per slice with `PHASE=review`, all
    launched in one message (at most six at a time; more go in waves of six), each given step 5's
    inputs (`WT` is this workspace) plus `SLICE` (that slice's paths, one per line) and
    `SLICE_OF` (`<i> of <k>`). A reply of `NEED_CONTEXT`, `NEED_PERMISSION` or `GIT_ERROR` → that

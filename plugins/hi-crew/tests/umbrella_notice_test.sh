@@ -36,11 +36,11 @@ assert_not_contains "nothing of the file's own text" "$out" 'EVIL TEXT'
 assert_eq "a SessionStart hook's answer" SessionStart "$(raw "$U" | jq -r .hookSpecificOutput.hookEventName)"
 
 # Every plugin that loses something carries the hook; one session hears it once.
-for p in hi-space hi-crew hi-review; do
+for p in hi-space hi-crew; do
   assert_eq "$p registers it, not after a compaction" 'startup|resume|clear' "$(jq -r '.hooks.SessionStart[] | select(any(.hooks[]; .command == "bash \"${CLAUDE_PLUGIN_ROOT}/lib/umbrella-notice.sh\" hook")) | .matcher' "$PLUGINS/$p/hooks/hooks.json" 2>/dev/null)"
 done
-assert_eq "three plugins, one session: said once" 1 \
-  "$(for p in hi-space hi-crew hi-review; do raw "$U" one "$PLUGINS/$p/lib/umbrella-notice.sh"; done | grep -c additionalContext)"
+assert_eq "two plugins, one session: said once" 1 \
+  "$(for p in hi-space hi-crew; do raw "$U" one "$PLUGINS/$p/lib/umbrella-notice.sh"; done | grep -c additionalContext)"
 assert_contains "unanswered: the next session hears it again" "$(ctx "$U" two)" '"umbrellas"'
 assert_contains "a state dir that cannot be written: still said" "$(HIGHNESS_STATE=/dev/null/x ctx "$U" three)" '"umbrellas"'
 

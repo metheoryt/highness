@@ -35,9 +35,6 @@ person's attention is the scarce thing: a session that builds in place sits on a
 they wait to talk. Without `/hi-crew:start` among the session's skills, the work is done here, as
 before.
 
-The methods used while building (`/hi:debug`, `/hi:tdd`) do not count: they go with whoever builds,
-here or in a worker, and never move the build by themselves.
-
 A worker needs a ticket. Before handing off, find it, or file it, in the repo's tracker (the
 `tracker` the highness config names, else a GitHub issue), carrying what was settled here.
 

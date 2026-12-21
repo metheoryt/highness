@@ -115,14 +115,13 @@ RESEARCH:
 ```
 
 **Outside view runs research first.** When the person names the `Outside view` direction, research
-the problem before the design call, and only when `/hi-docs:research` is among this session's skills
-(the `hi-docs` plugin is installed). Write one question from `PROBLEM` alone: how others solve this
+the problem before the design call with `/hi:research`, of this same plugin. Write one question from `PROBLEM` alone: how others solve this
 need, with no project name and nothing from the proposal. Then one `Agent` call,
 `subagent_type: "general-purpose"`, a fresh subagent that has seen nothing of this run, with this
-prompt: `Run /hi-docs:research with the Skill tool on this question, and reply with its answer
+prompt: `Run /hi:research with the Skill tool on this question, and reply with its answer
 only: <the question>`. Its reply is `RESEARCH`. The store files it writes stay in this working tree,
-for its normal pull request. Without `hi-docs`, say in one line that the outside view runs on the
-designer's own knowledge, and go on.
+for its normal pull request. When the research fails, say in one line that the outside view runs on
+the designer's own knowledge, and go on.
 
 Write each reason under the rule `PROBLEM` follows: what the person found wrong, never a mechanism
 of the proposal (they may say "I keep my own design"; write "the person keeps the current

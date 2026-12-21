@@ -1,9 +1,9 @@
 ---
 name: reader-test
-description: Test a document, page, spec, PR description or ticket text on a fresh reader before a real person reads it — a sub-agent with no context from this conversation answers the questions the real reader will have, using the text alone, and reports where it got lost, what it had to guess, and what the text assumes. Use before handing any document to a reviewer, after restructuring a document, when the user asks "is this readable / understandable", or as the last step of /hi-docs:write-doc.
+description: Test a document, page, spec, PR description or ticket text on a fresh reader before a real person reads it — a sub-agent with no context from this conversation answers the questions the real reader will have, using the text alone, and reports where it got lost, what it had to guess, and what the text assumes. Use before handing any document to a reviewer, after restructuring a document, when the user asks "is this readable / understandable", or as the last step of /hi:write-doc.
 ---
 
-# /hi-docs:reader-test
+# /hi:reader-test
 
 **Session rules** (`${CLAUDE_PLUGIN_ROOT}/reference/session.md`, read before the first reply): chat
 in the user's language (no words of theirs yet: `session.language` in their config), artifacts in

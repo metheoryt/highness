@@ -3,7 +3,7 @@ name: domain-model
 description: Write or refresh a repo's short domain model — one file of its terms, each with its definition and relations, the words not to use, the code that owns it, its states when it has a lifecycle, the facts measured about it, and the rules under it with the test that holds each — and, while writing it, check the code against the spec and the docs through those terms; every disagreement goes to the person as a question with options, their answers become marked decisions and the fixes become issues. `clarify` runs a recurring dialogue with the model's owner on an existing model (why, why so, why not otherwise, and where it leads), recording their decisions topic by topic. Use when the user asks to write, add, update or refresh a domain model, «доменная модель», «модель предметной области», «напиши модель», «обнови модель», to check code against the spec, «сверь код со спекой», to move a repo onto a model, or to clarify or talk through a model with its owner, «проясним модель», «сессия прояснения», or when the pulse offers a clarification session; `check` only says whether the repo has one. Args: optional `check` or `clarify`.
 ---
 
-# /hi-docs:domain-model
+# /hi:domain-model
 
 **Session rules** (`${CLAUDE_PLUGIN_ROOT}/reference/session.md`, read before the first reply): chat
 in the user's language (no words of theirs yet: `session.language` in their config), artifacts in

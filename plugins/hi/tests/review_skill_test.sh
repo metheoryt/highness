@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hi-review: the skill and the agent have frontmatter, every reference/... and lib/... path they
+# hi's review skills: the skill and the agent have frontmatter, every reference/... and lib/... path they
 # name exists in the plugin, the reviewer cannot write, and the rules the review stands on stay in
 # the text (a rewrite must not drop them). bash 3.2 compatible.
 set -uo pipefail
@@ -33,8 +33,8 @@ for t in Edit Write NotebookEdit Agent; do
 done
 
 # The skill names the agent by its plugin-qualified name.
-grep -qF 'subagent_type: "hi-review:reviewer"' "$PLUGIN/skills/review/SKILL.md" \
-  && ok 'skill calls hi-review:reviewer' || fail 'skill does not call hi-review:reviewer'
+grep -qF 'subagent_type: "hi:reviewer"' "$PLUGIN/skills/review/SKILL.md" \
+  && ok 'skill calls hi:reviewer' || fail 'skill does not call hi:reviewer'
 
 has() { if grep -qF -- "$3" "$PLUGIN/$1"; then ok "$1: $2"; else fail "$1: $2 (missing: $3)"; fi; }
 S=skills/review/SKILL.md A=agents/reviewer.md

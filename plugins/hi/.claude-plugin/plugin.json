@@ -1,6 +1,6 @@
 {
   "name": "hi",
-  "version": "0.1.89",
-  "description": "Design rounds of proposals, a blind second design before building, a rebuild from simple parts, and two methods for building: the root cause before a fix, and the test first.",
+  "version": "0.1.90",
+  "description": "Design rounds of proposals, a blind second design before building, a rebuild from simple parts, two methods for building (the root cause before a fix, the test first), documents that read in short sittings with a fresh-reader test, sourced research, a repo's domain model, and pull request reviews and briefs. Install it for the craft of designing, building, writing and reviewing. Hooks: none (for this release, one startup notice that workspaces moved to hi-space).",
   "license": "MIT"
 }

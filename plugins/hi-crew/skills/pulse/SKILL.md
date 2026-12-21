@@ -65,7 +65,7 @@ this skill" printed above, two levels up.
    Section `domain model`: a repo whose domain model is due a clarification session with its
    owner (`lib/domain.sh due`, in the root's repo and every clone an umbrella lists): since the
    newest person's mark in the model, five merged changes touched it or its ideas list gained five
-   items. `next` names the command, `/hi-docs:domain-model clarify`, the repo and both counts;
+   items. `next` names the command, `/hi:domain-model clarify` (hi's, when it is enabled), the repo and both counts;
    offer it as a session with the person, never start it on your own. The counts are shown so the
    threshold can be measured before anyone tunes it.
    **Retro questions to read out**: `bash "${CLAUDE_PLUGIN_ROOT}/lib/retro.sh" due` — one line per
@@ -251,7 +251,7 @@ It keeps no status or next step: those are read live.
 Then propose where to start, and go one topic at a time.
 
 **One message, one set of labels.** Whatever the person can answer by label in one message has a
-label used once in it. When a reply of the pulse also carries a `/hi-review:brief`, the pulse keeps
+label used once in it. When a reply of the pulse also carries a `/hi:brief` (hi enabled), the pulse keeps
 its numbers and the brief's items and defects get letters (A, B, C).
 
 ## 3. Work through it

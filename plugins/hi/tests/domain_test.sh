@@ -77,7 +77,7 @@ push "$A"
 check 'due: the fifth merged change makes it due' "$(cd "$A" && bash "$D" due | cut -f4,6)" "5	yes"
 s=$(cd "$A" && bash "$D" due --section)
 check 'due: one pulse line' "$(printf '%s\n' "$s" | jq -r '[.section, .group, .id] | join(" ")')" "domain model you $A"
-has 'due: the line says what to run' "$(printf '%s' "$s" | jq -r .next)" '/hi-docs:domain-model clarify'
+has 'due: the line says what to run' "$(printf '%s' "$s" | jq -r .next)" '/hi:domain-model clarify'
 has 'due: the line gives the counts and the date' "$(printf '%s' "$s" | jq -r .next)" '5 merged changes to docs/domain.md'
 has 'due: the line gives the date' "$(printf '%s' "$s" | jq -r .next)" '2026-01-10'
 

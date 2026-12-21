@@ -75,5 +75,5 @@ the person: they settle the design here.
 
 The build goes to a worker, under the session rules (Who builds): find or file the ticket, put the
 decisions there whole, the blind design included when it was taken, and start it with
-`/hi-crew:start`. This session stays with the person. Without hi-crew, the agent builds here, from
+`/hi-crew:start`, when hi-crew is enabled. This session stays with the person. Without hi-crew, the agent builds here, from
 the same decisions.

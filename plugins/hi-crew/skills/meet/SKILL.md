@@ -127,7 +127,7 @@ For each the person wants to propose:
 prints a pull request body with counts only (no quote, no session id, no path). Its `target:` is
 the team's rules file (`crew.team_rules` in the team's settings). Reword the rule in the team's
 terms, scrub it of host, company and people's names, show it, and on the person's yes open it as a
-draft pull request to that repo from a fresh workspace off its trunk (`/hi-space:worktrees`, never the
+draft pull request to that repo from a fresh workspace off its trunk (`bash "$L/wt.sh" create`, never the
 main checkout), adding the rule line to that file. `target: none`: offer it as an issue in that
 repo instead. No yes, no pull request.
 

@@ -1,6 +1,6 @@
 # Voice for review findings
 
-Read by the reviewer subagent before drafting and by `/hi-review:review` before rendering. It
+Read by the reviewer subagent before drafting and by `/hi:review` before rendering. It
 applies to every finding and to the review body, whoever drafted them.
 
 The review is posted under the person's own account, as their review. **The person's own voice

@@ -4,13 +4,13 @@
     "name": "metheoryt"
   },
   "metadata": {
-    "description": "A harness for Claude Code agents: design and building methods, isolated workspaces, a Bash guard, ticket workers, a journal of work threads, writing skills."
+    "description": "A harness for Claude Code agents: design, building, writing and review methods, isolated workspaces, a Bash guard, ticket workers, a journal of work threads."
   },
   "plugins": [
     {
       "name": "hi",
       "source": "./plugins/hi",
-      "description": "Design rounds, a blind second design before building, a rebuild from simple parts, debugging from the root cause and test-first development."
+      "description": "Design rounds, a blind second design before building, a rebuild from simple parts, debugging from the root cause, test-first development, documents tested on a fresh reader, sourced research, a domain model, and pull request reviews and briefs."
     },
     {
       "name": "hi-space",
@@ -25,7 +25,7 @@
     {
       "name": "hi-docs",
       "source": "./plugins/hi-docs",
-      "description": "Write documents teammates read in short sittings, test them on a fresh reader, and write a repo's short domain model that checks its code against its spec."
+      "description": "Retired: its skills are in hi under the same names. Uninstall it."
     },
     {
       "name": "hi-crew",
@@ -40,7 +40,7 @@
     {
       "name": "hi-review",
       "source": "./plugins/hi-review",
-      "description": "Review a pull request and submit it as one review: findings drafted by a read-only reviewer subagent, each verified by a second pass, one question for the verdict."
+      "description": "Retired: its skills and the reviewer subagent are in hi under the same names. Uninstall it."
     }
   ]
 }

@@ -1,6 +1,6 @@
 # highness
 
-Public Claude Code plugin marketplace: `hi` (workspaces, design rounds and `/hi:reflect`, a blind second design before building; `/hi:debug` and `/hi:tdd`, root cause before a fix and the test first), `hi-guard` (Bash guard), `hi-docs` (writing), `hi-crew` (ticket workers on Orca), `hi-threads` (a journal of work threads across sessions), `hi-review` (pull request reviews).
+Public Claude Code plugin marketplace of five plugins, each self-sufficient and serving one direction: `hi` (the craft: design rounds and `/hi:reflect`, a blind second design before building; `/hi:rebuild`; `/hi:debug` and `/hi:tdd`, root cause before a fix and the test first; writing, research and the domain model; pull request reviews and briefs), `hi-space` (workspaces), `hi-guard` (Bash guard), `hi-crew` (ticket workers on Orca, with setup, account and meet), `hi-threads` (a journal of work threads across sessions). `hi-docs` and `hi-review` are retired stubs for one release (their skills are in `hi`); the release after, they leave the marketplace.
 
 `docs/domain.md` is the domain model: the terms, their states and the rules with the test that holds each. Read it before a change.
 
@@ -13,6 +13,12 @@ Public Claude Code plugin marketplace: `hi` (workspaces, design rounds and `/hi:
   each person's file for a repo that cannot carry one. Credentials stay in the person's own file
   (`trackers.<host>`, `forges.<host>`), never in a repo. Test for new code: would another team or a personal repo
   use it unchanged? Then it belongs here; if it names a team, its tracker or its rules, it does not.
+- A plugin works alone (highness#457). It may use another only when that one is enabled
+  (`hi_plugin_enabled` in a script; in skill text, the paragraph names the check: enabled, or the
+  command among the session's skills), never require it. A plugin with an every-turn or
+  every-tool-call hook (hi-guard, hi-crew, hi-threads) carries nothing beyond its own direction.
+  Each `plugin.json` description ends with `Install it … . Hooks: … .`, its install reason and what
+  its hooks cost. `tests/conventions_test.sh` holds all three.
 - Each plugin is self-contained (installed on its own), and a script reaches only files inside its
   own plugin root: Claude Code installs each plugin alone (`cache/<marketplace>/<plugin>/<version>/`)
   and gives no way to find another. So every script, and every file a script reads, lives in one

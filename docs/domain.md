@@ -19,6 +19,14 @@ rely on it.** This repo's form (`docs/domain-form.md`) adds two unmarked lines a
 `docs/research/questions/`) and `Leans on:` (the product it relies on). `Code:` paths are under
 `lib/` (every plugin carries a copy).
 
+Which plugin carries a term matters only for its skills and hooks, since every plugin carries all
+of `lib/`; each plugin works alone (highness#457, metheoryt, 2026-12-21). `hi`: Blind design,
+Domain model, the review of a pull request and its brief. `hi-space`: Workspace, and the launcher
+Orca's worktree hooks call. `hi-guard`: Guard. `hi-crew`: Worker, Coordinator, Register and its
+Entry, Goal, Standing goal, Inbox, Small item, Recurring job, Capacity, Authority list, Ask,
+Decision, Irreversible action, Report, Rise, Feedback, Pulse, Status line; and the launcher too, so a worker
+never needs `hi-space`. `hi-threads`: Thread.
+
 What lasts and what is temporary: every term says which weakness it makes up for, a model's or a
 person's, and the product it leans on when there is one. A part against a person's weakness lasts;
 a part against a model's is re-checked with every new model; a part that only leans on a product
@@ -440,8 +448,8 @@ Code: `domain.sh`, `domain-model-form.md`.
 Makes up for: an agent writes a second version of what already exists under another word; a
 person's intent drifts from what the code does without anyone saying so.
 
-- The pointer line in `CLAUDE.md` names the model. `plugins/hi-docs/tests/domain_test.sh::file: the pointer line names it`
-- A clarification session is due after five merged changes to the model or five new ideas since the newest mark. `plugins/hi-docs/tests/domain_test.sh::due: the fifth merged change makes it due`
+- The pointer line in `CLAUDE.md` names the model. `plugins/hi/tests/domain_test.sh::file: the pointer line names it`
+- A clarification session is due after five merged changes to the model or five new ideas since the newest mark. `plugins/hi/tests/domain_test.sh::due: the fifth merged change makes it due`
 
 ## Map
 The hierarchy of a context's **nodes** (elements of the system, from the whole down to a
