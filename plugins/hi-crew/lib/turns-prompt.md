@@ -25,7 +25,7 @@ options, a change of plan, a fault in their own project's product that they ask 
 - `quote`: their words copied exactly from that turn, in their language, whole enough to be
   understood alone, without the rest of the turn. Never reworded, never joined from two places.
 - `tag`: `highness` when it is about highness itself (the plugins hi, hi-space, hi-crew, hi-threads,
-  hi-guard, and the retired hi-review and hi-docs: their commands, pulse, workers, watch, goals, texts);
+  hi-guard: their commands, pulse, workers, watch, goals, texts);
   `working-with-him` for everything about how agents should work, write or ask.
 
 ## loose_ends

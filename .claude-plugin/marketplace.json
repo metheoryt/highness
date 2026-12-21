@@ -23,11 +23,6 @@
       "description": "A Bash PreToolUse guard: sudo and configured deny patterns, with checks other plugins can add."
     },
     {
-      "name": "hi-docs",
-      "source": "./plugins/hi-docs",
-      "description": "Retired: its skills are in hi under the same names. Uninstall it."
-    },
-    {
       "name": "hi-crew",
       "source": "./plugins/hi-crew",
       "description": "Ticket workers on Orca: start a worker on a ticket in its own workspace, a digest of what the workers wait on you for, and the machine setup, account switch and preference seeding they need."
@@ -36,11 +31,6 @@
       "name": "hi-threads",
       "source": "./plugins/hi-threads",
       "description": "A journal of work threads across sessions: what was done, what is left, who waits on whom; the most urgent shown at session start and by /hi-threads:where; /hi-threads:fork opens a side topic in a new tab that carries the conversation."
-    },
-    {
-      "name": "hi-review",
-      "source": "./plugins/hi-review",
-      "description": "Retired: its skills and the reviewer subagent are in hi under the same names. Uninstall it."
     }
   ]
 }
