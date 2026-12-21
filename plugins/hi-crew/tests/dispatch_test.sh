@@ -102,7 +102,7 @@ has 'from the coordinator terminal' "$st" '--from term_coord'
 has 'the agent from config' "$st" '--agent claude'
 has 'the task title' "$st" '--task-title review-o-r-7: review #7'
 check 'facts recorded before the start: worker_kind' "$(jq -r .worker_kind "$T/starts.facts")" review
-check 'facts: a small item in the inbox' "$(jq -r '.kind + " " + .parent' "$T/starts.facts")" 'small-item inbox'
+check 'facts: a small item in the inbox' "$(jq -r '.kind + " " + .parent' "$T/starts.facts")" 'pointer inbox'
 check 'facts: the guide' "$(jq -r .guide "$T/starts.facts")" "$(cd "$T" && pwd -P)/guide.md"
 check 'facts: the extra fields' "$(jq -r .review_pr "$T/starts.facts")" https://github.com/o/r/pull/7
 check 'facts: no pr' "$(jq -r '.pr // "none"' "$T/starts.facts")" none

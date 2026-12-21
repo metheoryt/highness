@@ -3,7 +3,7 @@
 #
 # Facts, not status: a ticket's facts are its entry in the register (register.sh, the only
 # reader and writer; hi-crew/reference/register.md), written when a worker starts and as things become
-# known (PR url, ...): a small item keyed by the ticket key, parent the goal it serves (`parent`
+# known (PR url, ...): a pointer to work keyed by the ticket key, parent the goal it serves (`parent`
 # in a record) or the inbox. Status ("waiting on you", "ready to merge") is derived when the
 # digest reads them, from these facts plus Orca and the forge. hi-crew's own files (specs, the
 # watch's notes, actions) stay in the state dir below. Before the register they were files
@@ -16,7 +16,7 @@
 #   crew.sh dir                       the state dir
 #   crew.sh record <KEY> <json>       merge a JSON object into <KEY>'s facts (creates them; a key
 #                                     closed before starts clean). `kind` is the entry's
-#                                     (small-item); a worker's own kind is worker_kind
+#                                     (pointer); a worker's own kind is worker_kind
 #   crew.sh get [--any] [--last] <KEY>   <KEY>'s open facts; exit 1 when there are none. --any: open
 #                                     or closed, the last facts it had. A worker's task, run,
 #                                     workspace and terminal are read from Orca (worker_facts), with
@@ -48,6 +48,9 @@
 #                                     the person, due a day; added when absent)
 #   crew.sh close <KEY>               close <KEY> (the ticket is settled): a `closed` decision in the
 #                                     log carrying its facts; and drop the watch's notes on it
+#   crew.sh pr <KEY>                  the open ticket's PR as the forge has it now, with `read`
+#                                     {current, at, source}; when the forge does not answer, what the
+#                                     watch last read of it, `current` false; exit 1: never read
 #   crew.sh release <KEY>             remove <KEY>'s workspace, only once its PR shows merged (asked
 #                                     now; open and closed facts alike): through wt.sh
 #                                     remove-if-safe, which refuses a dirty or unpushed tree or a
@@ -816,8 +819,8 @@ cmd_groups() {
     | jq -sc 'sort_by(.[0], .[1]) | .[] | .[2]'
 }
 
-# linked_entries: the small items that are no worker's ticket: work linked by its refs.
-linked_entries() { reg list --kind small-item | jq -c 'select(has("key") | not)'; }
+# linked_entries: the pointers that are no worker's ticket: work linked by its refs.
+linked_entries() { reg list --kind pointer | jq -c 'select(has("key") | not)'; }
 
 # REFS: when two sources name the same work (jq). A ref is compared by its canon: "//host/owner/repo#12"
 # from a url (a GitLab merge request's "!12", apart from issue 12), "owner/repo#12", "repo#12" or
@@ -856,7 +859,7 @@ REFS='
 
 # link <ref> <goal> [<json>]: the work <ref> names now serves <goal> (its entry's parent); the inbox
 # unlinks it. An open ticket is found by its key, or by its url, PR or refs. With no ticket, the
-# entries that hold the ref are moved, or one is made: a small item with no `key`, so nothing takes
+# entries that hold the ref are moved, or one is made: a pointer with no `key`, so nothing takes
 # it for a worker's. It keeps what does not go stale (refs, title, session, cwd), never a status.
 cmd_link() {
   [ $# -eq 2 ] || [ $# -eq 3 ] || die 'usage: link <ref> <goal> [<json>: title, session, cwd, refs]'
@@ -883,7 +886,7 @@ cmd_link() {
   bad=$(live_goal "$goal")
   [ -z "$bad" ] || die "link: $bad; nothing written"
   # One line per holder, id<TAB>parent<TAB>ticket key; or "ambiguous".
-  hits=$(reg list --kind small-item | jq -rs --arg ref "$ref" "$REFS"'
+  hits=$(reg list --kind pointer | jq -rs --arg ref "$ref" "$REFS"'
     (map(names[]) + [$ref] | full_refs) as $full
     | ($ref | canon | fits($full)) as $f
     | if ($f | length) > 1 then "ambiguous" else ($f[0] // ($ref | canon)) as $r
@@ -914,7 +917,7 @@ cmd_link() {
     reg log append "$(jq -nc --arg k "$id" '{kind: "decision", entry: $k, state: "open"}')" || exit 2
   fi
   printf '%s' "$more" | jq -c --arg g "$goal" --arg ref "$ref" \
-    '{kind: "small-item", parent: $g, title: $ref} + . + {refs: ([$ref] + ((.refs // []) - [$ref]))}' | reg add "$id" - || exit 2
+    '{kind: "pointer", parent: $g, title: $ref} + . + {refs: ([$ref] + ((.refs // []) - [$ref]))}' | reg add "$id" - || exit 2
   printf 'crew: %s serves %s (was %s)\n' "$ref" "$goal" 'not linked' >&2
 }
 
@@ -934,10 +937,10 @@ cmd_batch_report() {
 }
 
 # The fields of a ticket's entry the register owns (hi-crew/reference/register.md): `kind` is the entry's
-# kind, small-item for every ticket; a worker's own kind (review, …) is `worker_kind`. `parent` is
+# kind, pointer for every ticket (`small-item`, its word before state format 2, is taken for it); a worker's own kind (review, …) is `worker_kind`. `parent` is
 # the goal the ticket serves, inbox by default; `key` is the ticket key, the entry's id.
-FACT_RESERVED='[ (if has("kind") and .kind != "small-item"
-      then "kind \(.kind | tojson) is the register entry'"'"'s kind (small-item for a ticket); a worker'"'"'s own kind is worker_kind" else empty end),
+FACT_RESERVED='[ (if has("kind") and (.kind | IN("pointer", "small-item") | not)
+      then "kind \(.kind | tojson) is the register entry'"'"'s kind (pointer for a ticket); a worker'"'"'s own kind is worker_kind" else empty end),
     (if has("key") and .key != $key then "key \(.key | tojson) is not \($key)" else empty end),
     (["id", "state", "due"][] as $f | select(has($f)) | "\($f) is the register'"'"'s"),
     (if has("worker_read") then "worker_read is when Orca was read, never recorded" else empty end) ] | join(", ")'
@@ -946,10 +949,10 @@ FACT_RESERVED='[ (if has("kind") and .kind != "small-item"
 # "Finished entries leave the register"), its last facts on its `closed` decision in the log.
 CLOSED_FACTS='select(.crew == "closed" and (.facts | type) == "object") | .facts'
 
-# facts_put <KEY> <json>: merge into the ticket's open entry, or start it, a small item under the
+# facts_put <KEY> <json>: merge into the ticket's open entry, or start it, a pointer under the
 # inbox unless the fields name a parent. A key closed before starts with only its new fields, and an
 # `open` decision first, so its computed state is not the old `closed`.
-# Work linked before its worker started (or before its PR was known) is the same small item: its
+# Work linked before its worker started (or before its PR was known) is the same pointer: its
 # entry's goal, when the ticket names none, and its refs go to the ticket, and the entry leaves.
 facts_put() {
   local add=$2 now e='' ids='' id
@@ -983,7 +986,7 @@ facts_write() {
       || die "record: $1 is opened again, but its open decision could not be logged; nothing written"
   fi
   jq -nc --slurpfile add <(printf '%s' "$2") --arg key "$1" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-      '{key: $key, kind: "small-item", parent: "inbox", created_at: $now} + $add[0]' \
+      '{key: $key, kind: "pointer", parent: "inbox", created_at: $now} + $add[0]' \
     | reg add "$1" - || die "record: could not write $1's facts to the register"
 }
 
@@ -1011,14 +1014,14 @@ cmd_get() {
   printf '%s\n' "$t"
 }
 
-# list: every open ticket's facts, one line each, by key. A ticket is a small item with a `key`.
+# list: every open ticket's facts, one line each, by key. A ticket is a pointer with a `key`.
 cmd_list() {
   [ "${1:-}" != --last ] || { HI_WORKER_READ=last; shift; }
   [ $# -eq 0 ] || die 'usage: list [--last]'
   need_jq
   fold_old
   local all t
-  all=$(reg list --kind small-item | jq -c 'select(has("key"))') || return $?
+  all=$(reg list --kind pointer | jq -c 'select(has("key"))') || return $?
   [ -n "$all" ] || return 0
   printf '%s\n' "$all" | worker_refresh
   printf '%s\n' "$all" | while IFS= read -r t; do worker_facts "$t"; done
@@ -1053,7 +1056,7 @@ fold_old() {
 
 # A facts file's fields as an entry's: hi-crew's own `kind` (review, …) becomes worker_kind, and
 # the fields the register owns are dropped.
-FOLD_FACTS='(if has("kind") and .kind != "small-item" then .worker_kind = .kind | del(.kind) else . end)
+FOLD_FACTS='(if has("kind") and (.kind | IN("pointer", "small-item") | not) then .worker_kind = .kind | del(.kind) else . end)
   | del(.id, .state, .due) | .key = $key'
 
 fold_run() {
@@ -1076,7 +1079,7 @@ fold_run() {
     keyfile "$key" >/dev/null || return 1
     at=$(printf '%s' "$stamp" | sed -E 's/^([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})Z$/\1-\2-\3T\4:\5:\6Z/')
     case "$at" in [0-9][0-9][0-9][0-9]-*Z) ;; *) at=$(date -u +%Y-%m-%dT%H:%M:%SZ) ;; esac
-    jq -c --arg key "$key" --arg k "$key" --arg at "$at" "$FOLD_FACTS"' | {id: $k, kind: "small-item", parent: "inbox"} + .
+    jq -c --arg key "$key" --arg k "$key" --arg at "$at" "$FOLD_FACTS"' | {id: $k, kind: "pointer", parent: "inbox"} + .
       | {kind: "decision", crew: "closed", entry: $k, state: "closed", at: $at, facts: .}' "$f" \
       | reg log append - || return 1
     mkdir -p "$aside/closed" && mv "$f" "$aside/closed/" || return 1
@@ -1124,8 +1127,8 @@ cmd_close() {
   reg list >/dev/null || exit 2 # finds register.sh in this shell
   grep -q 'cmd_finish' "$REGISTER_SH" || die "close: $REGISTER_SH has no finish: update the hi plugin"
   # The last report before it leaves the register: closed, with the PR merged or closed as its
-  # result when the watch last read it so from the forge; else no result to confirm.
-  ticket_report "$1" "$(jq -cn --slurpfile n <(cat "$DIR/watch/$1.json" 2>/dev/null || echo null) --arg pr "$(printf '%s' "$t" | jq -r '.pr // ""')" '
+  # result when the forge says so (pr_read: now, else when it was last read); else none to confirm.
+  ticket_report "$1" "$(jq -cn --slurpfile n <(pr_read "$t" || echo null) --arg pr "$(printf '%s' "$t" | jq -r '.pr // ""')" '
     ($n[0] // {} | if type == "object" then .state // "" else "" end) as $s
     | {crew: "close", did: "closed"}
       + (if $pr != "" and ($s == "merged" or $s == "closed") then {result: "PR \($s): \($pr)", confirmed_by: "forge"} else {} end)')"
@@ -2553,6 +2556,34 @@ pr_state() { # <facts json>
   (cd "$root" && sh -c "$line") 2>/dev/null
 }
 
+# pr_read <facts json>: the ticket's PR as the forge has it now (pr_state), with `read`: {current, at
+# (epoch), source}. A forge that does not answer: what the watch last read of this same PR, `current`
+# false, never to be shown as the state now. Exit 1 when there is no PR, or it was never read.
+pr_read() {
+  local pr key now src
+  pr=$(printf '%s' "$1" | jq -r '.pr // empty'); key=$(printf '%s' "$1" | jq -r '.key // empty')
+  [ -n "$pr" ] || return 1
+  src=$(printf '%s' "$pr" | sed -E 's,^[a-z]+://([^/]+)/.*$,\1,')
+  now=$(pr_state "$1" 2>/dev/null </dev/null) || now=''
+  if printf '%s' "$now" | jq -e 'type == "object" and has("state")' >/dev/null 2>&1; then
+    printf '%s' "$now" | jq -c --arg pr "$pr" --arg s "$src" --argjson t "${HI_NOW:-$(date +%s)}" \
+      '. + {pr: $pr, read: {current: true, at: $t, source: $s}}'
+    return 0
+  fi
+  [ -f "$DIR/watch/$key.json" ] || return 1
+  jq -ce --arg pr "$pr" --arg s "$src" 'select(.state != null and .pr == $pr)
+    | {state, draft, head, ci, pr} + {read: {current: false, at: .read_at, source: $s}}
+    | with_entries(select(.value != null))' "$DIR/watch/$key.json" 2>/dev/null || return 1
+}
+
+# pr <KEY>: pr_read for an open ticket.
+cmd_pr() {
+  [ $# -eq 1 ] || die 'usage: pr <KEY>'
+  local t
+  t=$(cmd_get --last "$1") || die "no open facts for $1"
+  pr_read "$t"
+}
+
 # What lib/forge.sh tells of a PR, as a PR state: {state, draft, head}, so a watch on it tells a merge,
 # a close and a push, never CI or comments. Exit 1 when it cannot be read, 3 when nothing could ever
 # read it (a host no one configured, or not a PR url).
@@ -2995,11 +3026,11 @@ cmd_watch() {
       forge_reports "$(printf '%s' "$held" | jq -c .before)" "$now" "$pr" | while IFS= read -r m; do
         ticket_report "$key" "$m"
       done
-      printf '%s' "$held" | jq -c .note >"$snap"
+      printf '%s' "$held" | jq -c --arg pr "$pr" --argjson t "${HI_NOW:-$(date +%s)}" '.note + {pr: $pr, read_at: $t}' >"$snap"
     else
       [ -f "$snap" ] || forge_reports null "$now" "$pr" | while IFS= read -r m; do ticket_report "$key" "$m"; done
-      printf '%s' "$now" | jq -c --argjson fp "$fp" --argjson ip "$ip" --argjson t "${HI_NOW:-$(date +%s)}" \
-        '. + {v: 2, fp: $fp, ip: $ip, bots_seen: {head, findings, bot_comments}, bots_at: $t}' >"$snap"
+      printf '%s' "$now" | jq -c --arg pr "$pr" --argjson fp "$fp" --argjson ip "$ip" --argjson t "${HI_NOW:-$(date +%s)}" \
+        '. + {pr: $pr, read_at: $t, v: 2, fp: $fp, ip: $ip, bots_seen: {head, findings, bot_comments}, bots_at: $t}' >"$snap"
     fi
   done
   # The budget hold (lib/hold.sh): pause the autostarted workers of an account over the person's
@@ -3454,7 +3485,7 @@ as_unloaded() { # <key> <why> [<log kind>, default unloaded]
 # as_goal_of <candidate json> <linked entries>: the goal a ticket not started yet serves. It is on
 # the register only as linked work (crew.sh link) whose refs meet the ticket's: REFS' linked_to and
 # goal_of, the match facts_put makes when the worker starts. None linked, or linked to the inbox:
-# the inbox, where a small item sits until it joins a goal.
+# the inbox, where a pointer sits until it joins a goal.
 as_goal_of() {
   [ -n "$2" ] || { echo inbox; return 0; }
   printf '%s\n' "$2" | jq -rs --argjson c "$1" "$REFS"'linked_to($c | {key, url}) | goal_of // "inbox"'
@@ -4711,6 +4742,7 @@ case "$sub" in
   link) cmd_link "$@" ;;
   batch-report) cmd_batch_report "$@" ;;
   close) cmd_close "$@" ;;
+  pr) cmd_pr "$@" ;;
   release) cmd_release "$@" ;;
   choice) cmd_choice "$@" ;;
   choices) cmd_choices "$@" ;;

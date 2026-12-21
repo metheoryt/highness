@@ -51,7 +51,7 @@ assert_eq 'standing: bar, budget, parent' 'replies within a day 1h a day inbox o
 refused 'open an id that exists' open G-1 '{"done_criterion":"x"}'
 refused 'open a goal with neither criterion nor bar' open G-0 '{"title":"x"}'
 refused 'open a goal with both' open G-0 '{"done_criterion":"x","bar":"y"}'
-refused 'open with another kind' open G-0 '{"kind":"small-item","done_criterion":"x"}'
+refused 'open with another kind' open G-0 '{"kind":"pointer","done_criterion":"x"}'
 refused 'open with a state field' open G-0 '{"done_criterion":"x","state":"done"}'
 refused 'open with no json' open G-0
 refused 'open with a non-object' open G-0 '[1]'
@@ -75,7 +75,7 @@ refused 'park a standing goal' park S-1
 refused 'drive the inbox' drive inbox
 err=$(goal drive NOPE 2>&1); rc=$?
 assert_status 'drive a goal that is not there: exit 1' 1 "$rc"
-reg add I-1 '{"kind":"small-item","parent":"inbox"}'
+reg add I-1 '{"kind":"pointer","parent":"inbox"}'
 refused 'drive a small item' drive I-1
 
 echo '--- any number of goals may be driven'
@@ -119,7 +119,7 @@ goal open G-7 '{"done_criterion":"t"}'
 goal done G-7 'shipped'
 assert_eq 'an open goal can be done straight away' 'done' "$(finished G-7)"
 goal open G-8 '{"done_criterion":"s"}'
-reg add I-8 '{"kind":"small-item","parent":"G-8"}'
+reg add I-8 '{"kind":"pointer","parent":"G-8"}'
 refused 'a goal that is the parent of another entry is not done' done G-8 'shipped'
 assert_eq 'and stays on the register, open' 'open' "$(reg get G-8 >/dev/null && state G-8)"
 refused 'nor dropped' drop G-8 'not needed'

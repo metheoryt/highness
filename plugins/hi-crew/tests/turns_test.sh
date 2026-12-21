@@ -32,7 +32,7 @@ reply() { printf '%s\n' "$1" >"$T/reply"; }
 NONE='{"feedback":[],"loose_ends":[],"refs":[]}'
 on() { printf '{"turns":{"enabled":true%s}}\n' "${1:-}" >"$HIGHNESS_CONFIG"; }
 fb() { bash "$R" log read --kind feedback | jq -c "$1"; }
-items() { bash "$R" list --kind small-item | jq -rs "$1"; }
+items() { bash "$R" list --kind pointer | jq -rs "$1"; }
 reports() { bash "$R" log read --entry turns --kind report | jq -rs "$1"; }
 
 # Transcript lines. Times are relative to now: the reader starts from the time it was turned on.
@@ -82,7 +82,7 @@ check 'with session, cwd and only real refs' "$(items '.[] | select(.title == "A
 bash "$TU" run
 check 'a second run adds nothing' "$(calls)|$(fb . | wc -l | tr -d ' ')|$(items length)" '1|3|3'
 check 'nobody owes a report on a loose end; undecided it still rises from the inbox' \
-  "$(HIGHNESS_NOW=$(jq -nr 'now + 864000 | floor | todate') bash "$R" rises | jq -rs 'map(select(.kind == "small-item") | .title + " " + (.why | join("+"))) | sort | join(",")')" 'Add the login test undecided,Lost undecided'
+  "$(HIGHNESS_NOW=$(jq -nr 'now + 864000 | floor | todate') bash "$R" rises | jq -rs 'map(select(.kind == "pointer") | .title + " " + (.why | join("+"))) | sort | join(",")')" 'Add the login test undecided,Lost undecided'
 
 echo '--- only what is new; an open item is not added twice'
 { a 40 'done'; u 39 'and the second thing'; } >>"$P/s1.jsonl"; quiet s1 5

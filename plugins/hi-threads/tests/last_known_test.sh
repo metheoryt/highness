@@ -29,7 +29,7 @@ jq -n --arg p "$T/proj" '
   def th($id; $pr; $ticket): {id: $id, project: $p, title: $id, status: "waiting", waits_on: "person",
     next: "n", open_items: [], pr: $pr, ticket: $ticket, updated: "x", updated_epoch: 1};
   {threads: [th("open"; "svc#1"; ""), th("half"; "svc#3"; "AB-3"), th("never"; "svc#404"; "")]}' >"$T/state/threads/threads.json"
-add() { bash "$REG" add "$1" "$(jq -nc --argjson r "$2" '{kind: "small-item", parent: "inbox", title: "item", refs: $r}')"; }
+add() { bash "$REG" add "$1" "$(jq -nc --argjson r "$2" '{kind: "pointer", parent: "inbox", title: "item", refs: $r}')"; }
 add half-item '["https://github.com/o/svc/pull/3","AB-3"]'
 add never-item '["svc#404"]'
 there() { bash "$REG" get "$1" >/dev/null && echo open || echo gone; }

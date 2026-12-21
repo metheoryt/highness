@@ -34,7 +34,7 @@ parent `person`. A refused call writes nothing and says why on stderr.
 ## Finished entries leave the register
 
 The register holds what is still moving; the log is the history. One rule for every kind: when an entry
-is finished (a goal done, dropped or closed, a ticket closed, a small item done or dropped), the command
+is finished (a goal done, dropped or closed, a ticket closed, other work done or dropped), the command
 that finishes it calls `finish <id> <json>`, `<json>` being the decision's own fields (`state` and, say, a
 `result` or `reason`). `finish` checks everything first (the entry exists, no entry names it as parent,
 the record is valid), so a refused finish writes nothing; then it appends `{kind: "decision", entry: <id>,
@@ -44,7 +44,7 @@ back from its last finishing decision. An id used again starts a new entry with 
 command appends a decision with state `open` first, since `state` reads the last decision about the id.
 `lib/goal.sh` and hi-crew's `crew.sh close` follow it.
 
-A `small-item` with `refs` and no `key` finishes by itself (`lib/threads-read.sh`, `th_check`: in the pulse,
+A `pointer` with `refs` and no `key` finishes by itself (`lib/threads-read.sh`, `th_check`: in the pulse,
 and after a turn and daily where hi-threads runs): once every ref is merged, closed or resolved, it finishes
 as `done` with a `result` naming each ref's state, and a report carries the same `result`, `confirmed_by`
 `forge` (a PR among them) or `tracker`. One open ref, or one that cannot be read, leaves it as it is. An issue
@@ -55,15 +55,15 @@ url on a host other than github.com cannot be read; a ticket key can, through `t
 | Field | Rule |
 |---|---|
 | `id` | the file name: letters, digits, `.`, `_`, `-`, no leading dot (a hi-crew ticket key is an id unchanged). Set by `add`; `person` is reserved. |
-| `kind` | `goal`, `small-item`, `recurring-job` or `channel`. Required. |
+| `kind` | `goal`, `pointer`, `recurring-job` or `channel`. Required. A `pointer` is work that lives elsewhere, told apart by what it carries: a `key` (a worker's ticket), `refs` and no `key` (linked work), a `session` and `source: turns` (a loose end). Before state format 2 it was `small-item`: every read gives such an entry, and such `facts` in the log, as `pointer`; the file changes with its next `add`, and the old word is never stored. |
 | `parent` | `person` or another entry's id; never the entry itself or one below it. Required. |
 | `due` | how long after the last report the next one is owed: `<n>h`, `<n>d` or `<n>w`. Default `1d`. A period, not a time, so a report never edits an entry. |
 | `done_criterion`, `appetite` | a goal with an end only: `done_criterion` is what makes it one. |
 | `bar`, `budget` | a standing goal only: `bar` is what makes it one. A goal carries exactly one of `done_criterion` and `bar`. |
 | `plan` | goals only: the path of steps and the decisions taken on it, rewritten in place. |
-| `refs` | on a `small-item`: what the work is called where it lives, a list of PR or issue urls, ticket or epic keys (`AB-3`), `owner/repo#12`. Kept as given; hi-crew's `crew.sh` compares them (its `REFS`). An entry with `refs` and no `key` is work linked to a goal with no worker (`crew.sh link`), with a `title` and, when known, the `session` and `cwd` it came from: never a status or a next step, which are read live. When a worker starts on that work, its ticket takes the goal and the refs, and the entry leaves with the state `joined`. |
+| `refs` | on a `pointer`: what the work is called where it lives, a list of PR or issue urls, ticket or epic keys (`AB-3`), `owner/repo#12`. Kept as given; hi-crew's `crew.sh` compares them (its `REFS`). An entry with `refs` and no `key` is work linked to a goal with no worker (`crew.sh link`), with a `title` and, when known, the `session` and `cwd` it came from: never a status or a next step, which are read live. When a worker starts on that work, its ticket takes the goal and the refs, and the entry leaves with the state `joined`. |
 | `created_at`, `updated_at` | UTC times, set by `add`. |
-| `source` | `turns` on a loose end: a `small-item` hi-crew's reader over quiet sessions (`lib/turns.sh`) made, with no `key`, the `session` and `cwd` it came from, and `refs` only when settling them would settle it. |
+| `source` | `turns` on a loose end: a `pointer` hi-crew's reader over quiet sessions (`lib/turns.sh`) made, with no `key`, the `session` and `cwd` it came from, and `refs` only when settling them would settle it. |
 | anything else | kept as given (hi-crew's ticket facts: `title`, `pr`, `workspace`, `dispatch`…). A worker's `task`, `run`, `workspace` and `terminal` are Orca's: `crew.sh get` and `list` read them from Orca by the `dispatch` and lay them over the entry, with `worker_read` (`current`, `at`, `source`, `tried`; never written to the entry). The entry's own copy is the start's, the last known value until Orca is read; Orca's answers are kept in `crew/orca/<dispatch>.json` (`at`, `source`, `tried`, `r`). |
 
 `state`, `reported_at`, `owed_at` and `missed` are refused: they are computed, never written.
@@ -114,7 +114,7 @@ and only that entry's. `HIGHNESS_NOW`, a UTC time, stands in for the clock (for 
 
 ## Rise
 
-Two facts rise: a missed report, and a small item still undecided past its due. Each climbs one level up the
+Two facts rise: a missed report, and a pointer still undecided past its due. Each climbs one level up the
 parent chain per due missed, and at the top, the person, it is a pulse item (hi-crew's `crew.sh groups`
 shows it at the top of its goal's group). `rises` computes it at every read from the entries and the log;
 nothing is stored, so the watch can run it as often as it likes and stamp the time of its own check (hi-crew's
@@ -122,13 +122,13 @@ nothing is stored, so the watch can run it as often as it likes and stamp the ti
 
 | Field | Is |
 |---|---|
-| `missed` | the entry's `missed` (Dues); 0 for a small item with no `key` that has `refs` or a `session` (linked work, a loose end): no worker holds it, so nobody owes its report. |
-| `undecided` | for a `small-item` whose parent is still `inbox` only (joined to a goal is decided): whole dues past its `since` + `due`, `since` being its last `decision` with a state, else its `created_at` (never before it). The same arithmetic as `missed`, but a report does not reset it: only a decision does. Else 0. |
+| `missed` | the entry's `missed` (Dues); 0 for a pointer with no `key` that has `refs` or a `session` (linked work, a loose end): no worker holds it, so nobody owes its report. |
+| `undecided` | for a `pointer` whose parent is still `inbox` only (joined to a goal is decided): whole dues past its `since` + `due`, `since` being its last `decision` with a state, else its `created_at` (never before it). The same arithmetic as `missed`, but a report does not reset it: only a decision does. Else 0. |
 | `level` | the larger of the two; an entry rises when it is 1 or more. |
 | `why` | `missed`, `undecided` or both: the facts that rose. |
 | `at` | the entry `level` levels up its parent chain: `missed` 1 reaches its parent. The chain ends at `person`, and so does a rise: it never climbs past it. A parent gone from the register counts as the end. |
 | `goal` | the goal the pulse shows it under: the entry itself when it is a goal, else the nearest goal above it. |
 | `id`, `kind`, `parent`, `title`, `owed_at` | the entry's, `title` when it has one. |
 
-So a small item in the inbox reaches the person at level 2, a goal under the person at level 1, a ticket under a
+So a pointer in the inbox reaches the person at level 2, a goal under the person at level 1, a ticket under a
 goal under the person at level 2. An entry whose times do not parse has `missed` 0 here, never a rise of its own.

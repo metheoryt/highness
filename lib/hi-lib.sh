@@ -23,10 +23,12 @@
 #                      claude binary. A yes or no only: never a path to that plugin's files.
 #
 # Bump HI_STATE_FORMAT with any change to the state's shape, together with what moves the old
-# shape to the new one. bash 3.2, BSD tools.
+# shape to the new one. Any script may raise it first, so what moves the shape never asks it.
+# 2 (highness#442): a register entry that was a `small-item` is a `pointer`; register.sh reads the
+# old word as the new one (its FOLD) and rewrites no file for it. bash 3.2, BSD tools.
 
 HL_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HI_STATE_FORMAT=1
+HI_STATE_FORMAT=2
 
 # _hl_field <name>: a string field of this plugin's plugin.json, without jq (hooks run this too).
 _hl_field() {

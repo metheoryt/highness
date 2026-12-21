@@ -20,6 +20,10 @@
 # entry's decisions in the log. Every first use creates the inbox, the standing goal `inbox`
 # ("settle small items") whose parent is the person.
 #
+# An entry is a goal, or a pointer to work that lives elsewhere. Before format 2 (hi-lib.sh) a
+# pointer was a `small-item`: that word is read as `pointer` wherever an entry or a finished one's
+# facts are read, and never written (FOLD).
+#
 # Exit: 0 done, 1 not found (get, state, remove, finish), 2 refused (bad usage, a field the schema
 # forbids, or a state dir written by a newer highness: hi-lib.sh's hi_state_format).
 set -uo pipefail
@@ -37,6 +41,10 @@ LOG="$STATE/log.jsonl"
 die() { printf 'register: %s\n' "$*" >&2; exit 2; }
 # HIGHNESS_NOW (a UTC time) stands in for the clock, so a test of the dues arithmetic is exact.
 now() { if [ -n "${HIGHNESS_NOW:-}" ]; then printf '%s\n' "$HIGHNESS_NOW"; else date -u +%Y-%m-%dT%H:%M:%SZ; fi; }
+
+# FOLD: an entry as this format has it. Applied at every read, so it asks no lock and no FORMAT, an
+# entry an older copy writes late is folded too, and folding twice changes nothing.
+FOLD='def fold: if type == "object" and .kind == "small-item" then .kind = "pointer" else . end;'
 
 # The dues view: jq defs shared by `state` and `list`. A time that does not parse gives null, for
 # that entry or record only. `dues($last; $now)` reads an entry and adds reported_at (the later of
@@ -76,7 +84,7 @@ entry_file() { printf '%s/%s.json\n' "$REG" "$1"; }
 
 # The schema an entry must meet once merged, as one line of reasons (empty when it holds).
 ENTRY_RULES='
-  def kinds: ["goal", "small-item", "recurring-job", "channel"];
+  def kinds: ["goal", "pointer", "recurring-job", "channel"];
   def limits_end: ["done_criterion", "appetite"];
   def limits_standing: ["bar", "budget"];
   [ (if (.kind | type) != "string" or ([kinds[] as $k | $k == .kind] | any | not)
@@ -147,9 +155,9 @@ cmd_add() {
   [ -z "$bad" ] || die "add $id: $bad"
   t=$(now)
   if [ -f "$f" ]; then
-    merged=$(printf '%s' "$2" | jq -c --slurpfile e "$f" --arg now "$t" '$e[0] + . + {updated_at: $now}') || die "add: could not read $f"
+    merged=$(printf '%s' "$2" | jq -c --slurpfile e "$f" --arg now "$t" "$FOLD"'$e[0] + . + {updated_at: $now} | fold') || die "add: could not read $f"
   else
-    merged=$(printf '%s' "$2" | jq -c --arg id "$id" --arg now "$t" '{id: $id, due: "1d", created_at: $now} + . + {updated_at: $now}')
+    merged=$(printf '%s' "$2" | jq -c --arg id "$id" --arg now "$t" "$FOLD"'{id: $id, due: "1d", created_at: $now} + . + {updated_at: $now} | fold')
   fi
   check_parent "$id" "$(printf '%s' "$merged" | jq -r '.parent // "person"')"
   write_entry "$id" "$merged"
@@ -160,7 +168,7 @@ cmd_get() {
   check_id "$1"
   local f; f=$(entry_file "$1")
   [ -f "$f" ] || return 1
-  jq -c . "$f"
+  jq -c "$FOLD fold" "$f"
 }
 
 cmd_list() {
@@ -172,12 +180,13 @@ cmd_list() {
       *) die "usage: list [--kind K] [--parent P]" ;;
     esac
   done
+  [ "$kind" != small-item ] || kind=pointer
   # The log is read once for every entry; each entry gets its dues added (DUES).
   local last t; last=$(last_reports) || die "list: could not read $LOG"; t=$(now_epoch) || exit 2
   for f in "$REG"/*.json; do
     [ -f "$f" ] || continue
-    jq -c --arg k "$kind" --arg p "$parent" --argjson m "$last" --argjson now "$t" "$DUES"'
-      select(($k == "" or .kind == $k) and ($p == "" or .parent == $p)) | . + dues($m[.id]; $now)' "$f"
+    jq -c --arg k "$kind" --arg p "$parent" --argjson m "$last" --argjson now "$t" "$FOLD$DUES"'
+      fold | select(($k == "" or .kind == $k) and ($p == "" or .parent == $p)) | . + dues($m[.id]; $now)' "$f"
   done
   return 0
 }
@@ -226,7 +235,7 @@ cmd_finish() {
   kids=$(children_of "$1")
   [ -z "$kids" ] || die "finish $1: it is the parent of$kids; finish or move them first"
   # The entry read from its file, never passed as an argument: a goal's plan can outgrow one.
-  rec=$(printf '%s' "$rec" | jq -c --arg id "$1" --slurpfile e "$f" '{kind: "decision", entry: $id} + . + {facts: $e[0]}') \
+  rec=$(printf '%s' "$rec" | jq -c --arg id "$1" --slurpfile e "$f" "$FOLD"'{kind: "decision", entry: $id} + . + {facts: ($e[0] | fold)}') \
     || die "finish $1: could not build the record from $f"
   log_append "$rec"
   rm -f "$f" || die "finish $1: its decision is logged, but $f could not be deleted; run remove $1"
@@ -282,7 +291,9 @@ cmd_log() {
         esac
       done
       [ -f "$LOG" ] || return 0
-      jq -c --arg e "$entry" --arg k "$kind" 'select(($e == "" or .entry == $e) and ($k == "" or .kind == $k))' "$LOG" ;;
+      # Facts of an entry finished before format 2 are folded; the record's own kind is another thing.
+      jq -c --arg e "$entry" --arg k "$kind" "$FOLD"'select(($e == "" or .entry == $e) and ($k == "" or .kind == $k))
+        | if (.facts | type) == "object" then .facts |= fold else . end' "$LOG" ;;
     *) die 'usage: log append <json> | log read [--entry ID] [--kind K]' ;;
   esac
 }
@@ -303,7 +314,7 @@ cmd_state() {
 }
 
 # rises [--at ID]: what has risen (reference/register.md, Rise), one JSON line per entry, by id.
-# Two facts rise: a missed report (`missed`, the dues view) and a small item still in the inbox,
+# Two facts rise: a missed report (`missed`, the dues view) and a pointer still in the inbox,
 # undecided, past its due (`undecided`: whole dues past its state's since + due, the same
 # arithmetic). It climbs one level up its parent chain per due missed, the larger of the two, and
 # stops at the person. Computed at every read from the entries and the log; nothing is written,
@@ -324,8 +335,8 @@ cmd_rises() {
   fi
   set -- "$REG"/*.json
   [ -f "$1" ] || return 0
-  jq -cs --arg at "$at" --argjson m "$m" --argjson dec "$dec" --argjson now "$t" "$DUES"'
-    (map({key: .id, value: .}) | from_entries) as $E
+  jq -cs --arg at "$at" --argjson m "$m" --argjson dec "$dec" --argjson now "$t" "$FOLD$DUES"'
+    map(fold) | (map({key: .id, value: .}) | from_entries) as $E
     # climb($id; $n): the entry $n levels above $id; the person once the chain ends (a parent gone
     # from the register counts as the end).
     | def climb($id; $n): if $n <= 0 or $id == "person" then $id
@@ -338,14 +349,14 @@ cmd_rises() {
     | . as $e
     | dues($m[.id]; $now) as $d
     | ((.due // "1d") | period) as $p
-    | (if .kind == "small-item" and .parent == "inbox" and $p != null then
+    | (if .kind == "pointer" and .parent == "inbox" and $p != null then
          ([(.created_at | if type == "string" then epoch else null end), ($dec[.id] // null | if type == "string" then epoch else null end)]
            | map(select(. != null)) | if length == 0 then null else max end) as $s
          | if $s == null then 0 elif $now > $s + $p then (($now - $s - $p) / $p | floor) else 0 end
        else 0 end) as $u
     # No ticket `key`, but the refs or the session it came from (linked work, a loose end): no worker
     # holds it, so nobody owes its report.
-    | (if .kind == "small-item" and (has("key") | not) and (((.refs // []) | length) > 0 or has("session")) then 0 else ($d.missed // 0) end) as $mi
+    | (if .kind == "pointer" and (has("key") | not) and (((.refs // []) | length) > 0 or has("session")) then 0 else ($d.missed // 0) end) as $mi
     | ([$mi, $u] | max) as $level
     | select($level >= 1)
     | climb(.id; $level) as $to

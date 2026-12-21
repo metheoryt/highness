@@ -23,7 +23,7 @@ EOF
 commands() {
   jq -n --arg f "$T/fake.sh" '{threads: {check: {pr: "sh \($f | @sh) {{PR}}", ticket: "sh \($f | @sh) {{KEY}}"}}}' >"$T/user.json"
 }
-add() { bash "$REG" add "$1" "$(jq -nc --argjson r "$2" --arg t "title of $1" '{kind: "small-item", parent: "inbox", title: $t, refs: $r}')"; }
+add() { bash "$REG" add "$1" "$(jq -nc --argjson r "$2" --arg t "title of $1" '{kind: "pointer", parent: "inbox", title: $t, refs: $r}')"; }
 there() { bash "$REG" get "$1" >/dev/null && echo open || echo gone; }
 report() { bash "$REG" log read --entry "$1" --kind report | jq -r '[.confirmed_by, .result] | join(": ")'; }
 run() { (cd "$T/proj" && PATH="$T/bin:$PATH" bash "$TR" "$@"); }
@@ -56,8 +56,8 @@ add status-named-merged '["AB-3"]'
 add unread '["https://github.com/o/svc/pull/5","AB-404"]'
 add other-host '["https://git.example.com/o/svc/issues/8"]'
 add bare '["#8"]'
-bash "$REG" add AB-1 '{"kind":"small-item","parent":"inbox","key":"AB-1","refs":["AB-1"]}'
-bash "$REG" add no-refs '{"kind":"small-item","parent":"inbox","title":"by hand"}'
+bash "$REG" add AB-1 '{"kind":"pointer","parent":"inbox","key":"AB-1","refs":["AB-1"]}'
+bash "$REG" add no-refs '{"kind":"pointer","parent":"inbox","title":"by hand"}'
 before=$(bash "$REG" get unread)
 out=$(run check --ttl 0)
 check 'prints what it finished' "$(printf '%s\n' "$out" | sort | tr '\n' ' ')" 'issue landed prs short-pr '
@@ -95,8 +95,8 @@ check 'the finished one is not said again' "$(printf '%s\n' "$p2" | grep -c '"ti
 
 echo '--- the project is where the item came from; a directory that is gone, the one at hand'
 mkdir -p "$T/elsewhere"
-bash "$REG" add from '{"kind":"small-item","parent":"inbox","refs":["XY-1"],"cwd":"'"$T/elsewhere"'"}'
-bash "$REG" add from-gone '{"kind":"small-item","parent":"inbox","refs":["XY-2"],"cwd":"'"$T/removed"'"}'
+bash "$REG" add from '{"kind":"pointer","parent":"inbox","refs":["XY-1"],"cwd":"'"$T/elsewhere"'"}'
+bash "$REG" add from-gone '{"kind":"pointer","parent":"inbox","refs":["XY-2"],"cwd":"'"$T/removed"'"}'
 run check --ttl 0 >/dev/null
 check 'asked there' "$(grep -c "^XY-1 in $T/elsewhere\$" "$ASKED")" 1
 check 'asked here' "$(grep -c "^XY-2 in $T/proj\$" "$ASKED")" 1

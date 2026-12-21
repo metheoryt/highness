@@ -105,13 +105,13 @@ TR_REF_LINKS='def ref_links: [.refs[] | tostring | . as $ref | gsub("^[\\s(\\[]+
        // (capture("^(?<id>[A-Za-z0-9_][A-Za-z0-9_./-]*#[0-9]+|[A-Za-z][A-Za-z0-9_.-]*-[0-9]+)$") | {kind: "ticket", id})
        // {kind: null, id: null}) + {ref: $ref}];'
 
-# _tr_linked <project>: the register's linked work, one JSON line each: the small items with refs and
+# _tr_linked <project>: the register's linked work, one JSON line each: the pointers with refs and
 # no `key` (a worker's ticket closes through crew.sh close), with their `links` and `project`: the
 # one it came from (its cwd), else the one given. Nothing when the machine keeps no register.
 _tr_linked() {
   local e c p
   ls "$TR_REG"/*.json >/dev/null 2>&1 || return 0
-  bash "$TR_HERE/register.sh" list --kind small-item 2>/dev/null \
+  bash "$TR_HERE/register.sh" list --kind pointer 2>/dev/null \
     | jq -c 'select((has("key") | not) and (.refs | type) == "array" and (.refs | length) > 0)' 2>/dev/null \
     | while IFS= read -r e; do
         c=$(printf '%s' "$e" | jq -r '.cwd // "" | strings'); p=$1
