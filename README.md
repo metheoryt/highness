@@ -139,9 +139,10 @@ mid-turn is never interrupted: it moves once idle, or is reported `busy` when th
 A pane on a question only you may answer (the session belongs to another account, folder trust) is
 reported as `dialog` and never typed into. The folder trust you already gave moves with the session.
 The session that runs the move goes last, in the background, after its turn. claude.ai connectors
-belong to the account. Each one the new account lacks is named in the report and to the session
-itself. A move to another organization makes each session's first turn slower and dearer, because
-Claude cannot reuse thinking written under another organization.
+belong to the account. Each one the new account lacks is named in the report. The session itself is
+not told, so tell it when its task needs one. A move to another organization makes each session's
+first turn slower and dearer, because Claude cannot reuse thinking written under another
+organization.
 
 **Switch with Orca's restart off.** Orca can restart the sessions itself on a switch, but it does
 so in a new pane with a new terminal handle: the chat survives, and a worker's Dispatch is lost.
