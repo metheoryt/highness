@@ -181,7 +181,7 @@ KIND='' FHOST=''
 if ! find_kind && [ -n "${ssh:-}" ] && command -v ssh >/dev/null 2>&1; then
   # Maybe a Host alias of the person's ssh config.
   alias=$URL_HOST
-  URL_HOST=$(ssh -G "$alias" 2>/dev/null </dev/null | awk '$1 == "hostname" { print tolower($2); exit }')
+  URL_HOST=$(ssh -G "$alias" 2>/dev/null </dev/null | awk '$1 == "hostname" { if (!f++) print tolower($2) }')
   [ "$URL_HOST" != ssh.github.com ] || URL_HOST=github.com
   { [ -n "$URL_HOST" ] && [ "$URL_HOST" != "$alias" ] && find_kind; } || { URL_HOST=$alias KIND=''; }
 fi

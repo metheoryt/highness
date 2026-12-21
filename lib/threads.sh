@@ -392,7 +392,7 @@ th_replay() { # <transcript> <session> <cwd> [<end byte>]
   while IFS= read -r b; do
     [ "$b" -gt "$prev" ] || continue
     chunk=$(mktemp); dig=$(mktemp)
-    tail -c +"$((prev + 1))" "$tr" | head -c "$((b - prev))" >"$chunk"
+    head -c "$b" "$tr" | tail -c +"$((prev + 1))" >"$chunk"
     jq -r -f "$HERE/digest.jq" "$chunk" >"$dig" 2>/dev/null
     if ! _update "$dig" "$sid" "$cwd" "$proj"; then
       _log "replay: $sid stopped at byte $prev, the model failed"; rc=1
@@ -519,7 +519,7 @@ th_hook_start() {
   cat >/dev/null 2>&1
   [ -z "${HI_THREADS_INNER:-}" ] || return 0
   [ "$(_cfg .threads.enabled)" = false ] && return 0
-  top=$(th_list --json 2>/dev/null | head -5 | jq -r '
+  top=$(th_list --json 2>/dev/null | sed -n 1,5p | jq -r '
     "- [\(.status)\(if .waits_on == "person" then ", waits on you" else "" end)] \(.title)"
     + (if (.ticket // "") != "" then " (\(.ticket))" else "" end)
     + (if (.next // "") != "" then " — next: \(.next)" else "" end)' | cut -c1-300)

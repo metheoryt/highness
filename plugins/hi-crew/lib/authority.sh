@@ -76,7 +76,7 @@ JQ_DEFS='
 effective() {
   local user team='' trusted=0 base='' src=default clone='' merge mrung how='' rc cmerge='' lost='' unmerged=''
   user=${HIGHNESS_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/highness/config.json}
-  team=$(bash "$CONFIG" files 2>/dev/null | head -1)
+  team=$(bash "$CONFIG" files 2>/dev/null | sed -n 1p)
   [ "$team" != "$user" ] || team=''
   if [ -n "$team" ]; then
     how=$(bash "$CONFIG" trusted 2>/dev/null); rc=$?
@@ -192,8 +192,8 @@ run_probe() { # <rung json> <dir>
     while ((i = index(s, "{{PROBE}}")) > 0) { out = out substr(s, 1, i - 1) ENVIRON["PC"]; s = substr(s, i + 9) }
     print out s }')
   out=$(cd "$2" && sh -c "$line" </dev/null 2>&1); rc=$?
-  case "$rc $(printf '%s\n' "$out" | head -1)" in
-    '0 allowed'|'0 blocked') printf '%s\n' "$out" | head -1 ;;
+  case "$rc $(printf '%s\n' "$out" | sed -n 1p)" in
+    '0 allowed'|'0 blocked') printf '%s\n' "$out" | sed -n 1p ;;
     *) printf 'failed: exit %s%s\n' "$rc" "$(printf '%s' "$out" | grep . | tail -1 | sed 's/^/: /')" ;;
   esac
 }

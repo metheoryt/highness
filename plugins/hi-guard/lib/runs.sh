@@ -143,10 +143,10 @@ run_brief() {
   t=$(cmd_list | jq -r --arg r "$1" 'select(.run == $r)
     | "- \(.key)\(if .title then ": " + (.title | gsub("\\s+"; " ") | .[:120]) else "" end)\(if .pr then " — " + .pr else "" end)"')
   [ -n "$t" ] || return 1
-  printf 'Its open tickets (`bash %s get <KEY>` for the facts, `asks` for the open questions):\n%s\n' "$(q "$HERE/crew.sh")" "$(printf '%s\n' "$t" | head -30)"
+  printf 'Its open tickets (`bash %s get <KEY>` for the facts, `asks` for the open questions):\n%s\n' "$(q "$HERE/crew.sh")" "$(printf '%s\n' "$t" | sed -n 1,30p)"
   [ "$(printf '%s\n' "$t" | wc -l)" -le 30 ] || printf '… and more: `bash %s list`\n' "$(q "$HERE/crew.sh")"
   g=$(cmd_goals | jq -r 'select(.state == "driven" and .id != "inbox")
-    | "- \(.id)\(if .title then ": " + (.title | .[:120]) else "" end)\(if (.plan // "") == "" then " (no plan recorded)" else ". Plan: " + (.plan | gsub("\\s+"; " ") | if length > 200 then .[:200] + "…" else . end) end)"' | head -10)
+    | "- \(.id)\(if .title then ": " + (.title | .[:120]) else "" end)\(if (.plan // "") == "" then " (no plan recorded)" else ". Plan: " + (.plan | gsub("\\s+"; " ") | if length > 200 then .[:200] + "…" else . end) end)"' | sed -n 1,10p)
   [ -z "$g" ] || printf 'The goals driven now (a whole plan is the `plan` field of `bash %s goals`):\n%s\n' "$(q "$HERE/crew.sh")" "$g"
   printf "A worker's question waits for the person: show it, and send their answer only with \`crew.sh relay\`. Before you handle Orca's mail, read \"When Orca wakes you\" in the /hi-crew:start skill.\n"
 }

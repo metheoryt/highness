@@ -180,10 +180,10 @@ alive() {
 penv() {
   local p=${HI_PROC:-/proc}
   if [ -r "$p/$1/environ" ]; then
-    tr '\0' '\n' <"$p/$1/environ" 2>/dev/null | sed -n "s/^$2=//p" | head -1
+    tr '\0' '\n' <"$p/$1/environ" 2>/dev/null | sed -n "s/^$2=//p" | sed -n 1p
   elif [ -z "${HI_PROC:-}" ]; then
     # macOS: `ps -E` appends the environment of one's own processes to the command.
-    ps -E -ww -o command= -p "$1" 2>/dev/null | tr ' ' '\n' | sed -n "s/^$2=//p" | head -1
+    ps -E -ww -o command= -p "$1" 2>/dev/null | tr ' ' '\n' | sed -n "s/^$2=//p" | sed -n 1p
   fi
 }
 
@@ -196,7 +196,7 @@ pargv() {
     tr '\0' '\n' <"$p/$1/cmdline"
   elif [ -z "${HI_PROC:-}" ] || [ -n "${HI_PS:-}" ]; then
     # A UTF-8 locale: under C, macOS `ps` writes non-ASCII text as M-x escapes.
-    LC_ALL=en_US.UTF-8 "${HI_PS:-ps}" -ww -o args= -p "$1" 2>/dev/null | head -1 | rejoin
+    LC_ALL=en_US.UTF-8 "${HI_PS:-ps}" -ww -o args= -p "$1" 2>/dev/null | sed -n 1p | rejoin
   fi
 }
 
@@ -470,7 +470,7 @@ waiting_panes() {
     | while IFS= read -r h; do
         case "$NL$1$NL" in *"$NL$h$NL"*) continue ;; esac
         k=$(screen_waits "$ORCA" "$h") && [ "$k" != dialog ] || continue
-        sid=$(printf '%s\n' "$all" | awk -F'\t' -v h="$h" '$1 == h { print $2; exit }')
+        sid=$(printf '%s\n' "$all" | awk -F'\t' -v h="$h" '$1 == h { if (!f++) print $2 }')
         dialog_row "$h" "${sid:--}" "$k"
       done
 }

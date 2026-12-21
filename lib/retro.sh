@@ -185,7 +185,7 @@ orca_origin() { # <repo selector>
   case "$p" in
     '') return 1 ;;
     /*) dir_origin "$p" ;;
-    *) printf 'github\tgithub.com\t%s\t%s\n' "$(printf '%s\n' "$p" | head -1)" "$(printf '%s\n' "$p" | sed -n 2p)" ;;
+    *) printf 'github\tgithub.com\t%s\t%s\n' "$(printf '%s\n' "$p" | sed -n 1p)" "$(printf '%s\n' "$p" | sed -n 2p)" ;;
   esac
 }
 
@@ -272,7 +272,7 @@ denials() { # <facts json> <session ids, one per line, or empty>
   jq -c --arg s "$2" --arg ws "$ws" '
     select(((.session // "") as $id | $id != "" and ($s | split("\n") | index([$id])) != null)
            or ($ws != "" and ((.cwd // "") == $ws or ((.cwd // "") | startswith($ws + "/")))))' "$log" 2>/dev/null \
-    | head -n "$LINES" | grep . || echo none
+    | awk -v n="$LINES" 'NR <= n' | grep . || echo none
 }
 
 cmd_gather() {
@@ -390,7 +390,7 @@ cmd_answer() {
       | if type != "object" then "an answer is not an object"
         elif .id as $id | $qs | any(.id == $id) | not then "\(.id | tojson | gsub("\""; "'"'"'")) is not asked on this ticket now"
         elif has("count") and (.count == null or ((.count | type) == "number" and .count >= 0 and .count == (.count | floor))) then empty
-        else "\(.id): count must be a whole number, 0 included, or null when it could not be judged" end' "$2" | head -1)
+        else "\(.id): count must be a whole number, 0 included, or null when it could not be judged" end' "$2" | sed -n 1p)
   [ -z "$x" ] || die "answers: $x; nothing recorded"
   while IFS= read -r x; do
     [ -z "$x" ] || printf '%s' "$x" | rlog append - || die 'answer: could not write it to the log'
@@ -447,7 +447,7 @@ gather_lists() { # <KEY> <facts json> <root>
     else empty end' | grep . || echo "$none"
   printf '\n## seen once (findings of other tickets, not filed yet: title, kind, ticket, when, what)\n'
   tally | jq -r --arg k "$1" 'select((.keys | length) == 1 and .keys != [$k])
-    | [.at, .title, .kind, .keys[0], .at[:10], (.body | gsub("\\s+"; " ") | .[:200])] | @tsv' | sort -r | head -n "$LINES" | cut -f2- | grep . || echo none
+    | [.at, .title, .kind, .keys[0], .at[:10], (.body | gsub("\\s+"; " ") | .[:200])] | @tsv' | sort -r | awk -v n="$LINES" 'NR <= n' | cut -f2- | grep . || echo none
   printf '\n## questions past their date, to read out (retro.sh readout <id>)\n'
   cmd_due "$3" | grep . || echo none
 }
@@ -475,7 +475,7 @@ gh_file() { # <repo> <kind> <title> <body file>
   command -v gh >/dev/null 2>&1 || { echo 'failed: gh is not installed'; return 1; }
   hit=$(gh issue list -R "$1" --state open --search "$3 in:title" --json title,url --limit 30 2>/dev/null \
     | jq -r --arg t "$3" "$NORM"'
-        ($t | norm) as $n | .[] | select((.title | norm) == $n) | .url' | head -1)
+        ($t | norm) as $n | .[] | select((.title | norm) == $n) | .url' | sed -n 1p)
   [ -n "$hit" ] && { printf 'dup %s\n' "$hit"; return 0; }
   if [ "$2" = decision ]; then
     url=$(gh issue create -R "$1" --title "$3" --body-file "$4" --label needs-decision 2>/dev/null) \
@@ -500,7 +500,7 @@ cmd_file() {
           "finding \($i): kind \(.kind | if . == null then "missing" else tojson end): give one of tool (a tool fault), brief (a worker-spec gap), decision (for a person)"
         elif (.title // "") == "" then "finding \($i): title missing"
         elif (.body // "") == "" then "finding \($i): body missing"
-        else empty end' "$2" 2>/dev/null | head -1)
+        else empty end' "$2" 2>/dev/null | sed -n 1p)
   [ -z "$x" ] || die "findings: $x"
   root=$(fact "$f" root); [ -n "$root" ] && [ -d "$root" ] || root=$(pwd -P)
   # A command: a shared file's runs once the person accepted it (lib/own-command.sh, highness#437).

@@ -391,7 +391,7 @@ _rows() {
   _git_rows | while IFS= read -r line; do
     p=$(_col "$line" 1); h=$(_col "$line" 2); b=$(_col "$line" 3)
     [ -n "$p" ] && [ -d "$p" ] || continue
-    hit=$(printf '%s\n' "$idx" | awk -F'\t' -v p="$p" '$1 == p { print $2 "\t" $3; exit }')
+    hit=$(printf '%s\n' "$idx" | awk -F'\t' -v p="$p" '$1 == p { if (!f++) print $2 "\t" $3 }')
     name=${p##*/}; parent=''; session=''
     if [ -n "$hit" ]; then
       kind=$(_col "$hit" 1); key=$(_col "$hit" 2)
@@ -406,7 +406,7 @@ _rows() {
         session=$(_rec_get "$kind" "$key" session 2>/dev/null) || session=''
       fi
     fi
-    sel=$(printf '%s\n' "$omap" | awk -F'\t' -v p="$p" '$1 == p { print $2; exit }')
+    sel=$(printf '%s\n' "$omap" | awk -F'\t' -v p="$p" '$1 == p { if (!f++) print $2 }')
     backend=git; [ -n "$sel" ] && backend=orca
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
       "$p" "$sel" "$b" "$h" "$kind" "$key" "$name" "$parent" "$session" "$backend"
@@ -426,10 +426,11 @@ _find() {
   esac
   # By key, the workspace the record names wins over another tree of the same key.
   hit=$(_rows | awk -F'\t' -v by="$by" -v v="$v" -v phys="$phys" -v ws="$ws" '
+    done { next }
     (by == "--branch" && $3 == v) ||
-    (by == "--path"   && ($1 == v || (phys != "" && $1 == phys))) { print; done = 1; exit }
+    (by == "--path"   && ($1 == v || (phys != "" && $1 == phys))) { print; done = 1; next }
     ("--" $5 == by && $6 == v) {
-      if (ws != "" && $1 == ws) { print; done = 1; exit }
+      if (ws != "" && $1 == ws) { print; done = 1; next }
       if (first == "") first = $0 }
     END { if (!done && first != "") print first }')
   [ -n "$hit" ] || return 1
@@ -565,7 +566,7 @@ _create_orca() {
     # List before any retry: the create may have landed before the runtime dropped, and a
     # blind retry makes a second tree.
     line=$(_siblings |
-           awk -F'\t' -v s="/$slug" 'substr($1, length($1) - length(s) + 1) == s { print; exit }')
+           awk -F'\t' -v s="/$slug" 'substr($1, length($1) - length(s) + 1) == s { if (!f++) print }')
     WT=$(_col "$line" 1); SEL=$(_col "$line" 3)
     if [ -z "$WT" ] || [ ! -d "$WT" ]; then
       say 'Orca answered runtime_unavailable; the list shows no such tree, so nothing was created (not retried)'
@@ -716,7 +717,7 @@ cmd_create() {
   if [ -d "$parent" ] && [ "$(hi_path "$parent")" = "$MAIN" ]; then
     parent=$MAIN
     if [ "$BACKEND" = orca ]; then
-      psel=$(_siblings | awk -F'\t' -v p="$MAIN" '$1 == p { print $3; exit }')
+      psel=$(_siblings | awk -F'\t' -v p="$MAIN" '$1 == p { if (!f++) print $3 }')
     fi
   else
     prow=$(_find --path "$parent") || { say "create: --parent $parent is not a workspace of this repo"; return 2; }
@@ -1128,7 +1129,7 @@ _imports_here() {
   f=$(_claude_json "$1")
   [ -n "$MAIN" ] && [ -f "$f" ] || return 0
   p=$(hi_path "$(git rev-parse --show-toplevel 2>/dev/null)") || return 0
-  kind=$(_rec_index | awk -F'\t' -v p="$p" '$1 == p { print $2; exit }')
+  kind=$(_rec_index | awk -F'\t' -v p="$p" '$1 == p { if (!f++) print $2 }')
   [ -n "$kind" ] || kind=$(_col "$(_infer "$p" '')" 1)
   _imports_copy trust "$f" "$([ -z "$2" ] || { _claude_json "$2"; echo; }; _claude_configs "$f")" "$kind"
 }
@@ -1410,7 +1411,7 @@ cmd_dispatch() {
       say "dispatch: session $resume already runs — not resuming it twice; give it the brief there: $brief"
       return 3
     fi
-    sel=''; [ "$BACKEND" = orca ] && sel=$(_siblings | awk -F'\t' -v p="$MAIN" '$1 == p { print $3; exit }')
+    sel=''; [ "$BACKEND" = orca ] && sel=$(_siblings | awk -F'\t' -v p="$MAIN" '$1 == p { if (!f++) print $3 }')
     row=$(printf '%s\t%s\t\t\tmain\t\t%s\t\t\t' "$MAIN" "$sel" "$REPO")
   else
     row=$(_find --path "$path") || { say "dispatch: $path is not a workspace of this repo"; return 1; }
@@ -2298,20 +2299,20 @@ _board() {
   if [ -z "$sel" ]; then printf 'skip\t%s\t%s\tnot an Orca workspace\n' "$p" "$name"; return 0; fi
   set=$(bash "$BOARD_SH" set 2>&1) || {
     printf 'skip\t%s\t%s\t%s\n' "$p" "$name" "$(printf '%s' "$set" | sed 's/^board: //' | tr '\n' ' ')"; return 1; }
-  want=$(printf '%s\n' "$set" | awk -F'\t' -v c="$col" '$3 == c { print $1; exit }')
+  want=$(printf '%s\n' "$set" | awk -F'\t' -v c="$col" '$3 == c { if (!f++) print $1 }')
   [ -n "$want" ] || { printf 'skip\t%s\t%s\tOrca has no %s column\n' "$p" "$name" "$col"; return 1; }
   js=$("$ORCA" worktree show --worktree "$(_osel "$sel" "$p")" --json 2>/dev/null </dev/null) || js=''
   [ "$(printf '%s' "$js" | jq -r '.ok // false' 2>/dev/null)" = true ] || {
     printf 'skip\t%s\t%s\tOrca did not show the workspace\n' "$p" "$name"; return 1; }
   cur=$(printf '%s' "$js" | jq -r '.result.worktree.workspaceStatus // ""' 2>/dev/null)
   last=$(_rec_get "$kind" "$key" board 2>/dev/null) || last=''
-  lbl=$(printf '%s\n' "$set" | awk -F'\t' -v i="$want" '$1 == i { print $2; exit }')
+  lbl=$(printf '%s\n' "$set" | awk -F'\t' -v i="$want" '$1 == i { if (!f++) print $2 }')
   if [ "$cur" = "$want" ]; then
     [ "$last" = "$want" ] || _rec_set "$kind" "$key" board "$want" || true
     printf 'same\t%s\t%s\t%s\n' "$p" "$name" "$lbl"; return 0
   fi
   if { [ -n "$last" ] && [ "$cur" = "$last" ]; } ||
-     { [ -z "$last" ] && [ "$cur" = "$(printf '%s\n' "$set" | awk -F'\t' '$3 == "active" { print $1; exit }')" ]; }; then
+     { [ -z "$last" ] && [ "$cur" = "$(printf '%s\n' "$set" | awk -F'\t' '$3 == "active" { if (!f++) print $1 }')" ]; }; then
     js=$("$ORCA" worktree set --worktree "$(_osel "$sel" "$p")" --workspace-status "$want" --json 2>/dev/null </dev/null) || js=''
     [ "$(printf '%s' "$js" | jq -r '.ok // false' 2>/dev/null)" = true ] || {
       printf 'skip\t%s\t%s\tOrca refused the move\n' "$p" "$name"; return 1; }
@@ -2319,7 +2320,7 @@ _board() {
     say "board: \"$name\" → $lbl"
     printf 'moved\t%s\t%s\t%s\n' "$p" "$name" "$lbl"; return 0
   fi
-  lbl=$(printf '%s\n' "$set" | awk -F'\t' -v i="$cur" '$1 == i { print $2; exit }')
+  lbl=$(printf '%s\n' "$set" | awk -F'\t' -v i="$cur" '$1 == i { if (!f++) print $2 }')
   printf 'kept\t%s\t%s\t%s\n' "$p" "$name" "${lbl:-${cur:-no column}}"
 }
 
@@ -2334,7 +2335,7 @@ cmd_board() {
     while IFS="$(printf '\t')" read -r p col; do
       [ -n "$p" ] && [ -n "$col" ] || continue
       phys=''; [ -d "$p" ] && phys=$(hi_path "$p")
-      row=$(printf '%s\n' "$rows" | awk -F'\t' -v v="$p" -v phys="$phys" '$1 == v || (phys != "" && $1 == phys) { print; exit }')
+      row=$(printf '%s\n' "$rows" | awk -F'\t' -v v="$p" -v phys="$phys" '$1 == v || (phys != "" && $1 == phys) { if (!f++) print }')
       if [ -z "$row" ]; then say "board: no workspace at $p"; rc=1; continue; fi
       _board "$row" "$col" || rc=1
     done <&3
