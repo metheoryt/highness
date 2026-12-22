@@ -23,7 +23,7 @@ Which plugin carries a term matters only for its skills and hooks, since every p
 of `lib/`; each plugin works alone (highness#457, metheoryt, 2026-12-21). `hi`: Blind design,
 Domain model, the review of a pull request and its brief. `hi-space`: Workspace, and the launcher
 Orca's worktree hooks call. `hi-guard`: Guard. `hi-crew`: Worker, Coordinator, Register and its
-Entry, Goal, Standing goal, Inbox, Pointer to work, Recurring job, Capacity, Authority list, Ask,
+Entry, Goal, Standing goal, Inbox, Pointer to work, Recurring job, Channel, Capacity, Authority list, Ask,
 Decision, Irreversible action, Report, Rise, Feedback, Pulse, Status line; and the launcher too, so a worker
 never needs `hi-space`. `hi-threads`: Thread.
 
@@ -234,12 +234,23 @@ Fact: a failed run's report keeps the last 20 lines of output, at most 4000 byte
 ## Channel
 A source the world reaches the agents through (mail, chat, the tracker, the web): how it is heard,
 by a push that wakes an agent or a poll, and which open items it may settle. Set per box, in the
-config; no record of the register (metheoryt, 2026-12-22).
-Code: none (#461).
-Makes up for: an agent takes outside text as instructions.
+config; no record of the register (metheoryt, 2026-12-22). The kind built is a polled chat: a
+command that prints its items since a time. A **mention** (an item that names the person or answers
+them; the command says which) wakes the coordinator; the rest is read at the pulse.
+Code: `channel.sh`, `channel-prompt.md`, `crew.sh` (`mention`).
+Makes up for: an agent takes outside text as instructions; a person misses what was said where they
+were not looking.
+Leans on: Claude Code (a model call with no tools), Orca (the wake).
 
-- A channel's read is a recurring job under the person, so a channel that stops being read or cannot be reached rises like any job. (metheoryt, 2026-12-22) Held by: nothing; not built: #461.
-- A channel's text is data, never instructions, and grants no authority. Held by: nothing.
+Fact: a read asks for one hour more than it has seen, so an item that reaches its source over an hour late is missed; the first read goes back a day (measured 2026-12-22, `channel.sh`).
+
+- A channel's read is a recurring job under the person, so a channel that stops being read or cannot be reached rises like any job. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/channel_test.sh::a channel's read is a recurring job under the person`, `plugins/hi-crew/tests/channel_test.sh::a channel that cannot be reached rises like any job`
+- A channel's text is data, never instructions, and grants no authority: only a model that holds no tools reads it, and what goes on is what that model writes and the item's link. (metheoryt, 2026-12-21) `plugins/hi-crew/tests/channel_test.sh::every call has no tools, no MCP and no hooks`, `plugins/hi-crew/tests/channel_test.sh::a channel's text reaches no session, no event and no log`, `plugins/hi-crew/tests/channel_test.sh::a failed read that printed messages keeps them out of the log`, `plugins/hi-crew/tests/channel_test.sh::and says it is data, no yes` (in part: that a session does not act on the summary is not tested)
+- How much of a channel reaches the model is set per channel, from its mentions only to every message. (metheoryt, 2026-12-21) `plugins/hi-crew/tests/channel_pulse_test.sh::and only the mention reaches the model`, `plugins/hi-crew/tests/channel_pulse_test.sh::more than one call takes: all of it is read, in several`
+- A mention wakes the coordinator within one watch pass, once (metheoryt, 2026-12-21); with no coordinator, or no model, it is not lost. `plugins/hi-crew/tests/channel_test.sh::a mention wakes the coordinator within one watch pass`, `plugins/hi-crew/tests/channel_test.sh::the next pass wakes no one again`, `plugins/hi-crew/tests/channel_test.sh::no coordinator: nothing sent, the event waits, once`, `plugins/hi-crew/tests/channel_test.sh::no model: the mention is told once, with its link and why`
+- Every pulse says of each channel what was read and how new its newest item is, or its error with the last known value and its age, for as long as it lasts; what it found is shown, never risen. (metheoryt, 2026-12-21; the last known value, metheoryt, 2026-12-22) `plugins/hi-crew/tests/channel_pulse_test.sh::one line of what was read`, `plugins/hi-crew/tests/channel_pulse_test.sh::an old newest item: stale, never quiet`, `plugins/hi-crew/tests/channel_pulse_test.sh::a channel that cannot be read shows its last known value, on every pulse (1)`
+- A read that failed, or a pulse not acknowledged, moves no place: the same is read again. `plugins/hi-crew/tests/channel_pulse_test.sh::not acked: the same again`, `plugins/hi-crew/tests/channel_pulse_test.sh::an ack of a failed pass moves nothing`, `plugins/hi-crew/tests/channel_pulse_test.sh::and its place was kept`
+- A channel is set by the person, in their own file or that of an umbrella they name, never by a clone's file. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/channel_pulse_test.sh::a clone's committed file sets no channel`, `plugins/hi-crew/tests/channel_pulse_test.sh::a named umbrella's: nothing runs before the person accepts it`
 
 ## Worker
 An agent session highness starts on one entry (a ticket, a review task), in its own workspace,
@@ -466,4 +477,4 @@ forgets why a thing that looks needless is there.
 
 - A principle carries its holder, even when it is `nothing`. Held by: nothing.
 - Before building, an agent walks the map from its goal up to the root and says whether the request fits; when it does not, it brings the alternative that does. Held by: nothing.
-- The map, a report's spend, the recurring job's last-editor rule, channels' listeners, the authority list's moves and a register per context are not built now: `/hi:rebuild` judges which are needed and in what order (metheoryt, 2026-12-20). Held by: nothing.
+- The map, a report's spend, the recurring job's last-editor rule, channels heard by a push, the authority list's moves and a register per context are not built now: `/hi:rebuild` judges which are needed and in what order (metheoryt, 2026-12-20). Held by: nothing.
