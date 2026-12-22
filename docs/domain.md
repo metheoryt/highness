@@ -283,6 +283,11 @@ Not: "bot" (a vendor's standing agent, which holds a claim the same way). Code: 
 Makes up for: a person's attention is scarce; one session that does everything loses detail as it grows. (metheoryt, 2026-12-22)
 Leans on: Orca, Claude Code. (metheoryt, 2026-12-22)
 
+Qualities: nothing is lost and nothing is done twice (a question, an answer, a start), and a lost
+worker or coordinator is picked up by another session > the person's attention > it adapts to new
+versions of Orca and of the agent's command line, while how a ticket and its worker relate rarely
+changes > Linux and macOS. (metheoryt, 2026-12-22)
+
 Fact: the autostart fills at most 3 slots by default (`crew.autostart.max_active`) (measured 2026-12-20, `crew.sh`).
 
 - One worker per entry: a second dispatch is refused. `plugins/hi-crew/tests/dispatch_test.sh::a second dispatch refused`, `plugins/hi-crew/tests/autostart_test.sh::open facts or a tried marker: never started twice` (in part: a task dispatch and an autostart; a ticket started by hand is not tested)
@@ -290,6 +295,8 @@ Fact: the autostart fills at most 3 slots by default (`crew.autostart.max_active
 - An unattended start is only on a step of a live goal's plan or on a small item within the inbox's budget; a parked goal starts nothing, and the code checks it, not the agent that sets the label. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/autostart_test.sh::a ticket linked to a parked goal does not start; a driven goal's and the inbox's do`, `plugins/hi-crew/tests/autostart_test.sh::its goal driven: the ticket starts on the next pass`, `plugins/hi-crew/tests/autostart_test.sh::a ticket under the inbox starts only within its budget`, `plugins/hi-crew/tests/autostart_test.sh::over the budget: no try spent`
 - A worker runs at its ticket's own effort, else `crew.effort`, else the agent's default; a resumed one keeps the effort it started with. `plugins/hi-crew/tests/adopt_test.sh::adopt: the ticket's effort wins`, `plugins/hi-crew/tests/resume_test.sh::pane: relaunched at its effort`, `plugins/hi-crew/tests/resume_test.sh::new worker: the recorded effort, not crew.effort`
 - An effort no start would take is refused before anything is created, and costs a ticket no try. `plugins/hi-crew/tests/dispatch_test.sh::a wrong crew.effort: nothing started, no facts`, `plugins/hi-crew/tests/autostart_test.sh::a wrong crew.effort: nothing started, no try spent`
+- A worker lost without reporting is resumed without asking, once per loss, within the budget; the person is told only when the resume refuses or needs an answer that is theirs. (metheoryt, 2026-12-22) Held by: nothing; not built: #543.
+- When the account moves to another organization, a worker is not moved: a new one starts in its workspace, on its branch and PR; for any other session the person is asked. (metheoryt, 2026-12-22) Held by: nothing; not built: #544.
 
 ## Coordinator
 A session that relays between workers and the person, starts workers and answers their asks with
@@ -343,6 +350,7 @@ Leans on: Orca. (metheoryt, 2026-12-22)
 
 - A `no rule` without its trade-off is refused. `plugins/hi-crew/tests/crew_test.sh::relay: a bare no rule sends and records nothing`
 - Every answer is kept as a choice, across the ticket's close. `plugins/hi-crew/tests/crew_test.sh::choices of one ticket, closed or not`
+- A worker's ask is written to the log when it is asked, not only with its answer. (metheoryt, 2026-12-22) Held by: nothing; not built: #540.
 - An ask is put in the person's terms: what they see and pay if the choice is wrong, the agent's uncertainty in the first person, and what a wrong choice would look like; it is short. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/crew_test.sh::ask: loses says what the person will see and pay`, `plugins/hi-crew/tests/crew_test.sh::ask: the agent's doubt, first person, one sentence`, `plugins/hi-crew/tests/crew_test.sh::ask: what a wrong choice would look like`, `plugins/hi-crew/tests/crew_test.sh::ask: short, and why`
 - How much an agent takes on is read first from the person's questions; a note of where they are strong is only a start, weighed against the record of their corrections. (metheoryt, 2026-12-20) Held by: nothing; not built: #502.
 
