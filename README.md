@@ -199,6 +199,21 @@ per error, and tells its coordinator. It leaves alone a worker that went on by i
 question or dialog, or is paused by the budget, and any worker idle for another reason. It reads the
 error from the session's transcript, so it works for workers that do not load hi-crew.
 
+### When a worker is lost
+
+A worker whose process or terminal host dies leaves its ticket standing. The watch resumes it without
+asking, once per loss, as `crew.sh resume <KEY>` does: its own session with its chat when that can be
+found, else a new worker in its workspace. It acts five to fifteen minutes after the loss, while the
+plan's budget lets a start through, and only while the session that coordinates the worker's Run is
+open, from whose terminal it speaks.
+
+It leaves alone a worker that reported, waits on an answer from you or is paused by the budget, one
+whose tab you closed or that was stopped through Orca (`/exit` in its pane looks like a crash, so
+that one comes back), and a ticket whose goal is parked or whose PR is
+merged, closed or cannot be read. You hear of a loss only when the resume refused, when it needs an
+answer that is yours (whose account the session is, folder trust), or when the ticket was lost again
+within an hour of a resume.
+
 ### Is the watch alive?
 
 Every watch pass first runs the rise check (what rose to you, hi's

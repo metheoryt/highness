@@ -108,6 +108,12 @@
 #                                     way the new dispatch and task are recorded. Refuses when the
 #                                     workspace is gone, the PR is merged or closed, or the worker
 #                                     is still live (cmd_resume)
+#   crew.sh resume-lost               the watch's own (lib/lost.sh), started by each look that sees a
+#                                     failed worker: resumes each ticket whose worker was lost by
+#                                     accident, once per loss, 5 minutes after it was first seen,
+#                                     within the budget, for the session that holds its Run. The
+#                                     coordinator hears only of a resume that refused or needs a
+#                                     person, and of a ticket lost again within an hour of one
 #   crew.sh start <KEY> --title T --spec-file F --repo SEL --base REF [--parent GOAL] [--facts JSON]
 #                 [--type X] [--slug S] [--model M] [--effort L] [--workspace P] [--root R]
 #                                     start a ticket's worker, the whole of it: the key is reserved
@@ -1398,7 +1404,7 @@ cmd_close() {
   # would also take a key that extends this one ("A-1" and "A-1.2").
   rm -f "$DIR/watch/$1.json" "$DIR/watch/$1.prompt" "$DIR/watch/$1.tool" "$DIR/watch/$1.waits" \
     "$DIR/watch/$1.linked" "$DIR/watch/$1.board" "$DIR/watch/$1.unread" "$DIR/watch/$1.skipped"
-  rm -rf "$DIR/watch/$1.slept"
+  rm -rf "$DIR/watch/$1.slept" "$DIR/watch/$1.lost"
   idle_ticket "$1" "$t" "$(printf '%s' "$pr" | jq -r '.state? // empty' 2>/dev/null)"
   # Last, so a close cut off anywhere before it can be run again (highness#541).
   reg finish "$1" '{"crew":"closed","state":"closed"}' || exit 1
@@ -3550,6 +3556,8 @@ cmd_watch() {
   if [ "$(as_get enabled)" = true ] || [ -n "$(bash "$HERE/hold.sh" held)" ]; then
     bash "$HERE/hold.sh" pass "${HI_ACCOUNT:-$(as_account)}" >/dev/null 2>&1 || :
   fi
+  # The workers lost without reporting (lib/lost.sh): resumed by a runner of its own, detached.
+  lost_tick || :
   # Last, with the PR states just read: start labelled tickets into free slots (off by default).
   cmd_autostart >/dev/null 2>&1 || :
   # The recurring background jobs (lib/jobs.sh): one due job that fits the budget starts, detached.
@@ -5107,8 +5115,13 @@ EOF
 # (the account dialog, folder trust: lib/screen.sh). Prints the receipt; a line on stderr says
 # which way it went. Exit 5: the new Dispatch is recorded, but Orca did not see the worker take the
 # brief: look at its pane, never resume again before that.
+# With --lost <dispatch> --from <terminal> (lost.sh alone, no person there): only while that is still its
+# worker, from the terminal of the session that holds its Run, and never a new worker in a workspace
+# where a session still runs.
 cmd_resume() {
-  [ $# -eq 1 ] || die 'usage: resume <KEY>'
+  local lost='' from=''
+  if [ $# -eq 5 ] && [ "$2" = --lost ] && [ "$4" = --from ]; then lost=$3 from=$5
+  else [ $# -eq 1 ] || die 'usage: resume <KEY>'; fi
   need_jq
   local key=$1 facts ws run spec root pr state d agent model handle title branch sf out rc m asked noted WFLAGS WFIELD WHY
   # A start or a resume that was cut off may have a worker nobody recorded: that one goes on.
@@ -5152,6 +5165,7 @@ cmd_resume() {
     printf 'crew: resume: %s: Orca still counts %s running, but its workspace has only orphaned terminals and no agent; resuming\n' "$key" "$d" >&2
   fi
   [ -n "$d" ] || d=$(printf '%s' "$facts" | jq -r '.dispatch // empty')
+  [ -z "$lost" ] || [ "$d" = "$lost" ] || die "resume: $key's worker is $d now, not the lost $lost; nothing started"
   root=$(facts_root "$facts")
   agent=$(printf '%s' "$facts" | jq -r '.agent // empty')
   [ -n "$agent" ] || agent=$(cd "$root" && bash "$CONFIG" get '.crew.agent') || agent=claude
@@ -5160,11 +5174,12 @@ cmd_resume() {
     || die "resume: nothing started: $WHY (recorded for $key; crew.sh record $key '{\"$WFIELD\":\"\"}' drops it)"
   title=$(printf '%s' "$facts" | jq -r '.title // empty'); [ -n "$title" ] || title=$key
   branch=$(git -C "$ws" branch --show-current 2>/dev/null) || branch=''
-  handle=${ORCA_TERMINAL_HANDLE:-$(cat "$DIR/handles/$run" 2>/dev/null)}
+  handle=${from:-${ORCA_TERMINAL_HANDLE:-$(cat "$DIR/handles/$run" 2>/dev/null)}}
   # A Run another session holds: said before a pane is relaunched for a Dispatch Orca would refuse.
   m=$(run_holder "$run")
   case "$m" in
     unknown"$TAB"-*) ;;   # Orca names nobody: its own refusal decides
+    terminal"$TAB${from:--}$TAB"*) ;;   # the watch speaks for that session (lost.sh)
     *) may_bind "$run" "$m" || die "resume: nothing started: $(run_held_why "$run" "$m")" ;;
   esac
   # The earlier worker's asks that nothing else carries over: one with no answer, and an answer not
@@ -5191,6 +5206,10 @@ cmd_resume() {
     $(printf '%s' "$facts" | jq -r '(.dispatch // empty), ((.resumed // []) | reverse | .[])')
   rc=$?
   [ $rc -eq 1 ] || return $rc
+  # No one is there to see a second session beside one that still runs.
+  if [ -n "$lost" ]; then
+    m=$(lost_beside "$ws"); [ -z "$m" ] || die "resume: nothing started: $key's session could not be resumed in a pane, and $m"
+  fi
   printf 'crew: resume: %s: its session could not be resumed in a pane; starting a new worker in its workspace\n' "$key" >&2
   sf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-resume.XXXXXX") || die 'resume: no temp file'
   {
@@ -5469,6 +5488,7 @@ cmd_dispatch() {
 . "$HERE/events.sh"
 . "$HERE/runs.sh"
 . "$HERE/start.sh"
+. "$HERE/lost.sh"
 
 # A state written by a newer highness: refused, never misread (the SessionStart reentry hook shows
 # the reason at the session's start).
@@ -5484,6 +5504,7 @@ case "$sub" in
   stranded) cmd_stranded ;;
   deliver) cmd_deliver "$@" ;;
   resume) cmd_resume "$@" ;;
+  resume-lost) cmd_resume_lost ;;
   start) cmd_start "$@" ;;
   adopt) cmd_adopt "$@" ;;
   dispatch) cmd_dispatch "$@" ;;

@@ -382,7 +382,17 @@ so no retro.
   it). No Orca approval mail settles a dialog: "Worker approval closed" came while the dialog was still on the screen.
   The worker waits for as long as `bash "$C" prompts` lists it, and the watch tells it again
   (`still waits on …`) every `HI_PROMPT_STUCK` minutes (default 30) until it is answered.
-- **An escalation** (stopped without `worker_done`): tell the user; steer with
+- **A ticket worker lost by accident** ("Worker exited without reporting": its agent or its terminal host is
+  gone): do not ask the user and do not resume it. The watch does, once per loss, a look or two later,
+  within the budget and from this session's terminal, and wakes no one when it worked (`get <KEY>`
+  then has the new `dispatch` and `resumed_at`). It waits by itself while the worker's question has no answer (ask the
+  user that question as usual), the budget holds, the goal is parked or no session holds the Run. Tell the user
+  only when the watch says `its worker was lost (…); …`: the resume refused or needs an answer that is
+  theirs (it names the pane and the question), or the ticket was lost again within an hour of one. It is
+  not tried again: once the cause is gone, `bash "$C" resume <KEY>` on their word. Offer it yourself in one
+  case, since the watch waits there for good: the PR's state cannot be read (a forge with no reader).
+- **Any other escalation** (stopped without `worker_done`: a tab closed by hand, a start that failed, a usage
+  limit with the session still open): tell the user; steer with
   `$O orchestration send --to dispatch:<id>` only on their say. Orca's "Worker stopped without
   reporting" (`stopReason` `finished`: the worker only ended a turn) is not a lost worker when
   that Dispatch has an open ask (`bash "$C" asks` lists the ask and drops the notice): fold it
