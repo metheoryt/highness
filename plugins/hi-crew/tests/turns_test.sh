@@ -120,6 +120,38 @@ check 'another tracker'"'"'s key stays' "$(refs_of 'AB-3: ask')" 'AB-3'
 check 'the checkout it was said in is kept' "$(items '.[] | select(.title == "AB-3: ask") | .clone')" "$T/um"
 for i in $(items '.[] | select(.session == "r1") | .id'); do bash "$R" remove "$i"; done; rm -f "$P/r1.jsonl" "$T"/calls/2.*
 
+echo '--- contradictions: a plan or a decision still in force, against what was said and done since'
+bash "$L/goal.sh" open build '{"title":"Build","done_criterion":"works","plan":"First the parser,\nthen the editor."}'
+bash "$L/goal.sh" open aside '{"title":"Aside","done_criterion":"x","plan":"A parked plan"}'; bash "$L/goal.sh" park aside
+for i in build aside; do jq -c --arg at "$(ago 300 | sed 's/\.250Z/Z/')" '.created_at = $at | .updated_at = $at' "$T/state/register/$i.json" >"$T/x" && cp "$T/x" "$T/state/register/$i.json"; done
+bash "$R" log append "$(jq -nc --arg at "$(ago 200 | sed 's/\.250Z/Z/')" '{kind: "decision", crew: "choice", entry: "A-1", key: "A-1", ask: "q", at: $at, question: "Which store?", picked: "one file per entry", took: "option", reply: "files please"}')"
+{ u 50 'let us do the editor before the parser'; a 49 'I moved the store to a database.'
+  u 48 'CI says the parser is dropped' cli task-notification; } >"$P/c1.jsonl"; quiet c1 45
+reply '{"feedback":[],"loose_ends":[],"refs":[],"contradictions":[
+ {"said":"the editor before  the parser","goal":"build","decision":null,"stands":"First the parser, then the editor.","what":"the work does the editor first, the plan the parser; token=abcdefgh1234","fix":"plan: first the editor"},
+ {"said":"moved the store to a database","goal":null,"decision":"D1","stands":"one file per entry","what":"the store is a database now","fix":"note on A-1: replaced"},
+ {"said":"the editor comes last of all","goal":"build","decision":null,"stands":"then the editor.","what":"words no one said","fix":"x"},
+ {"said":"the parser is dropped","goal":"build","decision":null,"stands":"then the editor.","what":"only a program said it","fix":"x"},
+ {"said":"moved the store to a database","goal":"build","decision":null,"stands":"the plan says nothing of it","what":"not in the plan","fix":"x"},
+ {"said":"moved the store","goal":null,"decision":"D7","stands":"one file per entry","what":"no such decision","fix":"x"},
+ {"said":"moved","goal":"aside","decision":null,"stands":"A parked plan","what":"too short","fix":"x"}, "junk", {"said":7}]}'
+bash "$TU" run
+FI="$L/findings.sh"
+check 'the plan of a goal at work is shown, a parked one'"'"'s is not' "$(last | grep -c '"plan":"First the parser')|$(last | grep -c 'A parked plan')" '1|0'
+check 'the decision is shown under a number' "$(last | grep -c '"n":"D1".*one file per entry')" 1
+check 'kept: only what is quoted from both sides, secrets masked' "$(bash "$FI" list --open | jq -r '[.type, .goal, .what, .session] | join("|")' | sort)" \
+  "$(printf 'decision|inbox|the store is a database now|c1\nplan|build|the work does the editor first, the plan the parser; token=***|c1')"
+check 'whose words, and when' "$(bash "$R" log read --kind report | jq -r 'select(.crew == "finding" and .type == "plan") | .by + " " + .said_at')" "person $(head -1 "$P/c1.jsonl" | jq -r .timestamp)"
+check 'what came of the call says how many' "$(tail -1 "$T/state/turns/parts.jsonl" | jq -c '[.findings, .loose_ends]')" '[2,0]'
+bash "$FI" answer "$(bash "$FI" list --open | jq -r 'select(.type == "plan") | .finding')" no
+{ u 40 'and on we go'; } >>"$P/c1.jsonl"; quiet c1 35
+for bad in '"contradictions":"none"' '"contradictions":null' '"x":1'; do
+  reply "{\"feedback\":[],\"loose_ends\":[],\"refs\":[],$bad}"; u 40 'more' >>"$P/c1.jsonl"; quiet c1 35; bash "$TU" run
+  check "a reply with $bad is still a reply" "$(tail -1 "$T/state/turns/parts.jsonl" | jq -c '[.findings, .error]')" '[0,null]'
+done
+check 'the known ones are shown, with the answer' "$(last | sed -n '/^FINDINGS:/,/^SESSION:/p' | grep -c '"answer":"no"')|$(last | sed -n '/^FINDINGS:/,/^SESSION:/p' | grep -c 'database now')" '1|1'
+rm -f "$P/c1.jsonl" "$T"/calls/2.* "$T"/calls/3.* "$T"/calls/4.* "$T"/calls/5.*
+
 echo '--- which sessions'
 reply "$NONE"
 u 50 'headless' sdk-cli >"$P/h.jsonl"; quiet h 45

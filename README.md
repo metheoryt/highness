@@ -350,6 +350,21 @@ A loose end keeps the tickets and PRs its title names as `refs`, in full (`owner
 once they are all closed. One already closed or merged when it is written is left out: "check it after
 #12" is work that starts there.
 
+### Findings about the work
+
+Work can leave its plan for days with nobody noticing. Two things look for that. The reader above (so only
+with `turns.enabled`) compares each quiet session with the plans of the goals at work and with your answers
+of the last 30 days: work, or a newer decision, against one of them with no note. The hi-crew watch, with
+no model, looks for a goal that missed two reports in a row and for three or more open tickets under one goal
+of which none moved for three days.
+
+Each finding is one line with a proposed fix. At most one a day comes by itself, to the open session that
+coordinates the goal's tickets, else to the one that holds autostart's Run; with neither open it waits in
+`/hi-crew:pulse`, which shows every open one. Say yes or no: nothing changes without your yes, and one you
+declined comes back only when the plan's words change or you decide anew. Four weeks after its first
+finding, a kind you accept less than half the time turns itself off (`crew.sh findings on <kind>` turns it
+back on). `crew.sh findings list` shows them all.
+
 ### The sweep
 
 `highness sweep run` (`lib/sweep.sh`) goes through a project's loose ends that name no ticket, and its open GitHub
