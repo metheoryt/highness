@@ -367,6 +367,8 @@ so no retro.
   says `not retried`, autostart tries again only once the `tried` file it names is removed, on their yes;
   with no such words it tries at every pass until the cause is fixed. When it says the start was cut off or
   its facts were not recorded, a worker may be running: look for it first, or the ticket is started twice.
+  `the watch could not finish looking at it since <time>`: three looks in a row hung on that ticket, so its
+  PR's news does not come. Tell the user, and see which does not answer: the forge, the tracker or Orca.
   `cut off by the computer's sleep: the watch told it to continue` is news only: tell the user in
   one line. `… could not tell it to continue (<why>)`: nobody told the worker; look at it, and
   when it is still idle on that error, send it the round yourself
