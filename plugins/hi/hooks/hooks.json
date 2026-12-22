@@ -6,7 +6,11 @@
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/lib/accept.sh\" hook" }
         ]
-      }
+      },
+      { "matcher": "startup|resume|clear|compact", "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/lib/setup-check.sh\" hook" } ] }
+    ],
+    "FileChanged": [
+      { "matcher": "installed_plugins.json", "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/lib/setup-check.sh\" changed" } ] }
     ]
   }
 }

@@ -24,7 +24,7 @@ of `lib/`; each plugin works alone (highness#457, metheoryt, 2026-12-21). `hi`: 
 Domain model, the review of a pull request and its brief. `hi-space`: Workspace, and the launcher
 Orca's worktree hooks call. `hi-guard`: Guard. `hi-crew`: Worker, Coordinator, Register and its
 Entry, Direction, Goal, Inbox, Pointer to work, Recurring job, Channel, Capacity, Authority list, Ask,
-Decision, Irreversible action, Report, Rise, Feedback, Pulse, Status line; and the launcher too, so a worker
+Decision, Irreversible action, Report, Rise, Feedback, Pulse, Setup row, Status line; and the launcher too, so a worker
 never needs `hi-space`. `hi-threads`: Thread.
 
 What lasts and what is temporary: every term says which weakness it makes up for, a model's or a
@@ -448,6 +448,23 @@ Fact: the rise check is stale after 30 minutes by default, three looks of the de
 
 - The age turns red once past its stale-after. `plugins/hi-crew/tests/rise_check_test.sh::past it: red`
 - A stale check is notified once per occurrence. `plugins/hi-crew/tests/rise_check_test.sh::a stale stamp notified once`, `plugins/hi-crew/tests/rise_check_test.sh::the next occurrence notifies again`
+
+## Setup row
+One thing highness needs of a machine, a person or a repo, measured with its state. A row is `fine`, or it
+needs something: it **breaks** work or a protection, or it is **advice**; one that could not be read is
+**unchecked**, never fine. `/hi-crew:setup` shows them all, the pulse those that need something, a
+session start only what breaks.
+Code: `setup.sh` (measures), `setup-check.sh` (sorts, keeps the last result and the no), `setup-rows.md` (the fixes).
+Makes up for: a person does not know that something on their machine stopped working, nor which command to
+remember for it.
+Leans on: Claude Code hooks, Orca.
+
+Fact: Claude Code updated a plugin 88 seconds after the first message of an open session, which kept the old copy (measured 2026-12-22, Claude Code 2.1.355).
+
+- The pulse is the one entry point for setup faults: it shows each with its fix and runs it on the person's yes. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/setup_check_test.sh::an older highness's watch: offered`, `plugins/hi-crew/tests/setup_check_test.sh::the fix run: the row is gone`
+- A session start tells a fault once, and never a recommendation; it reads a saved result and does not wait for a check. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/setup_check_test.sh::told once: no later session says it`, `plugins/hi-crew/tests/setup_check_test.sh::a recommendation stays in the pulse`, `plugins/hi-crew/tests/setup_check_test.sh::and it does not wait for the check`
+- A no holds until the cause changes; a release is no new cause. `plugins/hi-crew/tests/setup_check_test.sh::a new cause asks again`, `plugins/hi-crew/tests/setup_check_test.sh::a release is no new cause`
+- A session whose plugins were updated under it is told, by the tab itself. `plugins/hi-crew/tests/setup_check_test.sh::updated: the person is told both versions`
 
 ## Workspace
 A separate working tree for one piece of work (an Orca workspace, else a git worktree), so work in

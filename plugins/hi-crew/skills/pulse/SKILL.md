@@ -128,8 +128,12 @@ this skill" printed above, two levels up.
    pane and each worker loses its Dispatch; `/hi-crew:account` checks it first. Then
    `bash "${CLAUDE_PLUGIN_ROOT}/lib/hold.sh" repoint <its config dir>`: the workers the budget
    paused now wait on the new account, which lets them continue.
-   No open tickets: skip steps 2–6. No tickets, no sections and no held autostart: say there is
-   nothing on the person and stop.
+   **The setup** (beside the sections, about 6 s): `bash "${CLAUDE_PLUGIN_ROOT}/lib/setup-check.sh"
+   rows`, what is wrong with the setup of this machine, this person and this repo, read-only. Rows are
+   `class<TAB>section<TAB>name<TAB>state<TAB>detail`; nothing printed is nothing to do. Show them as
+   "The setup" says below. A `declined` row is never shown.
+   No open tickets: skip steps 2–6. No tickets, no sections, no setup row to show and
+   no held autostart: say there is nothing on the person and stop.
 2. **Who coordinates what**: `bash "$C" runs` (TSV: run, holder, its terminal, its tab title, repos,
    open tickets, open asks, `autostart` or `-`). holder: `self` this session, `terminal` another live session, `none` no
    session (it closed), `unknown` a chat or a bot may hold it, or Orca did not say, `gone` Orca no
@@ -188,8 +192,7 @@ this skill" printed above, two levels up.
    autostart marker to delete. When it says the stop was not confirmed, the worker may still
    run without the lock: propose stopping it by the command the line gives. A worker that
    stopped later without reporting keeps its lock: releasing it (moving the ticket back) is the
-   person's call, offered beside `resume`. When it is empty and
-   `$O automations list --json` has no "hi-crew watch", offer `bash "$C" watch-install` once.
+   person's call, offered beside `resume`.
 5. **Workers**: `bash "$C" states` first — each worker's state from its own hooks (TSV: key,
    run, state, since, kind, open tool, minutes that tool has run, minutes the turn has run;
    `unknown` when its session has no hook line). Then `$O orchestration worker-list --run <run>
@@ -227,6 +230,16 @@ has its heading, even when it is the only goal.
 table of step 2's rows, the repos, tickets, open questions and who has it (the tab title; no run or
 terminal ids unless asked). The questions of a Run another live session holds are shown as that
 session's ("in the tab <title>") and left there: the person answers them in that tab.
+
+**The setup**, before the groups too, since a fault there holds every goal's work. First `updated`:
+the plugins were updated under this tab; say to type `/reload-plugins` or reopen it. Then each `breaks`
+row, one line in plain words: what does not work for the person and what the fix does, with a yes to
+run it; no row name, state or path. The `advice` rows are one line together, a count and the two or
+three words for each ("3 setup recommendations: …"), opened when they ask. The `unchecked` ones are one
+short line ("could not check: …"), never "fine". An umbrella or a watch another section already showed
+is said once. The fix is the row's own text in `${CLAUDE_PLUGIN_ROOT}/lib/setup-rows.md`: read it before you
+word the line. Once shown, run `bash "${CLAUDE_PLUGIN_ROOT}/lib/setup-check.sh" seen`, so no session start
+repeats them.
 
 Inside each goal, one short list, most urgent first, each item with its next step in words:
 
@@ -282,6 +295,11 @@ Replying or sending needs the worker's Run held by this session. One another ses
 refused, and the refusal says where it went: answer in that tab, or take it on the person's word
 (step 2 of Gather), never with Orca's `run-use`.
 
+- **A setup row**: on their yes, run its fix from `lib/setup-rows.md`, then `setup-check.sh rows` again,
+  and say it is fixed only when the row is gone; a step in the Orca window is theirs, with the exact
+  clicks. On a no, put it where the row's text says (null, `jobs.sh decline`, `umbrellas_declined`), and
+  where it names no place, `bash "${CLAUDE_PLUGIN_ROOT}/lib/setup-check.sh" decline <row>`. It is not
+  offered again until its cause changes. No answer is not a no: the next pulse shows it again.
 - **A question**: show it as `hi-crew:start` says; get the user's decisions; answer only
   with `bash "$C" relay <KEY> --id <message_id> <reply-file>`, which sends the reply and records
   the choices in one step (the reply file as `hi-crew:start` says), never with
