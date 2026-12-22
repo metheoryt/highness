@@ -86,7 +86,7 @@ has "$A" 'its own rejected designs are not a proposal' 'The designs under `REJEC
 # no model, and a model error falls back to the session's model instead of failing reflect.
 has "$S" 'model from lib/model.sh' 'bash "${CLAUDE_PLUGIN_ROOT}/lib/model.sh"'
 has "$S" 'empty passes no model' 'when `MODEL` is empty they pass no `model`'
-if grep -qF 'or `fable` when' "$S"; then fail 'skill still defaults to fable on every plan'; else ok 'no fable default outside lib/model.sh'; fi
+has "$S" 'the skill names the default model.sh gives' 'when they set none, `opus`'
 has "$S" 'the designer model is named to the person' 'say in one line which model the designer ran on'
 has "$S" 'a model error falls back' 'make the same call again with no `model`'
 [ "$(fm "$A" | sed -n 's/^model: //p')" = inherit ] \
