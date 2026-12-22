@@ -33,7 +33,7 @@
 #                                        Exit 0 whatever it found
 #
 # Store: $DIR/actions/<KEY>/<id>.sh (the script), <id>.json.out (its output) and <id>.json:
-#   {id, key, workspace, head, pr, sha256, prepared_at, ran_head,
+#   {id, key, workspace, head, pr, sha256, prepared_at, by (the Claude session that did), ran_head,
 #    check: null | {head, at, and one of: ran, rc | model, objects, why | none},
 #    status: prepared | running | applied | failed | refused | interrupted,
 #    approved: {head, at}, answer, pid, rc, ran_at, reason, tail, delivered}
@@ -88,8 +88,8 @@ cmd_action() {
   [ ! -e "$d/$id.sh" ] || die "action: $id exists"
   cp "$src" "$d/$id.sh" && chmod a-w "$d/$id.sh" || die "action: cannot store the script"
   jq -n --arg id "$id" --arg key "$key" --arg ws "$ws" --arg head "$head" --arg pr "$pr" \
-    --arg sha "$(act_sha "$d/$id.sh")" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-    '{id: $id, key: $key, workspace: $ws, head: $head, pr: $pr, sha256: $sha, prepared_at: $now, status: "prepared"}' \
+    --arg sha "$(act_sha "$d/$id.sh")" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg by "${CLAUDE_CODE_SESSION_ID:-}" \
+    '{id: $id, key: $key, workspace: $ws, head: $head, pr: $pr, sha256: $sha, prepared_at: $now, by: $by, status: "prepared"}' \
     >"$d/$id.json" || die "action: cannot write $d/$id.json"
   printf '%s\n' "$id"
 }
@@ -147,7 +147,8 @@ cmd_action_check() {
   # Whatever cuts this one short leaves no result of an earlier check standing as its own.
   act_note "$m" '{"check": null}' || die "action-check: cannot write $m"
   if [ -n "$cmd" ]; then
-    # Its text is in the worker's own tool call, so hi-guard and the permission mode saw it there.
+    # In the worker's own tool call it is only an argument: hi-guard judges it as a command here.
+    out=$(act_guard <(printf '%s\n' "$cmd") "$ws") || die "action-check: not run: $out"
     out=$(cd "$ws" && bash -c "$cmd" </dev/null 2>&1); rc=$?
     [ -z "$out" ] || printf '%s\n' "$out" | tail -n 20
     out=$(jq -nc --arg c "$cmd" --argjson rc "$rc" '{ran: $c, rc: $rc}')
@@ -178,9 +179,9 @@ act_check_line() { # <meta> <HEAD now>
 }
 
 # act_review <meta> <workspace>: a review by a Claude model that did not work on the step, as JSON:
-# {model, objects, why}, or {none: why there was none}. The caller's session is the maker: every
-# model family its transcript shows answered there is out, since a session can switch models half
-# way. Opus or Fable, whichever is left (the owner's choice, 2026-12-22).
+# {model, objects, why}, or {none: why there was none}. The makers are the session that prepared it
+# and the caller's (a new worker can take over): every model family their transcripts show answered
+# there is out, since a session can switch models half way. Opus or Fable, whichever is left (the owner's choice, 2026-12-22).
 # It may cost nothing beyond the plan: with extra usage on, `claude -p` bills credits without asking.
 # So the keys and providers that would bill elsewhere are unset, and the plan's own figures must show
 # room; Fable is in the plan only when it has a weekly window of its own there (highness#390).
@@ -188,9 +189,13 @@ act_check_line() { # <meta> <HEAD now>
 act_review() (
   m=$1 ws=$2
   none() { jq -nc --arg w "$1" '{none: $w}'; exit 0; }
-  t=$(transcript_of "$ws" "${CLAUDE_CODE_SESSION_ID:--}") || none 'the session that prepared it was not found, so neither was its model'
-  made=$(jq -r 'select(.type == "assistant" and .isSidechain != true) | .message.model // empty | select(. != "<synthetic>")' "$t" 2>/dev/null | sort -u)
-  [ -n "$made" ] || none 'the model that prepared it is unknown'
+  made=''
+  for s in "$(jq -r '.by // ""' "$m")" "${CLAUDE_CODE_SESSION_ID:-}"; do
+    t=$(transcript_of "$ws" "${s:--}") || none 'the session that prepared it was not found, so neither was its model'
+    t=$(jq -r 'select(.type == "assistant" and .isSidechain != true) | .message.model // empty | select(. != "<synthetic>")' "$t" 2>/dev/null | sort -u)
+    [ -n "$t" ] || none 'the model that prepared it is unknown'
+    made="$made $t"
+  done
   case "$made" in
     *opus*fable*|*fable*opus*) none 'both Opus and Fable worked on it, and no other model may review it' ;;
     *opus*) f=fable ;;

@@ -67,6 +67,11 @@ has 'a long command never hides that it failed' "$(show)" 'it FAILED (exit 4)'
 bash "$C" action-check K-1 "$a" --run true >/dev/null; commit two
 has 'HEAD moved since the check: it no longer counts' "$(show)" 'NOT INDEPENDENTLY CHECKED at this HEAD: it moved since the check at'
 
+printf '#!/bin/sh\ncase "$(cat)" in *DENYME*) echo '"'"'{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"no DENYME"}}'"'"' ;; esac\n' >"$T/guard"
+out=$(HI_GUARD="$T/guard" bash "$C" action-check K-1 "$a" --run "touch '$T/denied' # DENYME" 2>&1); rc=$?
+check 'a command hi-guard denies: not run, refused' "$rc $out $(ls "$T/denied" 2>/dev/null)" '2 crew: action-check: not run: no DENYME '
+check 'a command hi-guard denies: no check stands' "$(show)" 'NOT INDEPENDENTLY CHECKED: no check was run'
+
 # --- the review: another model than any that worked on it
 new; bash "$C" action-check K-1 "$a" >/dev/null
 check 'made on Opus: Fable reviews it' "$(show)" \
@@ -84,6 +89,12 @@ done
 made_by claude-sonnet-5-6 claude-opus-5-6; new; bash "$C" action-check K-1 "$a" >/dev/null
 has 'a session that switched models: none of them reviews it' "$(show)" 'reviewed by claude-fable-5'
 
+# A new worker checks what the one before it prepared: neither's model reviews it.
+made_by claude-fable-5-2; new; made_by claude-opus-5-6; cp "$TR/s1.jsonl" "$TR/s2.jsonl"; made_by claude-fable-5-2
+CLAUDE_CODE_SESSION_ID=s2 bash "$C" action-check K-1 "$a" >/dev/null
+has "another session checks it: the preparing session's model is out too" "$(show)" 'both Opus and Fable'
+check 'another session checks it: no call' "$(calls)" 0
+
 # --- no different model: said, never passed off as checked
 none() { # <name> <why> <calls>
   new; [ -z "${4:-}" ] || eval "$4"
@@ -97,7 +108,7 @@ usage 30 100;   none 'the Fable window is spent: said, no call' 'no room for fab
 usage 100 11;   none 'the plan is spent: said, no call' '(limited)' 0
 rm "$T/usage";  none 'no usage figures: said, no call' '(unknown)' 0
 usage 30 11
-CLAUDE_CODE_SESSION_ID=other none 'an unknown maker: said, no call' 'was not found' 0
+CLAUDE_CODE_SESSION_ID=other; none 'an unknown maker: said, no call' 'was not found' 0; CLAUDE_CODE_SESSION_ID=s1
 none 'the same model answered after all: said' 'no usable answer' 1 'echo claude-opus-5-6 >"$T/as"'
 export HI_CHECK_TIMEOUT=1; none 'too slow: said' 'took too long' 1 'touch "$T/slow"'; unset HI_CHECK_TIMEOUT
 echo 'Looks fine to me.' >"$T/says"; none 'no verdict in the answer: said' 'no usable answer' 1

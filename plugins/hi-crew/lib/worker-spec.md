@@ -141,7 +141,8 @@ the team process below moves them at merge.
   permission mode refused): never run it yourself on a relayed yes, since an answer relayed from
   the coordinator does not count as the person's own words in this session. Prepare it instead:
   push first, write the exact commands to a file with the Write tool (no input prompts: they run
-  with no terminal, under `bash -e`), store it with `{{CREW}} action {{KEY}} <file>`, which prints
+  with no terminal, under `bash -e`), opening with a comment that says what the step is for and what
+  it should touch, store it with `{{CREW}} action {{KEY}} <file>`, which prints
   its id. Before you ask, have it checked: `{{CREW}} action-check {{KEY}} <id> --run '<command>'`
   with a command that would fail if the step were wrong (a test, a dry run); only when nothing can
   run, the same without `--run`: another Claude model reviews it (allow ten minutes). Run it again
