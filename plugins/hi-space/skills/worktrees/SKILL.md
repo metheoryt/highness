@@ -58,7 +58,10 @@ Render one table. A child (its col 8 is another row's col 1) goes right under it
   branch, new work since · `dirty` uncommitted changes · `unpushed` HEAD not on any remote ·
   `nested` a clone made inside it holds work that is nowhere else ·
   `memory` a gitignored file under `.claude/memory` is a copy, not a link to the main checkout's ·
-  `busy` an agent (an Orca terminal or chat) is busy there · `open-window` its tmux window is open.
+  `busy` an agent (an Orca terminal or chat) is busy there · `open-window` its tmux window is open ·
+  `broken` the folder lost its `.git` file, so nothing in it can be checked (cols 11–13 and 16 are
+  `-`): mark it ❓ whatever col 14 says. `remove <path>` only clears git's record and keeps the
+  folder and branch; `git worktree repair <path>` from the main checkout brings it back instead.
   Empty: col 15 (`idle` → "Claude idle").
 - Nothing else: no paths, no shas. A path is shown only when the user asks where something is.
 

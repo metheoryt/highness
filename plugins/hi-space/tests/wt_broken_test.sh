@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# lib/wt.sh on a broken workspace: the folder is there, its `.git` file is gone (git says
+# `prunable`). It is listed as broken, never read as safe, and only `remove` clears git's record;
+# the folder and what is in it always stay (highness#523).
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/_assert.sh"
+. "$HERE/_sandbox.sh"
+. "$HERE/_wt_fixture.sh"
+pr() { printf '[{"state":"%s","number":%s,"headRefOid":"%s"}]\n' "$2" "$3" "$4" > "$FX/prs/$(printf '%s' "$1" | tr '/' '_').json"; }
+mk() { bash "$WT" create --kind ticket --key "$1" --name "$1 · $2" --base main --branch "task/dev/$1-$2" 2>/dev/null | cut -f1; }
+done_pr() { (cd "$2" && git commit -q --allow-empty -m w && git push -q origin HEAD); pr "task/dev/$1" MERGED "$3" "$(git -C "$2" rev-parse HEAD)"; }
+# A workspace that reads as safe (its PR merged at its head), holding a file, then broken.
+broken() { local p; p=$(mk "$1" "$2"); done_pr "$1-$2" "$p" "$3"; echo mine > "$p/only-copy.txt"; rm "$p/.git"; printf '%s\n' "$p"; }
+listed() { git -C "$R" worktree list --porcelain | grep -Fx "worktree $1" >/dev/null && echo yes || echo no; }
+kept() { cat "$1/only-copy.txt" 2>/dev/null; }
+row() { bash "$WT" list --state 2>/dev/null | awk -F'\t' -v p="$1" '$1 == p'; }
+
+mk_repo; cd "$R"
+P=$(broken AB-501 one 51)
+Q=$(broken AB-502 two 52)
+
+r=$(row "$P")
+assert_eq "list: the row keeps its 18 columns" 18 "$(printf '%s\n' "$r" | awk -F'\t' '{print NF}')"
+assert_eq "list: branch, kind and key stay in place" "task/dev/AB-501-one ticket AB-501" "$(printf '%s\n' "$r" | awk -F'\t' '{print $3, $5, $6}')"
+assert_eq "list: never safe, reason broken" "no broken" "$(printf '%s\n' "$r" | awk -F'\t' '{print $17, $18}')"
+assert_eq "list: nothing inside is read as clean" "- - -" "$(printf '%s\n' "$r" | awk -F'\t' '{print $11, $12, $13}')"
+
+for v in remove-if-safe remove-if-landed; do
+  out=$(bash "$WT" "$v" "$P" 2>/dev/null); rc=$?
+  assert_status "$v: exit 3" 3 "$rc"
+  assert_contains "$v: says broken" "$out" "unsafe	broken	"
+  assert_contains "$v: names the repair" "$out" "git worktree repair"
+  assert_eq "$v: record stays" yes "$(listed "$P")"
+  assert_eq "$v: file stays" mine "$(kept "$P")"
+done
+
+out=$(bash "$WT" sweep 2>/dev/null)
+assert_contains "sweep: asks about it" "$out" "ask	$P	"
+assert_eq "sweep: record stays" yes "$(listed "$P")"
+assert_eq "sweep: file stays" mine "$(kept "$P")"
+
+reset_log
+head=$(git rev-parse task/dev/AB-501-one)
+out=$(bash "$WT" remove "$P" 2>&1); rc=$?
+assert_status "remove: exit 0" 0 "$rc"
+assert_contains "remove: says the record is cleared" "$out" "cleared git's record"
+assert_contains "remove: says the folder stays" "$out" "the folder $P stays"
+assert_contains "remove: names the branch" "$out" "task/dev/AB-501-one"
+assert_eq "remove: record gone" no "$(listed "$P")"
+assert_eq "remove: file stays" mine "$(kept "$P")"
+assert_eq "remove: branch stays, merged or not" "$head" "$(git rev-parse task/dev/AB-501-one)"
+assert_not_contains "remove: no teardown in a broken tree" "$(logged)" "teardown "
+assert_eq "remove: hi's record lets the path go" "" "$(bash "$WT" rec get --ticket AB-501 workspace 2>/dev/null)"
+assert_eq "remove: the other broken record stays" yes "$(listed "$Q")"
+
+# by name, and a detached tree names its commit
+out=$(bash "$WT" remove "AB-502 · two" 2>&1); rc=$?
+assert_status "remove by name: exit 0" 0 "$rc"
+assert_eq "remove by name: record gone, file stays" "no mine" "$(listed "$Q") $(kept "$Q")"
+
+git worktree add -q --detach "$SANDBOX/det" HEAD; rm "$SANDBOX/det/.git"; sha=$(git rev-parse HEAD)
+out=$(bash "$WT" remove "$SANDBOX/det" 2>&1); rc=$?
+assert_status "detached: exit 0" 0 "$rc"
+assert_contains "detached: names the commit" "$out" "$sha"
+
+# removing another workspace never drops a broken record on the way
+P=$(broken AB-503 three 53)
+S=$(mk AB-504 sound); done_pr AB-504-sound "$S" 54
+bash "$WT" remove-if-safe "$S" >/dev/null 2>&1; rc=$?
+assert_status "another removal: exit 0" 0 "$rc"
+assert_eq "another removal: the broken record stays" yes "$(listed "$P")"
+
+# a folder inside the main checkout, where git run in it would answer for the main checkout
+git worktree add -q -b inner "$R/.claude/worktrees/inner" main; rm "$R/.claude/worktrees/inner/.git"
+assert_eq "nested: broken, not the main checkout's state" "no broken" \
+  "$(row "$R/.claude/worktrees/inner" | awk -F'\t' '{print $17, $18}')"
+
+# a folder inside another repo: git run from it names that repo, which must not take the call over
+git init -q "$SANDBOX/foreign"; git -C "$SANDBOX/foreign" commit -q --allow-empty -m x; mkdir "$SANDBOX/foreign/sub"
+git worktree add -q -b out "$SANDBOX/foreign/sub/out" main; rm "$SANDBOX/foreign/sub/out/.git"
+bash "$WT" remove "$SANDBOX/foreign/sub/out" >/dev/null 2>&1; rc=$?
+assert_status "inside another repo: exit 0" 0 "$rc"
+assert_eq "inside another repo: record gone" no "$(listed "$SANDBOX/foreign/sub/out")"
+
+# a locked broken tree: git does not call it prunable, and its lock holds
+git worktree add -q -b locked "$SANDBOX/locked" main; git worktree lock "$SANDBOX/locked"; rm "$SANDBOX/locked/.git"
+assert_eq "locked: listed as broken" broken "$(row "$SANDBOX/locked" | awk -F'\t' '{print $18}')"
+out=$(bash "$WT" remove "$SANDBOX/locked" 2>&1); rc=$?
+assert_status "locked: exit 1" 1 "$rc"
+assert_contains "locked: says why" "$out" "git worktree unlock"
+# crew.sh release asks from inside the workspace's folder
+out=$(bash "$WT" --repo "$SANDBOX/locked" remove-if-safe "$SANDBOX/locked" 2>&1); rc=$?
+assert_eq "release's call: never 0" no "$([ "$rc" -eq 0 ] && echo yes || echo no)"
+assert_eq "release's call: record stays" yes "$(listed "$SANDBOX/locked")"
+assert_eq "locked: record stays" yes "$(listed "$SANDBOX/locked")"
+
+# the repair the reason names brings it back
+git worktree repair "$P" >/dev/null 2>&1
+assert_eq "repair: not broken any more" yes "$(row "$P" | awk -F'\t' '$18 !~ /broken/ {print "yes"}')"
+
+# Orca: its rm would delete the folder, so it is never asked
+orca_on
+P=$(broken AB-505 orca 55)
+export FX_RM_PATH="$P"; reset_log
+bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?
+assert_status "orca: exit 0" 0 "$rc"
+assert_not_contains "orca: never worktree rm" "$(logged)" "worktree rm"
+assert_eq "orca: record gone, file stays" "no mine" "$(listed "$P") $(kept "$P")"
+unset FX_RM_PATH; orca_off
+
+# a folder that is really gone still reads as already gone
+G=$(mk AB-506 gone); rm -rf "$G"
+out=$(bash "$WT" remove "$G" 2>&1); rc=$?
+assert_status "gone: exit 0" 0 "$rc"
+assert_contains "gone: says so" "$out" "already gone"
+assert_eq "gone: record dropped" no "$(listed "$G")"
+
+assert_summary
