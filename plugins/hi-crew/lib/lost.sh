@@ -16,10 +16,16 @@
 # (as_coordinator). With no such session the ticket waits for the next look, as it does while the
 # budget holds or while something cannot be read: no try is spent and no one is told.
 #
+# Two more are as lost (highness#566): a worker whose PR merged before it reported, which still owes its
+# checks and its report, and one Orca calls running after a restart that left its workspace with nothing
+# but orphaned terminals. One that waits on an answer is named to the coordinator, once: its question
+# left `asks` with it.
+#
 #   $DIR/watch/<KEY>.lost/<dispatch>/seen      when a look first saw this loss (epoch). It is acted on
 #                                 HI_LOST_SETTLE seconds later (default 300): an account move exits a
 #                                 session and relaunches it, and a person may be resuming it right now
 #                                 .../claimed  its one try is taken
+#                                 .../asked    the coordinator was told of its open question
 #                                 .../told     how the try ended is settled: told, or nothing to tell
 
 # lost_accident: worker-show's answer on stdin is a worker lost by accident.
@@ -29,10 +35,13 @@ lost_accident() {
     and ((.attention // []) | index("interruption") | not))' >/dev/null 2>&1
 }
 
+# lost_orphans: the keys of the tickets whose worker Orca counts running where nothing can act any more.
+lost_orphans() { cmd_orphaned 2>/dev/null </dev/null | awk -F'\t' '$4 == "live" { print $1 }'; }
+
 # lost_tick: the watch's part: the runner starts when a ticket's worker is `failed` in what Orca last
-# said, detached from the look, which its automation ends (as jobs.sh start does).
+# said, or orphaned, detached from the look, which its automation ends (as jobs.sh start does).
 lost_tick() {
-  cmd_list --last | jq -se 'any(.[]; .worker_read.state? == "failed")' >/dev/null 2>&1 || return 0
+  cmd_list --last | jq -se 'any(.[]; .worker_read.state? == "failed")' >/dev/null 2>&1 || [ -n "$(lost_orphans)" ] || return 0
   if [ -n "${HI_LOST_FOREGROUND:-}" ]; then bash "$HERE/crew.sh" resume-lost
   elif command -v setsid >/dev/null 2>&1; then
     setsid nohup bash "$HERE/crew.sh" resume-lost </dev/null >/dev/null 2>&1 &
@@ -45,53 +54,66 @@ lost_tick() {
 
 cmd_resume_lost() {
   need_jq
-  local w="$DIR/watch" t
+  local w="$DIR/watch" t LOST_ORPHANS
   HI_NO_BIND=1; export HI_NO_BIND
   # It speaks for each Run's own session, never for the one a person ran it from.
   unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID
   mkdir -p "$w"
   watch_lock "$w/lost.lock" || return 0
   trap '[ "$(cat "$DIR/watch/lost.lock/pid" 2>/dev/null)" != "$$" ] || rm -rf "$DIR/watch/lost.lock"' EXIT
+  LOST_ORPHANS=$(lost_orphans)
   while IFS= read -r t; do
     [ -z "$t" ] || lost_ticket "$t" </dev/null
   done <<EOT
-$(cmd_list </dev/null | jq -c 'select(.worker_read.state? == "failed" and (.worker_kind // "ticket") == "ticket"
+$(cmd_list </dev/null | jq -c --arg o "$LOST_ORPHANS" '.key as $k | select((.worker_read.state? == "failed" or ($o | split("\n") | index($k)) != null) and (.worker_kind // "ticket") == "ticket"
   and (.dispatch // "") != "" and (.run // "") != "" and (.starting | type) != "object" and .take_failed == null)')
 EOT
 }
 
+# lost_reported <facts json> <dispatch>: whether that worker reported its end: 0 it did, 1 it did not, 2 one
+# of the three that know cannot be read. Orca's state alone is not enough (a worker that reported may
+# exit after), nor is the log (it has what a coordinator handled), nor the inbox (its last 500 messages).
+lost_reported() {
+  local m log
+  m=$(worker_show "$2") || return 2
+  ! printf '%s' "$m" | jq -e '.result.state? == "succeeded"' >/dev/null 2>&1 || return 0
+  m=$(inbox "$(printf '%s' "$1" | jq -c '[.run]')") && printf '%s' "$m" | jq -e 'type == "array"' >/dev/null 2>&1 || return 2
+  log=$(reg log read --entry "$(fact "$1" key)" --kind report 2>/dev/null) || return 2
+  { printf '%s' "$m" | jq -c '.[] | select(.type == "worker_done")'; printf '%s' "$log" | jq -c 'select(.crew == "worker_done")'; } \
+    | jq -se --arg d "$2" 'any(.[]; .dispatch == $d)' >/dev/null 2>&1
+}
+
 # lost_waits <facts json> <dispatch>: exit 0 when this loss is not to be resumed now, whatever the
 # budget: it reported, it waits on an answer to a question it asked (once relay has the answer, the
-# next worker gets it), the budget hold paused it, its goal is not live, its PR is over, or one of
-# these cannot be read.
+# next worker gets it; LOST_ASK is that question), the budget hold paused it, its goal is not live, its
+# PR was closed without a merge, or one of these cannot be read.
 lost_waits() {
-  local t=$1 d=$2 m kept log ws real pr st
+  local t=$1 d=$2 m kept ws real pr st
+  LOST_ASK=''
+  lost_reported "$t" "$d"; [ $? -eq 1 ] || return 0
   m=$(inbox "$(printf '%s' "$t" | jq -c '[.run]')") && [ -n "$m" ] || return 0
   kept='[]'; [ ! -f "$(ans_file "$(fact "$t" key)")" ] \
     || kept=$(jq -sc 'map(select(.status != "superseded") | .ask)' "$(ans_file "$(fact "$t" key)")") || return 0
-  printf '%s' "$m" | jq -e --arg d "$d" --argjson kept "$kept" "$JQ_ANSWER"'
-    . as $m | all($m[] | select(.dispatch == $d); . as $q
-      | .type != "worker_done"
-        and ((.type != "question" and .type != "decision_gate") or any($m[]; answers($q)) or ($kept | index($q.id)) != null))' \
-    >/dev/null 2>&1 || return 0
-  # The inbox reaches back 500 messages; the log keeps every report.
-  log=$(reg log read --entry "$(fact "$t" key)" --kind report 2>/dev/null) || return 0
-  ! printf '%s' "$log" | jq -se --arg d "$d" 'any(.[]; .crew == "worker_done" and .dispatch == $d)' >/dev/null 2>&1 || return 0
+  LOST_ASK=$(printf '%s' "$m" | jq -r --arg d "$d" --argjson kept "$kept" "$JQ_ANSWER"'
+    . as $m | [$m[] | select(.dispatch == $d and (.type == "question" or .type == "decision_gate")) | . as $q
+      | select((any($m[]; answers($q)) or ($kept | index($q.id)) != null) | not)
+      | "\((.body // .subject // "") | split("\n")[0] | .[:300]) (ask \(.id))"] | join("; ")' 2>/dev/null) || return 0
+  [ -z "$LOST_ASK" ] || return 0
   ws=$(printf '%s' "$t" | jq -r "$WS_PATH"); real=$(cd "$ws" 2>/dev/null && pwd -P) || real=$ws
   ! bash "$HERE/hold.sh" held | cut -f1 | grep -xF -e "$ws" -e "$real" >/dev/null || return 0
   st=$(fact "$t" parent); [ -z "$(as_goal_why "${st:-inbox}")" ] || return 0
   pr=$(fact "$t" pr); [ -n "$pr" ] || pr=$(find_pr "$t") || pr=''
   [ -n "$pr" ] || return 1
   st=$(pr_state "$(printf '%s' "$t" | jq -c --arg p "$pr" '.pr = $p')" | jq -r '.state // empty' 2>/dev/null) || st=''
-  [ "$st" != open ] || return 1
+  case "$st" in open|merged) return 1 ;; esac
 }
 
-# lost_ticket <facts json>: one ticket whose recorded Dispatch Orca calls failed.
+# lost_ticket <facts json>: one ticket whose recorded Dispatch Orca calls failed, or running and orphaned.
 lost_ticket() {
-  local t=$1 key d run c now seen at rh err rc why
+  local t=$1 key d run c now seen at rh err rc why LOST_ASK
   key=$(fact "$t" key); d=$(fact "$t" dispatch); run=$(fact "$t" run)
   case "$d" in *[!A-Za-z0-9_-]*) return 0 ;; esac
-  worker_show "$d" | lost_accident || return 0
+  worker_show "$d" | lost_accident || printf '%s\n' "$LOST_ORPHANS" | grep -xF -- "$key" >/dev/null || return 0
   # A round sent by hand and not recorded: another Dispatch is the ticket's worker now.
   [ "$(worker_dispatch "$t")" = "$d" ] || return 0
   c="$DIR/watch/$key.lost/$d"; now=${HI_NOW:-$(date +%s)}
@@ -104,7 +126,13 @@ lost_ticket() {
   seen=$(cat "$c/seen" 2>/dev/null)
   case "$seen" in ''|*[!0-9]*) printf '%s\n' "$now" >"$c/seen"; seen=$now ;; esac
   [ $((now - seen)) -ge "${HI_LOST_SETTLE:-300}" ] || return 0
-  ! lost_waits "$t" "$d" || return 0
+  if lost_waits "$t" "$d"; then
+    [ -n "$LOST_ASK" ] && [ ! -e "$c/asked" ] && as_coordinator "$run" >/dev/null || return 0
+    event "$key" "$run" "$(printf '%s' "$t" | jq -r ".pr // ($WS_PATH)")" \
+      "its worker was lost ($d) with a question still open, which \`asks\` no longer lists: $LOST_ASK. Show it to the person; once their answer is relayed, the watch resumes the worker" \
+      '' "asked $d $LOST_ASK" && : >"$c/asked"
+    return 0
+  fi
   # Lost again within an hour of a resume, whoever ran it: another would most likely go the same way.
   at=$(printf '%s' "$t" | jq -r '.resumed_at // empty | fromdateiso8601? // empty')
   if [ -n "$at" ] && [ $((seen - at)) -lt 3600 ]; then
