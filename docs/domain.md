@@ -215,8 +215,9 @@ what piled up, as brainstorming (metheoryt, 2026-12-22). The label is `tracker.i
 `idea`; ideas are read from GitHub Issues only.
 Code: `tracker.sh` (`ideas`, `unlabel`, the idea left out of `sections` and `candidates`),
 `tracker/github.sh` (`t_ideas`), `crew.sh` (`spec_ideas`, `{{IDEAS}}` in `worker-spec.md`); the
-`/hi:design ideas` and `/hi-crew:start` skills. `domain.sh due` still counts the ideas list
-(`domain.ideas`, default `ROADMAP.md`), not the labelled tickets.
+`/hi:design ideas` and `/hi-crew:start` skills. `domain.sh due` counts the open ideas opened
+since the last clarification session, plus what the ideas list gained (`domain.ideas`, default
+`ROADMAP.md`) in a repo that keeps one.
 Makes up for: a person forgets a thought that is not written down, and a written one that is never
 brought back. (metheoryt, 2026-12-22)
 Leans on: the tracker. (metheoryt, 2026-12-22)
@@ -506,7 +507,7 @@ Makes up for: an agent writes a second version of what already exists under anot
 person's intent drifts from what the code does without anyone saying so. (metheoryt, 2026-12-22)
 
 - The pointer line in `CLAUDE.md` names the model. `plugins/hi/tests/domain_test.sh::file: the pointer line names it`
-- A clarification session is due after five merged changes to the model or five new ideas since the newest mark. `plugins/hi/tests/domain_test.sh::due: the fifth merged change makes it due`
+- A clarification session is due after five merged changes to the model or five new ideas since the newest mark. `plugins/hi/tests/domain_test.sh::due: the fifth merged change makes it due`, `plugins/hi/tests/domain_test.sh::due: five idea tickets since the mark is due`
 
 ## Map
 The hierarchy of a context's **nodes** (elements of the system, from the whole down to a

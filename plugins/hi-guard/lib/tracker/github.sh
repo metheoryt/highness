@@ -91,7 +91,7 @@ IDEAS_GQL='query($owner: String!, $name: String!, $label: String!, $endCursor: S
     issues(labels: [$label], states: OPEN, first: 100, after: $endCursor,
            orderBy: {field: UPDATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
-      nodes { number title body url updatedAt }
+      nodes { number title body url updatedAt createdAt }
     }
   }
 }'
@@ -133,7 +133,7 @@ t_ideas() { # [<KEY>]
     | ([$pages[].issues.nodes[]] | unique_by(.number)) as $ideas
     | ($pages[0].issue // null) as $t
     | if $t == null then
-        $ideas[] | {repo: $repo, key: "\($r)-\(.number)", title, url, updated: .updatedAt,
+        $ideas[] | {repo: $repo, key: "\($r)-\(.number)", title, url, updated: .updatedAt, created: .createdAt,
                     excerpt: ((.body // "") | gsub("\\s+"; " ") | .[:300])}
       else
         ($t.title | words) as $tw
