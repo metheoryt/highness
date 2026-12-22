@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # lib/rise-check.sh and the watch's rise check (highness#291): the watch stamps the time of every
 # rise check; the status line shows the stamp's age, dim, red once stale; a stale stamp notifies
-# once, a fresh stamp gone stale again notifies again; a standing goal past its bar notifies once
+# once, a fresh stamp gone stale again notifies again; a direction past its bar notifies once
 # per occurrence. HI_NOW stands in for the clock, HI_NOTIFY for the desktop.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -112,14 +112,14 @@ check 'one busy of 4, one job running' "$(sed -n 3p "$T/state/crew/slots" 2>/dev
 bash "$C" close T-1 >/dev/null 2>&1; bash "$C" close T-2 >/dev/null 2>&1
 echo '{}' >"$HIGHNESS_CONFIG"
 
-echo '--- a standing goal past its bar: told once per occurrence'
-bash "$G" open ops '{"title":"keep CI green","bar":"green","budget":"1h/w"}'
-bash "$G" open docs '{"bar":"current","budget":"1h/w"}'
+echo '--- a direction past its bar: told once per occurrence'
+bash "$G" open ops '{"kind":"direction","title":"keep CI green","bar":"green","budget":"1h/w"}'
+bash "$G" open docs '{"kind":"direction","bar":"current","budget":"1h/w"}'
 bash "$C" watch
 check 'no report past its bar: nothing told' "$(told 0)" 0
 bash "$R" log append '{"kind":"report","entry":"ops","past_bar":true}'
 bash "$C" watch
-check 'past its bar: told' "$(cat "$TOLD" 2>/dev/null)" 'highness: a standing goal is past its bar|ops: keep CI green'
+check 'past its bar: told' "$(cat "$TOLD" 2>/dev/null)" 'highness: a direction is past its bar|ops: keep CI green'
 bash "$R" log append '{"kind":"report","entry":"ops","past_bar":true}'
 bash "$C" watch; bash "$C" watch
 check 'still past it, another report: not told again' "$(told 1)" 1

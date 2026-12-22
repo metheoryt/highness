@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The pulse's goal groups (crew.sh groups): the driven goals first, then a standing goal past its bar
-# (its last report says past_bar), then the other live goals, the inbox last; by id inside a group.
+# The pulse's goal groups (crew.sh groups): the driven goals first, then a direction past its bar
+# (its last report says past_bar), then the other live goals and directions, the inbox last; by id inside a group.
 # Each carries the open tickets it holds; a ticket whose goal is gone from the register sits under the inbox.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,12 +25,12 @@ bash "$G" open zed '{"done_criterion":"z","appetite":"1w"}' --drive
 bash "$G" open alpha '{"done_criterion":"a","appetite":"1w"}' --drive
 bash "$G" open beta '{"done_criterion":"b","appetite":"1w"}'
 bash "$G" park beta
-bash "$G" open ops '{"bar":"green","budget":"1h/w"}'
-bash "$G" open docs '{"bar":"current","budget":"1h/w"}'
+bash "$G" open ops '{"kind":"direction","bar":"green","budget":"1h/w"}'
+bash "$G" open docs '{"kind":"direction","bar":"current","budget":"1h/w"}'
 bash "$C" record A-1 '{"title":"one"}'
 bash "$C" record B-2 '{"title":"two","parent":"zed"}'
 bash "$C" record D-4 '{"title":"four","parent":"ops"}'
-check 'no report yet: no goal past its bar' "$(groups)" \
+check 'no report yet: no direction past its bar' "$(groups)" \
   'alpha:driven: zed:driven:B-2 beta:goals: docs:goals: ops:goals:D-4 inbox:inbox:A-1 '
 
 bash "$R" log append '{"kind":"report","entry":"ops","past_bar":true}'
