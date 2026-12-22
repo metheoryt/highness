@@ -91,6 +91,10 @@ A `report` with `crew: batch` and no `entry` says a batch reached the coordinato
 one of the watch's own that woke it, `at` its time, `did` what it was. The watch writes it
 (`crew.sh`, `batch_seen`), only while the coordinator owes nothing, and `coordinator`'s due runs from it.
 
+A `report` with `crew: ask` is a worker's question, written by the watch at its next look, with the
+time the worker asked: `message` (Orca's id), `dispatch`, `question` (the whole text) and `options` when
+it named any. The person's answer is a `choice` decision whose `ask` is that id.
+
 hi-crew's retro keeps its own `report` records here, marked by `crew`: `retro-answer`, `retro-finding` and
 `retro-readout` (`lib/retro.sh`). The ticket is in `key`, not `entry`, so none of them is a ticket's report.
 
