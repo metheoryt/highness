@@ -75,6 +75,13 @@ git worktree add -q -b inner "$R/.claude/worktrees/inner" main; rm "$R/.claude/w
 assert_eq "nested: broken, not the main checkout's state" "no broken" \
   "$(row "$R/.claude/worktrees/inner" | awk -F'\t' '{print $17, $18}')"
 
+# a folder inside another repo: git run from it names that repo, which must not take the call over
+git init -q "$SANDBOX/foreign"; git -C "$SANDBOX/foreign" commit -q --allow-empty -m x; mkdir "$SANDBOX/foreign/sub"
+git worktree add -q -b out "$SANDBOX/foreign/sub/out" main; rm "$SANDBOX/foreign/sub/out/.git"
+bash "$WT" remove "$SANDBOX/foreign/sub/out" >/dev/null 2>&1; rc=$?
+assert_status "inside another repo: exit 0" 0 "$rc"
+assert_eq "inside another repo: record gone" no "$(listed "$SANDBOX/foreign/sub/out")"
+
 # a locked broken tree: git does not call it prunable, and its lock holds
 git worktree add -q -b locked "$SANDBOX/locked" main; git worktree lock "$SANDBOX/locked"; rm "$SANDBOX/locked/.git"
 assert_eq "locked: listed as broken" broken "$(row "$SANDBOX/locked" | awk -F'\t' '{print $18}')"

@@ -625,6 +625,7 @@ _create_orca() {
     say "create: could not land $WT on the requested branch — removing the fresh Orca tree (it holds no work)"
     "$ORCA" worktree rm --worktree "$(_osel "$SEL" "$WT")" --force --run-hooks --json >/dev/null 2>&1
     _prune_missing
+    ! _broken "$WT" || _drop_record "$(hi_path "$WT")"   # half removed: the record would hold the branch
     if [ -n "$auto" ] && git -C "$MAIN" show-ref --verify --quiet "refs/heads/$auto" &&
        [ "$(git -C "$MAIN" rev-parse "refs/heads/$auto")" = "$(git -C "$MAIN" rev-parse --verify --quiet "$target^{commit}")" ]; then
       git -C "$MAIN" branch -D "$auto" >/dev/null 2>&1
@@ -2458,7 +2459,7 @@ exec 3<&0 </dev/null
 # would break a relative one. A bare word is a name to remove* (_guard_target), never a directory.
 own=''
 case "$verb:${1:-}" in dispatch:*|land:*/*|remove*:*/*) own=1 ;; esac
-if [ -n "$own" ] && [ -z "$REPO_FLAG" ] && [ -d "${1:-}" ]; then
+if [ -n "$own" ] && [ -z "$REPO_FLAG" ] && [ -d "${1:-}" ] && ! _broken "$1"; then
   dp=$(cd "$1" && pwd) &&
     dm=$(git -C "$dp" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p') &&
     [ -n "$dm" ] && cd "$dm" 2>/dev/null && { shift; set -- "$dp" "$@"; }
