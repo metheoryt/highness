@@ -397,7 +397,7 @@ so no retro.
   The worker waits for as long as `bash "$C" prompts` lists it, and the watch tells it again
   (`still waits on …`) every `HI_PROMPT_STUCK` minutes (default 30) until it is answered.
 - **A ticket worker lost by accident** ("Worker exited without reporting": its agent or its terminal host is
-  gone): do not ask the user and do not resume it. The watch does, once per loss, a look or two later,
+  gone; or an Orca restart left it no terminal while Orca still counts it running): do not ask the user and do not resume it. The watch does, once per loss, a look or two later,
   within the budget and from this session's terminal, and wakes no one when it worked (`get <KEY>`
   then has the new `dispatch` and `resumed_at`), one whose PR merged before it reported too. It waits by itself while the
   worker's question has no answer (the watch gives you that question once: ask the user, `relay` their answer), the budget holds, the goal is parked or no session holds the Run. Tell the user
