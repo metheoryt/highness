@@ -3,8 +3,9 @@
 A **recurring job** is a pointer to work whose source is its runs, kept in the register
 (reference/register.md) as kind `recurring-job`: something that runs on a schedule. Its parent is `person` (or the goal it serves), and its `due` is its period. Every run leaves a
 `report` in the log, so a job that stops running shows up as a missed report. A failed run is filed as `exit N` and does not
-settle the due (nor does a kill, or a run put off with exit 75): a job that keeps failing rises one due
-later, with its last exit as the reason (`last_exit`).
+settle the due (nor does a kill, or a run put off with exit 75): a job whose last run
+failed (75 aside) is a pulse item at once, until a run succeeds, with its last exit as the reason (`last_exit`), the end of that run's output, and when the job last
+succeeded (reference/register.md, Rise). The next success clears it.
 Scheduling stays with what already schedules the job: a systemd timer, the hi-crew job queue, an Orca
 automation. The register only reads what each run reported.
 
