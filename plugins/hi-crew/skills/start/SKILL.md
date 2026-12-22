@@ -285,8 +285,8 @@ fit; one command does the whole start:
 `$O orchestration check --run "$(bash "$C" run)"` and handle the whole batch. Once it is handled,
 file the coordinator's report, one per batch, before you end your turn:
 `bash "$C" batch-report '<what you did, in one line>' ['<what you left for later>']`. The coordinator
-is a recurring job in the register (`coordinator`, due a day): a day with no batch handled shows as
-its missed report.
+is a recurring job in the register (`coordinator`, due a day): a batch with no report filed after it
+shows as its missed report; while no batch comes, none is owed.
 
 **An idea while you wait.** When you are about to end a turn and this session has nothing left but
 to wait on its workers (none waits on the person: no ask, gate, approval or dialog unanswered; no
