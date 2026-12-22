@@ -280,7 +280,7 @@ Replying or sending needs the worker's Run held by this session. One another ses
 refused, and the refusal says where it went: answer in that tab, or take it on the person's word
 (step 2 of Gather), never with Orca's `run-use`.
 
-- **A question**: show it point by point with your read; get the user's decisions; answer only
+- **A question**: show it as `hi-crew:start` says; get the user's decisions; answer only
   with `bash "$C" relay <KEY> --id <message_id> <reply-file>`, which sends the reply and records
   the choices in one step (the reply file as `hi-crew:start` says), never with
   `orchestration reply` directly.

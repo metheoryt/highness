@@ -27,6 +27,7 @@ has 'own calls listed' 'Decided myself'
 
 has 'reflect only when present' 'When `/hi:reflect` is among this session'"'"'s skills'
 has 'a verdict becomes proposal 1' 'becomes proposal 1'
+has "an alternative's loss is in the person's terms" 'what the person will see and pay if it is the wrong choice'
 has 'reply table' '| `3b` |'
 has 'no spec file' 'No spec or plan file'
 

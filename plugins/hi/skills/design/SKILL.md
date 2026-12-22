@@ -48,7 +48,8 @@ question. Without `/hi:reflect`, skip this step.
 ## 4. The round
 
 Each proposal is numbered and stated as the agent's answer, not as a question. Under it, lettered
-alternatives (A, B, …), each with what it loses next to the proposal. Order: by how much of the
+alternatives (A, B, …), each with what it loses next to the proposal, said as
+what the person will see and pay if it is the wrong choice. Order: by how much of the
 plan would change if the person rejected it, most first.
 
 Keep the round readable in a terminal: a proposal is its statement and its alternatives in a few
