@@ -833,7 +833,7 @@ slots_stamp() {
 rise_check() {
   local goals told="$DIR/watch/past-bar.told" past id title
   ( reg rises --at person ) >/dev/null 2>&1 || return 0
-  bash "$HERE/rise-check.sh" stamp "$(stale_after)" || :
+  bash "$HERE/rise-check.sh" stamp "$(stale_after)" "$HERE/crew.sh" || :
   goals=$( (cmd_goals) 2>/dev/null) || return 0
   past=$( (past_bar "$goals") 2>/dev/null) || return 0
   printf '%s\n' "$past" | while IFS="$(printf '\t')" read -r id title; do
@@ -3468,10 +3468,47 @@ stable_self() {
   printf '%s\n' "$s"
 }
 
-# The crew.sh a watch precheck runs: `bash "<path>" watch`, or the unquoted `bash <path> watch`.
+# The path under <config dir>/plugins that hi-crew's crew.sh has in every config dir with the same
+# marketplace, for a crew.sh that lives in one (its marketplace clone, else the versioned cache).
+# Fails for a plain clone, which no account's removal takes away.
+config_dir_tail() { # <physical crew.sh>
+  local m
+  case "$1" in
+    */plugins/marketplaces/*/plugins/hi-crew/lib/crew.sh) m=${1##*/plugins/marketplaces/} ;;
+    */plugins/cache/*/lib/crew.sh) m=${1##*/plugins/cache/} ;;
+    *) return 1 ;;
+  esac
+  printf 'marketplaces/%s/plugins/hi-crew/lib/crew.sh\n' "${m%%/*}"
+}
+
+# The precheck that runs <self>. Orca removes an account's config dir with the account, and the
+# precheck is all that runs when no session starts, so for a crew.sh in a config dir it carries its
+# own way out (highness#500): that file while it is there, else the same clone in ~/.claude or in
+# another Orca profile, looked up at each run. The lookup is for the /bin/sh Orca gives the precheck
+# to; the login shell (maybe fish) gets one plain command and the path in HI_WATCH_SELF. With no
+# copy left it says so on stdout, which Orca keeps with the run. A plain clone needs none of it.
+watch_precheck() { # <self>
+  local sh=${SHELL:-/bin/sh} tail own=''
+  if ! tail=$(config_dir_tail "$1"); then
+    printf '%s' "$sh -lic 'bash \"$1\" watch' </dev/null >/dev/null 2>&1; exit 1"
+    return 0
+  fi
+  # The profiles beside its own, wherever this Orca keeps them.
+  case "$1" in */claude-profiles/*/home/plugins/*) own=" '${1%%/claude-profiles/*}/claude-profiles'/*/home/plugins/'$tail'" ;; esac
+  printf '%s' "p='$1'; f=; for c in \"\$p\" \"\$HOME/.claude/plugins/\"'$tail'$own" \
+    " \"\${XDG_CONFIG_HOME:-\$HOME/.config}\"/orca/claude-profiles/*/home/plugins/'$tail'" \
+    " \"\$HOME/Library/Application Support\"/[oO]rca/claude-profiles/*/home/plugins/'$tail'" \
+    "; do [ -f \"\$c\" ] && { f=\$c; break; }; done" \
+    "; [ -n \"\$f\" ] || { echo \"hi-crew watch: \$p is gone, and no other Claude config dir has hi-crew. Install the plugin again and the next run finds it.\"; exit 1; }" \
+    "; HI_WATCH_SELF=\"\$f\" $sh -lic 'bash \"\$HI_WATCH_SELF\" watch' </dev/null >/dev/null 2>&1; exit 1"
+}
+
+# The crew.sh a watch precheck was installed with: watch_precheck's p='<path>', `bash "<path>" watch`,
+# or the unquoted `bash <path> watch`.
 precheck_self() { # <precheck command>
   local s
-  s=$(printf '%s\n' "$1" | sed -n 's/.*bash "\([^"]*\)" watch.*/\1/p' | sed -n 1p)
+  s=$(printf '%s\n' "$1" | sed -n "s/^p='\([^']*\)'; .*/\1/p" | sed -n 1p)
+  [ -n "$s" ] || s=$(printf '%s\n' "$1" | sed -n 's/.*bash "\([^"]*\)" watch.*/\1/p' | sed -n 1p)
   [ -n "$s" ] || s=$(printf '%s\n' "$1" | sed -n 's/.*bash \([^ "'"'"']*\) watch.*/\1/p' | sed -n 1p)
   [ -n "$s" ] && printf '%s\n' "$s"
 }
@@ -3493,7 +3530,7 @@ cmd_watch_install() {
   local every=${1:-'*/10 * * * *'} O self pre agent id
   O=$(orca_cmd); self=$(stable_self)
   case "$self" in *\'*|*\"*) die "cannot quote the path $self" ;; esac
-  pre="${SHELL:-/bin/sh} -lic 'bash \"$self\" watch' </dev/null >/dev/null 2>&1; exit 1"
+  pre=$(watch_precheck "$self")
   agent=$(bash "$CONFIG" get '.crew.agent') || agent=claude
   id=$("$O" automations list --json 2>/dev/null \
     | jq -r --arg n "$WATCH_NAME" '[.result.automations[]? | select(.name == $n) | .id][0] // empty')
@@ -3515,7 +3552,7 @@ first_err() { printf '%s' "$1" | jq -r '.error.message // .error // empty' 2>/de
 
 cmd_setup_status() {
   need_jq
-  local O out msg self a k v
+  local O out msg self a k v pre ps
   O=$(orca_cmd)
   if ! command -v "$O" >/dev/null 2>&1; then
     printf 'orchestration\toff\tno Orca CLI (%s) on PATH\n' "$O"
@@ -3542,8 +3579,13 @@ cmd_setup_status() {
       printf 'watch\tmissing\tno "%s" automation\n' "$WATCH_NAME"
     elif [ "$(printf '%s' "$a" | jq -r '.enabled')" != true ]; then
       printf 'watch\tdisabled\t"%s" is turned off\n' "$WATCH_NAME"
-    elif ! precheck_runs "$(printf '%s' "$a" | jq -r '.precheck | if type == "object" then .command else . end // ""')" "$self"; then
+    elif pre=$(printf '%s' "$a" | jq -r '.precheck | if type == "object" then .command else . end // ""')
+         ps=$(precheck_self "$pre") && [ ! -f "$ps" ]; then
+      printf 'watch\tstale\tits script %s is gone\n' "$ps"
+    elif ! precheck_runs "$pre" "$self"; then
       printf 'watch\tstale\tits precheck does not run %s\n' "$self"
+    elif config_dir_tail "$self" >/dev/null && case "$pre" in "p='"*) false ;; esac; then
+      printf 'watch\tstale\tit stops if the Claude config dir it was installed from is removed (installed by an older highness)\n'
     else
       printf 'watch\tok\t%s\n' "$(printf '%s' "$a" | jq -r '.rrule // ""')"
     fi
