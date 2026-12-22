@@ -28,8 +28,9 @@ made_by() { # <model>…: the session's transcript
   for m in "$@"; do printf '{"type":"assistant","message":{"model":"%s"}}\n' "$m" >>"$TR/s1.jsonl"; done
 }
 usage() { # <week%> [<fable%>]: the endpoint's answer, with a Fable window when given
-  printf '{"five_hour":{"utilization":7,"resets_at":null},"seven_day":{"utilization":%s,"resets_at":null},"limits":[{"kind":"weekly_all","percent":%s,"scope":null}%s]}\n' \
-    "$1" "$1" "${2:+,{\"kind\":\"weekly_scoped\",\"percent\":$2,\"scope\":{\"surface\":null\},\"scope_key\":\"fable\"\}}" >"$T/usage"
+  jq -n --argjson w "$1" --argjson f "${2:-null}" '{five_hour: {utilization: 7, resets_at: null}, seven_day: {utilization: $w, resets_at: null},
+    limits: ([{kind: "weekly_all", percent: $w, scope: null}]
+      + (if $f == null then [] else [{kind: "weekly_scoped", percent: $f, scope: {surface: null}, scope_key: "fable"}] end))}' >"$T/usage"
 }
 # claude: keeps its arguments, input, key and directory; answers with $T/says as $T/as (else the model asked for).
 cat >"$T/bin/claude" <<'EOF'
