@@ -184,6 +184,18 @@ as the whole new JSON before it happens, and keep every key it already has.
   their file, shown as the whole new file. With two rows, each detail adds only its own path: put
   both in the one array. On a no, add the path to `umbrellas_declined` there instead, so nothing
   asks about it again. `umbrella ok` needs nothing; no row: no umbrella is in use.
+- `job:<id> missing`: a recurring job highness recommends for this project and the person does not have
+  yet; the detail says what it does and ends with the exact command that adds it to their own file.
+  Say what it costs before asking: for `job:sweep`, model calls on their plan at each run, in the hours
+  they do not work and under their budget line (a first pass over 34 items cost $1.38 at API prices).
+  Ask in one question: add it, and how often (`every`: more often where loose ends pile up fast).
+  Then, for the sweep, what goes at the end of `run`: `--public` when a repo of the project is public
+  and it may file tickets and write evidence there (without it that work waits on them), `--label <L>`
+  and `--project <title>` when their tickets carry a label or go on a board, `--read <dir>` for logs
+  outside the project. From an umbrella one job covers every clone; a clone gets a job of its own only when
+  they want another interval for it (run setup there). On a yes, run the command with those changes; on
+  a no, `bash "$L/jobs.sh" decline <name>` with the name from that command, so it is not offered again. `on` and `declined` need nothing.
+  The queue is run by the watch: with a `watch` row that is not `ok`, fix that first.
 - `overlay team-file`: the detail names the team file that applies. From a clone with no file of
   its own it is the umbrella's (an umbrella above the clone whose `repos.txt` lists it); nothing
   to fix. When the user expected the umbrella's file and the row says `none`, the umbrella does

@@ -271,6 +271,11 @@ What the job's exit code means:
 - 75: not done, try again at the next tick (a lock, a stop at the line, a gate of its own).
 - Any other code: failed, retried after `retry` (default 1h).
 
+**Recommended jobs.** highness offers jobs worth having (`lib/jobs-recommended.json`); you add one, on a
+yes in `/hi-crew:setup`, to your own config file, with your own interval, per project. By hand:
+`bash lib/jobs.sh recommended <project dir>` prints each with its state and its JSON for `jobs.sh add`;
+`jobs.sh decline <name>` stops the offer. The first is the sweep (below, "The sweep").
+
 `jobs.sh list` shows each job's state. `jobs.sh runs` shows each run with the used % of both
 windows before and after it.
 
@@ -302,6 +307,37 @@ $0.06–0.13 at API prices when measured, and the plan's budget line does not ho
 start with a small N. A worker's session is read only when you typed into it yourself. Each call leaves
 a line in `<state>/turns/parts.jsonl`: what came of it and what it cost. All `turns` keys are read
 from your own config only.
+
+A loose end keeps the tickets and PRs its title names as `refs`, in full (`owner/repo#12`), and leaves
+once they are all closed. One already closed or merged when it is written is left out: "check it after
+#12" is work that starts there.
+
+### The sweep
+
+`highness sweep run` (`lib/sweep.sh`) goes through a project's loose ends that name no ticket, and its open GitHub
+tickets titled "check the first run of ...". It is a recommended job (above), off until you add it. From
+an umbrella it covers every clone, less those with a sweep of their own.
+
+| It finds | What happens |
+|---|---|
+| done, or made pointless | the loose end leaves for the log; the ticket is commented and closed. Only with evidence |
+| real work, or a fault | filed as a ticket. A first-run ticket stays open until a run after the fix goes well |
+| an open ticket covers it | the loose end leaves for that ticket |
+| only you can settle it | it stays on the register, with what you have to do |
+| not happened yet | it stays for the next pass |
+| it cannot tell | it stays; at a later pass, once 7 days old (`--days`), it goes to the log |
+
+`sweep.sh left` lists what went to the log and why, and `sweep.sh back <id>` returns one, its 7 days
+starting again. `highness sweep run --dry-run` in a project says what a pass would do and changes nothing.
+
+The model only judges: it can read files in the project and highness's state and run one lookup command,
+and Claude Code refuses it the rest. Texts by people with no rights in a repo are not shown to it. The
+script checks each verdict and does every write. Evidence is a line copied from what a lookup returned in
+that same pass, found again in the run's record; for a ticket, one for each unticked box. In a public
+repo it files nothing and writes no evidence unless the job's command says `--public`, and never a text that
+names a private repo of the project; token-shaped strings, home paths and the machine's name are taken out. Tickets on
+Jira or YouTrack are neither read nor filed: that work stays on the register.
+It needs a Claude Code with `--restricted` (2.1.355 has it).
 
 ### Channels
 

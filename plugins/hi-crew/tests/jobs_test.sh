@@ -283,4 +283,23 @@ echo '{"crew": {"jobs": {"n": {"run": "true", "when": "off"}}}}' >"$HIGHNESS_CON
 rm -rf "$T/state"
 check '... and the default 1-6 holds 03:00' "$(line "$(tick)" n)" started
 
+# --- recommended jobs: offered per project, never added by themselves
+reset
+mkdir -p "$T/um/api"; git init -q "$T/um"; git init -q "$T/um/api"; printf 'api https://github.com/acme/api\n' >"$T/um/repos.txt"
+rec() { bash "$JS" recommended "$1" | awk -F'\t' -v f="$2" '$1 == "sweep" { print $f }'; }
+check 'recommended: missing, with the job to add' "$(rec "$T/um" 2)|$(rec "$T/um" 3)|$(rec "$T/um" 4 | jq -r '.dir + " " + .every + " " + .recommended')" "missing|sweep-um|$T/um daily sweep"
+check 'nothing is added by asking' "$(cat "$HIGHNESS_CONFIG")" '{}'
+bash "$JS" add sweep-um "$(rec "$T/um" 4 | jq -c '.every = "3d"')" >/dev/null
+check 'added: on, with the interval the person set' "$(rec "$T/um" 2)|$(rec "$T/um" 4 | jq -r .every)" 'on|3d'
+check 'a clone is covered by the umbrella'"'"'s' "$(rec "$T/um/api" 2)" umbrella
+bash "$JS" add mine "$(rec "$T/um/api" 4)" >/dev/null
+check 'or has one of its own, under any name' "$(rec "$T/um/api" 2)|$(rec "$T/um/api" 3)" 'on|mine'
+mkdir -p "$T/two/um"
+check 'another project of the same name gets another job name' "$(rec "$T/two/um" 2)|$([ "$(rec "$T/two/um" 3)" != sweep-um ] && echo other)" 'missing|other'
+bash "$JS" decline sweep-um >/dev/null 2>&1; check 'a job the person has is not declined over' "$?" 2
+reset; bash "$JS" decline sweep-um >/dev/null
+check 'a no is kept' "$(rec "$T/um" 2)|$(jq -c .crew.jobs "$HIGHNESS_CONFIG")" 'declined|{"sweep-um":null}'
+add a '{"run": "true"}'
+check 'and stops no other job' "$(line "$(tick)" a)|$(bash "$JS" list | cut -f1)" 'started|a'
+
 exit "$fail"

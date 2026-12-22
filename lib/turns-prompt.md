@@ -40,8 +40,11 @@ a ticket or a pull request carrying it, a routine step, a wish with no work in i
 - `title`: one short line, under 120 characters, saying what is to be done, understandable with no context (name the project or
   thing), in the language the person writes in.
 - `goal`: the `id` from `GOALS` it plainly serves, else null.
-- `refs`: only a pull request or ticket whose own closing would settle this very item. One that is
-  merely related stays out. Usually empty.
+- `refs`: the ticket or pull request this item lives with: every one its `title` names, and any other
+  whose own closing would settle it. As the activity gives them: a full url, `owner/repo#12`,
+  `repo#12` or a key. The item leaves the list once they are all closed, so leave out one whose
+  landing only starts this work ("check it after #12 merges", "deploy #12") and one already closed
+  or merged. None left: an empty list.
 
 ## refs
 

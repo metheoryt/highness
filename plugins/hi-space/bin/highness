@@ -8,13 +8,14 @@
 #   highness worktree-teardown   lib/worktree-teardown.sh; always exits 0
 #   highness wt <args…>          lib/wt.sh (its own usage and exit codes)
 #   highness tab-title <title>   name this session's Orca tab (lib/tab-title.sh set); exits 0 unless the title is empty
+#   highness sweep <args…>       lib/sweep.sh: a pass over a project's loose ends (the job's command)
 #   highness root                the plugin root (lib/, reference/ live under it)
 #   highness version             the plugin version
 set -u
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P) || exit 1
 
 usage() {
-  echo 'usage: highness worktree-setup | worktree-teardown | wt <args…> | tab-title <title> | root | version' >&2
+  echo 'usage: highness worktree-setup | worktree-teardown | wt <args…> | tab-title <title> | sweep <args…> | root | version' >&2
   exit 2
 }
 
@@ -24,6 +25,7 @@ case "$cmd" in
   worktree-teardown) bash "$ROOT/lib/worktree-teardown.sh" "$@"; exit 0 ;;
   wt)                exec bash "$ROOT/lib/wt.sh" "$@" ;;
   tab-title)         exec bash "$ROOT/lib/tab-title.sh" set "$@" ;;
+  sweep)             exec bash "$ROOT/lib/sweep.sh" "$@" ;;
   root)              printf '%s\n' "$ROOT" ;;
   version)
     v=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" 2>/dev/null | sed -n 1p)

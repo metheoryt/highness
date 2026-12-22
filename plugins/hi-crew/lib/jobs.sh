@@ -10,6 +10,12 @@
 #                                 priority, the last run's 7-day spend (points or -)
 #   jobs.sh add <name> <json>     declare or replace a job in the person's own file
 #   jobs.sh remove <name>         drop it (its state and runs stay)
+#   jobs.sh decline <name>        a recommended job the person does not want: null under its name, so
+#                                 it is not offered again
+#   jobs.sh recommended [<dir>]   the jobs highness recommends (jobs-recommended.json) for the project
+#                                 at <dir> (default the cwd), TSV: id, state, name, the job as JSON (or
+#                                 the one the person has), what it does. State: on; missing;
+#                                 declined; umbrella (its umbrella's job goes through it already)
 #   jobs.sh hours                 the hours the person works, learned (cached a day): "h,h,..."
 #   jobs.sh runs                  every run, TSV (see RUNS below)
 #
@@ -422,14 +428,60 @@ cmd_remove() {
   echo "removed: $1"
 }
 
+cmd_decline() {
+  local u tmp
+  [ $# -eq 1 ] || die 'usage: jobs.sh decline <name>'
+  case "$1" in ''|*[!A-Za-z0-9_.-]*) die "a job name is letters, digits, . _ -: $1" ;; esac
+  u=$(user_file); mkdir -p "$(dirname "$u")"; [ -s "$u" ] || echo '{}' >"$u"
+  ! jq -e --arg n "$1" '.crew.jobs[$n] | type == "object"' "$u" >/dev/null 2>&1 || die "$1 is a job you have: jobs.sh remove $1"
+  tmp="$u.tmp.$$"
+  jq --arg n "$1" '.crew.jobs[$n] = null' "$u" >"$tmp" && mv "$tmp" "$u" || { rm -f "$tmp"; die "could not write $u"; }
+  echo "declined: $1"
+}
+
+# A recommended job is the person's once it is in their file: `recommended` and `dir` tell which one it
+# is, whatever they named it or changed in it. Nothing here is run or added.
+cmd_recommended() {
+  local root up jobs d n have=''
+  root=$(bash -c '. "$1"; r=$(_repo "$2"); cd "${r:-$2}" && pwd -P' _ "$HERE/threads-read.sh" "${1:-$PWD}" 2>/dev/null) \
+    || die "no such directory: ${1:-$PWD}"
+  up=$(bash "$HERE/threads-read.sh" project "$root")
+  jobs=$(jobs_json); [ -n "$jobs" ] || jobs='{}'
+  # Each job's directory as it is on the disk, to compare by.
+  while IFS= read -r n; do
+    [ -n "$n" ] || continue
+    d=$(tilde "$(printf '%s' "$jobs" | jq -r --arg n "$n" '.[$n].dir // ""')")
+    have="$have$(jq -nc --arg n "$n" --arg d "$(cd "$d" 2>/dev/null && pwd -P)" '{($n): $d}')"
+  done <<EOF
+$(printf '%s' "$jobs" | jq -r 'to_entries[] | select(.value | type == "object" and has("recommended")) | .key')
+EOF
+  jq -r --argjson jobs "$jobs" --slurpfile have <(printf '%s' "$have") --arg root "$root" --arg up "$up" --arg home "$HOME" \
+    --arg sum "$(printf '%s' "$root" | cksum | cut -d' ' -f1)" '
+    ($have | add // {}) as $at
+    | .[] | . as $r
+    | def of($dir): first($jobs | to_entries[] | select((.value | type) == "object" and .value.recommended == $r.id and $at[.key] == $dir)) // null;
+    (if $root | startswith($home + "/") then "~" + $root[($home | length):] else $root end) as $dir
+    | ($r.id + "-" + ($root | split("/") | last | gsub("[^A-Za-z0-9_.-]"; "-"))) as $short
+    # Another project of the same name has it.
+    | (if ($jobs[$short] | type) == "object" and $at[$short] != $root then "\($short)-\($sum)" else $short end) as $name
+    | of($root) as $mine
+    | if $mine != null then [$r.id, "on", $mine.key, ($mine.value | tojson), $r.what]
+      else [$r.id,
+        (if $jobs | has($name) and .[$name] == null then "declined" elif $up != $root and of($up) != null then "umbrella" else "missing" end),
+        $name, ($r.job + {dir: $dir, recommended: $r.id} | tojson), $r.what] end
+    | join("\t")' "$HERE/jobs-recommended.json"
+}
+
 sub=${1:-}; [ $# -gt 0 ] && shift
 case "$sub" in
   tick) cmd_tick "$@" ;;
   list) cmd_list ;;
   add) cmd_add "$@" ;;
   remove) cmd_remove "$@" ;;
+  decline) cmd_decline "$@" ;;
+  recommended) cmd_recommended "$@" ;;
   hours) cmd_hours ;;
   runs) cat "$J/runs.tsv" 2>/dev/null; : ;;
   exec) cmd_exec "$@" ;;
-  *) die 'usage: jobs.sh tick [--dry-run] | list | add <name> <json> | remove <name> | hours | runs' ;;
+  *) die 'usage: jobs.sh tick [--dry-run] | list | add <name> <json> | remove <name> | decline <name> | recommended [<dir>] | hours | runs' ;;
 esac

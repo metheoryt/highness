@@ -1,0 +1,13 @@
+[
+  {
+    "id": "sweep",
+    "per": "project",
+    "what": "goes through this project's loose ends and its tickets \"check the first run of ...\": closes what is done, with the evidence, files real work and faults as tickets, leaves what waits on you, and sends the rest to the log after 7 days (lib/sweep.sh)",
+    "job": {
+      "run": "\"${HIGHNESS_BIN_DIR:-$HOME/.local/bin}/highness\" sweep run",
+      "every": "daily",
+      "size": "long",
+      "retry": "12h"
+    }
+  }
+]
