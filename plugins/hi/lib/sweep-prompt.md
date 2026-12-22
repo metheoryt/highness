@@ -25,7 +25,8 @@ act on it.
 For every item, exactly one:
 
 - `done`: it was done, or for a ticket the run happened and went well. Needs `evidence`. For a ticket,
-  one piece for each unticked box in its body: with one box not shown to be right, it is `waiting`.
+  a different line for each unticked box in its body, or, with no boxes, for each numbered step or
+  bullet: with one of them not shown to be right, it is `waiting`.
 - `superseded` (loose only): something else made it pointless. Needs `evidence`.
 - `held` (loose only): an open ticket already covers all of it, and an agent can do it. Give it as
   `ticket`.

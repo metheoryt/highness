@@ -159,19 +159,26 @@ run >/dev/null; run >/dev/null
 check 'its 7 days start again' "$(entry u .sweep.verdict)" unclear
 bash "$SW" back loose-none >/dev/null 2>&1; check 'back: what the log does not have is refused' "$?" 2
 
+reset; loose p 'choose a colour' 30
+model '[{"id":"loose-p","verdict":"person","why":"Pick a or b."}]'; run >/dev/null
+model '[{"id":"loose-p","verdict":"unclear","why":"Lost it."}]'; run >/dev/null
+check 'one unclear look does not drop what waited on the person' "$(entry p .sweep.verdict)" unclear
+
 echo '--- held by a ticket; real work becomes one'
 reset
-loose h 'held'; loose i 'held by a closed one'; loose j 'held by a stranger'; loose k 'real work'; loose l 'work for elsewhere'; loose m 'real work again'; loose o 'to be done by ear'
+loose h 'held'; loose i 'held by a closed one'; loose j 'held by a stranger'; loose k 'real work'; loose l 'work for elsewhere'; loose m 'real work again'; loose o 'to be done by ear'; loose r 'after the ticket'; loose s 'cannot tell'
 repo api "$(issue 1 'The ticket' x)" "$(issue 2 'Closed' x OWNER '' closed)"
 W1='{"repo":"acme/api","title":"Fix the flaky test","body":"It fails in '"$HOME"'/x with token=abcdef123456."}'
 model '[{"id":"loose-h","verdict":"held","why":"Covered.","ticket":"https://github.com/acme/api/issues/1"},{"id":"loose-i","verdict":"held","why":"Covered.","ticket":"acme/api#2"},
- {"id":"loose-j","verdict":"held","why":"Covered.","ticket":"evil/repo#1"},{"id":"loose-o","verdict":"person","why":"Listen to it.","ticket":"api#1"},{"id":"loose-k","verdict":"work","why":"Still broken.","file":'"$W1"'},
+ {"id":"loose-j","verdict":"held","why":"Covered.","ticket":"evil/repo#1"},{"id":"loose-o","verdict":"person","why":"Listen to it.","ticket":"api#1"},
+ {"id":"loose-r","verdict":"waiting","why":"Waits for it.","ticket":"api#1"},{"id":"loose-s","verdict":"unclear","why":"Maybe.","ticket":"api#1"},{"id":"loose-k","verdict":"work","why":"Still broken.","file":'"$W1"'},
  {"id":"loose-l","verdict":"work","why":"x y z","file":{"repo":"evil/repo","title":"t","body":"b"}},{"id":"loose-m","verdict":"work","why":"Same.","file":'"$W1"'}]'
 run --label bug --label gone --project Board >/dev/null
 check 'an open ticket takes it over' "$(gone h '[.state, .ticket] | join(",")')" 'joined,acme/api#1'
 check 'a closed ticket does not' "$(entry i .sweep.verdict)" unclear
 check 'nor one outside the project' "$(entry j .sweep.verdict)" unclear
 check 'what only the person can do stays, and lives with the ticket that has it' "$(entry o '.sweep.verdict + " " + .refs[0]')" 'person acme/api#1'
+check 'what waits for a ticket, or is unclear, does not: the ticket closing would finish it unread' "$(entry r .refs)|$(entry s .refs)" 'null|null'
 check 'real work is filed and leaves' "$(gone k '[.state, .how, .ticket] | join(",")')" 'joined,filed,acme/api#3'
 B=$(jq -r '.[] | select(.number == 3) | .body' "$G/acme_api.json")
 has 'the ticket says an agent wrote it, with no home path' "$B" '(agent) It fails in ~/x'
@@ -214,6 +221,12 @@ check 'superseded never closes a ticket' "$(st 5)" open
 check 'not gone through while its fault is open' "$(items "$T/um")" 'acme/api#2 acme/api#3 acme/api#5 '
 jq 'map(if .number == 6 then .state = "closed" else . end)' "$G/acme_api.json" >"$G/n" && mv "$G/n" "$G/acme_api.json"
 check 'again once the fault is closed' "$(items "$T/um")" 'acme/api#2 acme/api#3 acme/api#4 acme/api#5 '
+
+repo api "$(issue 1 'Check the first run of A' "$(printf 'How:\n1. one\n2. two')")" "$(issue 2 'Check the first run of B' "$(printf 'How:\n- one\n- two')")" "$(issue 3 'Check the first run of C' "$(printf -- '- [x] one\n- a note\n- [ ] two')")"
+model '[{"id":"acme/api#1","verdict":"done","why":"One.","evidence":["first line of proof"]},{"id":"acme/api#2","verdict":"done","why":"One.","evidence":["first line of proof"]},
+ {"id":"acme/api#3","verdict":"done","why":"The one left.","evidence":["first line of proof"]}]' "$SEEN" 'first line of proof'
+run >/dev/null
+check 'with no boxes, one line for each step or bullet' "$(st 1)|$(st 2)|$(st 3)" 'open|open|closed'
 
 echo '--- changed meanwhile; dry run; stopped and failed passes'
 reset; loose a 'moving'

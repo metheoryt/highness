@@ -30,16 +30,17 @@
 # verdict and does every write:
 #   done, superseded  only with evidence: lines copied exactly from what a tool returned in this very
 #                     pass, found again in the run's own record, not in the item's own text; for a
-#                     ticket at least one line per unticked box. The loose end leaves the register,
+#                     ticket at least one line per unticked box (with no boxes, per numbered step,
+#                     else per bullet). The loose end leaves the register,
 #                     the ticket is commented and closed (a ticket is never closed as superseded)
 #   held              an open ticket covers it (read here to be open): the loose end leaves
 #   work              a loose end that is real work: filed as a ticket, and leaves
 #   fault             with evidence: filed as its own ticket. A first-run ticket stays open, and is
 #                     not gone through again until that one is closed
-#   person, waiting   stays, with the reason on the entry (`sweep`), which the pulse shows, and with
-#                     the open ticket that carries the same thing, if any, as its ref: the live check
-#                     finishes it with that ticket
-#   unclear           stays; at a later pass, once --days old, it goes to the log
+#   person, waiting   stays, with the reason on the entry (`sweep`), which the pulse shows. For
+#                     person, the open ticket that carries the same thing, if any, becomes its ref: the
+#                     live check finishes it with that ticket
+#   unclear           stays; unclear again at the next pass, and --days old, it goes to the log
 # An item that changed while the model read is left for the next pass, as is one with no verdict.
 # Tickets are read and filed on GitHub Issues only; elsewhere real work stays on the register.
 #
@@ -299,9 +300,14 @@ plan() {
     | ([(.evidence // []) | arrays | .[] | strings | one | select(length >= 12)] | unique
        | map(. as $q | select($own | contains($q) | not)
            | first($s[] | select((.text | contains($q)) and (.call | contains($q) | not))) as $f | {quote: ($q | .[:500] | mask), from: ($f.from | .[:300] | mask)})) as $ev
-    | ([1, ($it.body // "" | [scan("(?m)^\\s*[-*] \\[ \\]")] | length)] | max) as $need
+    # A ticket asks for as many things as it lists. Too many counted only leaves it open.
+    | ($it.body // "" | split("\n")) as $lines
+    | def count($re): [$lines[] | select(test($re))] | length;
+      (if count("^\\s*[-*] \\[[ xX]\\]") > 0 then count("^\\s*[-*] \\[ \\]")
+       elif count("^[0-9]+[.)] ") > 0 then count("^[0-9]+[.)] ") else count("^[-*] ") end) as $asked
+    | ([1, $asked] | max) as $need
     | (.why | if type == "string" then one | mask | .[:600] else "" end) as $why
-    | {item: $it, verdict, why: $why, evidence: $ev, ticket: (.ticket | strings) // null, file: (.file | objects) // null}
+    | {item: $it, verdict, why: $why, evidence: $ev, ticket: ((.ticket | strings) // null), file: ((.file | objects) // null)}
     | if (.verdict | IN("done", "superseded", "fault", "held", "work", "person", "waiting", "unclear") | not) or .why == "" then empty
       elif $it.kind == "ticket" and (.verdict | IN("superseded", "held", "work")) then .verdict = "person"
       elif (.verdict | IN("done", "superseded")) and ($ev | length) < $need then
@@ -369,11 +375,12 @@ file_ticket() {
   case "$url" in */issues/[0-9]*) TICKET="$repo#${url##*/}" ;; *) WHY="gh did not file it: $(sed -n 1p "$W/gh")"; return 1 ;; esac
 }
 
-# note <verdict> <why>: the item stays; a loose end keeps why, for the pulse and the next pass, and
-# the open ticket it lives with, whose closing then finishes it (the live check), not a pass.
+# note <verdict> <why>: the item stays; a loose end keeps why, for the pulse and the next pass. One
+# only the person can settle also keeps the open ticket that carries it, whose closing then finishes
+# it (the live check), not a pass. Never one that waits: its ticket may be what it waits for.
 note() {
   local t=''
-  [ "$(f .item.kind)" != loose ] || [ -z "$(f .ticket)" ] || t=$(open_ticket "$(f .ticket)") || t=''
+  [ "$(f .item.kind)$(f .verdict)" != looseperson ] || [ -z "$(f .ticket)" ] || t=$(open_ticket "$(f .ticket)") || t=''
   [ -n "$DRY" ] || [ "$(f .item.kind)" != loose ] || jq -nc --arg v "$1" --arg w "$2" --argjson t "$(now)" --arg r "$t" \
     '{sweep: {at: ($t | todate), verdict: $v, why: $w}} + (if $r != "" then {refs: [$r]} else {} end)' \
     | reg add "$(f .item.id)" - || return 1
@@ -432,8 +439,8 @@ act() {
         say fault "$(f .why) ($TICKET)"
       else note person "$WHY; to file: $(f .file.title) ($(f .why))"; fi ;;
     unclear:loose)
-      age=$(f .item.age_days); seen=$(f .item.before.at)
-      if [ -n "$seen" ] && [ "$age" -ge "$DAYS" ]; then leave dropped aged; else note unclear "$(f .why)"; fi ;;
+      age=$(f .item.age_days); seen=$(f .item.before.verdict)
+      if [ "$seen" = unclear ] && [ "$age" -ge "$DAYS" ]; then leave dropped aged; else note unclear "$(f .why)"; fi ;;
     *) note "$v" "$(f .why)" ;;
   esac
 }

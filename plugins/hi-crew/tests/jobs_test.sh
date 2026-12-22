@@ -285,7 +285,7 @@ check '... and the default 1-6 holds 03:00' "$(line "$(tick)" n)" started
 
 # --- recommended jobs: offered per project, never added by themselves
 reset
-mkdir -p "$T/um/api"; git init -q "$T/um"; git init -q "$T/um/api"; printf 'api https://github.com/acme/api\n' >"$T/um/repos.txt"
+mkdir -p "$T/um/api"; T=$(cd "$T" && pwd -P); git init -q "$T/um"; git init -q "$T/um/api"; printf 'api https://github.com/acme/api\n' >"$T/um/repos.txt"
 rec() { bash "$JS" recommended "$1" | awk -F'\t' -v f="$2" '$1 == "sweep" { print $f }'; }
 check 'recommended: missing, with the job to add' "$(rec "$T/um" 2)|$(rec "$T/um" 3)|$(rec "$T/um" 4 | jq -r '.dir + " " + .every + " " + .recommended')" "missing|sweep-um|$T/um daily sweep"
 check 'nothing is added by asking' "$(cat "$HIGHNESS_CONFIG")" '{}'
