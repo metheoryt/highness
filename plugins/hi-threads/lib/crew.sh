@@ -107,7 +107,12 @@
 #                                     <KEY>.resumed.md, for that dispatch: `resumed_for`). Either
 #                                     way the new dispatch and task are recorded. Refuses when the
 #                                     workspace is gone, the PR is closed, or merged with the worker's
-#                                     report in, or the worker is still live (cmd_resume)
+#                                     report in, or the worker is still live (cmd_resume). A chat is
+#                                     reopened only on an
+#                                     account of the organization it ran under (lib/replace.sh)
+#   crew.sh resume <KEY> --replace    a worker that still runs, idle: it is stopped, its chat left
+#                                     where it is, and a new one starts in its workspace, on its
+#                                     branch and PR (lib/replace.sh, with worker-at)
 #   crew.sh resume-lost               the watch's own (lib/lost.sh), started by each look that sees a
 #                                     failed worker: resumes each ticket whose worker was lost by
 #                                     accident, once per loss, 5 minutes after it was first seen,
@@ -901,7 +906,7 @@ cmd_record() {
   bad=$(record_refuses "$1" "$2")
   [ -z "$bad" ] || die "record: $bad; $1's facts are unchanged"
   fold_old
-  facts_put "$1" "$2"
+  facts_put "$1" "$(orgs_carried "$1" "$2")"
   # A dispatch recorded is a worker the ticket has now: it gets the answers the one before it
   # missed (answers.sh). Their trouble is said, and never fails the record.
   if [ -z "${DELIVERING:-}" ] && printf '%s' "$2" | jq -e 'has("dispatch")' >/dev/null; then deliver "$1" >&2 || :; fi
@@ -4999,6 +5004,16 @@ no_question() {
   die "resume: nothing started: $1's ${3:+session was relaunched, and its }pane $2 waits on $(screen_say "$k"). Only the person can answer it: once they have, in that pane, run resume again"
 }
 
+# carry_trust <workspace>: the account a worker comes back on may lack the folder trust the person gave
+# for this workspace on another one, and their answer on external CLAUDE.md imports: copied, so the
+# session does not stop to ask again. Never made (wt.sh trust).
+carry_trust() {
+  local acct
+  acct=$(as_account 2>/dev/null) || acct=''
+  [ "${acct%/}" = "$HOME/.claude" ] && acct=''
+  [ ! -f "$WT_SH" ] || bash "$WT_SH" --repo "$1" trust --here --config-dir "$acct" >/dev/null
+}
+
 # resume_in_pane <key> <facts> <lost dispatch> <coordinator handle> <asked> <dispatch>…: give the
 # lost worker's own session a new Dispatch in its own pane, relaunching it there first when it no
 # longer runs. When that pane is closed (highness#67): in the Orca pane the session runs in now,
@@ -5055,12 +5070,9 @@ EOF
     tr=$(transcript_of "$ws" "$sid") || return 1
     model=$(printf '%s' "$facts" | jq -r '.model // empty')
     line=$(relaunch_line "$tr" "$sid" "$model" "$(printf '%s' "$facts" | jq -r '.effort // empty')")
-    # The account it comes back on may lack the folder trust the person gave for this workspace on
-    # another one, and their answer on external CLAUDE.md imports: copied, so the session does not
-    # stop to ask again. Never made (wt.sh trust).
     acct=$(as_account 2>/dev/null) || acct=''
     [ "${acct%/}" = "$HOME/.claude" ] && acct=''
-    [ ! -f "$WT_SH" ] || bash "$WT_SH" --repo "$ws" trust --here --config-dir "$acct" >/dev/null
+    carry_trust "$ws"
     if [ -n "$pane" ]; then
       "$(orca_cmd)" terminal send --terminal "$pane" --text "$line" --enter --json >/dev/null 2>&1 </dev/null || return 1
     else
@@ -5179,16 +5191,21 @@ EOF
 # With --lost <dispatch> --from <terminal> (lost.sh alone, no person there): only while that is still its
 # worker, from the terminal of the session that holds its Run, and never a new worker in a workspace
 # where a session still runs.
+# With --replace: the worker that still runs is stopped first and its chat never reopened (replace.sh).
 cmd_resume() {
-  local lost='' from=''
+  local lost='' from='' replace='' chats RP_PANE=''
   if [ $# -eq 5 ] && [ "$2" = --lost ] && [ "$4" = --from ]; then lost=$3 from=$5
-  else [ $# -eq 1 ] || die 'usage: resume <KEY>'; fi
+  elif [ $# -eq 2 ] && [ "$2" = --replace ]; then replace=1
+  else [ $# -eq 1 ] || die 'usage: resume <KEY> [--replace]'; fi
   need_jq
   local key=$1 facts ws run spec root pr state='' d agent model handle title branch sf out rc m asked noted WFLAGS WFIELD WHY
   # A start or a resume that was cut off may have a worker nobody recorded: that one goes on.
   start_settle "$key"
   case "$ST" in
-    finished|pending) warn "resume: $key: an earlier start was cut off after its worker started; that worker, $ST_D, is recorded now, and nothing was started again"
+    finished) [ -n "$replace" ] || { warn "resume: $key: an earlier start was cut off after its worker started; that worker, $ST_D, is recorded now, and nothing was started again"
+      start_show "$key"; return 0; } ;;
+    pending) [ -z "$replace" ] || die "resume: nothing stopped: $key's start is not finished: $WHY; the watch tries again"
+      warn "resume: $key: an earlier start was cut off after its worker started; that worker, $ST_D, is recorded now, and nothing was started again"
       start_show "$key"; return 0 ;;
     stopped) return 2 ;;
     live) die "resume: another session is starting $key right now; nothing started" ;;
@@ -5221,7 +5238,9 @@ cmd_resume() {
       '') printf 'crew: resume: could not read the state of %s; resuming anyway\n' "$pr" >&2 ;;
     esac
   fi
-  if d=$(worker_dispatch "$facts") && dispatch_live "$d"; then
+  if [ -n "$replace" ]; then
+    d=$(worker_dispatch "$facts") || die "resume: nothing stopped: no Dispatch is known for $key"
+  elif d=$(worker_dispatch "$facts") && dispatch_live "$d"; then
     # Orca still counts it running, but an Orca restart left its workspace with only orphaned
     # terminals and no agent: nothing there can act on that Dispatch, so it is as lost.
     ws_orphaned "$ws" \
@@ -5249,11 +5268,29 @@ cmd_resume() {
   handle=${from:-${ORCA_TERMINAL_HANDLE:-$(cat "$DIR/handles/$run" 2>/dev/null)}}
   # A Run another session holds: said before a pane is relaunched for a Dispatch Orca would refuse.
   m=$(run_holder "$run")
+  # Another session's Run: spoken for from that session's terminal, as the watch does (lost.sh).
+  if [ -n "$replace" ] && [ "${m%%"$TAB"*}" = terminal ]; then
+    unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID
+    HI_NO_BIND=1; export HI_NO_BIND
+    from=$(as_coordinator "$run") || die "resume: nothing stopped: $(run_held_why "$run" "$m")"
+    from=${from#*"$TAB"} handle=$from
+  fi
   case "$m" in
     unknown"$TAB"-*) ;;   # Orca names nobody: its own refusal decides
     terminal"$TAB${from:--}$TAB"*) ;;   # the watch speaks for that session (lost.sh)
     *) may_bind "$run" "$m" || die "resume: nothing started: $(run_held_why "$run" "$m")" ;;
   esac
+  [ -z "$replace" ] || replace_ready "$key" "$ws" "$d" $(printf '%s' "$facts" | jq -r '(.resumed // []) | reverse[]')
+  start_reserve resume "$key" '{}' '' "$(printf '%s' "$facts" | jq -r '.dispatch // "none"')"
+  if [ -n "$replace" ]; then
+    # Before the stop: from here on no resume, whoever runs it, reopens that chat.
+    m=$(printf '%s' "$facts" | jq -c --arg d "$d" '{orgs: ((.orgs // {}) + ([$d, .dispatch, (.resumed // [])[]] | map(select(. != null and . != "") | {(.): ""}) | add))}')
+    start_put "$key" "$START_ID" "$m" || die "resume: nothing stopped: $key's facts could not be written"
+    facts=$(printf '%s' "$facts" | jq -c --argjson m "$m" '. + $m')
+    carry_trust "$ws"
+    replace_stop "$key" "$ws" "$d"
+    bash "$HERE/hold.sh" drop "$ws"
+  fi
   # The earlier worker's asks that nothing else carries over: one with no answer, and an answer not
   # kept in answers.sh (sent by hand, or kept by an older hi-crew), verbatim. Those kept there
   # are delivered when the new dispatch is recorded.
@@ -5271,23 +5308,40 @@ cmd_resume() {
                           + ($ans | split("\n") | map("  > " + .) | join("\n")) + "\n"
          else "  No answer came before it stopped. Ask again if it still stands.\n" end)') || asked=''
   rm -f "$m"
-  start_reserve resume "$key" '{}' '' "$(printf '%s' "$facts" | jq -r '.dispatch // "none"')"
   # Its own pane and session first: the worker keeps its chat. The Dispatches to look its session
   # up by: the lost one, then the facts' latest and the ones earlier resumes replaced.
-  resume_in_pane "$key" "$facts" "$d" "$handle" "$asked" "$d" \
-    $(printf '%s' "$facts" | jq -r '(.dispatch // empty), ((.resumed // []) | reverse | .[])')
-  rc=$?
-  [ $rc -eq 1 ] || return $rc
-  # No one is there to see a second session beside one that still runs.
-  if [ -n "$lost" ]; then
-    m=$(lost_beside "$ws"); [ -z "$m" ] || die "resume: nothing started: $key's session could not be resumed in a pane, and $m"
+  # Only those whose chat stays in its organization (replace.sh).
+  chats=''
+  if [ -z "$replace" ]; then
+    set -- $d $(printf '%s' "$facts" | jq -r '(.dispatch // empty), ((.resumed // []) | reverse | .[])')
+    # No Dispatch to look a chat up by, or an agent whose account is not Claude's: nothing to keep apart.
+    if [ -z "$*" ]; then chats=-
+    elif [ "$agent" != claude ] || chat_here "$ws" "$@"; then chats=$*; else chats=$(chats_open "$facts" "$@"); fi
   fi
-  printf 'crew: resume: %s: its session could not be resumed in a pane; starting a new worker in its workspace\n' "$key" >&2
+  if [ -n "$chats" ]; then
+    # shellcheck disable=SC2086
+    resume_in_pane "$key" "$facts" "$d" "$handle" "$asked" $chats
+    rc=$?
+    [ $rc -eq 1 ] || return $rc
+    # No one is there to see a second session beside one that still runs.
+    if [ -n "$lost" ]; then
+      m=$(lost_beside "$ws"); [ -z "$m" ] || die "resume: nothing started: $key's session could not be resumed in a pane, and $m"
+    fi
+    printf 'crew: resume: %s: its session could not be resumed in a pane; starting a new worker in its workspace\n' "$key" >&2
+  else
+    # Its session was not looked for, so it may still run.
+    m=$(lost_beside "$ws"); [ -z "$m" ] || die "resume: nothing started: $key's chat stays with the organization it ran under, so a new worker would start, but $m: crew.sh resume $key --replace stops its own worker first"
+    [ -n "$replace" ] || carry_trust "$ws"
+    printf 'crew: resume: %s: its chat stays with the organization it ran under; starting a new worker in its workspace\n' "$key" >&2
+  fi
   sf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-resume.XXXXXX") || die 'resume: no temp file'
   {
     printf '## Resuming %s: read this first\n\n' "$key"
-    printf 'An earlier worker on this ticket stopped without reporting%s: a usage limit, an account\n' "${d:+ (Dispatch $d)}"
-    printf 'switch or a closed session. Its chat is gone, but its work is here, in this workspace%s.\n\n' "${branch:+ on the branch \`$branch\`}"
+    if [ -z "$chats" ]; then fresh_brief "$key" "$ws" "$d"
+    else
+      printf 'An earlier worker on this ticket stopped without reporting%s: a usage limit, an account\n' "${d:+ (Dispatch $d)}"
+      printf 'switch or a closed session. Its chat is gone, but its work is here, in this workspace%s.\n\n' "${branch:+ on the branch \`$branch\`}"
+    fi
     printf 'Before anything else, find where it stopped:\n\n'
     printf -- '- `git status`, `git stash list` and `git log --oneline -20`: what it committed, and what it left\n'
     printf '  uncommitted. Uncommitted changes are its work in progress: keep them and build on them.\n'
@@ -5562,6 +5616,7 @@ cmd_dispatch() {
 . "$HERE/runs.sh"
 . "$HERE/start.sh"
 . "$HERE/lost.sh"
+. "$HERE/replace.sh"
 . "$HERE/restored.sh"
 
 # A state written by a newer highness: refused, never misread (the SessionStart reentry hook shows
@@ -5579,6 +5634,7 @@ case "$sub" in
   deliver) cmd_deliver "$@" ;;
   resume) cmd_resume "$@" ;;
   resume-lost) cmd_resume_lost ;;
+  worker-at) cmd_worker_at "$@" ;;
   restored) cmd_restored "$@"; exit 0 ;;
   unheld) need_jq; runs_unheld ;;
   start) cmd_start "$@" ;;
