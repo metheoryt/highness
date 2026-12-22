@@ -24,7 +24,8 @@
 #
 #   timed <seconds> <command...>
 #                      the command's exit status, or 124 once it ran too long; it and what it
-#                      started are then killed. No `timeout` on macOS.
+#                      started are then killed, as they are when the script that called it is gone.
+#                      No `timeout` on macOS.
 #
 # Bump HI_STATE_FORMAT with any change to the state's shape, together with what moves the old
 # shape to the new one. Any script may raise it first, so what moves the shape never asks it.
@@ -70,9 +71,12 @@ timed() {
   local s=$1 p rc late; shift
   late=$(mktemp "${TMPDIR:-/tmp}/hi-timed.XXXXXX") || return 1
   # <&0: inside $(…) bash gives a background command no stdin, job control or not.
-  set -m; "$@" <&0 & p=$!; set +m
-  (i=0; while [ "$i" -lt "$s" ]; do sleep 1; kill -0 "$p" 2>/dev/null || exit 0; i=$((i + 1)); done
-   echo late >"$late"; kill -TERM -- "-$p"; sleep 2; kill -KILL -- "-$p") </dev/null >/dev/null 2>&1 &
+  set -m; "$@" <&0 & p=$!
+  # The one that watches the clock has a group of its own too: it outlives a caller killed with its group.
+  (i=0; while [ "$i" -lt "$s" ] && kill -0 "$$" 2>/dev/null; do sleep 1; kill -0 "$p" 2>/dev/null || exit 0; i=$((i + 1)); done
+   if kill -0 "$$" 2>/dev/null; then echo late >"$late"; else rm -f "$late"; fi
+   kill -TERM -- "-$p"; sleep 2; kill -KILL -- "-$p") </dev/null >/dev/null 2>&1 &
+  set +m
   wait "$p" 2>/dev/null; rc=$?
   [ ! -s "$late" ] || rc=124
   rm -f "$late"
