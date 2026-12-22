@@ -111,12 +111,13 @@ assert_eq "a headless session hears nothing" '' "$(CLAUDE_CODE_ENTRYPOINT=sdk-cl
 assert_eq "after a compaction: not said" '' "$(said s1 compact)"
 assert_eq "two plugins, one session: said once" 1 "$({ COPY="$H" hook one; hook one; } | grep -c additionalContext)"
 assert_contains "the hook marks nothing itself" "$(said)" '- watch stale'
-k seen watch
+assert_contains "marking it hands the line back to be said" "$(k seen watch)" "- watch stale: $OLD"
+assert_eq "marked already: nothing to say" '' "$(k seen watch)"
 assert_eq "told once: no later session says it" '' "$(said)"
 assert_contains "the pulse still shows it" "$(k rows)" 'breaks	machine	watch	stale'
 rows machine watch stale 'its script /x/crew.sh is gone'; k rows >/dev/null
 assert_contains "a new cause is told" "$(said)" 'is gone'
-k seen; assert_eq "seen with no name: all of them" '' "$(said)"
+k seen >/dev/null; assert_eq "seen with no name: all of them" '' "$(said)"
 
 # An old result, or one of another version, still speaks while a new check runs.
 f=$(ls "$HIGHNESS_STATE"/setup/results/*.tsv); rm -f "$HIGHNESS_STATE/setup/seen.tsv"

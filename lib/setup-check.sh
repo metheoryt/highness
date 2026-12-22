@@ -15,8 +15,8 @@
 #                                   fine       needs nothing (only with --all)
 #   setup-check.sh decline <row>  the person's no to a row of the last result, for a row whose no has
 #                                 no place of its own (the others are refused, naming the place)
-#   setup-check.sh seen [<row>…]  the person was told of these `breaks` rows (none: all of them); a
-#                                 session start does not say them again
+#   setup-check.sh seen [<row>…]  the person is told of these `breaks` rows (none: all of them); a
+#                                 session start does not say them again. Prints them, to be said now
 #   setup-check.sh refresh        measure and save, printing nothing (what the hook starts, detached)
 #   setup-check.sh hook           the SessionStart hook (its JSON on stdin). It only reads the last
 #                                 result, and starts a detached refresh when that is missing, over a
@@ -141,8 +141,9 @@ _faults_text() { # the notice of the last result's faults not told yet, or nothi
   printf '%s\n' "$new" | awk -F'\t' '{ printf "- %s %s: %s\n", $3, $4, $5 }'
   cat <<EOF
 - When you are a worker that another agent started, say and run nothing: the person hears it in their own session.
-- Otherwise, in your first reply and after what the person asked for: first run in this directory \`bash '$HERE/setup-check.sh' rows\` (read-only, about 6 s), since the result above may be old, and drop each line it no longer prints as \`breaks\`. Tell the person the rest in one line each, in their language and plain words: what does not work, and that you can fix it on a yes. The fix is under the row's name in $HERE/setup-rows.md; run it only on their own yes, then run \`rows\` again to see the line gone.
-- Once told, run \`bash '$HERE/setup-check.sh' seen$names\`, so no session says it again. On a no, run \`bash '$HERE/setup-check.sh' decline <row>\` as well.
+- Otherwise, on your first turn, do what the person asked for, then run in this directory \`bash '$HERE/setup-check.sh' rows\` (read-only, about 6 s): the result above may be old. Drop each line it no longer prints as \`breaks\`; with none left, say nothing of this.
+- For the rest run \`bash '$HERE/setup-check.sh' seen$names\`, so no other session says it again, and then end your reply with one line for each, in the person's language and plain words: what does not work, what that costs them, and that you can fix it on a yes. They see only what you write: a line you marked and did not write is lost for good.
+- The fix is under the row's name in $HERE/setup-rows.md. Run it only on their own yes, then \`rows\` again to see the line gone. On a no, run \`bash '$HERE/setup-check.sh' decline <row>\`.
 EOF
 }
 
@@ -213,7 +214,12 @@ case "$cmd" in
     _note declined "$hit" && echo "declined: $1" ;;
   seen)
     _where
-    _note seen "$(_sorted | awk -F'\t' -v names=" $* " '$1 == "breaks" && $6 == "new" && (names == "  " || index(names, " " $3 " "))')" ;;
+    hit=$(_sorted | awk -F'\t' -v names=" $* " '$1 == "breaks" && $6 == "new" && (names == "  " || index(names, " " $3 " "))')
+    # A model once marked the row and never wrote the line (measured 2026-12-22): this is the last
+    # thing it reads before its reply.
+    _note seen "$hit" && [ -n "$hit" ] || exit 0
+    echo 'Marked as told; no session says it again. If your reply does not say it yet, say it now, in plain words, with the offer to fix it:'
+    printf '%s\n' "$hit" | awk -F'\t' '{ printf "- %s %s: %s\n", $3, $4, $5 }' ;;
   hook) _hook ;;
   changed) _changed ;;
   *) echo 'usage: setup-check.sh rows [--all] | decline <row> | seen [<row>...] | refresh | hook | changed' >&2; exit 2 ;;
