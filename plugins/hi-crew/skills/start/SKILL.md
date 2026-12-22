@@ -88,6 +88,8 @@ Below, `$O` stands for that executable.
   kept. So do the tickets of a repo where the workers' account does not load hi-crew
   (`bash "$C" loads <repo>`): without its hooks the budget could not pause a worker there. The
   pulse names both, with what to do, until the repo is trusted or `/hi-crew:setup` has enabled it.
+  It also names a labelled ticket the candidates command itself skips with a reason (its repo is
+  not one autostart covers).
 
 ## Start a ticket
 

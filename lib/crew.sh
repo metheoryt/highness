@@ -440,7 +440,8 @@
 #                                     short of starting for over an hour (the budget, no coordinator,
 #                                     no root); "autostart skips <keys>: <why>" for tickets
 #                                     it does not start (the worker would not load hi-crew, the repo
-#                                     is not trusted, the goal is not live, the budget is spent);
+#                                     is not trusted, the goal is not live, the budget is spent, or
+#                                     the candidates command gave a "skip" reason of its own);
 #                                     nothing otherwise. The pulse shows both
 #   crew.sh usage-save                read Claude Code's statusline JSON on stdin and keep its
 #                                     rate_limits in <config dir>/highness-usage.json for `usage`
@@ -4016,7 +4017,12 @@ cmd_setup_status() {
 #                                tracker's own issue type); {{LABEL}} and {{ROOT}} become the shell-quoted label and root, {{TRACKER}}
 #                                the tracker adapter. Unset: with tracker.kind set at the root,
 #                                the adapter's ready tickets (role todo) with the label; else the
-#                                root's GitHub issues with the label, keyed <repo name>-<number>
+#                                root's GitHub issues with the label, keyed <repo name>-<number>.
+#                                A labelled ticket that cannot start here (its repo is not one the
+#                                command covers) may be printed with "skip": "<why>" instead of
+#                                being left out: it is never started, spends no try and no slot, and
+#                                `held` names it with that reason until the command prints the row
+#                                without it, or no row
 #   crew.autostart.label         the opt-in label (default "auto")
 #   crew.autostart.max_active    slots (default 3)
 #   crew.autostart.repo          Orca repo selector or path for a candidate without "repo"
@@ -4073,11 +4079,23 @@ as_unhold() { [ -n "${AS_DRY:-}" ] || rm -f "$AS_DIR/held"; }
 # The tickets the last pass skipped, their worker not to be started as things stand (it would not
 # load hi-crew, its repo is not trusted, its model cannot be told), key<TAB>why per line. Each pass that reads the candidates rewrites it, so a ticket fixed, started or unlabelled
 # leaves it. A ticket is logged when it enters the file, not every pass.
-# A ticket whose goal is not live (as_goal_why) is kept here the same way, its log kind not-live.
+# A ticket whose goal is not live (as_goal_why) is kept here the same way, its log kind not-live, and
+# so is one the candidates command itself skips (as_skip_why): its kind, skip, is a third field, since
+# such a reason is only ever the current row's.
 as_unloaded() { # <key> <why> [<log kind>, default unloaded]
+  local line="$1	$2"
   if [ -n "${AS_DRY:-}" ]; then as_log "${3:-unloaded}" "$1" "$2; not started"; return; fi
-  grep -qxF -- "$1	$2" "$AS_DIR/unloaded" 2>/dev/null || as_log "${3:-unloaded}" "$1" "$2; not started, its one try kept"
-  mkdir -p "$AS_DIR" && printf '%s\t%s\n' "$1" "$2" >>"$AS_DIR/unloaded.new"
+  [ "${3:-}" != skip ] || line="$line	skip"
+  grep -qxF -- "$line" "$AS_DIR/unloaded" 2>/dev/null || as_log "${3:-unloaded}" "$1" "$2; not started, its one try kept"
+  mkdir -p "$AS_DIR" && printf '%s\n' "$line" >>"$AS_DIR/unloaded.new"
+}
+
+# as_skip_why <candidate json>: why the candidates command says this ticket is not to be started, in
+# one line; nothing for a row to start (no "skip", null or false).
+as_skip_why() {
+  printf '%s' "$1" | jq -r '.skip // empty
+    | (if type == "string" then gsub("[[:cntrl:][:space:]]+"; " ") | sub("^ "; "") | sub(" $"; "") else "" end)
+    | if . == "" then "the candidates command skips it and gives no reason" else . end'
 }
 
 # as_goal_of <candidate json> <linked entries>: the goal a ticket not started yet serves. It is on
@@ -4760,7 +4778,7 @@ take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
 
 cmd_autostart() {
   need_jq
-  local dry='' root label max run handle rh busy nbusy free cands c key why errf linked goal n=0 passed='' rc
+  local dry='' root label max run handle rh busy nbusy free cands c key skip why errf linked goal n=0 passed='' rc
   AS_NOTED=''
   [ "${1:-}" = --dry-run ] && dry=1
   AS_DRY=$dry
@@ -4827,9 +4845,11 @@ cmd_autostart() {
   while IFS= read -r c; do
     [ -n "$c" ] || continue
     key=$(printf '%s' "$c" | jq -r .key)
-    # No slot left to look at this one: what the last pass said of it stands (as_unloaded).
-    if [ "$n" -ge "$free" ]; then
-      [ -n "$dry" ] || [ ! -f "$AS_DIR/unloaded" ] || awk -F'\t' -v k="$key" '$1 == k' "$AS_DIR/unloaded" >>"$AS_DIR/unloaded.new"
+    skip=$(as_skip_why "$c") || skip='the candidates command gives a reason that could not be read'
+    # No slot left to look at this one: what the last pass said of it stands (as_unloaded), but not a
+    # reason of the command's own, which this row no longer gives. A row that gives one needs no slot.
+    if [ -z "$skip" ] && [ "$n" -ge "$free" ]; then
+      [ -n "$dry" ] || [ ! -f "$AS_DIR/unloaded" ] || awk -F'\t' -v k="$key" '$1 == k && $3 != "skip"' "$AS_DIR/unloaded" >>"$AS_DIR/unloaded.new"
       continue
     fi
     case "$key" in (''|*[!A-Za-z0-9._-]*|.*) as_log skip "$key" 'not a valid ticket key'; continue ;; esac
@@ -4842,6 +4862,8 @@ cmd_autostart() {
       0) continue ;;
       *) as_log skip "$key" 'its facts could not be read'; continue ;;
     esac
+    # The candidates command says it cannot start here: no try spent and no slot taken.
+    if [ -n "$skip" ]; then as_unloaded "$key" "$skip" skip; continue; fi
     # Not a step of a live goal: no try spent and no slot taken, so it starts once the goal is.
     goal=$(as_goal_of "$c" "$linked") || goal=''
     why=$(as_goal_why "${goal:-?}")

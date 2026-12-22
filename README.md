@@ -58,6 +58,9 @@ only, since it runs a command and starts agents:
   Unset, it asks the root's tracker (below) for its ready tickets with the label, or, with no
   tracker configured, lists the root's GitHub issues with the label. Other keys: `repo`, `base`, `run`.
   `bash crew.sh` lists them all.
+  A labelled ticket your command knows cannot start here, such as one in a repo it does not cover, is
+  better printed with a reason than left out: add `"skip": "<why>"` to its object. It is never
+  started, and the pulse says "autostart skips <KEY>: <why>" until the label or the cause is gone.
 - Workers join the Run of the coordinator session that last asked for its Run on this machine, so
   their questions go there. With no such session, nothing starts. `run` names one Run for all of
   them instead: give autostart a tab of its own, and the workers it starts do not land in a session
