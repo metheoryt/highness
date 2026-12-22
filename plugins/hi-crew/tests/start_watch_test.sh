@@ -12,6 +12,9 @@ fresh
 FAKE_SAY='{"ok":false,"error":{"code":"runtime_timeout","message":"timed out"}}' HI_SCREEN_GAP=0 start >/dev/null; rc=$?
 check 'the answer was lost, the worker is there: recorded, exit 5' "$rc $(state)" '5 1 ctx_new1 1 done running'
 fresh
+FAKE_SAY='{"ok":false,"result":{"dispatchId":"ctx_new1","taskId":"task_1","state":"outcome_unknown","effects":[{"kind":"setup","state":"failed"}]}}' HI_SCREEN_GAP=0 start >/dev/null; rc=$?
+check 'outcome unknown with a failed setup inside: the worker is recorded' "$rc $(state)" '5 1 ctx_new1 1 done running'
+fresh
 FAKE_LOST=1 HI_START_SETTLE=100 start >/dev/null; rc=$?
 check 'the answer was lost, no worker seen: held, not known' "$rc $(starts) $(fact '.starting.asked != null')" '3 1 true'
 # Work linked before keeps its goal through a start that failed.
@@ -50,6 +53,17 @@ bash "$C" watch >/dev/null 2>&1
 check 'watch: the forge is down: recorded, the worker runs, the lock still owed' "$(state)" '1 ctx_new1 0 unfinished running'
 rm -f "$T/ghdown"; bash "$C" watch >/dev/null 2>&1
 check 'watch: locked on the next look' "$(state)" '1 ctx_new1 1 done running'
+
+# A take that failed and whose stop is not confirmed is a person's: the watch does not take it over.
+fresh; echo '["ready","in-progress"]' >"$T/labels"; export FAKE_STOP_FAIL=1
+start --exclusive >/dev/null; rc=$?
+bash "$C" watch >/dev/null 2>&1; bash "$C" watch >/dev/null 2>&1
+check 'watch: a failed take is not tried again' "$rc $(wc -l <"$T/starts.stop" | tr -d ' ') $(locks) $(told | grep -c 'could not take')" '4 1 0 1'
+unset FAKE_STOP_FAIL
+# An unattended start cut off counts against the budget once it is found.
+fresh; (FAKE_KILL=after kstart --facts '{"autostart":true}') 2>/dev/null
+bash "$C" watch >/dev/null 2>&1
+check 'watch: an unattended one is counted' "$(cut -f2,3 "$S/autostart/starts" | tr '\t' ' ')" 'widgets-8 inbox'
 
 # --- the same under dispatch, adopt's shared half, and resume
 disp() { (cd "$T/root" && bash "$C" dispatch rv-1 --kind review --title t --workspace "$T/ws/rv" --task-file "$T/spec" --root "$T/root" >/dev/null 2>"$T/err"); }

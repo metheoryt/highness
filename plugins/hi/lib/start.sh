@@ -270,11 +270,11 @@ start_drop() {
 
 # start_refused: Orca's answer (OC_OUT) to a worker-start that failed says for certain that no worker
 # came of it: an error that names no Dispatch and is no lost connection, or a Dispatch it calls failed.
+# The state read is the one beside the dispatchId: a receipt has others inside (its setup's, its input's).
 start_refused() {
   printf '%s' "$OC_OUT" | jq -e '
-    ([.. | objects | .dispatchId? // empty] | length > 0) as $d
-    | ([.. | objects | .state? // empty] | index(["failed"]) != null) as $failed
-    | if $d then $failed
+    ([.. | objects | select((.dispatchId? // "") != "") | .state? // ""]) as $d
+    | if ($d | length) > 0 then ($d | all(. == "failed"))
       else .ok == false and ((.error.code? // "") | test("time|unavailable|abort|disconnect|connection|lost|unknown") | not) end' >/dev/null 2>&1
 }
 
@@ -324,6 +324,14 @@ start_show() {
     | with_entries(select(.value != null and .value != ""))'
 }
 
+# start_counted <KEY>: an unattended start whose own process did not live to count it goes against its
+# direction's budget all the same (as_budget_why).
+start_counted() {
+  local g
+  g=$(start_raw "$1" | jq -r 'select(.autostart == true and (.resumed // []) == []) | .parent') && [ -n "$g" ] || return 0
+  mkdir -p "$AS_DIR" && printf '%s\t%s\t%s\n' "${HI_NOW:-$(date +%s)}" "$1" "$g" >>"$AS_DIR/starts"
+}
+
 # start_sweep: the watch's part: each start a dead process left is finished, or undone when no worker
 # came of it, and the coordinator told; what cannot be told is said once.
 start_sweep() {
@@ -337,10 +345,11 @@ start_sweep() {
     told=''
     start_settle "$key" 2>/dev/null </dev/null
     case "$ST" in
-      finished) told="its start was cut off after its worker started; the worker, $ST_D, is recorded now and works on" ;;
+      finished) start_counted "$key"; told="its start was cut off after its worker started; the worker, $ST_D, is recorded now and works on" ;;
       lost) told="its start was cut off, and the worker it started ($ST_D) is gone: crew.sh resume $key continues it" ;;
       free) start_drop "$key" "$ST_ID" || continue
-        told="its start was cut off before a worker ran: nothing runs, start it again" ;;
+        told="its start was cut off before a worker ran: nothing runs, start it again"
+        [ -z "$ST_D" ] || told="its resume was cut off before a worker ran: crew.sh resume $key runs it again" ;;
       unknown) [ -z "$WAIT" ] && [ "$(cat "$DIR/starting/$key.told" 2>/dev/null)" != "$id" ] || continue
         event "$key" "$run" "$at" "its start was cut off, and whether a worker runs is not known: $WHY" </dev/null \
           && printf '%s\n' "$id" >"$DIR/starting/$key.told"

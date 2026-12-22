@@ -4272,6 +4272,7 @@ as_cut() {
     ! printf '%s' "$t" | jq -e '.starting' >/dev/null 2>&1 || continue
     # Only the telling was cut off.
     if d=$(printf '%s' "$t" | jq -re '.dispatch // empty'); then
+      start_counted "$key"
       event "$key" "$run" "${url:-$key}" "started by autostart in $(printf '%s' "$t" | jq -r "$WS_PATH") ($d)" && rm -f "$f"
       continue
     fi
@@ -4603,7 +4604,8 @@ take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
   local what again=''
   [ ! -f "$AS_DIR/tried/$1" ] || again=" (rm $AS_DIR/tried/$1 to let autostart try it again)"
   # Kept in the facts, so that a close, now or by hand later, leaves the ticket as it was (idle_ticket).
-  (cmd_record "$1" "$(jq -cn --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{take_failed: $t}')") >/dev/null
+  # The start is over with it: the watch must not try this take again.
+  (cmd_record "$1" "$(jq -cn --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{take_failed: $t, starting: null}')") >/dev/null
   [ -z "$2" ] || orca_call orchestration worker-stop --dispatch "$2"
   if [ -n "$2" ] && oc_ok; then
     cmd_close "$1" 2>/dev/null

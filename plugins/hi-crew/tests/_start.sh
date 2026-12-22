@@ -14,7 +14,7 @@ case "$1 $2" in
   "orchestration worker-start")
     [ "${FAKE_KILL:-}" != before ] || die9
     printf '%s\n' "$*" >>"$FAKE_LOG"
-    [ -z "${FAKE_FAIL:-}" ] || { echo '{"ok":false,"error":{"code":"no_agent","message":"no such agent"}}'; exit 1; }
+    [ -z "${FAKE_FAIL:-}" ] || { echo '{"ok":false,"error":{"code":"repo_not_found","message":"repo_not_found","data":{"orchestrationRequestId":"r-1"}}}'; exit 1; }
     [ -z "${FAKE_LOST:-}" ] || { echo '{"ok":false,"error":{"code":"runtime_timeout","message":"timed out"}}'; exit 1; }
     n=$(wc -l <"$FAKE_LOG" | tr -d ' '); w=$(opt --worktree "$@")
     case "$w" in path:*) w=${w#path:} ;; *) w="$FAKE_WS/w$n"; mkdir -p "$w" ;; esac
@@ -34,7 +34,9 @@ case "$1 $2" in
   "orchestration run-current") printf '{"ok":true,"result":{"runId":"%s"}}\n' "${FAKE_RUN:-run_aaa111}" ;;
   "orchestration inbox") echo '{"ok":true,"result":{"messages":[]}}' ;;
   "orchestration send") printf '%s\n' "$*" >>"$FAKE_LOG.send"; echo '{"ok":true}' ;;
-  "orchestration worker-stop") echo x >>"$FAKE_LOG.stop"; echo '{"ok":true,"result":{}}' ;;
+  "orchestration worker-stop") echo x >>"$FAKE_LOG.stop"
+    [ -z "${FAKE_STOP_FAIL:-}" ] || { echo '{"ok":false,"error":{"code":"stop_unknown"}}'; exit 1; }
+    echo '{"ok":true,"result":{}}' ;;
   "account list") echo '{"ok":true,"result":{"activeAccountId":null,"accounts":[]}}' ;;
   *) echo '{"ok":false}'; exit 1 ;;
 esac
