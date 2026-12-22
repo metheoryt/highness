@@ -121,10 +121,14 @@ t_ideas() { # [<KEY>]
       "were","your","ours","here","still","again","once","both","such","very","much","many","most",
       ($l | ascii_downcase)] | map({key: ., value: true}) | from_entries;
     def words: stop as $s | ascii_downcase | [splits("[^\\p{L}\\p{N}]+")]
-      | map(select(length >= 4) | if length > 4 and endswith("s") then .[:-1] else . end
+      | map(select(length >= 4)
+            | if length > 5 and endswith("ies") then .[:-3] + "y"
+              elif length > 4 and endswith("s") then .[:-1] else . end
             | select($s[.] == null)) | unique;
-    def names($num): test("(^|[^A-Za-z0-9_./-])#\($num)([^0-9]|$)")
-      or test("github\\.com/\($repo)/issues/\($num)([^0-9]|$)"; "i");
+    def esc: gsub("(?<c>[.+*?()|\\[\\]{}^$\\\\])"; "\\\(.c)");
+    # #N, name#N or owner/name#N of this repo (another repo'"'"'s #N is no link), or its issue URL.
+    def names($num): test("(^|[^A-Za-z0-9_./-])((\($repo | split("/")[0] | esc)/)?\($r | esc))?#\($num)([^0-9]|$)"; "i")
+      or test("github\\.com/\($repo | esc)/issues/\($num)([^0-9]|$)"; "i");
     [.[].data.repository] as $pages
     | ([$pages[].issues.nodes[]] | unique_by(.number)) as $ideas
     | ($pages[0].issue // null) as $t

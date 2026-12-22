@@ -13,12 +13,14 @@ git -C "$T/root" init -q && git -C "$T/root" remote add origin git@github.com:ac
 cat >"$T/bin/gh" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >>"$GH_LOG"
-echo '[{"number":7,"title":"Seven","url":"https://github.com/acme/widgets/issues/7","createdAt":"2026-01-01T00:00:00Z"}]'
+echo '[{"number":6,"title":"A thought","url":"https://github.com/acme/widgets/issues/6","createdAt":"2025-12-01T00:00:00Z","labels":[{"name":"auto"},{"name":"Idea"}]},
+       {"number":7,"title":"Seven","url":"https://github.com/acme/widgets/issues/7","createdAt":"2026-01-01T00:00:00Z"}]'
 EOF
 chmod +x "$T/bin/gh"
 jq -n --arg root "$T/root" '{crew: {autostart: {enabled: true, root: $root}}}' >"$HIGHNESS_CONFIG"
 rm -f "$T/ghlog"; PATH="$T/bin:$PATH" GH_LOG="$T/ghlog" bash "$C" autostart >/dev/null
 check 'default candidates: keyed <repo>-<number>' "$(started_keys)" 'widgets-7 '
+check 'default candidates, no tracker set: an idea never starts on its own' "$(started_keys | grep -c widgets-6)" 0
 has 'default candidates: gh asked for the label' "$(cat "$T/ghlog")" '--label auto --state open'
 
 # --- with tracker.kind at the root, the default candidates come from the tracker adapter

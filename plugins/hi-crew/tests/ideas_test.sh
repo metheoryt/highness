@@ -64,11 +64,11 @@ ticket() { # <n> <title> <body>
     '{number: $n, title: $t, body: $b, url: "https://github.com/acme/widgets/issues/\($n)"}' >"$FAKE/widgets-$1.issue"
 }
 {
-  idea 11 'Idea: retry webhook deliveries' 'Some time later, maybe.' 05
+  idea 11 'Idea: retry webhook delivery' 'Some time later, maybe.' 05
   idea 12 'Idea: cache invoices' 'Would help #40 a lot.' 03
   idea 13 'Idea: queue backpressure' 'See https://github.com/acme/widgets/issues/40 for the reason.' 02
-  idea 14 'Idea: export reports' 'Unrelated, except other/repo#40 names another repo.' 09
-  idea 15 'Idea: webhook signing' 'Sign the payload of every delivery.' 08
+  idea 14 'Idea: export reports' 'Unrelated, except other/repo#40 and other/widgets#40 name other repos.' 09
+  idea 15 'Idea: webhook signing' 'Sign the payload.' 08
   idea 16 'Idea: webhook dashboard' 'A page.' 07
   idea 40 'Idea: the ticket itself' 'An idea that is the ticket.' 01
 } | jq -s . >"$FAKE/widgets.gql"
@@ -85,20 +85,27 @@ check 'at most three, links first, then the most shared words' "$(printf '%s\n' 
   'widgets-12 widgets-13 widgets-11 '
 check 'the idea names the ticket by #N: a link' "$(printf '%s\n' "$out" | jq -r 'select(.key == "widgets-12") | .why')" links
 check "the idea names the ticket's URL: a link" "$(printf '%s\n' "$out" | jq -r 'select(.key == "widgets-13") | .why')" links
-check 'two title words shared, a plural matched: a word match, said with its words' \
-  "$(printf '%s\n' "$out" | jq -r 'select(.key == "widgets-11") | .why')" 'words: deliverie, webhook'
+check 'two title words shared, a plural matching its singular: a word match, said with its words' \
+  "$(printf '%s\n' "$out" | jq -r 'select(.key == "widgets-11") | .why')" 'words: delivery, webhook'
 hasnt "another repo's #N is no link" "$out" widgets-14
 hasnt 'the ticket is never its own idea' "$out" widgets-40
 # Fewer link matches: the word matches fill up to three, one shared word is not enough.
-{ idea 11 'Idea: retry webhook deliveries' 'x' 05; idea 15 'Idea: webhook signing' 'Sign every delivery, all deliveries.' 08
+{ idea 11 'Idea: retry webhook delivery' 'x' 05; idea 15 'Idea: webhook signing' 'Sign every delivery.' 08
   idea 16 'Idea: webhook dashboard' 'A page.' 07; idea 18 'Idea: idea ideas' 'idea' 09; } | jq -s . >"$FAKE/widgets.gql"
 out=$(run ideas widgets-40)
 check 'one shared word is no match; the label word counts for nothing; equal words: newest first' \
   "$(printf '%s\n' "$out" | jq -r .key | tr '\n' ' ')" 'widgets-15 widgets-11 '
-check 'a word in the body counts' "$(printf '%s\n' "$out" | jq -r 'select(.key == "widgets-15") | .why')" 'words: deliverie, webhook'
+check 'a word in the body counts' "$(printf '%s\n' "$out" | jq -r 'select(.key == "widgets-15") | .why')" 'words: delivery, webhook'
 ticket 41 'Ideas list' 'Refers to #16 as the start.'
 out=$(run ideas widgets-41)
 check "the ticket names the idea: a link the other way" "$(printf '%s\n' "$out" | jq -r '"\(.key) \(.why)"')" 'widgets-16 links'
+# This repo's own name before #N is a link too, either way; another repo's is not.
+{ idea 20 'Idea: a' 'Follows widgets#40.' 05; idea 21 'Idea: b' 'See Acme/Widgets#40.' 06
+  idea 22 'Idea: c' 'Not other/widgets#40, nor gadgets#40.' 07; idea 23 'Idea: d' 'x' 01; idea 24 'Idea: e' 'x' 02; } \
+  | jq -s . >"$FAKE/widgets.gql"
+check 'name#N and owner/name#N of this repo: links' "$(run ideas widgets-40 | jq -r .key | tr '\n' ' ')" 'widgets-21 widgets-20 '
+ticket 42 'Plain' 'After acme/widgets#23 and widgets#24.'
+check 'the ticket names the idea as owner/name#N or name#N: links' "$(run ideas widgets-42 | jq -r .key | tr '\n' ' ')" 'widgets-24 widgets-23 '
 echo '[]' >"$FAKE/widgets.gql"
 check 'no ideas: nothing, exit 0' "$(run ideas widgets-40; echo "rc=$?")" 'rc=0'
 run ideas other-3 2>/dev/null; check "another repo's key: exit 3" "$?" 3
@@ -180,10 +187,17 @@ echo '[]' >"$FAKE/widgets.gql"
 out=$(cd "$T/root" && bash "$C" spec --key widgets-40 --title 'Webhook deliveries' 2>"$T/err")
 hasnt 'spec: no ideas, no ideas part' "$out" 'Open ideas'
 hasnt 'spec: no ideas, nothing on stderr' "$(cat "$T/err")" 'crew: idea'
-rm "$T/bin/gh"; printf '#!/bin/sh\nexit 1\n' >"$T/bin/gh"; chmod +x "$T/bin/gh"
-out=$(cd "$T/root" && bash "$C" spec --key widgets-40 --title 'Webhook deliveries' 2>/dev/null); rc=$?
+team '{"crew": {"process": "Do it."}, "tracker": {"kind": "jira", "base_url": "https://example.atlassian.net"}}'
+out=$(cd "$T/root" && bash "$C" spec --key AB-1 --title 'Jira ticket' 2>"$T/err"); rc=$?
+check 'spec on jira: exit 0' "$rc" 0
+has 'spec on jira: the skip is said to whoever starts it' "$(cat "$T/err")" 'crew: ideas: '
+has 'spec on jira: with why' "$(cat "$T/err")" 'the tracker is jira, not GitHub Issues: skipped'
+team '{"crew": {"process": "Do it."}}'
+rm "$T/bin/gh"; printf '#!/bin/sh\necho "HTTP 502" >&2\nexit 1\n' >"$T/bin/gh"; chmod +x "$T/bin/gh"
+out=$(cd "$T/root" && bash "$C" spec --key widgets-40 --title 'Webhook deliveries' 2>"$T/err"); rc=$?
 check 'spec: a forge that fails never fails the spec' "$rc" 0
 hasnt 'spec: a forge that fails, no ideas part' "$out" 'Open ideas'
+has 'spec: a forge that fails is said, with its reason' "$(cat "$T/err")" 'crew: ideas: not looked for (tracker: gh api graphql failed: HTTP 502)'
 
 # ---------------------------------------------------------------- the coordinator's skill (wording)
 S=$(cat "$HERE/../skills/start/SKILL.md")

@@ -1884,15 +1884,23 @@ rules_now() {
 }
 
 # spec_ideas <root> <KEY>: the open ideas that touch the ticket (tracker.sh ideas, at the clone the
-# key names when the root is an umbrella), as JSON lines; nothing when there are none or the
-# tracker is not GitHub Issues. Never fails a spec: a tracker that does not answer gives nothing.
+# key names when the root is an umbrella), as JSON lines; nothing when there are none. A tracker
+# that is not GitHub Issues, or one that does not answer, is said on stderr in one `crew:` line and
+# never fails a spec.
 spec_ideas() {
-  local root=$1 key=$2 dir
+  local root=$1 key=$2 dir err
   dir=$(cd "$root" && bash "$HERE/umbrella.sh" resolve --issue "${key%-*}#${key##*-}" 2>/dev/null) || dir=''
   [ -n "$dir" ] || dir=$root
-  bash "$HERE/tracker.sh" --root "$dir" ideas "$key" 2>/dev/null </dev/null \
+  err=$(mktemp "${TMPDIR:-/tmp}/hi-ideas.XXXXXX" 2>/dev/null) || err=/dev/null
+  bash "$HERE/tracker.sh" --root "$dir" ideas "$key" 2>"$err" </dev/null \
     | jq -c 'select(type == "object" and (.key | type) == "string")
       | .title |= (gsub("[[:cntrl:]]+"; " ") | if length > 120 then .[:120] + "…" else . end)' 2>/dev/null
+  if [ "$err" != /dev/null ]; then
+    if grep 'skipped$' "$err" >/dev/null; then sed -n '/skipped$/{s/^tracker: /crew: /;p;}' "$err" | sed -n 1p >&2
+    elif [ -s "$err" ]; then printf 'crew: ideas: not looked for (%s)\n' "$(grep . "$err" | tail -1)" >&2
+    fi
+    rm -f "$err"
+  fi
   return 0
 }
 

@@ -159,6 +159,8 @@ Below, `$O` stands for that executable.
    only (often: never merge): show the person the line, and add it to their config only on their yes.
    Each stderr line `crew: idea <key> <title> (<why>) <url>` is an open idea this ticket touches
    (its title words or a link, at most three; the spec tells the worker too): keep them for step 9.
+   A line `crew: ideas: … skipped` (the tracker is not GitHub Issues) or `crew: ideas: not looked
+   for (…)` (the forge did not answer): keep it too; the start goes on either way.
 6. **Start.** First the team's branch name:
    `bash "$C" branch --key <KEY> --title '<title>' --repo id:<repo-id> [--type <feat|fix|…, from the ticket>] [--slug '<short slug>']`.
    - It prints nothing (exit 1): no `crew.branch`, so Orca names the branch:
@@ -212,7 +214,8 @@ Below, `$O` stands for that executable.
    printed, and start again only once the cause is fixed.
 9. Tell the user in one or two lines: the ticket, the goal it serves, the workspace, what the worker will do, that its
    questions come here. Then the ideas step 5 printed, one line each (the idea, its link, why it
-   matched); none, say nothing of ideas. Then **end your turn** (after the idle offer below, when
+   matched); none, say nothing of ideas; ideas skipped or not looked for, say so in one line, with
+   why. Then **end your turn** (after the idle offer below, when
    it applies). Never poll; Orca wakes you.
 
 Several tickets: step 1 for each, the budget once for all of them, steps 2–3 for each with one
