@@ -218,10 +218,20 @@ open, from whose terminal it speaks.
 
 It leaves alone a worker that reported, waits on an answer from you or is paused by the budget, one
 whose tab you closed or that was stopped through Orca (`/exit` in its pane looks like a crash, so
-that one comes back), and a ticket whose goal is parked or whose PR is
-merged, closed or cannot be read. You hear of a loss only when the resume refused, when it needs an
+that one comes back), and a ticket whose goal is parked or whose PR was
+closed without a merge or cannot be read. One whose PR merged before it reported comes back to finish its
+checks. A question it had open is given to the coordinator again, once. You hear of a loss only when the resume refused, when it needs an
 answer that is yours (whose account the session is, folder trust), or when the ticket was lost again
 within an hour of a resume.
+
+### When everything stops at once
+
+Orca reopens the coordinator's tab with its chat, and a hook gives that session its Run back in the new
+terminal; its workers then come back as above. If its last turn was cut off, or you had typed a message it
+never read, it is woken with that and goes on; a step that needs your yes it asks you again. Otherwise it stays idle and spends nothing.
+
+If the session does not come back within half an hour, the watch tells another open coordinator which Run it
+was and what is left. That Run is taken only on your word (`crew.sh run --take <run>`).
 
 ### Is the watch alive?
 

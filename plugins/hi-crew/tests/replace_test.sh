@@ -146,11 +146,14 @@ check 'another new worker' "$rc $(starts) $(reopened)" '0 2 0'
 echo '== refused before anything is stopped'
 fresh; session 41 sid1 term_w "$T/old" busy; replace; refused 'mid-turn' 'not idle'
 fresh; session 42 mine term_me "$T/new"; replace; refused 'another session in the workspace' 'still runs in'
-fresh; echo '{"state":"merged"}' >"$T/prstate"; replace; refused 'its PR is merged' 'merged'
+fresh; echo '{"state":"closed"}' >"$T/prstate"; replace; refused 'its PR is closed' 'closed'
 fresh; rm "$S/specs/AB-1.md"; replace; refused 'no spec' 'no spec copy'
 fresh; FAKE_HOLDER=term_far FAKE_BOUND=nobody replace; refused 'its Run moved on, and that session is not known here' 'another session'
 fresh; printf ' Is this a project you created or one you trust?\n enter to confirm · esc to cancel\n' >"$T/scr.term_w"; replace
 refused 'a question of the person in its pane' 'folder-trust'
+
+echo '== its PR merged before it reported: its checks are still owed (highness#566)'
+fresh; echo '{"state":"merged"}' >"$T/prstate"; replace; check 'replaced' "$rc $(starts)" '0 1'; has 'brief: only what comes after a merge' "$(cat "$T/spec" 2>/dev/null)" 'is merged: open no second one'
 
 echo '== an unclear stop starts nothing'
 fresh; FAKE_STOP=unknown replace

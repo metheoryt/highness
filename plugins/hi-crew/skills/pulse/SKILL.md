@@ -185,8 +185,8 @@ this skill" printed above, two levels up.
    still open, whatever Orca's approval mail said: "Worker approval closed" does not mean answered.
    **Workers an Orca restart orphaned**: `bash "$C" orphaned` (TSV: key, workspace, dispatch,
    state). Orca left the worker's workspace with only orphaned terminals and no agent, so nothing
-   there can act. `live` (Orca still counts it running) shows nowhere else: the worker just went
-   quiet. A `lost` one is also an escalation in `asks`: show it once, by that line.
+   there can act. `live` (Orca still counts it running) shows nowhere else; the watch resumes it
+   by itself, so name it only when it stays. A `lost` one is also an escalation in `asks`: show it once, by that line.
 3. **Last reports**: `bash "$C" reports` — the latest `worker_done` per dispatch. A report no
    session handled lands here; record what it names (`pr`, `head`).
 4. **What the watch saw**: `bash "$C" events` — PRs merged or closed (a ticket's own, or one it
@@ -351,7 +351,7 @@ refused, and the refusal says where it went: answer in that tab, or take it on t
   another account, copy it, folder trust) and its pane: give them both, never answer it, and run
   `resume` again once they have. Exit 5: the new Dispatch exists and is recorded, but Orca did not
   see the worker take the brief: never say it was delivered and never run `resume` again for it;
-  show what it printed and look at that pane. It refuses when the workspace is gone or the PR is merged or closed:
+  show what it printed and look at that pane. It refuses when the workspace is gone, the PR is closed, or it is merged and the worker reported:
   say so, and offer `/hi-crew:start` for a fresh attempt or closing the facts. Never Orca's
   `--retry-of` for this: it needs the old Task, whose spec cannot carry the note.
   A chat is reopened only on an account of the organization it ran under: else, and for a worker

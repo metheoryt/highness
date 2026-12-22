@@ -47,6 +47,7 @@
       { "hooks": [ { "type": "command", "command": "HI_AGENT_PID=$PPID bash \"${CLAUDE_PLUGIN_ROOT}/lib/session-state.sh\" hook" } ] },
       { "matcher": "startup", "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/lib/install-launcher.sh\"" } ] },
       { "matcher": "compact", "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/lib/crew.sh\" reentry" } ] },
+      { "matcher": "resume", "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/lib/crew.sh\" restored" } ] },
       { "matcher": "startup|resume|clear", "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/lib/umbrella-notice.sh\" hook" } ] },
       { "matcher": "startup|resume|clear", "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/lib/accept.sh\" hook" } ] },
       { "matcher": "startup|resume|clear|compact", "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/lib/setup-check.sh\" hook" } ] }

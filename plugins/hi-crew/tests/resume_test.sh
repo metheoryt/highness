@@ -199,7 +199,11 @@ refused() { # <name> <want in the error> [env...]
   check "$name: facts unchanged" "$(bash "$C" get AB-1 | jq -r .dispatch)" ctx_old
 }
 echo '{"state":"merged"}' >"$T/prstate"
-refused 'merged PR' 'PR is merged'
+keep=$(declare -f fresh)
+eval "was_$keep"
+fresh() { was_fresh; bash "$HERE/../lib/register.sh" log append '{"kind":"report","entry":"AB-1","crew":"worker_done","dispatch":"ctx_old","message":"w1","did":"done"}' >/dev/null; }
+refused 'merged PR, its worker reported' 'PR is merged'
+eval "$keep"
 echo '{"state":"closed"}' >"$T/prstate"
 refused 'closed PR' 'PR is closed'
 echo '{"state":"open"}' >"$T/prstate"
