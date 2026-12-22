@@ -47,9 +47,7 @@
 #                                              the same on that repo's GitHub issue, whatever tracker
 #                                              is configured (retro.sh, for a root with none; an idea's
 #                                              write-back from an ideas list); the key is
-#                                              <repo>-<number> in any case, another key is refused;
-#                                              with no status mapped to active, the label
-#                                              "in-progress" is
+#                                              <repo>-<number> in any case, another key is refused
 # An idea never rises: sections and candidates leave out every ticket carrying the idea label.
 #
 # --root: read the config at DIR's git root rather than the cwd's (a worker runs in another tree).
@@ -65,7 +63,8 @@
 #   projects      project keys the queries keep to (jira, youtrack); default every project
 #   repo          owner/repo (github); default the root's origin
 #   statuses      {"<status or label name>": "<role>"}, roles: todo active in_review waiting
-#                 testing done bounced. GitHub reads role labels. Unmapped statuses fall back:
+#                 testing done bounced. GitHub reads role labels
+#                 ("in-progress" is active when none is mapped to it). Unmapped statuses fall back:
 #                 Jira by status category, YouTrack resolved or not, GitHub closed or not
 #   types         {"<issue type>": "<branch prefix>"}: what crew.branch's {{TYPE}} becomes for a
 #                 ticket of that type, matched ignoring case (`crew.sh branch`)
@@ -203,9 +202,9 @@ bad=$(printf '%s' "$STATUSES" | jq -r --arg r "$ROLES" '
   else [ .[] | select(type != "string" or (. as $v | ($r | split(" ") | index($v)) == null)) ]
        | if length > 0 then "tracker.statuses has a role that is not one of: \($r)" else empty end end')
 [ -z "$bad" ] || die 4 "$bad"
-# A repo named by --github has no tracker set, so mostly no statuses: its label for work in progress is
-# "in-progress" then, the one crew.sh close takes off.
-[ -z "$GITHUB" ] || STATUSES=$(printf '%s' "$STATUSES" | jq -c 'if any(.[]; . == "active") then . else {"in-progress": "active"} + . end')
+# GitHub Issues with no label mapped to active: the label for work in progress is "in-progress", the
+# one crew.sh close takes off.
+[ "$KIND" != github ] || STATUSES=$(printf '%s' "$STATUSES" | jq -c 'if any(.[]; . == "active") then . else {"in-progress": "active"} + . end')
 printf '%s' "$PROJECTS" | jq -e 'type == "array"' >/dev/null 2>&1 || die 4 'tracker.projects is not a list'
 
 # One role, checked against the list.

@@ -53,7 +53,7 @@ check 'autostart: the lock comment, the workspace by its name' "$(cat "$T/commen
 check 'autostart: in-progress is on, the other labels are the worker'"'"'s' "$(labels)" 'auto ready in-progress'
 check 'autostart: recorded' "$(bash "$C" get widgets-8 | jq -r .taken_by)" github
 spec=$(cat "$S/specs/widgets-8.md")
-has 'the spec: its own lock is not taken for another worker'"'"'s' "$spec" 'names your workspace is your own lock'
+has 'the spec: its own lock is not taken for another worker'"'"'s' "$spec" 'names your dispatch is your own lock'
 has 'the spec: the rest of the take step stays the worker'"'"'s' "$spec" 'Then take it per the team process'
 bash "$C" take widgets-8 >/dev/null
 check 'take again: no second comment' "$(grep -c 'issue comment' "$T/gh.log")" 1
@@ -112,7 +112,7 @@ fresh '[]' '{"take": false}'; rec widgets-8 acme/widgets
 bash "$C" take widgets-8 >/dev/null 2>&1; rc=$?
 check 'take false: exit 1, nothing written' "$rc $(wrote)" '1 0'
 bash "$C" spec --key widgets-8 --title E --root "$T/root" >/dev/null 2>&1
-check 'take false: the spec speaks of no lock' "$(grep -c 'is your own lock' "$S/specs/widgets-8.md")" 0
+check 'take false: the spec speaks of no lock' "$(grep -c 'own lock' "$S/specs/widgets-8.md")" 0
 
 # --- an umbrella root: the issue is in the clone's repo; a clone with its own tracker is left alone
 mkdir -p "$T/umb/gadgets/.claude"; git -C "$T/umb" init -q; git -C "$T/umb/gadgets" init -q
@@ -124,6 +124,10 @@ check "umbrella: the clone's issue is locked" "$rc $(cat "$T/comments")" '0 acme
 fresh '["in-progress"]'
 FAKE_ASSIGNEES='[{"login":"bob"}]' bash "$C" take --check gadgets-3 "$T/umb" >/dev/null 2>&1; rc=$?
 check 'umbrella: take --check finds the clone by the key' "$rc" 2
+echo '{"tracker": {"kind": "github"}}' >"$T/umb/gadgets/.claude/highness.json"
+fresh '["in-progress"]'; rec gadgets-3 "path:$T/umb/gadgets" "$T/umb"
+bash "$C" take gadgets-3 --exclusive >/dev/null 2>&1; rc=$?
+check 'umbrella: a clone with tracker.kind github and no statuses: in progress is refused' "$rc $(wrote)" '2 0'
 echo '{"tracker": {"kind": "jira", "base_url": "https://jira.example"}}' >"$T/umb/gadgets/.claude/highness.json"
 fresh '[]'; rec gadgets-3 "path:$T/umb/gadgets" "$T/umb"
 bash "$C" take gadgets-3 >/dev/null 2>&1; rc=$?

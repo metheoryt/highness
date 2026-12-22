@@ -338,7 +338,8 @@
 #                                     recorded: crew.autostart.take, else with a tracker the move
 #                                     to active plus a lock comment naming workspace and dispatch;
 #                                     with neither, the same on a ticket in GitHub Issues.
-#                                     Exit 0 taken (or already), 1 no take configured, 2 failed:
+#                                     Exit 0 taken (or already), 1 nothing taken (none
+#                                     configured, off, or no GitHub issue locked), 2 failed:
 #                                     the worker is stopped, its facts closed once the stop is
 #                                     confirmed, and the coordinator told (see "take" below).
 #                                     Autostart runs it with --exclusive; /hi-crew:start after
@@ -1277,7 +1278,7 @@ github_ticket() {
 }
 
 # The labels that say an issue is worked on, as a JSON list: those tracker.statuses at <dir> maps to
-# active, "in-progress" when it maps none (tracker.sh --github has the same default).
+# active, "in-progress" when it maps none (tracker.sh has the same default).
 active_labels() { # <dir>
   local names
   # Only what is set, so a repo file with no statuses does not hide the person's (config.sh asks each source).
@@ -2138,10 +2139,10 @@ $bg"
   # recorded after the start can tell: the text holds either way.
   local lock=''
   take_how "$root" >/dev/null; case $? in 1) lock=' On a GitHub
-  issue the coordinator may have locked it for you as you were started: a
-  "'"$TAKE_PREFIX"'" comment that names your workspace is your own lock, with the
-  label for work in progress. Look for it again right before you take the ticket; when it is
-  there, post no other and do only the rest of the team process'"'"'s step (its other labels).' ;; esac
+  issue the coordinator may have started that for you: a "'"$TAKE_PREFIX"'" comment that
+  names your dispatch is your own lock, so post no other, and the label for work in progress with
+  no such comment from another dispatch may be the coordinator'"'"'s too. Do the whole step of the
+  team process all the same, and see that the label is on.' ;; esac
   if take_how "$root" >/dev/null; then
     take='- Read the ticket in full, comments included, then check it is not already done (below) before
   you plan, branch or change anything. The ticket is already taken: the coordinator took it
@@ -4329,8 +4330,8 @@ take_check() {
   printf '%s\n' "$why"; return 2
 }
 
-# take <KEY> [--exclusive]: exit 0 taken (or taken before: its facts' `taken`), 1 no take is
-# configured (nothing done), 2 the take failed (the worker stopped, see above).
+# take <KEY> [--exclusive]: exit 0 taken (or taken before: its facts' `taken`), 1 nothing taken (no
+# take configured, off, or no GitHub issue locked), 2 the take failed (the worker stopped, see above).
 # take --configured [<root>]: exit 0 when a take would run for tickets of that root.
 cmd_take() {
   need_jq
