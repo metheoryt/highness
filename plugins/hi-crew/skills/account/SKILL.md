@@ -93,8 +93,8 @@ stayed on the old account), so run step 2 after any switch.
      imports. Nothing was typed into it. Give the person the question and the pane; never answer
      it yourself. These rows also cover panes the move does not touch: a session already on the
      new account, or one that stopped before Claude Code listed it (session `-`). A hi-crew worker
-     on folder trust or imports needs `crew.sh resume <KEY>` once the person has answered; one on the
-     account question is replaced instead (above). The folder trust and
+     among them needs `crew.sh resume <KEY>` once the person has answered; one on the account question
+     whose chat is of another organization is replaced instead (above). The folder trust and
      the imports answer the person already gave move with each session; what nobody answered is
      asked here.
    - `skipped`: not in an Orca pane with Orca's claude wrapper, or its flags cannot be read back
