@@ -26,6 +26,7 @@ case "$1 $2" in
     '{number: ($n | tonumber), title: "T", url: "https://github.com/team/proj/issues/\($n)", state: $s,
       labels: ($l[0] | map({name: .})), comments: $c[0], assignees: [], body: ""}' ;;
   "issue edit")
+    [ ! -f "$FAKE/kill" ] || { rm -f "$FAKE/kill"; kill -9 "$CLOSE_PID"; exit 1; }
     while [ $# -gt 0 ]; do [ "$1" != --remove-label ] || rm=$2; shift; done
     jq -c --arg r "$rm" 'map(select(. != $r))' "$FAKE/labels" >"$FAKE/l" && mv "$FAKE/l" "$FAKE/labels" ;;
   *) exit 1 ;;
@@ -95,6 +96,13 @@ check 'its own lock comment: off' "$(labels)" 'needs-decision bug'
 setup '{}'; lock ws-b ctx_b 2020-01-01T00:00:00Z; rec proj-15
 bash "$C" close proj-15 2>/dev/null
 check 'a lock from before this worker: off' "$(labels)" 'needs-decision bug'
+
+# --- cut off midway (highness#541): the same close again finishes it
+setup '{}'; rec proj-21; : >"$T/kill"
+(bash -c 'export CLOSE_PID=$$; exec bash "$0" close proj-21' "$C" >/dev/null 2>&1) 2>/dev/null
+check 'a close cut off: the facts are still open' "$(closed proj-21) $(labels)" 'open in-progress needs-decision bug'
+bash "$C" close proj-21 2>/dev/null; rc=$?
+check 'the same close again: closed, the label off' "$rc $(closed proj-21) $(labels)" '0 closed needs-decision bug'
 
 # --- never in the way of the close
 setup '{}'; rec proj-16; : >"$T/down"

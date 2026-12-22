@@ -65,7 +65,8 @@ coordinator).
    ```
 
    It fails → show the error; `worker-start failed` keeps the facts, so the same command runs
-   again after reading `failedStage` (hi-crew:start step 6).
+   again after reading `failedStage` (hi-crew:start step 6). Cut off midway, the same command
+   finishes it: a worker that already runs is recorded, never started twice.
 9. Tell the person in two lines: the workspace, that the worker's question comes back here, and
    that they can open the workspace in Orca to watch or take the session over. Then end the turn.
    Never poll: Orca wakes this session.
