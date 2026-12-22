@@ -824,27 +824,33 @@ unseen_start() {
   printf '; do not start or resume it again while that Dispatch is open: the task would run twice'
 }
 
-cmd_record() {
-  [ $# -eq 2 ] || die 'usage: record <KEY> <json>'
-  need_jq
-  keyfile "$1" >/dev/null || exit 2
-  printf '%s' "$2" | jq -e 'type == "object"' >/dev/null 2>&1 || die 'record: the second argument must be a JSON object'
+# record_refuses <KEY> <json object>: why these fields cannot go into <KEY>'s facts, or nothing.
+record_refuses() {
+  local bad
   # A dispatch or task that is not Orca's id is a failed send or worker-start read as success
   # (`jq -r .result.dispatchId` prints "null"): refused, so it never replaces the real one (highness#200).
-  local bad
   bad=$(printf '%s' "$2" | jq -r '[
       (if has("dispatch") and ((.dispatch | type) != "string" or (.dispatch | test("^ctx_.") | not))
        then "dispatch \(.dispatch | tojson) is not a ctx_ id" else empty end),
       (if has("task") and ((.task | type) != "string" or (.task | test("^task_.") | not))
        then "task \(.task | tojson) is not a task_ id" else empty end)] | join(", ")')
-  [ -z "$bad" ] || die "record: $bad, so $1's facts are unchanged; did the orchestration send or worker-start fail? Check its .ok first (consumer_fenced: this session coordinates another Run; crew.sh runs says who holds this one, crew.sh run --take <run> takes it, then send again)"
-  bad=$(printf '%s' "$2" | jq -r --arg key "$1" "$FACT_RESERVED")
+  [ -z "$bad" ] || bad="$bad: did the orchestration send or worker-start fail? Check its .ok first (consumer_fenced: this session coordinates another Run; crew.sh runs says who holds this one, crew.sh run --take <run> takes it, then send again)"
+  [ -n "$bad" ] || bad=$(printf '%s' "$2" | jq -r --arg key "$1" "$FACT_RESERVED")
+  if [ -z "$bad" ] && printf '%s' "$2" | jq -e 'has("parent")' >/dev/null; then
+    bad=$(live_goal "$(printf '%s' "$2" | jq -r '.parent | if type == "string" then . else tojson end')")
+  fi
+  printf '%s' "$bad"
+}
+
+cmd_record() {
+  [ $# -eq 2 ] || die 'usage: record <KEY> <json>'
+  need_jq
+  keyfile "$1" >/dev/null || exit 2
+  printf '%s' "$2" | jq -e 'type == "object"' >/dev/null 2>&1 || die 'record: the second argument must be a JSON object'
+  local bad
+  bad=$(record_refuses "$1" "$2")
   [ -z "$bad" ] || die "record: $bad; $1's facts are unchanged"
   fold_old
-  if printf '%s' "$2" | jq -e 'has("parent")' >/dev/null; then
-    bad=$(live_goal "$(printf '%s' "$2" | jq -r '.parent | if type == "string" then . else tojson end')")
-    [ -z "$bad" ] || die "record: $bad; $1's facts are unchanged"
-  fi
   facts_put "$1" "$2"
   # A dispatch recorded is a worker the ticket has now: it gets the answers the one before it
   # missed (answers.sh). Their trouble is said, and never fails the record.
@@ -1172,7 +1178,9 @@ CLOSED_FACTS='select(.crew == "closed" and (.facts | type) == "object") | .facts
 facts_put() {
   local add=$2 now e='' ids='' id
   now=$(reg get "$1" 2>/dev/null) || now='{}'
-  if [ "$now" = '{}' ] || printf '%s' "$2" | jq -e '.url or .pr or .refs' >/dev/null 2>&1; then
+  # A start's reservation joins nothing (start.sh): what was linked joins with its worker, here.
+  if [ "$now" = '{}' ] || printf '%s' "$2" | jq -e '.url or .pr or .refs' >/dev/null 2>&1 \
+    || printf '%s' "$now" | jq -e '.starting' >/dev/null 2>&1; then
     e=$(linked_entries)
   fi
   if [ -n "$e" ]; then
@@ -1205,7 +1213,8 @@ facts_write() {
     | reg add "$1" - || die "record: could not write $1's facts to the register"
 }
 
-# get <KEY>: the open ticket's facts; get --any <KEY>: open, else the last facts it had closed.
+# get <KEY>: the open ticket's facts; get --any <KEY>: open, else the last facts it had closed. Exit 1:
+# there are none. 2: its entry is there and cannot be read, so it is not free (highness#548).
 cmd_get() {
   local any=''
   while :; do
@@ -1219,8 +1228,10 @@ cmd_get() {
   keyfile "$1" >/dev/null || exit 2
   need_jq
   fold_old
-  local t
-  if t=$(reg get "$1" 2>/dev/null) && printf '%s' "$t" | jq -e 'has("key")' >/dev/null 2>&1; then
+  local t rc
+  t=$(reg get "$1"); rc=$?
+  [ "$rc" -le 1 ] || die "get: $1 has an entry in the register that cannot be read, so whether a worker holds it is not known"
+  if [ "$rc" -eq 0 ] && printf '%s' "$t" | jq -e 'has("key")' >/dev/null 2>&1; then
     worker_facts "$t"; return 0
   fi
   [ -n "$any" ] || return 1
@@ -1354,7 +1365,6 @@ cmd_close() {
   last=$(printf '%s' "$t" | jq -c 'select(.worker_read) | ({task, run, workspace, terminal} | with_entries(select(.value != null)))
       + {worker_read: (.worker_read + {current: false})}' 2>/dev/null) || last=''
   [ -z "$last" ] || printf '%s' "$last" | reg add "$1" - >/dev/null || warn "$1: Orca's last answer about its worker is not in the closed facts"
-  reg finish "$1" '{"crew":"closed","state":"closed"}' || exit 1
   # Orca's answers about its dispatches: a closed ticket's facts are the copy in the log.
   local d
   for d in $(printf '%s' "$t" | jq -r '(.dispatch // empty), (.resumed // [] | .[]?) | strings' 2>/dev/null); do
@@ -1367,6 +1377,8 @@ cmd_close() {
     "$DIR/watch/$1.linked" "$DIR/watch/$1.board" "$DIR/watch/$1.unread"
   rm -rf "$DIR/watch/$1.slept"
   idle_ticket "$1" "$t" "$(printf '%s' "$pr" | jq -r '.state? // empty' 2>/dev/null)"
+  # Last, so a close cut off anywhere before it can be run again (highness#541).
+  reg finish "$1" '{"crew":"closed","state":"closed"}' || exit 1
   return 0
 }
 
@@ -1393,7 +1405,7 @@ active_labels() { # <dir>
 
 # idle_ticket <KEY> <facts> <PR state>: the ticket is settled and its GitHub issue stays open (a live
 # proof, a later stage): nobody works on it now, so the labels tracker.statuses maps to active come
-# off ("in-progress" when it maps none), and no other label. Run once the facts are closed. Left as
+# off ("in-progress" when it maps none), and no other label. Run before the facts are closed, so it can run again. Left as
 # it is: an issue its worker never took (`take_failed`), one whose PR is open, and one another worker
 # has: an open ticket here that names it, or a lock comment (take) later than this ticket's start by
 # another workspace and dispatch. Jira and YouTrack tickets are never moved, nor is one only a
@@ -1423,9 +1435,9 @@ idle_ticket() {
       | "workspace \(.w)"')
     if [ -z "$held" ]; then
       l=$(reg list --kind pointer 2>/dev/null) || { printf '%s: the register could not be read\n' "$may" >&2; return 0; }
-      held=$(printf '%s\n' "$l" | jq -rs --argjson i "$(printf '%s' "$cur" | jq -c '{url}')" "$REFS"'
+      held=$(printf '%s\n' "$l" | jq -rs --arg k "$key" --argjson i "$(printf '%s' "$cur" | jq -c '{url}')" "$REFS"'
         ($i | names | full_refs) as $full
-        | [.[] | select(has("key") and meets(refs($full); $full)) | .key] | first // empty')
+        | [.[] | select(has("key") and .key != $k and meets(refs($full); $full)) | .key] | first // empty')
     fi
     [ -z "$held" ] || { printf 'crew: %s: %s has the issue now: it keeps its label\n' "$key" "$held" >&2; return 0; }
     while IFS= read -r l; do
@@ -3246,7 +3258,9 @@ cmd_watch() {
   rise_check
   # The approved actions whose runner and relay both died: their outcome is told, nothing is run.
   act_sweep >/dev/null 2>&1 </dev/null || :
-  # A start the last pass was cut off in, then every event no one was woken with yet, tried again.
+  # The starts that died midway: finished or undone (start.sh). Then those cut off with no trace of
+  # it in the facts, then every event no one was woken with yet, tried again.
+  start_sweep
   as_cut
   ev_sweep </dev/null
   # The channels (lib/channel.sh): a poll of each, detached, so a hung chat never holds the look, on
@@ -4228,20 +4242,28 @@ as_failed() {
 # as_cut: the starts whose process died between the ticket's one try and its outcome
 # (autostart/starting/<KEY>: pid, run, url). No one else would ever say so.
 as_cut() {
-  local f pid run url key
+  local f pid run url key t d
   for f in "$AS_DIR"/starting/*; do
     [ -f "$f" ] || continue
     IFS="$TAB" read -r pid run url <"$f"
     [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null || [ -n "$(find "$f" -mmin +60 2>/dev/null)" ] || continue
     [ "$run" != - ] || run=''
     key=${f##*/}
+    t=$(start_raw "$key" 2>/dev/null) || t='{}'
+    # start_sweep has not settled it yet.
+    ! printf '%s' "$t" | jq -e '.starting' >/dev/null 2>&1 || continue
+    # Only the telling was cut off.
+    if d=$(printf '%s' "$t" | jq -re '.dispatch // empty'); then
+      event "$key" "$run" "${url:-$key}" "started by autostart in $(printf '%s' "$t" | jq -r "$WS_PATH") ($d)" && rm -f "$f"
+      continue
+    fi
     AS_DRY='' as_failed "$key" "the start was cut off, so whether a worker runs is not known: look for its workspace in Orca; not retried (rm $AS_DIR/tried/$key to retry)" >/dev/null
   done
 }
 
 as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves>]
-  local c=$1 root=$2 run=$3 handle=$4 key title url repo base label sf bf out ws path branch err dir=''
-  local named='' wpath='' place setup_err='' branch_err why AGENT MODEL EFFORT WFLAGS WFIELD WHY SLABEL SMODEL SEFFORT
+  local c=$1 root=$2 run=$3 handle=$4 key title url repo base label sf bf out path err dir=''
+  local named='' serr unseen='' rc branch_err why AGENT MODEL EFFORT WFLAGS WFIELD WHY SLABEL SMODEL SEFFORT
   key=$(printf '%s' "$c" | jq -r .key); title=$(printf '%s' "$c" | jq -r '.title // .key')
   url=$(printf '%s' "$c" | jq -r '.url // ""')
   repo=$(printf '%s' "$c" | jq -r '.repo // empty'); [ -n "$repo" ] || repo=$(as_get repo) || repo=$root
@@ -4291,56 +4313,32 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
   fi
   mkdir -p "$AS_DIR/tried" "$AS_DIR/starting" && printf '%s\t%s\t%s\n' "$$" "${run:--}" "$url" >"$AS_DIR/starting/$key"
   date -u +%Y-%m-%dT%H:%M:%SZ >"$AS_DIR/tried/$key"
-  if [ -n "$named" ]; then
-    # worker-start has no branch option: create the workspace on the branch, then start in it.
-    # A wait-for-setup repo's setup is waited for at most 120 s here, not to hold the watch's pass;
-    # still running then (exit 3), the spec tells the worker to wait for it.
-    setup_err=$(mktemp "${TMPDIR:-/tmp}/hi-crew-ws.XXXXXX") || { as_failed "$key" "no temp file; not retried (rm $AS_DIR/tried/$key to retry)"; return 1; }
-    wpath=$(cd "$root" && bash "$HERE/crew.sh" workspace --repo "$repo" --name "$key" --branch "$named" --base "$base" \
-      --setup-timeout "${HI_CREW_AUTOSTART_SETUP_TIMEOUT:-120}" 2>"$setup_err")
-    case $? in
-      0) : >"$setup_err" ;;
-      3) wpath=$(printf '%s\n' "$wpath" | sed -n 1p) ;;
-      *) as_failed "$key" "$(sed 's/^crew: //' "$setup_err" | sed -n 1p); not retried (rm $AS_DIR/tried/$key to retry)"
-        rm -f "$setup_err"; return 1 ;;
-    esac
-    place=(--worktree "path:$wpath" --keep-open)
-  else
-    place=(--worktree new-top-level --repo "$repo" --name "$key" --base-branch "$base")
-  fi
   bf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-brief.XXXXXX") && sf="$bf.spec" || { as_failed "$key" "no temp file; not retried (rm $AS_DIR/tried/$key to retry)"; return 1; }
   printf 'Started by hi-crew autostart: the ticket carries the label `%s`, and no person has read it\nbefore this start. Read the ticket yourself%s; when it is not clear enough to act on, ask.\n' \
     "$label" "${url:+ ($url)}" >"$bf"
-  [ -z "$setup_err" ] || { cat "$setup_err" >>"$bf"; rm -f "$setup_err"; }
   err=$( (cd "$root" && bash "$HERE/crew.sh" spec --key "$key" --title "$title" --brief-file "$bf" --root "$root") 2>&1 >"$sf") \
     || { rm -f "$bf" "$sf"; as_failed "$key" "could not build the spec${err:+: $(printf '%s\n' "$err" | sed 's/^crew: //' | sed -n 1p)}; not retried (rm $AS_DIR/tried/$key to retry)"; return 1; }
-  worker_start "$root" --spec-file "$sf" --task-title "$key: $title" \
-    "${place[@]}" --agent "$AGENT" \
-    ${WFLAGS[@]+"${WFLAGS[@]}"} --run "$run" --from "$handle" --timeout-ms 90000
-  local rc=$? unseen=''
-  rm -f "$bf" "$sf"
-  out=$OC_OUT
-  [ $rc -ne 5 ] || unseen=$(unseen_start)
-  if [ $rc -eq 1 ]; then
-    err=$(oc_why)
-    as_failed "$key" "worker-start: ${err:-exit $rc}${wpath:+ (its workspace $wpath was created)}; not retried (rm $AS_DIR/tried/$key to retry)"
-    return 1
-  fi
-  ws=$(printf '%s' "$out" | jq -r '.result.workspace // empty')
-  path=${ws#*::}; [ -z "$wpath" ] || path=$wpath
-  branch=$(git -C "$path" branch --show-current 2>/dev/null) || branch=''
-  bash "$HERE/crew.sh" record "$key" "$(printf '%s' "$out" | jq -c --arg t "$title" --arg r "$repo" --arg p "$path" \
-      --arg b "$branch" --arg root "$root" --arg a "$AGENT" --arg m "$MODEL" --arg e "$EFFORT" --arg u "$url" --arg s "$DIR/specs/$key.md" '
-      {title: $t, repo: $r, workspace: $p, branch: $b, dispatch: .result.dispatchId, task: .result.taskId,
-       run: .result.runId, agent: $a, model: $m, effort: $e, root: $root, url: $u, spec: $s, autostart: true}')" \
-    || as_failed "$key" "its worker was started, but its facts were not recorded: look for it in Orca (dispatch $(printf '%s' "$out" | jq -r '.result.dispatchId // "unknown"')) before any other start"
-  # The lock, before the worker gets to the ticket (highness#40). A subshell: take dies on bad facts.
-  err=$( (cmd_take "$key" --exclusive) 2>&1 >/dev/null )
-  case $? in
-    0|1) err=$(printf '%s\n' "$err" | sed -n "s/^crew: $key: \(its lock: .*\)/\1/p" | tail -1)
-      [ -z "$err" ] || as_log note "$key" "$err" ;;
-    *) as_log failed "$key" "$(printf '%s\n' "$err" | tail -1 | sed "s/^crew: $key: //")"; rm -f "$AS_DIR/starting/$key"; return 1 ;;
+  # The start a person's /hi-crew:start makes too (start.sh), with the ticket's lock: whoever holds the
+  # key, or whatever dies here, there is one worker. Not over a setup that runs on: at most 120 s.
+  serr=$(mktemp "${TMPDIR:-/tmp}/hi-crew-start.XXXXXX") || { as_failed "$key" "no temp file; not retried (rm $AS_DIR/tried/$key to retry)"; return 1; }
+  out=$(bash "$HERE/crew.sh" start "$key" --title "$title" --spec-file "$sf" --repo "$repo" --base "$base" --branch "$named" \
+    --root "$root" --run "$run" --from "$handle" --model "$MODEL" --effort "$EFFORT" --decided --exclusive \
+    --facts "$(jq -cn --arg u "$url" '{url: $u, autostart: true}')" \
+    --setup-timeout "${HI_CREW_AUTOSTART_SETUP_TIMEOUT:-120}" --timeout-ms 90000 2>"$serr" </dev/null)
+  rc=$?
+  err=$(sed -n "s/^crew: $key: \(its lock: .*\)/\1/p" "$serr" | tail -1)
+  [ -z "$err" ] || as_log note "$key" "$err"
+  err=$(sed -n 's/^crew: //p' "$serr" | sed -n 1p)
+  [ $rc -ne 5 ] || unseen=$(sed -n "s/^crew: start: $key: //p" "$serr" | tail -1)
+  [ $rc -ne 4 ] || err=$(sed -n "s/^crew: $key: //p" "$serr" | tail -1)
+  rm -f "$bf" "$sf" "$serr"
+  case $rc in
+    0|5) ;;
+    # The take told the coordinator itself.
+    4) as_log failed "$key" "$err"; rm -f "$AS_DIR/starting/$key"; return 1 ;;
+    *) as_failed "$key" "${err#start: }; not retried (rm $AS_DIR/tried/$key to retry)"; return 1 ;;
   esac
+  path=$(printf '%s' "$out" | jq -r '.workspace // ""')
   event "$key" "$run" "${url:-$path}" "started by autostart in $path${unseen:+; $unseen}" && rm -f "$AS_DIR/starting/$key"
   as_log started "$key" "$path"
   # What a direction's budget counts (as_budget_why): the start, with the goal it served then.
@@ -4461,12 +4459,36 @@ take_check() {
   printf '%s\n' "$why"; return 2
 }
 
-# take <KEY> [--exclusive]: exit 0 taken (or taken before: its facts' `taken`), 1 nothing taken (no
+# take_before <KEY> <facts> <root> <named> <dispatch> <how>: what a start that was cut off left of its
+# lock on the ticket. Exit 0: the lock comment is there. 1: it is not, nor another's. 2: another
+# worker took the ticket since, the reason on stdout. 3: the ticket could not be read.
+take_before() {
+  local cur rc
+  if [ "$6" = github ]; then
+    github_ticket "$2" "$3" "$4" || return 1
+    cur=$(route_tracker read "$1" 2>/dev/null </dev/null); rc=$?
+  elif (cd "$3" 2>/dev/null && bash "$CONFIG" get '.tracker.kind' >/dev/null 2>&1); then
+    cur=$(cd "$3" && sh -c "$(tracker_cmd "$3" "$4") read $(q "$1")" 2>/dev/null </dev/null); rc=$?
+  else return 1; fi   # only the person's own take command knows that tracker: it runs again
+  [ "$rc" -ne 3 ] || return 1
+  [ "$rc" -eq 0 ] && printf '%s' "$cur" | jq -e 'type == "object"' >/dev/null 2>&1 || return 3
+  cur=$(printf '%s' "$cur" | jq -r --arg p "$TAKE_PREFIX" --arg d "$5" --arg at "$(printf '%s' "$2" | jq -r '.starting.asked // .created_at // ""')" '
+    [.comments[]? | .created as $c | .body | capture("^[^\n]*\($p) for workspace (?<w>[^,\n]*), dispatch (?<d>[A-Za-z0-9_]+)") | . + {c: $c}]
+    | if any(.[]; .d == $d) then "mine" else (map(select((.c // "") > $at)) | last // empty | .w) end')
+  case "$cur" in
+    mine) return 0 ;;
+    '') return 1 ;;
+    *) printf 'another worker took it meanwhile, in workspace %s\n' "$cur"; return 2 ;;
+  esac
+}
+
+# take <KEY> [--exclusive] (--finish: start.sh, the take of a start that was cut off: it is not refused
+# for a lock or a label that start had already set, and exit 3 says to try later): exit 0 taken (or taken before: its facts' `taken`), 1 nothing taken (no
 # take configured, off, or no GitHub issue locked), 2 the take failed (the worker stopped, see above).
 # take --configured [<root>]: exit 0 when a take would run for tickets of that root.
 cmd_take() {
   need_jq
-  local key='' excl='' facts root named ws d run url how cmd marker text tr role cur err='' rc ran
+  local key='' excl='' finish='' facts root named ws d run url how cmd marker text tr role cur err='' rc ran
   if [ "${1:-}" = --configured ]; then take_how "${2:-$(cmd_root)}" >/dev/null; return; fi
   if [ "${1:-}" = --check ]; then
     [ -n "${2:-}" ] || die 'usage: take --check <KEY> [<root>]'
@@ -4477,6 +4499,7 @@ cmd_take() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --exclusive) excl=1; shift ;;
+      --finish) finish=1; shift ;;
       -*) die "take: unknown argument '$1'" ;;
       *) [ -z "$key" ] || die 'usage: take <KEY> [--exclusive] | take --configured [<root>] | take --check <KEY> [<root>]'; key=$1; shift ;;
     esac
@@ -4496,7 +4519,17 @@ cmd_take() {
   # The tracker runs at <root>; its shared tracker.commands run once accepted (lib/own-command.sh).
   if [ -n "$(facts_named "$facts")" ]; then named=1; else named=$(root_pinned); fi
   tr=$(tracker_cmd "$root" "$named")
-  if [ "$how" = github ]; then
+  if [ -n "$finish" ]; then
+    err=$(take_before "$key" "$facts" "$root" "$named" "$d" "$how"); rc=$?
+    case $rc in
+      0) err='' how=already ;;
+      1) err='' ;;
+      2) ;;
+      *) printf 'crew: %s: its ticket could not be read; not locked yet\n' "$key" >&2; return 3 ;;
+    esac
+  fi
+  if [ -n "$err" ] || [ "$how" = already ]; then :
+  elif [ "$how" = github ]; then
     err=$(take_github "$key" "$facts" "$root" "$named" "$text" "$excl"); rc=$?
     [ "$rc" -ne 1 ] || { echo "crew: no take configured for $key (crew.autostart.take, tracker.kind), and no GitHub issue was locked" >&2; return 1; }
   elif [ "$how" = default ]; then
@@ -4901,17 +4934,15 @@ EOF
     rules_now "$key" "$(facts_root "$facts")" "$(spec_mode "$facts")"
     printf 'Continue where you stopped.\n'
   } >"$sf"
-  worker_start "$(facts_root "$facts")" --spec-file "$sf" \
+  start_run resume "$key" "$(facts_root "$facts")" "$(jq -nc --argjson f "$facts" --arg d "$d" --arg p "$pane" --arg s "$sid" '
+    {resumed_in: $p, session: $s, resumed: (($f.resumed // []) + (if $d != "" then [$d] else [] end))}')" --spec-file "$sf" \
     --task-title "$key: $title (resumed)" --terminal "$pane" --run "$run" ${handle:+--from "$handle"}
   rc=$?
   rm -f "$sf"
-  [ $rc -ne 1 ] \
-    || die "resume: $key's session runs again in its pane $pane, but the new Dispatch failed; do not rerun it, read failedStage (orca skills get orchestration --reference references/recovery-and-cleanup.md): $(oc_said)"
+  case $rc in 0|5) ;; *)
+    die "resume: $key's session runs again in its pane $pane, but the new Dispatch failed ($WHY); do not rerun it, read failedStage (orca skills get orchestration --reference references/recovery-and-cleanup.md): $(oc_said)" ;;
+  esac
   out=$OC_OUT
-  (cmd_record "$key" "$(printf '%s' "$out" | jq -c --argjson f "$facts" --arg d "$d" --arg p "$pane" --arg s "$sid" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
-    {dispatch: .result.dispatchId, task: .result.taskId, resumed_at: $now, resumed_in: $p, session: $s,
-     resumed: (($f.resumed // []) + (if $d != "" then [$d] else [] end))}')") \
-    || die "resume: the worker has a new Dispatch, but its facts were not recorded; record its dispatch and task by hand: $out"
   printf '%s\n' "$out"
   [ $rc -eq 0 ] || { warn "resume: $key: $(unseen_start "$pane")"; return 5; }
   printf 'crew: resume: %s got a new Dispatch %s, its chat kept\n' "$key" "$where" >&2
@@ -4976,6 +5007,15 @@ cmd_resume() {
   [ $# -eq 1 ] || die 'usage: resume <KEY>'
   need_jq
   local key=$1 facts ws run spec root pr state d agent model handle title branch sf out rc m asked noted WFLAGS WFIELD WHY
+  # A start or a resume that was cut off may have a worker nobody recorded: that one goes on.
+  start_settle "$key"
+  case "$ST" in
+    finished|pending) warn "resume: $key: an earlier start was cut off after its worker started; that worker, $ST_D, is recorded now, and nothing was started again"
+      start_show "$key"; return 0 ;;
+    stopped) return 2 ;;
+    live) die "resume: another session is starting $key right now; nothing started" ;;
+    unknown) die "resume: $key: whether a worker runs is not known: $WHY; nothing started" ;;
+  esac
   facts=$(cmd_get "$key") || die "resume: no open facts for $key"
   ws=$(printf '%s' "$facts" | jq -r "$WS_PATH")
   run=$(printf '%s' "$facts" | jq -r '.run // empty')
@@ -5040,6 +5080,7 @@ cmd_resume() {
                           + ($ans | split("\n") | map("  > " + .) | join("\n")) + "\n"
          else "  No answer came before it stopped. Ask again if it still stands.\n" end)') || asked=''
   rm -f "$m"
+  start_reserve resume "$key" '{}' '' "$(printf '%s' "$facts" | jq -r '.dispatch // "none"')"
   # Its own pane and session first: the worker keeps its chat. The Dispatches to look its session
   # up by: the lost one, then the facts' latest and the ones earlier resumes replaced.
   resume_in_pane "$key" "$facts" "$d" "$handle" "$asked" "$d" \
@@ -5074,26 +5115,25 @@ cmd_resume() {
     printf -- '---\n\n'
     cat "$spec"
   } >"$sf"
-  worker_start "$root" --spec-file "$sf" --task-title "$key: $title (resumed)" \
-    --worktree "path:$ws" --keep-open --agent "$agent" ${WFLAGS[@]+"${WFLAGS[@]}"} --run "$run" \
-    ${handle:+--from "$handle"}
-  rc=$?
-  if [ $rc -eq 1 ]; then
-    rm -f "$sf"
-    die "resume: worker-start failed; do not rerun it, read failedStage (orca skills get orchestration --reference references/recovery-and-cleanup.md): $(oc_said)"
-  fi
-  out=$OC_OUT
   # The spec the new worker got, note included, is what `reentry` points it back at after a
   # compaction; `spec` stays the original (the retro reads it, the next resume builds on it).
   noted="$DIR/specs/$key.resumed.md"
+  start_run resume "$key" "$root" "$(jq -nc --argjson f "$facts" --arg d "$d" --arg pr "$pr" '
+    {resumed: (($f.resumed // []) + (if $d != "" then [$d] else [] end))}
+    + (if $pr != "" and ($f.pr // "") == "" then {pr: $pr} else {} end)')" --spec-file "$sf" --task-title "$key: $title (resumed)" \
+    --worktree "path:$ws" --keep-open --agent "$agent" ${WFLAGS[@]+"${WFLAGS[@]}"} --run "$run" \
+    ${handle:+--from "$handle"}
+  rc=$?
+  case $rc in 0|5) ;; *)
+    rm -f "$sf"
+    die "resume: worker-start failed ($WHY); do not rerun it, read failedStage (orca skills get orchestration --reference references/recovery-and-cleanup.md): $(oc_said)" ;;
+  esac
+  out=$OC_OUT
   mkdir -p "$DIR/specs" 2>/dev/null
-  mv -f "$sf" "$noted" 2>/dev/null || { rm -f "$sf"; noted=''; }
-  (cmd_record "$key" "$(printf '%s' "$out" | jq -c --argjson f "$facts" --arg d "$d" --arg pr "$pr" --arg n "$noted" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
-    {dispatch: .result.dispatchId, task: .result.taskId, resumed_at: $now,
-     resumed: (($f.resumed // []) + (if $d != "" then [$d] else [] end))}
-    + (if $n != "" then {resumed_spec: $n, resumed_for: .result.dispatchId} else {} end)
-    + (if $pr != "" and ($f.pr // "") == "" then {pr: $pr} else {} end)')") \
-    || die "resume: the worker started, but its facts were not recorded; record its dispatch and task by hand: $out"
+  if mv -f "$sf" "$noted" 2>/dev/null; then
+    (cmd_record "$key" "$(printf '%s' "$out" | jq -c --arg n "$noted" '{resumed_spec: $n, resumed_for: .result.dispatchId}')") \
+      || warn "resume: $key: the spec with its note ($noted) is not in the facts"
+  else rm -f "$sf"; fi
   printf '%s\n' "$out"
   [ $rc -eq 0 ] || { warn "resume: $key: $(unseen_start)"; return 5; }
 }
@@ -5105,7 +5145,7 @@ cmd_resume() {
 # never started are taken over, any other open facts refuse.
 cmd_adopt() {
   need_jq
-  local key='' pr='' title='' ws='' repo='' brief_file='' root='' bgs=() facts view state o r n run handle named
+  local key='' pr='' title='' ws='' repo='' brief_file='' root='' bgs=() view state o r n run handle named
   local branch head row rows sel cur bf sf setup_err wout out rc spec_args model='' effort='' kept AGENT MODEL EFFORT WFLAGS WFIELD WHY SLABEL SMODEL SEFFORT
   [ $# -gt 0 ] && case "$1" in -*) ;; *) key=$1; shift ;; esac
   while [ $# -gt 0 ]; do
@@ -5125,10 +5165,7 @@ cmd_adopt() {
   [ -n "$key" ] && [ -n "$pr" ] || die 'usage: adopt <KEY> --pr <url> [--title T] [--workspace P] [--repo SEL] [--brief-file F] [--background X]... [--model M] [--effort L] [--root R]'
   keyfile "$key" >/dev/null || exit 2
   [ -z "$brief_file" ] || [ -f "$brief_file" ] || die "adopt: no brief file: $brief_file"
-  if facts=$(cmd_get "$key"); then
-    printf '%s' "$facts" | jq -e '.handover == true and (.dispatch // "") == ""' >/dev/null 2>&1 \
-      || die "adopt: $key has open facts (crew.sh get $key): a worker was started on it; a lost one continues with crew.sh resume $key"
-  fi
+  start_guard adopt "$key"
   run=$(cmd_run) || die 'adopt: this session has no hi-crew Run yet (crew.sh run <run_id>, /hi-crew:start step 4)'
   handle=${ORCA_TERMINAL_HANDLE:-$(cat "$DIR/handles/$run" 2>/dev/null)}
   named=1; [ -n "$root" ] || { root=$(cmd_root); named=$(root_pinned); }
@@ -5162,6 +5199,9 @@ cmd_adopt() {
   [ -n "$title" ] || title=$(bash "$HERE/tracker.sh" --root "$root" read "$key" 2>/dev/null | jq -r '.title // empty' 2>/dev/null)
   [ -n "$title" ] || title=$(printf '%s' "$view" | jq -r '.title // empty')
   [ -n "$title" ] || title=$key
+  start_reserve adopt "$key" "$(jq -nc --arg t "$title" --arg pr "$pr" --arg h "$head" --arg b "$branch" --arg root "$root" --arg run "$run" \
+      --arg a "$AGENT" --arg m "$MODEL" --arg e "$EFFORT" '
+      {title: $t, branch: $b, pr: $pr, head: $h, root: $root, run: $run, agent: $a, model: $m, effort: $e, handover: true}')"
   # The workspace: the one given, else an Orca workspace of the PR's repo on its branch (never the
   # main checkout), else a new one created on the branch from its remote.
   if [ -z "$ws" ]; then
@@ -5246,26 +5286,21 @@ repo_rows() { # <host/owner/repo, lowercase> <worktree list json>
 }
 
 # start_worker <verb> <KEY> <task title> <workspace> <root> <run> <handle> <agent> <spec file> [<flag>…]:
-# the worker-start of a start whose facts are already recorded (adopt, dispatch), in that
-# workspace and kept open (the person can open the session and take it over), then the dispatch
-# and task recorded. The spec file is removed. A failure says to run the same verb again, which
-# takes over the facts it recorded. Prints the receipt; when Orca did not see the worker take the
-# brief, stderr says so and where to look (still exit 0: the worker exists, its facts are recorded).
+# the start of a reserved key whose facts are already recorded (adopt, dispatch), in that workspace
+# and kept open (the person can open the session and take it over). The spec file is removed. Prints
+# the receipt; when Orca did not see the worker take the brief, stderr says so and where to look
+# (still exit 0: the worker exists, its facts are recorded). A failure keeps the facts and says to
+# run the same verb again.
 start_worker() {
-  local verb=$1 key=$2 tt=$3 ws=$4 root=$5 run=$6 handle=$7 agent=$8 sf=$9 out rc
+  local verb=$1 key=$2 tt=$3 ws=$4 root=$5 run=$6 handle=$7 agent=$8 sf=$9 rc WHY=''
   shift 9
-  worker_start "$root" --spec-file "$sf" --task-title "$tt" \
+  start_run "$verb" "$key" "$root" '{}' --spec-file "$sf" --task-title "$tt" \
     --worktree "path:$ws" --keep-open --agent "$agent" "$@" --run "$run" \
     ${handle:+--from "$handle"}
   rc=$?
   rm -f "$sf"
-  [ $rc -ne 1 ] \
-    || die "$verb: worker-start failed; its facts are recorded, so after reading failedStage (orca skills get orchestration --reference references/recovery-and-cleanup.md) run the same $verb again: $(oc_said)"
-  out=$OC_OUT
-  (cmd_record "$key" "$(printf '%s' "$out" | jq -c '{dispatch: .result.dispatchId, task: .result.taskId}')") \
-    || die "$verb: the worker started, but its dispatch was not recorded; record it by hand: $out"
-  printf '%s\n' "$out"
-  [ $rc -eq 0 ] || warn "$verb: $key: $(unseen_start)"
+  start_ended "$verb" "$key" $rc
+  printf '%s\n' "$OC_OUT"
   return 0
 }
 
@@ -5281,7 +5316,7 @@ start_worker() {
 # continues with `resume`), no Run, a workspace that is not a directory. Prints the receipt.
 cmd_dispatch() {
   need_jq
-  local key='' kind='' title='' ws='' tf='' guide='' extra='{}' root='' facts run handle sf
+  local key='' kind='' title='' ws='' tf='' guide='' extra='{}' root='' run handle sf
   local AGENT MODEL EFFORT WFLAGS WHY
   [ $# -gt 0 ] && case "$1" in -*) ;; *) key=$1; shift ;; esac
   while [ $# -gt 0 ]; do
@@ -5304,10 +5339,7 @@ cmd_dispatch() {
   [ -z "$guide" ] || [ -f "$guide" ] || die "dispatch: no guide file: $guide"
   printf '%s' "$extra" | jq -e 'type == "object" and (has("pr") | not)' >/dev/null 2>&1 \
     || die 'dispatch: --facts must be a JSON object, without "pr" (a task worker owns no PR)'
-  if facts=$(cmd_get "$key"); then
-    printf '%s' "$facts" | jq -e '(.dispatch // "") == ""' >/dev/null 2>&1 \
-      || die "dispatch: $key has open facts (crew.sh get $key): a worker was started on it; a lost one continues with crew.sh resume $key"
-  fi
+  start_guard dispatch "$key"
   [ -d "$ws" ] || die "dispatch: the workspace is not a directory: '$ws'"
   ws=$(cd "$ws" && pwd -P)
   run=$(cmd_run) || die 'dispatch: this session has no hi-crew Run yet (crew.sh run <run_id>, /hi-crew:start step 4)'
@@ -5319,6 +5351,8 @@ cmd_dispatch() {
   sf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-spec.XXXXXX") || die 'dispatch: no temp file'
   (cmd_spec --key "$key" --title "$title" --task-file "$tf" --root "$root") >"$sf" || { rm -f "$sf"; die 'dispatch: could not build the spec'; }
   [ -z "$guide" ] || guide=$(cd "$(dirname "$guide")" && printf '%s/%s' "$(pwd -P)" "$(basename "$guide")")
+  start_reserve dispatch "$key" "$(jq -nc --arg t "$title" --arg w "$ws" --arg root "$root" --arg run "$run" \
+      '{title: $t, workspace: $w, root: $root, run: $run}')"
   (cmd_record "$key" "$(jq -nc --slurpfile x <(printf '%s' "$extra") --arg k "$kind" --arg t "$title" --arg w "$ws" \
       --arg g "$guide" --arg root "$root" --arg s "$DIR/specs/$key.md" --arg run "$run" --arg a "$AGENT" --arg m "$MODEL" --arg e "$EFFORT" '
       $x[0] + {worker_kind: $k, title: $t, repo: "path:\($w)", workspace: $w, root: $root, spec: $s, run: $run, agent: $a, model: $m, effort: $e}
@@ -5330,6 +5364,7 @@ cmd_dispatch() {
 . "$HERE/answers.sh"
 . "$HERE/events.sh"
 . "$HERE/runs.sh"
+. "$HERE/start.sh"
 
 # A state written by a newer highness: refused, never misread (the SessionStart reentry hook shows
 # the reason at the session's start).
@@ -5345,6 +5380,7 @@ case "$sub" in
   stranded) cmd_stranded ;;
   deliver) cmd_deliver "$@" ;;
   resume) cmd_resume "$@" ;;
+  start) cmd_start "$@" ;;
   adopt) cmd_adopt "$@" ;;
   dispatch) cmd_dispatch "$@" ;;
   record) cmd_record "$@" ;;
