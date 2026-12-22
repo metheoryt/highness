@@ -208,7 +208,8 @@ act_review() (
   . "$HERE/hi-lib.sh"
   w=$(mktemp -d "${TMPDIR:-/tmp}/hi-check.XXXXXX") || none 'no temporary directory'
   trap 'rm -rf "$w"' EXIT
-  { jq -r '"The step is for \(.key), at commit \(.head)" + (if .pr != "" then ", pull request \(.pr)" else "" end) + ". The script:\n"' "$m"
+  { jq -r --arg h "$(git -C "$ws" rev-parse HEAD)" '"The step is for \(.key)" + (if .pr != "" then ", pull request \(.pr)" else "" end)
+      + ". The workspace is at commit \($h); hi-crew runs the script there only while it still is, under `bash -e`. The script:\n"' "$m"
     cat "${m%.json}.sh"; } >"$w/in"
   cd "$ws" || none 'the workspace is gone'
   HI_THREADS_INNER=1 timed "${HI_CHECK_TIMEOUT:-540}" claude -p --model "$f" --output-format json --no-session-persistence \
