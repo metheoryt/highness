@@ -152,6 +152,9 @@ as the whole new JSON before it happens, and keep every key it already has.
 - `crew.agent unset` / `crew.model unset`: workers then run `claude` with that agent's own default
   model, which differs per person. Ask: set it (an Orca agent id; a provider model id), or leave
   it to the default on purpose: `null` there, which reads as `default` from then on.
+- `crew.effort unset`: workers run at the agent's own default effort. Nothing to fix and nothing to
+  ask. `crew.effort wrong`: no worker starts until it is fixed; show the detail, which says the
+  levels or what else to set, and offer the corrected file.
 - `preferences missing`: none of the person's preference files exists yet (hi-crew's `prefs.sh
   paths`), so workers have nothing of theirs to read before they ask. Offer `/hi-crew:meet` once, in one
   line: it seeds the file from their own past sessions, it is long and spends tokens, and it runs

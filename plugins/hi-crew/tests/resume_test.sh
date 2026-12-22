@@ -12,6 +12,7 @@ ok() { echo "  ok   $1"; }
 no() { echo "  FAIL $1"; fail=1; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else no "$1: got [$2] want [$3]"; fi; }
 has() { case "$2" in *"$3"*) ok "$1" ;; *) no "$1: [$3] not in [$2]" ;; esac; }
+hasnt() { case "$2" in *"$3"*) no "$1: [$3] is there" ;; *) ok "$1" ;; esac; }
 
 command -v jq >/dev/null || { echo '  skip: no jq'; exit 0; }
 S="$T/state/crew"
@@ -583,5 +584,26 @@ has 'orphaned, a Claude still runs: says so' "$err" 'still runs in one of them'
 [ -s "$FAKE_LOG" ] && no 'orphaned, a Claude still runs: started nothing' || ok 'orphaned, a Claude still runs: started nothing'
 check 'orphaned, a Claude still runs: facts unchanged' "$(bash "$C" get AB-1 | jq -r .dispatch)" ctx_old
 rm -rf "$T/proc/6161" "$T/cfg/sessions/6161.json"
+
+# --- effort (highness#490): the recorded one, whatever crew.effort says now
+jq '.crew.effort = "high"' "$T/user.json" >"$T/user.new" && mv "$T/user.new" "$T/user.json"
+eff() { fresh; bash "$C" record AB-1 "$1"; transcripts; rm -f "$FAKE_LOG.send" "$FAKE_LOG.create"; }
+eff '{"effort":"low"}'
+env FAKE_PANE=term_pane FAKE_START=1 bash "$C" resume AB-1 >/dev/null 2>&1
+has 'pane: relaunched at its effort' "$(cat "$FAKE_LOG.send" 2>/dev/null)" "--model 'opus' --effort 'low' --enter"
+hasnt 'pane: none on the Dispatch, Orca refuses it with --terminal' "$(cat "$FAKE_LOG")" '--effort'
+eff '{"effort":"low","model":""}'
+env FAKE_PANE=term_pane FAKE_START=1 bash "$C" resume AB-1 >/dev/null 2>&1
+has 'pane: an effort with no model needs none' "$(cat "$FAKE_LOG.send" 2>/dev/null)" "--dangerously-skip-permissions --effort 'low' --enter"
+eff '{"effort":"low"}'; rm -rf "$P"/*.jsonl
+bash "$C" resume AB-1 >/dev/null 2>&1
+has 'new worker: the recorded effort, not crew.effort' "$(cat "$FAKE_LOG")" '--model opus --effort low'
+check 'resume: the effort stays in the facts' "$(bash "$C" get AB-1 | jq -r .effort)" low
+eff '{}'; rm -rf "$P"/*.jsonl
+bash "$C" resume AB-1 >/dev/null 2>&1
+hasnt 'new worker: none recorded, none passed' "$(cat "$FAKE_LOG")" '--effort'
+eff '{"effort":"bogus"}'
+out=$(env FAKE_PANE=term_pane FAKE_START=1 bash "$C" resume AB-1 2>&1); check 'a wrong recorded effort: refused' "$?" 2
+check 'a wrong recorded effort: nothing typed or started' "$(cat "$FAKE_LOG.send" "$FAKE_LOG" 2>/dev/null)" ''
 
 exit $fail

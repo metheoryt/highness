@@ -312,4 +312,19 @@ refused 'forgejo: one it cannot read' \
 if grep -q 'crew.sh" adopt <KEY> --pr' "$HERE/../skills/start/SKILL.md" || grep -q '"\$C" adopt <KEY> --pr' "$HERE/../skills/start/SKILL.md"; then
   ok 'start skill: names adopt'; else no 'start skill: names adopt'; fi
 
+# --- effort (highness#490)
+adopted() { reset; prview OPEN; out=$(bash "$C" adopt AB-7 --pr "$PR" --workspace "$T/new-AB-7" "$@" 2>&1); rc=$?; args=$(cat "$T/starts" 2>/dev/null); }
+echo '{"crew":{"process":"P","model":"opus"}}' >"$T/user.json"
+adopted; check "adopt: started with no effort chosen" "$rc" 0
+hasnt 'adopt: no effort chosen, no flag' "$args" '--effort'
+echo '{"crew":{"process":"P","model":"opus","effort":"high"}}' >"$T/user.json"
+adopted; has 'adopt: crew.effort' "$args" '--model opus --effort high'
+adopted --effort low
+has 'adopt: the ticket'"'"'s effort wins' "$args" '--model opus --effort low'
+check 'adopt: the effort is in the facts' "$(bash "$C" get AB-7 | jq -r .effort)" low
+adopted --effort bogus
+check 'adopt: a wrong effort refused' "$rc" 2
+has 'adopt: a wrong effort is said' "$out" "effort 'bogus' is not one claude takes"
+check 'adopt: and nothing started, created or recorded' "$args$(cat "$T/creates" 2>/dev/null)$(bash "$C" get AB-7)" ''
+
 exit $fail

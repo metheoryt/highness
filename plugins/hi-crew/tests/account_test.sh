@@ -79,7 +79,7 @@ assert_eq 'target is the selected account' "$B	b@x	org-b" "$(bash "$ACC" target)
 accounts system
 assert_eq 'system selected: the system default dir' "$SYS	sys@x	org-s" "$(bash "$ACC" target)"
 accounts idb
-session "$A" 101 s-one idle term_1 ptr --plugin-dir /x/agent-view --dangerously-skip-permissions --resume old-id --model haiku
+session "$A" 101 s-one idle term_1 ptr --plugin-dir /x/agent-view --dangerously-skip-permissions --resume old-id --model haiku --effort low
 session "$A" 102 s-two busy term_2 ptr
 session "$B" 103 s-three idle term_3 ptr
 mkdir -p "$HI_PROC/104"; printf 'X=1\0' >"$HI_PROC/104/environ"
@@ -108,7 +108,7 @@ rm -f "$SYS/.claude.json" "$HOME/.claude.json"
 
 echo '== move --dry-run'
 out=$(bash "$ACC" move --dry-run --only term_1)
-assert_contains 'the relaunch keeps its flags' "$out" "would-move	term_1	s-one	claude --resume s-one --plugin-dir /x/agent-view --dangerously-skip-permissions --model haiku	lost connectors: Meetings, Google Docs"
+assert_contains 'the relaunch keeps its flags' "$out" "would-move	term_1	s-one	claude --resume s-one --plugin-dir /x/agent-view --dangerously-skip-permissions --model haiku --effort low	lost connectors: Meetings, Google Docs"
 assert_not_contains 'an earlier --resume is dropped' "$out" old-id
 # A resumed session keeps its recorded system prompt, so a note there would never be read (highness#356).
 assert_not_contains 'no note to the session on the relaunch line' "$out" --append-system-prompt
