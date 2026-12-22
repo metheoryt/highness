@@ -282,7 +282,8 @@ Within each section, the items with a `mark` come first, each tagged with one wo
 the backlog, 3 new"). No other words go to the marks.
 
 Then `bash "$C" events --ack` and `bash "$C" sections --ack`: the person has read both. The next
-pulse marks what moved since this one.
+pulse marks what moved since this one. `--ack` reads what this session's last `events` printed, so an
+event that came since is in the next pulse.
 
 **Links to offer.** Inbox items with a `ref` that clearly belong to a driven goal (its done criterion
 or plan names them, or their epic, or they continue its work): one question for all of them, the
