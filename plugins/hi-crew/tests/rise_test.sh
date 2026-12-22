@@ -73,13 +73,50 @@ reg log append '{"kind":"report","entry":"J","at":"2026-03-03T00:00:00Z","result
 assert_eq 'a killed run does not settle it' '1 person null missed' "$(rise 2026-03-03T01:00:00Z J)"
 assert_eq 'and the kill is the reason' 'killed by TERM' "$(last 2026-03-03T01:00:00Z J)"
 reg log append '{"kind":"report","entry":"J","at":"2026-03-03T02:00:00Z","skipped":"not done: tries again at the next tick","result":"exit 75","confirmed_by":"exit","exit":75}'
-assert_eq 'a run put off (exit 75) does not settle it' 'exit 75' "$(last 2026-03-03T03:00:00Z J)"
+assert_eq 'a run put off (exit 75) does not settle it' '1 person null missed' "$(rise 2026-03-03T03:00:00Z J)"
+assert_eq 'nor does it hide the failure before it' 'killed by TERM' "$(last 2026-03-03T03:00:00Z J)"
 reg log append '{"kind":"report","entry":"J","at":"2026-03-03T04:00:00Z","result":"exit 0","confirmed_by":"exit","exit":0,"signal":"TERM"}'
 assert_eq 'a run that ended well settles it, a signal noted or not' 'none' "$(rise 2026-03-03T05:00:00Z J)"
 assert_eq 'a job that went quiet names no exit' '-' "$(last 2026-03-05T04:00:00Z J)"
 reg add J2 '{"kind":"recurring-job","parent":"person","due":"1d","created_at":"2026-03-05T00:00:00Z"}'
 reg log append '{"kind":"report","entry":"J2","at":"2026-03-04T00:00:00Z","result":"exit 9","exit":9}'
 assert_eq 'a failure before the entry was made is not its reason' '-' "$(last 2026-03-07T00:00:00Z J2)"
+
+echo '--- what a risen job carries: its last success and the failed run'
+# job <now> <id> <jq>: the rise's own fields.
+job() { HIGHNESS_NOW=$1 reg rises | jq -r --arg id "$2" "select(.id == \$id) | $3"; }
+run() { reg log append "$(jq -cn --arg e "$1" --arg at "$2" --argjson x "$3" --argjson more "${4:-{\}}" \
+  '{kind: "report", entry: $e, at: $at, result: "exit \($x)", confirmed_by: "exit", exit: $x} + $more')"; }
+rj() { reg add "$1" "{\"kind\":\"recurring-job\",\"parent\":\"person\",\"due\":\"1d\",\"created_at\":\"2026-04-01T00:00:00Z\"}"; }
+rj K; run K 2026-03-30T00:00:00Z 0
+run K 2026-04-02T00:00:00Z 1 '{"stdout_tail":"first failure"}'
+assert_eq 'never succeeded: said so, a success before the entry was made not counted' 'true null' \
+  "$(job 2026-04-04T00:00:00Z K '"\(has("last_ok")) \(.last_ok)"')"
+run K 2026-04-05T00:00:00Z 0
+run K 2026-04-06T00:00:00Z 1 '{"stdout_tail":"older"}'
+run K 2026-04-07T00:00:00Z 2 '{"stdout_tail":"out: no space","stderr_tail":"err: aborted"}'
+run K 2026-04-07T01:00:00Z 75 '{"stdout_tail":"put off"}'
+assert_eq 'when it last succeeded' '2026-04-05T00:00:00Z' "$(job 2026-04-07T02:00:00Z K .last_ok)"
+assert_eq 'the last failure, its time and both tails, from one run' \
+  'exit 2|2026-04-07T00:00:00Z|out: no space|err: aborted' \
+  "$(job 2026-04-07T02:00:00Z K '[.last_exit, .failed_at, .stdout_tail, .stderr_tail] | join("|")')"
+run K 2026-04-07T03:00:00Z 0
+assert_eq 'a success clears it' 'none' "$(rise 2026-04-07T04:00:00Z K)"
+assert_eq 'then it stops: the last success, and no old failure' '2026-04-07T03:00:00Z false false' \
+  "$(job 2026-04-09T04:00:00Z K '"\(.last_ok) \(has("last_exit")) \(has("stdout_tail"))"')"
+rj K2; run K2 2026-04-02T00:00:00Z 75
+assert_eq 'only ever put off: that is the reason' 'exit 75' "$(last 2026-04-04T00:00:00Z K2)"
+rj K3; run K3 2026-04-02T00:00:00Z 4
+assert_eq 'a failure that kept no output has no tail' 'exit 4 false false' \
+  "$(job 2026-04-04T00:00:00Z K3 '"\(.last_exit) \(has("stdout_tail")) \(has("stderr_tail"))"')"
+rj K4; reg log append '{"kind":"report","entry":"K4","at":"2026-04-02T00:00:00Z","did":"handled"}'
+assert_eq 'a job whose reports carry no exit: never called unsuccessful' 'false' "$(job 2026-04-05T00:00:00Z K4 'has("last_ok")')"
+big=$(awk 'BEGIN { for (i = 0; i < 4000; i++) printf "x" }')
+for i in $(awk 'BEGIN { for (i = 1; i <= 45; i++) print i }'); do
+  rj "B$i"; run "B$i" 2026-04-02T00:00:00Z 1 "{\"stdout_tail\":\"$big\"}"
+done
+assert_eq 'many long tails: past what one argument holds' '45' \
+  "$(HIGHNESS_NOW=2026-04-04T00:00:00Z reg rises | jq -r 'select((.stdout_tail // "" | length) == 4000) | .id' | grep -c '^B')"
 
 echo '--- the edges'
 reg add X-1 '{"kind":"pointer","parent":"inbox","created_at":"not a time"}'

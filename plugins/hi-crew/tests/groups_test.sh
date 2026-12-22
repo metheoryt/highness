@@ -62,6 +62,11 @@ check 'two dues missed: D-4 rises past ops to the person, under ops' \
 check 'and A-1, undecided in the inbox two dues, reaches the person under the inbox' \
   "$(risen "$(at $((now + 3 * 86400 + 60)))" | tr ' ' '\n' | grep '^inbox:')" 'inbox:A-1,B-2,inbox'
 
+bash "$R" add backup "{\"kind\":\"recurring-job\",\"parent\":\"person\",\"due\":\"1d\",\"created_at\":\"$(at $((now - 86400)))\"}"
+bash "$R" log append "{\"kind\":\"report\",\"entry\":\"backup\",\"at\":\"$(at "$now")\",\"result\":\"exit 1\",\"confirmed_by\":\"exit\",\"exit\":1,\"stdout_tail\":\"disk full\"}"
+check 'a failed job shows under the inbox with its last success and its output' \
+  "$(HIGHNESS_NOW="$(at $((now + 2 * 86400)))" bash "$C" groups | jq -r 'select(.id == "inbox") | .risen[] | select(.id == "backup") | "\(.last_exit) \(.last_ok) \(.stdout_tail)"')" 'exit 1 null disk full'
+
 echo '--- each line is the goal: its fields, state and since'
 check 'fields' "$(bash "$C" groups | jq -r 'select(.id == "beta") | "\(.done_criterion) \(.state) \(.since != null)"')" 'b parked true'
 check 'usage' "$(bash "$C" groups extra >/dev/null 2>&1; echo $?)" 2

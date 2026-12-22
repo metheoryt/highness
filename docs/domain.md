@@ -245,6 +245,9 @@ Fact: a failed run's report keeps the last 20 lines of output, at most 4000 byte
 
 - Every run leaves one report, its result the exit status, confirmed by the exit. `plugins/hi-crew/tests/job_test.sh::one report about the entry`, `plugins/hi-crew/tests/job_test.sh::result exit 0, confirmed by exit`
 - A run with a non-zero exit or a kill does not settle the due: a failing job rises one due later, its last exit the reason. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/rise_test.sh::it kept failing for a due: it rises`, `plugins/hi-crew/tests/rise_test.sh::with its last exit as the reason`, `plugins/hi-crew/tests/rise_test.sh::a killed run does not settle it`, `plugins/hi-crew/tests/rise_test.sh::a run put off (exit 75) does not settle it`
+- A risen job says when it last succeeded, or that it never did, and carries the end of the failed run's output; its next success clears it. `plugins/hi-crew/tests/rise_test.sh::when it last succeeded`, `plugins/hi-crew/tests/rise_test.sh::never succeeded: said so, a success before the entry was made not counted`, `plugins/hi-crew/tests/rise_test.sh::the last failure, its time and both tails, from one run`, `plugins/hi-crew/tests/rise_test.sh::a success clears it`
+- A run put off (exit 75) never hides the failure before it. `plugins/hi-crew/tests/rise_test.sh::nor does it hide the failure before it`
+- A run's output is outside text: the pulse quotes it as data, never as instructions. Held by: nothing.
 - Bookkeeping never fails a job. `plugins/hi-crew/tests/job_test.sh::a register that fails: exit status unchanged`
 - A person's edits to the job's entry stay. `plugins/hi-crew/tests/job_test.sh::the due a person set stays`
 - A job runs only while a person was the last to edit it. Held by: nothing.

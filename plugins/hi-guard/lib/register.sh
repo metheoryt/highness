@@ -345,19 +345,24 @@ cmd_rises() {
       *) die 'usage: rises [--at ID]' ;;
     esac
   done
-  local m t dec='{}' bad='{}'; m=$(last_reports) || die "rises: could not read $LOG"; t=$(now_epoch) || exit 2
+  local m t dec='{}' runs='{}'; m=$(last_reports) || die "rises: could not read $LOG"; t=$(now_epoch) || exit 2
   # The last decision with a state per entry: {id: at}, the time its undecided clock starts from.
   if [ -f "$LOG" ]; then
     dec=$(jq -cs 'reduce (.[] | select(.kind == "decision" and (.entry | type) == "string" and has("state")
       and (.at | type) == "string")) as $d ({}; .[$d.entry] = $d.at)' "$LOG") || die "rises: could not read $LOG"
-    # The last failed run per entry: {id: {t, r}}, its time and its result.
-    bad=$(jq -cs "$DUES"'reduce (.[] | select(.kind == "report" and (.entry | type) == "string" and failed)
-      | {e: .entry, t: (.at | if type == "string" then epoch else null end), r: (.result // "exit \(.exit)")} | select(.t != null)) as $r
-      ({}; if (.[$r.e].t // $r.t) <= $r.t then .[$r.e] = {t: $r.t, r: $r.r} else . end)' "$LOG") || die "rises: could not read $LOG"
+    # The runs per entry: {id: {ok: {t}, bad: {t, r, out, err}, off: the same}}: when it
+    # succeeded, its last real failure, and its last run put off (exit 75), each with its result and
+    # the end of its output. A put-off run is kept apart: it must not hide the failure before it.
+    runs=$(jq -cs "$DUES"'reduce (.[] | select(.kind == "report" and (.entry | type) == "string")
+      | (if failed then (if .exit == 75 then "off" else "bad" end) elif .exit == 0 then "ok" else empty end) as $w
+      | {w: $w, e: .entry, t: (.at | if type == "string" then epoch else null end),
+         run: {r: (.result // "exit \(.exit)"), out: (.stdout_tail | strings) // null, err: (.stderr_tail | strings) // null}} | select(.t != null)) as $r
+      ({}; if (.[$r.e][$r.w].t // $r.t) <= $r.t then .[$r.e][$r.w] = {t: $r.t} + (if $r.w == "ok" then {} else $r.run end) else . end)' "$LOG") || die "rises: could not read $LOG"
   fi
   set -- "$REG"/*.json
   [ -f "$1" ] || return 0
-  jq -cs --arg at "$at" --argjson m "$m" --argjson dec "$dec" --argjson bad "$bad" --argjson now "$t" "$FOLD$DUES"'
+  jq -cs --arg at "$at" --argjson m "$m" --argjson dec "$dec" --argjson now "$t" \
+    --slurpfile runs <(printf '%s' "$runs") "$FOLD$DUES"'
     map(fold) | (map({key: .id, value: .}) | from_entries) as $E
     # climb($id; $n): the entry $n levels above $id; the person once the chain ends (a parent gone
     # from the register counts as the end).
@@ -387,8 +392,17 @@ cmd_rises() {
     | {id, kind, parent} + (if has("title") then {title} else {} end)
       + {why: ([if $mi >= 1 then "missed" else empty end, if $u >= 1 then "undecided" else empty end]),
          missed: $mi, undecided: $u, level: $level, at: $to, goal: goal_of(.id), owed_at: $d.owed_at}
-      # Why a job is missed though it runs: its last run, failed since the last one that settled.
-      + ($bad[.id] as $b | if $mi >= 1 and $b != null and $b.t >= ($d.reported_at | epoch) then {last_exit: $b.r} else {} end)' "$@"
+    # A job: when it last succeeded since its entry was made, null for never; no field when no run
+    # told its exit. Then why it is missed though it runs: its last failure since the last report
+    # that settled, else its last run put off, with the end of that run'"'"'s output (outside text).
+    | ($runs[0][.id] // {}) as $x
+    | . + (if $e.kind != "recurring-job" then {} else
+          ($e.created_at | if type == "string" then epoch else null end) as $c
+          | ([$x[] | .t | select($c == null or . >= $c)] | length) as $told
+          | if $told == 0 then {} else {last_ok: ($x.ok.t // null | if . != null and ($c == null or . >= $c) then todate else null end)} end end)
+        + (first(($x.bad, $x.off) | select(. != null and $mi >= 1 and .t >= ($d.reported_at | epoch))) // null
+           | if . == null then {} else {last_exit: .r, failed_at: (.t | todate)}
+               + (if .out then {stdout_tail: .out} else {} end) + (if .err then {stderr_tail: .err} else {} end) end)' "$@"
 }
 
 command -v jq >/dev/null 2>&1 || die 'jq is required'
