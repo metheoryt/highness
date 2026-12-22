@@ -638,7 +638,7 @@ worker_config() {
 # start asks this before it creates or records anything.
 # Orca passes an effort only to the agents its `worker-start --help` names, and only beside a
 # --model (measured, 1.4.318: "--effort requires --model."). So with no model chosen, a claude worker
-# gets the one it would have run on anyway: the repo's own Claude settings, else its account's, else
+# gets the one it would have run on anyway: the repo's own Claude settings (local, then shared), else its account's, else
 # the alias `default`, which alone would override both. Another agent has no such alias: refused.
 # The other agents' levels differ by model: a word none of them has is refused here, the rest is
 # Orca's to judge, which it does before it starts anything.
@@ -662,7 +662,7 @@ worker_flags() {
         claude*) ;;
         *) WHY="effort '$effort' needs a model for $agent: set crew.model"; return 1 ;;
       esac
-      for f in "${dir:+$dir/.claude/settings.json}" "${HI_ACCOUNT:-$(as_account)}/settings.json"; do
+      for f in "${dir:+$dir/.claude/settings.local.json}" "${dir:+$dir/.claude/settings.json}" "${HI_ACCOUNT:-$(as_account)}/settings.json"; do
         [ -n "$f" ] && [ -f "$f" ] || continue
         model=$(jq -r '.model | strings' "$f" 2>/dev/null) || model=''
         [ -z "$model" ] || break

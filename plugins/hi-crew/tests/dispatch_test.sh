@@ -192,6 +192,8 @@ echo '{"model":"sonnet"}' >"$T/acct/settings.json"
 check 'effort, no model: the account'"'"'s own model' "$(wf --effort low --repo "$T/repo")" "--agent 'claude' --model 'sonnet' --effort 'low'"
 echo '{"model":"haiku"}' >"$T/repo/.claude/settings.json"
 check 'effort, no model: the repo'"'"'s own model first' "$(wf --effort low --repo "$T/repo")" "--agent 'claude' --model 'haiku' --effort 'low'"
+echo '{"model":"fable"}' >"$T/repo/.claude/settings.local.json"
+check 'effort, no model: its local settings before its shared ones' "$(wf --effort low --repo "$T/repo")" "--agent 'claude' --model 'fable' --effort 'low'"
 check 'no effort: no model is added' "$(wf --repo "$T/repo")" "--agent 'claude'"
 conf '{"crew":{"agent":"codex"}}'
 out=$(wf --effort low); check 'another agent with no model: refused' "$?" 2
