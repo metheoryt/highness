@@ -64,6 +64,7 @@ case "$sub" in
   "orchestration worker-start") echo 'running running' >"$o/ctx_new"
     echo '{"ok":true,"result":{"dispatchId":"ctx_new","taskId":"task_new","runId":"run_a","state":"ready"}}' ;;
   "orchestration inbox") cat "$o/inbox.json" ;;
+  "account list") echo '{"ok":true,"result":{"claude":{"systemDefaultOrganizationUuid":"org-1"}}}' ;;
   *) echo '{"ok":false}'; exit 1 ;;
 esac
 EOF
@@ -88,7 +89,7 @@ fresh() { # <ctx_old's state and stage>: ticket K-1 with one question asked unde
   rm -rf "$T/state/register" "$T/state/log.jsonl" "$S/answers" "$S/unsent" "$S/actions" "$T/o"; mkdir -p "$T/o"
   echo "$1" >"$T/o/ctx_old"; printf term_coord >"$T/o/bound"; : >"$T/o/sent"; say
   bash "$C" record K-1 "$(jq -nc --arg w "$T/ws" --arg r "$T/root" --arg s "$S/specs/K-1.md" \
-    '{title: "One", workspace: $w, run: "run_a", dispatch: "ctx_old", task: "task_old", agent: "claude", root: $r, spec: $s}')"
+    '{title: "One", workspace: $w, run: "run_a", dispatch: "ctx_old", task: "task_old", agent: "claude", root: $r, spec: $s, orgs: {ctx_old: "org-1"}}')"
 }
 relay() { bash "$C" relay K-1 --id q1 "$@" 2>&1; }
 sent() { grep -cE '^(reply|send) ' "$T/o/sent"; }

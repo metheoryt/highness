@@ -18,13 +18,14 @@ export HI_MOVE_EXIT_WAIT=2 HI_MOVE_START_WAIT=2 HI_ACCOUNT_SELF=1
 printf '%s\n' '{"claudeAiMcpEverConnected":["claude.ai Gmail","claude.ai Meetings","claude.ai Google Docs"]}' >"$A/.claude.json"
 printf '%s\n' '{"claudeAiMcpEverConnected":["claude.ai Gmail"]}' >"$B/.claude.json"
 
-# accounts <active id>: the stub's `orca account list --json`.
+# accounts <active id>: the stub's `orca account list --json`. One organization throughout: a move to
+# another one is account_org_test.sh (highness#544).
 accounts() {
   jq -n --arg a "$A" --arg b "$B" --arg s "$SYS" --arg act "$1" '{ok: true, result: {claude: {
     activeAccountId: $act, activeAccountIdsByRuntime: {host: $act},
     accounts: [{id: "ida", email: "a@x", home: $a, organizationUuid: "org-a"},
-               {id: "idb", email: "b@x", home: $b, organizationUuid: "org-b"}],
-    systemDefaultHome: $s, systemDefaultEmail: "sys@x", systemDefaultOrganizationUuid: "org-s"}}}' \
+               {id: "idb", email: "b@x", home: $b, organizationUuid: "org-a"}],
+    systemDefaultHome: $s, systemDefaultEmail: "sys@x", systemDefaultOrganizationUuid: "org-a"}}}' \
     >"$SANDBOX/accounts.json"
 }
 
@@ -75,9 +76,9 @@ export HI_ORCA="$SHIM/orca" LOG SANDBOX
 
 echo '== target and sessions'
 accounts idb
-assert_eq 'target is the selected account' "$B	b@x	org-b" "$(bash "$ACC" target)"
+assert_eq 'target is the selected account' "$B	b@x	org-a" "$(bash "$ACC" target)"
 accounts system
-assert_eq 'system selected: the system default dir' "$SYS	sys@x	org-s" "$(bash "$ACC" target)"
+assert_eq 'system selected: the system default dir' "$SYS	sys@x	org-a" "$(bash "$ACC" target)"
 accounts idb
 session "$A" 101 s-one idle term_1 ptr --plugin-dir /x/agent-view --dangerously-skip-permissions --resume old-id --model haiku --effort low
 session "$A" 102 s-two busy term_2 ptr
@@ -234,7 +235,7 @@ assert_contains 'a moved row with the lost connectors' "$out" "moved	term_1	s-on
 assert_contains '/exit typed first' "$(grep 'terminal send' "$LOG" | head -1)" '--text /exit'
 assert_contains 'then the relaunch line' "$(grep 'terminal send' "$LOG" | sed -n 2p)" '--text claude --resume s-one'
 assert_not_contains 'no note typed for the session' "$(cat "$LOG")" --append-system-prompt
-assert_contains 'the organization note' "$(cat "$SANDBOX/err")" 'thinking written under another one'
+assert_not_contains 'one organization: no note on another one' "$(cat "$SANDBOX/err")" 'thinking written under another one'
 
 echo '== busy is never typed into'
 : >"$LOG"
