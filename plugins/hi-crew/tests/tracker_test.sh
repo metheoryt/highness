@@ -486,6 +486,25 @@ check "youtrack move: a state command" "$(grep '^POST' "$FAKE/req" | sed 's/^POS
 reset; route POST api/issues/AB-5/comments 200 empty.json
 printf 'Hello' | run comment AB-5 >/dev/null
 check "youtrack comment" "$(grep '^POST' "$FAKE/req" | sed 's/^POST [^ ]* //; s/ *$//' | jq -c .)" '{"text":"Hello"}'
+reset; route GET api/issues 200 ytmine2.json
+check "youtrack search: --not by key" "$(run search --not AB-9 'late: #fee' | jq -r '"\(.key)|\(.title)"')" 'AB-5|Five'
+has "youtrack search: words only, in the team's projects" "$(cat "$FAKE/req")" 'query=project: AB, {Big Project} late fee sort by: updated desc'
+
+# ---------------------------------------------------------------- jira search (highness#535)
+# Words only, and what --not names is left out by the script, never by its reader.
+team "$JIRA"; person "$CRED"
+body jsearch.json <<'EOF'
+{"issues":[{"key":"AB-1","fields":{"summary":"One","status":{"name":"Done"},"updated":"u"}},
+ {"key":"AB-12","fields":{"summary":"Twelve","status":{"name":"To Do"},"updated":"u"}}]}
+EOF
+reset; route POST rest/api/3/search/jql 200 jsearch.json
+out=$(run search --not ab-1 'late "fee" -x'); check "jira search: exit 0" "$?" 0
+check "jira search: --not leaves out that ticket, not one its key starts" "$(printf '%s\n' "$out" | jq -r '"\(.key)|\(.status)"')" 'AB-12|To Do'
+check "jira search: words only, in the team's projects" "$(sed 's/^POST [^ ]* //; s/ *$//' "$FAKE/req" | jq -r .jql)" \
+  'project in ("AB") AND text ~ "late fee x" ORDER BY updated DESC'
+run search --not AB-1 2>/dev/null; check "search with no words → exit 3" "$?" 3
+reset; route POST rest/api/3/search/jql 401 jsearch.json
+run search late >/dev/null 2>&1; check "search: a rejected credential → exit 2" "$?" 2
 
 # ---------------------------------------------------------------- github
 # Fake gh: logs its argv; answers from $FAKE/gh-<first two args>.json.
@@ -496,6 +515,7 @@ case "$1 $2" in
   "issue list") cat "$FAKE/gh-list.json" ;;
   "issue view") cat "$FAKE/gh-view.json" ;;
   "api user") echo ada ;;
+  "api -X") cat "$FAKE/gh-search.json" ;;
   "api repos/acme/widgets/issues/3") [ -f "$FAKE/gh-type" ] && cat "$FAKE/gh-type" || exit 1 ;;
   "repo view") echo '{"name":"widgets"}' ;;
   "issue comment") cat >"$FAKE/gh-comment"; echo https://github.com/acme/widgets/issues/3#c1 ;;
@@ -560,6 +580,25 @@ has "github move to done: closes" "$(cat "$FAKE/gh")" 'issue close 3 -R acme/wid
 run move widgets-3 testing 2>/dev/null; check "github move: a role with no label → exit 4" "$?" 4
 printf 'Note.' | run comment widgets-3 >/dev/null
 check "github comment: the body on stdin" "$(cat "$FAKE/gh-comment")" 'Note.'
+cat >"$FAKE/gh-search.json" <<'EOF'
+{"items":[{"number":3,"title":"Three","state":"open","html_url":"https://github.com/acme/widgets/issues/3","updated_at":"u","body":"a\n b"},
+ {"number":8,"title":"Eight","state":"closed","html_url":"https://github.com/acme/widgets/pull/8","updated_at":"u","body":null,"pull_request":{"merged_at":"2026-01-01"}},
+ {"number":9,"title":"Nine","state":"open","draft":true,"html_url":"https://github.com/acme/widgets/pull/9","updated_at":"u","body":"","pull_request":{"merged_at":null}},
+ {"number":33,"title":"Thirty","state":"open","html_url":"https://github.com/acme/widgets/issues/33","updated_at":"u","body":""}]}
+EOF
+found() { jq -r '"\(.key):\(.kind):\(.status)"' | tr '\n' ' '; }
+rm -f "$FAKE/gh"
+check "github search: pull requests too, with their state" "$(run search 'late fees' | found)" \
+  'widgets-3:issue:open widgets-8:pr:merged widgets-9:pr:draft widgets-33:issue:open '
+has "github search: this repo only" "$(cat "$FAKE/gh")" 'q=repo:acme/widgets late fees'
+check "github search: --not by key, number and URL" \
+  "$(run search --not widgets-3 --not '#8' --not https://github.com/acme/widgets/pull/9 late | found)" 'widgets-33:issue:open '
+rm -f "$FAKE/gh"; run search 'repo:evil/x is:open' >/dev/null
+has "github search: query syntax in the words is dropped" "$(cat "$FAKE/gh")" 'q=repo:acme/widgets repo evil x is open'
+team '{}'
+check "search: no kind, an origin on github.com" "$(run search --not 3 late | found)" 'widgets-8:pr:merged widgets-9:pr:draft widgets-33:issue:open '
+rm -f "$FAKE/gh"; run --github acme/other search late >/dev/null
+has "search --github: that repo" "$(cat "$FAKE/gh")" 'q=repo:acme/other late'
 
 # ---------------------------------------------------------------- crew.sh {{TRACKER}}
 # The sections are the person's own: a clone's own file never names a command that runs.

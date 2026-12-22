@@ -40,10 +40,20 @@
 #                                              instructions. A tracker that is not GitHub Issues
 #                                              (or no tracker and an origin off github.com): one
 #                                              "skipped" line on stderr, nothing out, exit 0.
+#   tracker.sh [--root DIR] search [--not KEY]... <words>
+#                                              tickets whose text holds the words, any status, at
+#                                              most 30, one JSON line each: key, kind (issue, pr),
+#                                              title, status, url, updated, excerpt. On GitHub the
+#                                              pull requests too, merged ones included. Words only:
+#                                              query syntax in them is dropped. --not leaves a ticket
+#                                              or pull request out of the output (a key, a number or
+#                                              its URL), so a reader who must not see it never does
+#                                              (hi:finder). No kind set and an origin on github.com:
+#                                              that repo's issues, as for ideas
 #   tracker.sh [--root DIR] unlabel <KEY> <LABEL>
 #                                              take a label off a GitHub issue (an idea that
 #                                              becomes work loses its idea label)
-#   tracker.sh [--root DIR] --github <owner/repo> comment|read|move|unlabel <KEY> ...
+#   tracker.sh [--root DIR] --github <owner/repo> comment|read|move|unlabel <KEY> ... | search ...
 #                                              the same on that repo's GitHub issue, whatever tracker
 #                                              is configured (retro.sh, for a root with none; an idea's
 #                                              write-back from an ideas list); the key is
@@ -102,7 +112,7 @@ CONFIG="$HERE/config.sh"
 ROLES='todo active in_review waiting testing done bounced'
 
 die() { printf 'tracker: %s\n' "$2" >&2; exit "$1"; }
-usage() { die 3 'usage: tracker.sh [--root DIR] status | sections | candidates [LABEL] | read KEY | move KEY ROLE | ideas [KEY] | unlabel KEY LABEL | [--github OWNER/REPO] comment|read|move|unlabel KEY ...'; }
+usage() { die 3 'usage: tracker.sh [--root DIR] status | sections | candidates [LABEL] | read KEY | move KEY ROLE | ideas [KEY] | search [--not KEY]... WORDS | unlabel KEY LABEL | [--github OWNER/REPO] comment|read|move|unlabel KEY ... | search ...'; }
 command -v jq >/dev/null 2>&1 || die 3 'jq is required'
 
 GITHUB=''
@@ -113,11 +123,11 @@ if [ "${1:-}" = --root ]; then
 fi
 if [ "${1:-}" = --github ]; then
   case "${2:-}" in */*) GITHUB=$2 ;; *) usage ;; esac
-  case "${3:-}" in comment|read|move|unlabel) ;; *) usage ;; esac
+  case "${3:-}" in comment|read|move|unlabel|search) ;; *) usage ;; esac
   shift 2
 fi
 VERB=${1:-}; [ $# -gt 0 ] && shift
-case "$VERB" in status|sections|candidates|read|move|comment|ideas|unlabel) ;; *) usage ;; esac
+case "$VERB" in status|sections|candidates|read|move|comment|ideas|search|unlabel) ;; *) usage ;; esac
 
 cfg() { bash "$CONFIG" get ".tracker.$1"; }         # a string, or compact JSON for a list/object
 cfg_json() { local v; v=$(bash "$CONFIG" get ".tracker.$1 | select(. != null) | tojson") && printf '%s' "$v" || printf '%s' "$2"; }
@@ -175,10 +185,11 @@ skip_ideas() { printf 'tracker: ideas: %s: %s: skipped\n' "$PWD" "$1" >&2; exit 
 if [ -n "$GITHUB" ]; then KIND=github
 elif KIND=$(cfg kind); then
   case "$VERB $KIND" in ideas\ github) ;; ideas\ *) skip_ideas "the tracker is $KIND, not GitHub Issues" ;; esac
-elif [ "$VERB" = ideas ]; then
+elif [ "$VERB" = ideas ] || [ "$VERB" = search ]; then
   case "$(git config --get remote.origin.url 2>/dev/null)" in
     *github.com[:/]*) KIND=github ;;
-    *) skip_ideas 'no tracker.kind, and the origin is not on github.com' ;;
+    *) [ "$VERB" = ideas ] || die 4 'no tracker.kind, and the origin is not on github.com'
+       skip_ideas 'no tracker.kind, and the origin is not on github.com' ;;
   esac
 else die 4 'no tracker.kind in .claude/highness.json or the personal config'; fi
 case "$KIND" in jira|youtrack|github) ;; *) die 4 "tracker.kind '$KIND' is not jira, youtrack or github" ;; esac
@@ -274,6 +285,21 @@ case "$VERB" in
   move) [ $# -eq 2 ] || usage; want_role "$2"; t_move "$1" "$2" ;;
   comment) t_comment "$1" "$BODY" ;;
   ideas) [ $# -le 1 ] || usage; t_ideas "${1:-}" ;;
+  search)
+    NOT='[]'
+    while [ "${1:-}" = --not ]; do
+      [ -n "${2:-}" ] || usage
+      NOT=$(printf '%s' "$NOT" | jq -c --arg k "$2" '. + [$k]'); shift 2
+    done
+    # Letters and digits only: a name:value, a quote or a minus would be query syntax.
+    words=$(printf '%s' "$*" | jq -Rrs 'gsub("[^\\p{L}\\p{N}]+"; " ") | gsub("^ +| +$"; "")')
+    [ -n "$words" ] || usage
+    found=$(t_search "$words") || exit $?
+    printf '%s\n' "$found" | jq -c --argjson not "$NOT" --arg kind "$KIND" '
+      def id: ascii_downcase | sub("[?#].*$"; "") as $u | (if $u == "" then . else $u end)
+        | sub("/+$"; "") | sub("^.*/"; "") | if $kind == "github" then sub("^.*[^0-9]"; "") else . end;
+      ($not | map(id)) as $skip | select((.key | id) as $k | $skip | index([$k]) | not)' \
+      | awk 'NR <= 30' ;;
   unlabel) [ $# -eq 2 ] || usage
     [ "$KIND" = github ] || die 3 "unlabel: only GitHub Issues carry labels this way (the tracker is $KIND)"
     t_unlabel "$1" "$2" ;;

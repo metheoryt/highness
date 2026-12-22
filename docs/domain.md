@@ -500,13 +500,18 @@ Leans on: Claude Code hooks. (metheoryt, 2026-12-22)
 
 ## Blind design
 A second design made by a fresh agent that has not seen the proposal, then compared with it by
-another fresh agent that owns neither (`/hi:reflect`); it advises, never blocks. `/hi:rebuild`
-does the same for a whole system from its domain model.
-Code: `model.sh`; the `hi:designer` agent.
+another fresh agent that owns neither (`/hi:reflect`); it advises, never blocks. It starts from the
+**need** behind the idea, settled by the questions in `need.md` and picked by the person when one is
+there, and from what a third fresh agent, which knows the need and never the idea, found that already
+meets it. "Build nothing" is a design. `/hi:rebuild` does the same for a whole system from its domain
+model.
+Code: `need.md`, `model.sh`, `tracker.sh` (`search`); the `hi:finder` and `hi:designer` agents.
 Makes up for: an agent anchors on what is already written, and defends a proposal it has seen. (metheoryt, 2026-12-22)
 Leans on: Claude Code subagents. (metheoryt, 2026-12-22)
 
 - The design phase never sees the proposal. `plugins/hi/tests/reflect_test.sh::the design phase refuses a proposal` (wording)
+- Nor does the search: what carries the idea is left out by the script that asks the tracker. `plugins/hi/tests/reflect_test.sh::the search refuses the idea` (wording), `plugins/hi-crew/tests/tracker_test.sh::github search: --not by key, number and URL`
+- A search never ends in a bare "no": it names the places searched and those it could not look at. `plugins/hi/tests/reflect_test.sh::what could not be searched is said` (wording)
 
 ## Domain model
 This file's kind: a repo's terms, their states and the rules with the test that holds each, found

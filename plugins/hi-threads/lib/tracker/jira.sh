@@ -144,6 +144,16 @@ t_candidates() {
     | jq -c 'select(.role == "todo") | {key, title, url, created}'
 }
 
+t_search() { # <words>
+  tracker_auth
+  local jql
+  jql=$(jq -rn --argjson p "$PROJECTS" --arg w "$1" "$JQ_JQL"'
+    [ (if ($p | length) > 0 then "project in \($p | inlist)" else empty end), "text ~ \($w | jqs)" ]
+    | join(" AND ") + " ORDER BY updated DESC"')
+  jira_search "$jql" summary,status,updated,created,labels | jira_norm \
+    | jq -c '{key, kind: "issue", title, status, url, updated, excerpt: ""}'
+}
+
 t_read() {
   jira_key "$1"; tracker_auth
   http GET "rest/api/2/issue/$1?fields=summary,status,labels,assignee,description,comment,created,updated,issuetype"; check

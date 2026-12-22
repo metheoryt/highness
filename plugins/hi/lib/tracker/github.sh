@@ -153,6 +153,16 @@ t_ideas() { # [<KEY>]
       end'
 }
 
+# Issues and pull requests alike, open and closed, best match first.
+t_search() { # <words>
+  local out
+  out=$(gh_json api -X GET search/issues -f q="repo:$REPO $1" -f per_page=50) || exit 5
+  printf '%s\n' "$out" | jq -c --arg r "$RNAME" '.items[]
+    | {key: "\($r)-\(.number)", kind: (if .pull_request then "pr" else "issue" end), title,
+       status: (if .pull_request.merged_at then "merged" elif .draft then "draft" else .state end),
+       url: .html_url, updated: .updated_at, excerpt: ((.body // "") | gsub("\\s+"; " ") | .[:300])}'
+}
+
 t_read() {
   local n
   n=$(gh_num "$1") || exit 3
