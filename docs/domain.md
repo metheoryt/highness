@@ -494,6 +494,7 @@ Makes up for: a person's corrections are forgotten between sessions; an agent re
 Fact: a session is read once it has been still for 30 minutes, at most 5 sessions a run (measured 2026-12-20, `turns.sh` defaults).
 
 - Only the person's typed words are feedback; pasted text is not. `plugins/hi-crew/tests/turns_test.sh::only the person's own words reach the log, the whole turn when misquoted`, `plugins/hi-crew/tests/turns_test.sh::pasted text is not the person's`
+- A line highness types into a session is not the person's, though Claude Code records it as typed: the brief's hand-off, a fresh session's summary, a fork's opening. Their later turns there are theirs, and so is a turn with words of theirs beside such a line. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/typed_test.sh::the turn after the hand-off is theirs`, `plugins/hi-crew/tests/typed_test.sh::dispatch's brief line`
 - The reader is off until the person's own config turns it on. `plugins/hi-crew/tests/turns_test.sh::off: nothing in the register`
 - A preference the person declined is not proposed again. `plugins/hi-crew/tests/prefs_test.sh::a no holds when a new ticket repeats it`
 
