@@ -19,7 +19,8 @@
 #   findings.sh next               the one to tell the person now, if any: at most one in 24 hours
 #   findings.sh told <id> <run>    it was
 #   findings.sh answer <id> yes|no ['<their words>']   the person's answer
-#   findings.sh done <id> '<what was changed, where>'  an accepted one: its change is made
+#   findings.sh done <id> '<what was changed, where>' [--decision-ends]   an accepted one: its change is
+#                                  made; the decision it was about no longer holds by the person's word
 #   findings.sh kinds              each kind: on, yes, answers
 #   findings.sh on <kind>          a kind that went off is on again, its count from now
 #   findings.sh section            the pulse's lines: open, accepted and not done, kinds that are off
@@ -30,8 +31,8 @@
 # whose plan or queue changed is gone by itself, and one goes nowhere without an answer.
 #
 # The same finding: the same kind about the same thing, against an overlapping piece of the plan (a
-# decision is one piece). It is not made twice while that piece stands, whatever the words; once
-# answered, only what the person said after the answer makes it again.
+# decision is one piece). It is not made twice while that piece stands, whatever the words. Once
+# declined, only what the person said after the answer makes it again; once done, anything after it.
 #
 # A kind goes off when 28 days have passed since its first finding (or `on`) and under half of its
 # answers were yes. The thresholds here are first guesses (highness#462).
@@ -67,7 +68,7 @@ VIEW='
     | ([$log[] | select(.kind == "decision" and .crew == "choice" and (.key | type) == "string" and (.at | type) == "string")]
        | group_by([.key, .at]) | map(to_entries[] | .value + {ref: "\(.value.key)@\(.value.at)#\(.key)"})) as $choices
     | ([$log[] | select(.crew == "finding-answer")] | group_by(.finding) | map(last | {key: .finding, value: .}) | from_entries) as $answers
-    | ([$answers[] | select(.answer == "yes" and .type == "decision") | {key: .about, value: true}] | from_entries) as $given_up
+    | ([$log[] | select(.crew == "finding-done" and .ends != null) | {key: .ends, value: true}] | from_entries) as $given_up
     | ([$log[] | select(.kind == "decision" and (.facts | type) == "object") | {key: .entry, value: .facts}] | from_entries) as $past
     | ([$choices[] | select(.took != null and (.question // "") != "")
         | . as $c | select(any($choices[]; .supersedes != null and .supersedes == $c.at and .key == $c.key and .ask == $c.ask) | not)
@@ -86,7 +87,9 @@ VIEW='
         | {goal: $g, n: length, moved: ([(.[] | .at, $moved[.id]), $left[$g], ($work[$g].since | epoch)] | map(values) | max)}]) as $queues
     | ([$queues[] | select(.n >= 3 and .moved != null and $t - .moved >= 259200)
         | {type: "stalled", about: .goal, goal, since: (.moved | todate), n}]
-       + [$work[] | select(.kind == "goal" and (.missed // 0) >= 2) | {type: "missed", about: .id, goal: .id, since: .reported_at, n: .missed}]) as $faults
+       + [$work[] | select(.kind == "goal" and (.missed // 0) >= 2)
+        # Taken up again after a pause: two reports missed since then.
+        | select((.since | epoch) as $s | $s == null or $t - $s >= 3 * ((.owed_at | epoch) - (.reported_at | epoch))) | {type: "missed", about: .id, goal: .id, since: .reported_at, n: .missed}]) as $faults
     | def standing: if .type == "plan" then $work[.about] | if . == null then null else .plan // "" | one end
         elif .type == "decision" then $D[.about].text else null end;
       ([$log[] | select(.kind == "report" and .crew == "finding" and (.finding | type) == "string")] | unique_by(.finding) | sort_by(.at)) as $made
@@ -95,7 +98,7 @@ VIEW='
     | (reduce ($log[] | select(.crew == "finding-on")) as $r ({}; .[$r.type] = $r.at)) as $on
     | [$made[] | . as $f | $answers[.finding] as $a
        | {finding, type, about, goal, at, what, fix, stands, said, said_at, since, session}
-         + {told_at: $told[.finding], answered_at: $a.at,
+         + {told_at: $told[.finding], answered_at: $a.at, done_at: $done[$f.finding],
             status: (if $a.answer == "no" then "declined"
               elif $a.answer == "yes" then (if $done[$f.finding] then "done" else "accepted" end)
               elif .type == "plan" or .type == "decision" then
@@ -152,7 +155,8 @@ cmd_add() {
     | select($p != null and ($side.at | epoch) < $said)
     | select(any($v.findings[]; .type == $n.type and .about == $n.about
         and ($n.type == "decision" or (.stands as $s | $side.text | place($s | one) | . != null and .[0] < $p[1] and $p[0] < .[1]))
-        and (.answered_at == null or $n.by != "person" or $said <= (.answered_at | epoch))) | not)
+        and (if .status == "declined" then $n.by != "person" or $said <= (.answered_at | epoch)
+             elif .status == "done" then $said <= (.done_at | epoch) else true end)) | not)
     | {type: $n.type, about: $n.about, goal: $side.goal} + ($n | {what, fix, stands, said, said_at, by} + with_entries(select(.key == "session" or .key == "cwd")))') || exit 1
   printf '%s' "$rec" | keep
 }
@@ -178,7 +182,8 @@ status() { see --arg id "$1" '.findings[] | select(.finding == $id)' | grep . ||
 cmd_answer() {
   { [ $# -eq 2 ] || [ $# -eq 3 ]; } && { [ "$2" = yes ] || [ "$2" = no ]; } || die "usage: answer <id> yes|no ['<their words>']"
   local f; load; f=$(status "$1") || exit 2
-  case "$2:$(printf '%s' "$f" | jq -r .status)" in yes:accepted|yes:done|no:declined) echo 'answered so already'; return 0 ;; esac
+  case "$2:$(printf '%s' "$f" | jq -r .status)" in yes:accepted|yes:done|no:declined) echo 'answered so already'; return 0 ;;
+    *:gone) die "$1 no longer holds: the plan, the decision or the queue it was about has changed. Nothing to answer, nothing logged; do not make its change" ;; esac
   printf '%s' "$f" | jq -c --arg a "$2" --arg r "${3:-}" '{kind: "decision", crew: "finding-answer", finding, type, about, answer: $a}
     + (if $r != "" then {reply: $r} else {} end)' | write
   # Still on its way to a session (events.sh): not any more.
@@ -186,10 +191,11 @@ cmd_answer() {
 }
 
 cmd_done() {
-  [ $# -eq 2 ] && [ -n "$2" ] || die "usage: done <id> '<what was changed, where>'"
+  { [ $# -eq 2 ] || { [ $# -eq 3 ] && [ "$3" = --decision-ends ]; }; } && [ -n "$2" ] || die "usage: done <id> '<what was changed, where>' [--decision-ends]"
   local f; load; f=$(status "$1") || exit 2
   [ "$(printf '%s' "$f" | jq -r .status)" = accepted ] || die "done: $1 is $(printf '%s' "$f" | jq -r .status), not accepted"
-  jq -nc --arg id "$1" --arg d "$2" '{kind: "report", crew: "finding-done", finding: $id, did: $d}' | write
+  [ $# -eq 2 ] || [ "$(printf '%s' "$f" | jq -r .type)" = decision ] || die "done: $1 is not about a decision"
+  printf '%s' "$f" | jq -c --arg d "$2" --arg e "${3:-}" '{kind: "report", crew: "finding-done", finding, did: $d} + (if $e != "" then {ends: .about} else {} end)' | write
 }
 
 cmd_section() {

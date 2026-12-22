@@ -459,10 +459,10 @@ One line about how the work itself goes, with a ready fix the person accepts or 
 work or a newer decision against a goal's **plan**, or against a **decision** still in force, both seen
 by the reader over quiet sessions; a goal that **missed** two reports in a row; a queue (the open tickets
 under one goal or direction) that **stalled**. It is **open** while both its sides stand and nobody
-answered; **gone** once one changed; else accepted, then done, or declined.
+answered; **gone** once one changed; else accepted, then done, or declined. A yes can uphold a decision as well as end it.
 Not: a review's findings, or a retro's. Code: `findings.sh`, `turns.sh`, `events.sh` (`finding_tell`), `runs.sh` (`goal_run`).
-Makes up for: a person and an agent deep in the work do not notice that it left the plan. (metheoryt, 2026-12-22)
-Leans on: Orca. (metheoryt, 2026-12-22)
+Makes up for: a person and an agent deep in the work do not notice that it left the plan.
+Leans on: Orca.
 
 Fact: two of two planted contradictions were found, and none in a session that kept to its plan, for $0.045 (measured 2026-12-23, `turns.sh` on `sonnet`, synthetic sessions).
 

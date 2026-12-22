@@ -103,7 +103,7 @@ A finding about how the work goes (`lib/findings.sh`) is a `report` with `crew: 
 (`plan`, `decision`, `missed`, `stalled`), `about` (a goal's or direction's id, or a decision as `<key>@<at>#<n>`), `goal`,
 `what`, `fix`, and its sides: `stands`, `said`, `said_at`, `by`, or for the last two types `since`. What became of
 it is in further records with the same `finding`: `finding-told` (`run`), the person's `finding-answer` (a
-`decision`: `answer` `yes` or `no`, `reply` their words) and `finding-done` (`did`: what was changed, where).
+`decision`: `answer` `yes` or `no`, `reply` their words) and `finding-done` (`did`: what was changed, where; `ends`: the decision that no longer holds, if it does not).
 `finding-on` (`type`) turns a kind that went off back on. None has an `entry`, so none is an entry's report.
 
 ## State

@@ -428,7 +428,8 @@
 #                                     stdin: one message to the coordinator used last, one watch
 #                                     event each (key channel-<name>, woken empty: no one heard yet)
 #   crew.sh findings <command>        the findings about how the work goes (lib/findings.sh): list,
-#                                     answer <id> yes|no ['<their words>'], done <id> '<what was changed>',
+#                                     answer <id> yes|no ['<their words>'], done <id> '<what was changed>'
+#                                     [--decision-ends],
 #                                     on <kind>. The watch looks for a goal that missed two reports
 #                                     and a queue that stopped, and tells one finding a day to the
 #                                     live session of its goal's tickets, else autostart's
@@ -3535,6 +3536,7 @@ cmd_watch() {
   start_sweep "$limit" || :
   as_cut
   # Orca hung: cut off at the limit, as each ticket below is; what is owed stays owed.
+  finding_drop
   timed "$limit" ev_sweep </dev/null || :
   # The channels (lib/channel.sh): a poll of each, detached, so a hung chat never holds the look, on
   # the account autostart uses. With none set, one config read per umbrella.

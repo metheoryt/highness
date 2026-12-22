@@ -64,14 +64,14 @@ bind run_pool term_p live; tell
 check 'autostart'"'"'s session once it is there' "$(told run_pool)" 1
 
 # --- answered while the message waits for Orca: it is not sent any more
-day 10; bash "$L/goal.sh" open third '{"title":"G","done_criterion":"x","due":"1d","created_at":"2026-01-01T00:00:00Z"}'
+day 07; goal third; day 10
 touch "$T/refuse"; tell; rm "$T/refuse"; f=$(ls "$D/due" | sed -n 's/^finding-\(.*\)\.json$/\1/p')
 bash "$C" findings answer "$f" no 'not now' >/dev/null; : >"$SENT"; tell
 check 'answered in the pulse meanwhile: never sent' "$(grep -c finding "$SENT")|${f:+was due}" '0|was due'
 # --- and one that no longer holds is not sent either
-day 12; bash "$L/goal.sh" open fourth '{"title":"G","done_criterion":"x","due":"1d","created_at":"2026-01-01T00:00:00Z"}'
+day 09; goal fourth; day 12
 touch "$T/refuse"; tell; check 'owed first' "$(grep -c 'goal fourth' "$D"/due/finding-*.json)" 1
-bash "$R" log append '{"kind":"report","entry":"fourth","did":"x"}'; tell; rm "$T/refuse"; : >"$SENT"; tell
+bash "$R" log append '{"kind":"report","entry":"fourth","did":"x"}'; rm "$T/refuse"; : >"$SENT"; tell
 check 'its goal reported meanwhile: dropped' "$(grep -c 'goal fourth' "$SENT")" 0
 
 [ "$fail" -eq 0 ] && echo 'findings_tell_test: all ok'

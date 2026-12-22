@@ -385,7 +385,9 @@ so no retro.
   plan (`bash "${CLAUDE_PLUGIN_ROOT}/lib/register.sh" add <goal> '{"plan":"<the whole plan, rewritten>"}'`), a comment on
   the ticket when a decision no longer holds, a new ticket for work it asks for, or a preference
   (`lib/prefs.sh`) when it is about how to work with them; then
-  `bash "$C" findings done <id> '<what was changed, where>'`. Until that, the pulse keeps showing it. When they
+  `bash "$C" findings done <id> '<what was changed, where>'`, with `--decision-ends` after it only when their word
+  is that the decision it is about no longer holds (going back to the decision keeps it). `answer` refuses one that
+  no longer holds: tell the user, and change nothing. Until that, the pulse keeps showing it. When they
   want another fix than the one proposed, that is a yes with their fix. Then `bash "$C" events --ack`.
 - **A worker on a dialog** (the watch's `waits on …`, or Orca's "Worker is waiting for
   permission"): it waits on the person, who answers it in the worker's terminal (`prompts` names

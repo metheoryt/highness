@@ -68,7 +68,7 @@ the answer. Only what the person would want to know; most sessions have none.
 - `stands`: the words of that plan or decision it goes against, copied exactly, no more than needed.
 - `what`: one short line, understandable with no context: what is done or decided now, against what
   stands. In the language the person writes in, as is `fix`.
-- `fix`: one short line, the change you propose, ready to accept: the new words for the plan, or what
+- `fix`: one short line, the one change you propose, never two to choose from, ready to accept with a yes: the new words for the plan, or what
   to note about the decision and where (name it by its question, never by its number). When the work is more likely wrong than the plan, propose
   going back to the plan.
 

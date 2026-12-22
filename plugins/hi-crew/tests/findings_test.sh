@@ -67,6 +67,10 @@ f answer "$id" yes 'do it'
 check 'the same answer twice is one' "$(bash "$R" log read --kind decision | jq -s --arg i "$id" 'map(select(.finding == $i)) | length')" 1
 f done "$id" 'the plan now says the editor goes first'
 check 'made: gone from the pulse' "$(f section)" ''
+clash 'said before the change was made' 2026-03-09T11:00:00Z 'the editor by June'; check 'older work against a plan just settled: nothing' "$(open_)" ''
+day 3-11; clash 'off the plan again' 2026-03-10T10:00:00Z 'the editor by June'; check 'new work against it: a new finding' "$(open_)" 'clash: off the plan again;'
+id=$(only); bash "$R" add build '{"plan":"All new"}'
+check 'a yes to one that no longer holds: refused, nothing logged' "$(f answer "$id" yes 2>/dev/null; echo $?)|$(bash "$R" log read --kind decision | jq -s --arg i "$id" 'map(select(.finding == $i)) | length')" '2|0'
 check 'done with no yes, or no such finding: refused' "$(f done nope x 2>/dev/null; echo $?)$(f answer nope yes 2>/dev/null; echo $?)" 22
 
 echo '--- a contradiction with a decision'
@@ -84,8 +88,12 @@ check 'another part of the same decision: nothing' "$(open_)" 'it now writes a d
 choice 'Which store?' 'a database' '{"supersedes":"2026-03-01T12:00:00Z"}'
 check 'superseded on the record: no longer open, no longer in force' "$(open_)|$(f decisions | jq -r .text)" '|Which store? → a database. Their words: yes, that one'
 ref=$(f decisions | jq -r .ref); day 3-08; dec 'back to files' 2026-03-07T10:00:00Z 'Which store? → a database'
-f answer "$(only)" yes
-check 'a decision given up by a yes is no longer in force' "$(f decisions)" ''
+id=$(only); f answer "$id" yes 'right, a database'; f done "$id" 'the files are gone again'
+check 'a yes that upholds the decision leaves it in force' "$(f decisions | jq -r .ref)" "$ref"
+day 3-12; dec 'files once more' 2026-03-11T10:00:00Z 'a database'
+check 'and work that breaks it again is a new finding' "$(open_)" 'files once more;'
+id=$(only); f answer "$id" yes 'files then'; f done "$id" 'noted on A-1' --decision-ends
+check 'a decision the person gave up is no longer in force' "$(f decisions)" ''
 
 echo '--- two reports missed in a row'
 clean; day 3-01
@@ -98,6 +106,9 @@ check 'two missed: a goal at work, once; no parked goal, no direction' "$(open_ 
 report slow; check 'it reported: no longer open' "$(open_)" ''
 day 3-08; f check; check 'missed again: a new one' "$(open_ .about)|$(f list | jq -s length)" 'slow;|2'
 f answer "$(only)" no; day 3-09; f check; check 'declined: the same silence is not said again' "$(open_)" ''
+
+bash "$G" drive aside; f check; check 'a goal just taken up again has its reports to come' "$(open_)" ''
+day 3-12; f check; check 'and is found once it missed two of them' "$(open_ .about)" 'aside;'
 
 echo '--- a queue that stopped'
 clean; day 3-01; goal; tkt A-1 build; tkt A-2 build

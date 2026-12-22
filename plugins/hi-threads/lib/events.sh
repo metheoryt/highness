@@ -231,21 +231,27 @@ cmd_mention() {
     || die "mention: could not keep it in $DIR/watch/due"
 }
 
+# finding_drop: a finding still waiting for Orca that was answered or no longer holds is not sent any
+# more. Before ev_sweep, which would send it.
+finding_drop() {
+  local x id one=''
+  for x in "$DIR"/watch/due/finding-*.json; do
+    [ -f "$x" ] || continue
+    [ -n "$one" ] || one=$(bash "$HERE/findings.sh" list --open | jq -r .finding; echo .)
+    id=${x##*/finding-}; id=${id%.json}
+    case "$NL$one$NL" in "$NL.$NL") ;; *"$NL$id$NL"*) continue ;; esac
+    rm -f "$x"
+  done
+}
+
 # finding_tell: the watch's part of the findings about the work (findings.sh): look for the two kinds
 # that need no model, then tell the person one finding, at most one a day, through the session
 # goal_run names (runs.sh). No session: nobody is told, the day is not used, and the pulse shows it.
 # ev_new keeps it under the finding's own name before it is noted as told, so one cut off in between
 # is neither lost nor told twice.
 finding_tell() {
-  local f="$HERE/findings.sh" one id run x
+  local f="$HERE/findings.sh" one id run
   bash "$f" check || return 0
-  # One still waiting for Orca that was answered or no longer holds: not sent any more.
-  for x in "$DIR"/watch/due/finding-*.json; do
-    [ -f "$x" ] || continue
-    id=${x##*/finding-}; id=${id%.json}
-    one=$(bash "$f" list --open) || return 0
-    printf '%s\n' "$one" | jq -e --arg id "$id" 'select(.finding == $id)' >/dev/null || rm -f "$x"
-  done
   one=$(bash "$f" next) && [ -n "$one" ] || return 0
   id=$(printf '%s' "$one" | jq -r .finding)
   run=$(goal_run "$(printf '%s' "$one" | jq -r .goal)") || return 0
