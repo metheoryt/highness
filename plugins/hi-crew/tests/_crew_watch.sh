@@ -24,7 +24,7 @@ printf '{}' >"$HIGHNESS_CONFIG"; mkdir -p "$T/bin"
 # --- watch: a fake PR state command and an orca that records what it sends
 W="$T/w"; mkdir -p "$W/bin" "$W/root"; git -C "$W/root" init -q
 WR=$(cd "$W/root" && git rev-parse --show-toplevel)
-export HIGHNESS_STATE="$W/state"
+export HIGHNESS_STATE="$W/state" T
 cat >"$W/bin/orca" <<'EOF'
 #!/bin/sh
 if [ "$2" = worker-show ]; then
@@ -55,6 +55,10 @@ printf '%s\n' "$*" >>"$SENT"
 case "$*" in
   *'--to dispatch:'*) if [ -n "${FAKE_SEND_FAIL:-}" ]; then echo '{"ok":false,"error":{"code":"dispatch_inactive"}}'; exit 1; fi
                       echo '{"ok":true}' ;;
+  # A wake to a Run: refused while $T/refuse exists; taken with its answer lost while $T/mute does.
+  *'--to run:'*) [ ! -e "$T/refuse" ] || { echo '{"ok":false,"error":{"code":"run_not_found"}}'; exit 1; }
+                 [ ! -e "$T/mute" ] || exit 1
+                 echo '{"ok":true}' ;;
 esac
 EOF
 chmod +x "$W/bin/orca"

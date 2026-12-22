@@ -58,7 +58,7 @@ case "$1 $2" in
     printf '{"ok":true,"result":{"dispatchId":"ctx_new%s","taskId":"task_%s","runId":"run_aaa111","state":"%s","workspace":"repo1::%s/w%s"}}\n' "$n" "$n" "$st" "$FAKE_WS" "$n" ;;
   "orchestration inbox")
     echo '{"ok":true,"result":{"messages":[{"id":"m1","run_id":"run_aaa111","type":"worker_done","created_at":"2026-01-01T00:00:00Z","subject":"done","payload":"{\"dispatchId\":\"ctx_done\",\"outcome\":\"succeeded\"}"}]}}' ;;
-  "orchestration send") printf 'send %s\n' "$*" >>"$FAKE_LOG.send" ;;
+  "orchestration send") printf 'send %s\n' "$*" >>"$FAKE_LOG.send"; echo '{"ok":true}' ;;
   # The Run a terminal is bound to: FAKE_BOUND "<handle> <run>" lines (default term_1 on
   # run_aaa111); a terminal not listed is not live (Orca: stable_pane_required).
   "orchestration run-current")
