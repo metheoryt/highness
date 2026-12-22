@@ -95,3 +95,8 @@ line. `simplify`: the proposal's core stands but a part of it should go or reuse
 `replace`: another mechanism solves the whole problem more simply, or nothing needs building: then
 `instead` starts `build nothing:` and says what to use or remove, or why the need can wait. A
 difference of taste is `keep`; say `simplify` or `replace` only when you can name what gets simpler.
+
+What the proposal leaves open (`open: …`, or simply unsaid) is no fault in it: the verdict is on what
+it says. The same mechanism with a detail unsettled is `keep`; name the detail in `why`. What it
+assumes (`assumes: …`) is open to judgement like the rest: when the need stands without the
+assumption and the design is simpler for dropping it, say so.

@@ -34,12 +34,17 @@ interview.
 Then write these texts:
 
 - `NEED`: the answers to questions 1 to 3: who needs what result, why, and what happens without it.
+  Test each phrase: would it still be there if the idea had never come up? A phrase that is true
+  only if the idea is right ("gets reminded before each deadline", for an idea about reminders; the
+  need is that no deadline is missed) is the idea in other words. Take it out, and write it in `PROPOSAL` as `assumes: …`,
+  a decision someone already made included.
 - `PROBLEM`: `NEED`, the constraints, and what done looks like. Neither text names a mechanism from
   the proposal: no file it adds, no flag, no command, no data shape it picks. When the need can
   only be said as the proposal ("the user asked for exactly this flag"), say that plainly instead of
   hiding it; the designer reports it.
 - `PROPOSAL`: the idea, or the solution about to be built, as its author would put it, with your
-  answer to question 5. Questions 4 and 5 speak of solutions, so their answers go nowhere else. No
+  answer to question 5. Add nothing the author did not say (where a part lives, a format, a
+  default): write what they left open as `open: …`, or the verdict judges your addition. Questions 4 and 5 speak of solutions, so their answers go nowhere else. No
   idea yet, only a need: there is no `PROPOSAL`, and step 4 is skipped.
 - `SKIP`: what carries the idea, as bare names with no word on what is in them: the ticket's key, its
   pull requests, its branch, a plan or spec file. Leave it out when there is nothing.

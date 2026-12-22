@@ -95,6 +95,9 @@ if [ -z "$q1" ] || grep -rlF -- "$q1" "$ROOT/README.md" "$ROOT/docs" "$PLUGIN/sk
 else
   ok 'the questions are copied nowhere'
 fi
+has "$S" 'the need is tested for the idea in other words' 'would it still be there if the idea had never come up?'
+has "$S" 'the caller adds nothing to the proposal' 'Add nothing the author did not say'
+has "$A" 'an open detail is not a fault' 'The same mechanism with a detail unsettled is `keep`'
 has "$S" 'guesses for a person' 'show two or three guesses'
 has "$S" 'nobody to ask: settled from the ticket' 'settle it from the ticket and the request behind it'
 has "$S" 'a raw idea files and builds nothing' 'filed and no code written for a raw idea unless the person asks'
