@@ -117,6 +117,51 @@ out=$(bash "$ACC" move --dry-run --only term_again)
 assert_not_contains 'the note an earlier version left is dropped' "$out" 'This session moved'
 assert_contains 'the other appended prompt stays' "$out" "--append-system-prompt 'keep me'"
 rm -rf "$HI_PROC/110" "$A/sessions/110.json"
+# The start prompt is not sent again (highness#355), and a flag's value is never taken for one.
+# argv <argv…>: the dry-run row of a session started with those arguments.
+argv() {
+  session "$A" 113 s-argv idle term_argv ptr "$@"
+  bash "$ACC" move --dry-run --only term_argv
+  rm -rf "$HI_PROC/113" "$A/sessions/113.json"
+}
+# carries <what> <the flags the relaunch line must carry> <argv…>: the line ends there.
+carries() { local w=$1 f=$2; shift 2; assert_contains "$w" "$(argv "$@")" "would-move	term_argv	s-argv	claude --resume s-argv$f	lost connectors: Meetings, Google Docs"; }
+# untold <what> <why> <argv…>: left where it is, and the row says why.
+untold() { local w=$1 y=$2; shift 2; assert_contains "$w: skipped, says why" "$(argv "$@")" "skipped	term_argv	s-argv	its start arguments cannot be carried over: $y"; }
+carries 'a prompt after the flags is left out' ' --model haiku' --model haiku 'Read the spec and follow it.'
+carries 'a prompt before the flags' ' --model haiku' 'Read the spec' --model haiku
+carries 'a prompt after a flag with no value' ' --dangerously-skip-permissions --effort low' --dangerously-skip-permissions 'Read it' --effort low
+carries 'only a prompt' '' 'Read it'
+carries 'a prompt of several lines, some like flags' ' --model haiku' --model haiku 'Do:
+- this
+--verbose
+that'
+carries 'a prompt after --' ' --allowedTools Bash' --allowedTools Bash -- '--not a flag' more
+carries 'a value with spaces stays' " --name 'two words'" --name 'two words' 'Read it'
+carries 'a required value may look like a flag' ' --name --verbose' --name --verbose 'Read it'
+carries 'a list keeps every value' " --allowedTools 'Bash(git *)' Edit --verbose" --allowedTools 'Bash(git *)' Edit --verbose 'Read it'
+carries 'after --list=value a word is the prompt' ' --tools=Bash' --tools=Bash 'Read it'
+carries 'an optional value stays' ' --debug hooks' --debug hooks 'Read it'
+carries 'an optional value left out' ' --debug --model haiku' --debug --model haiku 'Read it'
+carries 'a value joined to a short flag' ' -nfoo' -nfoo 'Read it'
+carries 'an empty value stays' " --tools '' --model haiku" --tools '' --model haiku 'Read it'
+carries 'an empty value at the end' " --tools ''" --tools ''
+carries 'the system prompt from a file stays' ' --append-system-prompt-file /x/rules.md' --append-system-prompt-file /x/rules.md 'Read it'
+carries 'an earlier resume with no id takes no flag along' ' --model haiku' --resume --model haiku
+carries 'an earlier resume and its prompt' ' --model haiku' -r old-id 'Read it' --session-id x --model haiku
+carries 'an unknown flag before a flag is kept' ' --brand-new --model haiku' --brand-new --model haiku
+carries 'an unknown flag with its value joined' ' --brand-new=x' --brand-new=x 'Read it'
+untold 'an unknown flag and a word' 'after --brand-new it cannot be told whether the next argument is its value or the start prompt' --model haiku --brand-new 'Read it'
+untold 'an unknown flag before --' 'after --brand-new it cannot be told' --brand-new -- 'Read it'
+untold 'a value with a newline' 'the value of --settings holds a newline' --settings '{
+}'
+untold 'a joined value with a newline' 'the value of --name holds a newline' '--name=a
+b'
+session "$A" 113 s-argv idle term_argv ptr --brand-new word
+: >"$LOG"; bash "$ACC" move --only term_argv --wait 0 >/dev/null; rc=$?
+assert_status 'cannot be told: exit 1' 1 "$rc"
+assert_eq 'cannot be told: nothing typed, the session runs on' '' "$(grep 'terminal send' "$LOG")"
+rm -rf "$HI_PROC/113" "$A/sessions/113.json"; : >"$LOG"
 # macOS: no cmdline, only `ps -o args=`, the arguments joined by spaces (highness#325, #341).
 # mac <line>: the dry-run row of a session whose `ps` line that is.
 mac() {
@@ -138,7 +183,9 @@ moves 'a plugin dir with spaces stays one argument' "claude --plugin-dir $PD --d
 moves 'an earlier resume and note are dropped' "claude --resume old-id --plugin-dir $PD --model haiku $NOTE" " --plugin-dir '$PD' --model haiku"
 moves 'flags after the note are kept' "claude $NOTE --model haiku" ' --model haiku'
 moves 'no flags at all' 'claude' ''
-moves 'a one-word prompt' 'claude --dangerously-skip-permissions /hi:where' ' --dangerously-skip-permissions /hi:where'
+moves 'a one-word prompt is left out' 'claude --dangerously-skip-permissions /hi:where' ' --dangerously-skip-permissions'
+assert_contains 'macOS: an unknown flag and a word: skipped, says why' "$(mac 'claude --brand-new word')" \
+  'its start arguments cannot be carried over: after --brand-new it cannot be told'
 refused 'a name with a space' 'claude --model haiku --name two words' 'after --name it cannot be told whether "two words" is one argument or several'
 refused 'a value and a prompt' 'claude --name x Read it --model haiku' 'after --name'
 refused 'a dash inside a name' 'claude --name a - b' 'after --name'

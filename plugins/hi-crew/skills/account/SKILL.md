@@ -70,9 +70,10 @@ stayed on the old account), so run step 2 after any switch.
      among them needs `crew.sh resume <KEY>` once the person has answered. The folder trust and
      the imports answer the person already gave move with each session; what nobody answered is
      asked here.
-   - `skipped`: not in an Orca pane with Orca's claude wrapper, or, on macOS, its flags cannot be
-     read back with certainty (a value with a space, such as `--name "two words"`; the row says
-     which). The person restarts it by hand.
+   - `skipped`: not in an Orca pane with Orca's claude wrapper, or its flags cannot be read back
+     with certainty; the row says which: a flag highness does not know with a word after it (its value,
+     or the prompt the session was started with), a value with a newline, or, on macOS, a value with a
+     space, such as `--name "two words"`. The person restarts it by hand.
    - `failed` / `unconfirmed`: what the row says, with the pane to look at. Never retype into a
      pane without looking at it first.
    - `self`: this session. It moves in the background once this turn ends, so end the turn

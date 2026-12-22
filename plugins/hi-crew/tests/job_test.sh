@@ -103,10 +103,12 @@ echo '--- report takes systemd $EXIT_STATUS as it comes'
 bash "$J" report nightly --exit TERM --log "$T/job.log" 2>/dev/null
 assert_eq 'a signal name: killed, confirmed by exit, with the tail' 'killed by TERM|exit|TERM|null|true' \
   "$(field nightly '[.result, .confirmed_by, .signal, (.exit | tostring), (.stdout_tail != null | tostring)] | join("|")')"
-bash "$J" report nightly --exit '' 2>"$T/err"
+bash "$J" report nightly --exit '' --log "$T/job.log" 2>"$T/err"
 assert_status 'empty (never started): exit 0' 0 $?
-assert_eq 'filed unconfirmed' 'none|none' "$(field nightly '[(.result // "none"), (.confirmed_by // "none")] | join("|")')"
-assert_contains 'and it warns' "$(cat "$T/err")" 'unconfirmed'
+assert_eq 'a failed run, with no invented code, and the tail' \
+  'never started, or its exit is unknown|exit|never started, or its exit is unknown|false|false|true' \
+  "$(field nightly '[.result, .confirmed_by, .did, (has("exit") | tostring), (has("signal") | tostring), (.stdout_tail != null | tostring)] | join("|")')"
+assert_contains 'and it warns' "$(cat "$T/err")" 'filed as a failed run'
 
 echo '--- report --due adds a missing entry, never changes one'
 bash "$J" report backup --exit 0 --due 1d 2>"$T/err"

@@ -133,6 +133,24 @@ done
 assert_eq 'many long tails: past what one argument holds' '45' \
   "$(HIGHNESS_NOW=2026-04-04T00:00:00Z reg rises | jq -r 'select((.stdout_tail // "" | length) == 4000) | .id' | grep -c '^B')"
 
+echo '--- a job that never started (job.sh report --exit with an empty status)'
+J_SH="$HERE/../lib/job.sh"
+never() { HIGHNESS_NOW=$1 bash "$J_SH" report "$2" --exit '' 2>/dev/null; }
+# HIGHNESS_NOW is the time the report is filed at.
+reg add N '{"kind":"recurring-job","parent":"person","due":"1w","created_at":"2026-03-01T00:00:00Z"}'
+never 2026-03-02T00:00:00Z N
+assert_eq 'at the person at once, never succeeded' '1 person null failed' "$(rise 2026-03-02T00:00:01Z N)"
+assert_eq 'it says so, with no exit code' 'never started, or its exit is unknown null' \
+  "$(job 2026-03-02T00:00:01Z N '"\(.last_exit) \(.last_ok)"')"
+never 2026-03-09T00:00:00Z N
+assert_eq 'it settles no due' '1 person null missed,failed' "$(rise 2026-03-16T00:00:00Z N)"
+reg log append '{"kind":"report","entry":"N","at":"2026-03-16T00:00:00Z","result":"exit 0","confirmed_by":"exit","exit":0}'
+assert_eq 'a success clears it' 'none' "$(rise 2026-03-16T00:00:01Z N)"
+# The shape filed before this rule: no result, no confirmed_by. It still counts.
+reg add N2 '{"kind":"recurring-job","parent":"person","due":"1d","created_at":"2026-03-01T00:00:00Z"}'
+reg log append '{"kind":"report","entry":"N2","at":"2026-03-10T00:00:00Z","did":"ran"}'
+assert_eq 'an old report with no exit still settles the due' 'none' "$(rise 2026-03-11T00:00:00Z N2)"
+
 echo '--- the edges'
 reg add X-1 '{"kind":"pointer","parent":"inbox","created_at":"not a time"}'
 assert_eq 'times that do not parse: no rise' 'none' "$(rise 2026-03-09T00:00:00Z X-1)"

@@ -4,8 +4,9 @@
 #   job.sh report <id> [--exit N] [--did TEXT] [--skipped TEXT] [--started UTC [--duration S]] [--log FILE] [--due P]
 #       one report about entry <id>, filed by whoever ran the job and holds its exit status (a job
 #       queue, a systemd ExecStopPost=, a watch's exit trap): with --exit, `result: exit N`
-#       confirmed by `exit`, and on a non-zero N the last lines of --log FILE; without it, an
-#       unconfirmed report. --started gives the run's start, and the duration is counted from it to
+#       confirmed by `exit`, and on a non-zero N the last lines of --log FILE; with an empty one
+#       (the job never started, or its exit is unknown), a failed run with no exit code; without
+#       --exit, an unconfirmed report. --started gives the run's start, and the duration is counted from it to
 #       now, or given in seconds with --duration (a runner that keeps its own clock).
 #       --due P adds the entry when the register has none (a recurring-job under the person, due P);
 #       an entry that exists is never changed. Exits 0 even when the report cannot be filed (it
@@ -28,7 +29,7 @@ REGISTER_SH="${HI_REGISTER_SH:-$HERE/register.sh}"
 TAIL_LINES=20
 TAIL_BYTES=4000
 TOOK=''    # the run's duration in seconds, when --duration gives it
-KILLED=''  # set when --exit names the signal that killed the job
+NOEXIT=''  # the result of a run --exit gives no number for: killed, or never started
 USAGE='usage: job.sh report <id> [--exit N] [--did TEXT] [--skipped TEXT] [--started UTC [--duration S]] [--log FILE] [--due P]
        job.sh run <id> [--due P] -- <command> [args…]'
 
@@ -65,13 +66,13 @@ file() {
     [ -n "$took" ] || warn "--started '$started' is not a UTC time: no duration"
   fi
   rec=$(jq -cn --arg id "$id" --arg rc "$rc" --arg did "$did" --arg sk "$skipped" --arg started "$started" \
-    --arg took "$took" --arg sig "$sig" --arg killed "$KILLED" --arg tout "$tout" --arg terr "$terr" '
+    --arg took "$took" --arg sig "$sig" --arg noexit "$NOEXIT" --arg tout "$tout" --arg terr "$terr" '
       def opt($k; $v): if $v == "" then {} else {($k): $v} end;
       {kind: "report", entry: $id}
-      + (if $did != "" then {did: $did} elif $took != "" then {did: "ran for \($took)s"} else {did: "ran"} end)
+      + (if $did != "" then {did: $did} elif $noexit != "" and $sig == "" then {did: $noexit} elif $took != "" then {did: "ran for \($took)s"} else {did: "ran"} end)
       + opt("skipped"; $sk)
       + (if $rc != "" then {result: "exit \($rc)", confirmed_by: "exit", exit: ($rc | tonumber)}
-         elif $killed != "" then {result: "killed by \($sig)", confirmed_by: "exit"} else {} end)
+         elif $noexit != "" then {result: $noexit, confirmed_by: "exit"} else {} end)
       + opt("started_at"; $started)
       + (if $took == "" then {} else {duration_s: ($took | tonumber)} end)
       + opt("signal"; $sig) + opt("stderr_tail"; $terr) + opt("stdout_tail"; $tout)') \
@@ -91,11 +92,13 @@ cmd_report() {
     [ $# -ge 2 ] || die "$USAGE"
     case "$1" in
       # A number, or the signal that killed it as systemd's $EXIT_STATUS names it (TERM, KILL…);
-      # empty, as $EXIT_STATUS is for a unit that never started, files an unconfirmed report.
-      --exit) case "$2" in
-          '') warn "no exit status given: the report of $id is unconfirmed" ;;
+      # empty, as $EXIT_STATUS is for a unit that never started, is a failed run with no number.
+      --exit) rc='' sig='' NOEXIT=''
+        case "$2" in
+          '') NOEXIT='never started, or its exit is unknown'
+            warn "empty exit status: the run of $id is filed as a failed run" ;;
           *[!0-9]*) case "$2" in *[!A-Z0-9]*) die "bad exit status: '$2'" ;; esac
-            sig=${2#SIG}; KILLED=1 ;;
+            sig=${2#SIG}; NOEXIT="killed by $sig" ;;
           *) rc=$((10#$2)) ;;
         esac ;;
       --did) did=$2 ;;
@@ -109,7 +112,7 @@ cmd_report() {
     shift 2
   done
   # Only a failure carries a tail, and only of a log the caller named.
-  if { [ -n "$rc" ] && [ "$rc" != 0 ]; } || [ -n "$KILLED" ]; then tail=$(tail_of "$log"); fi
+  if { [ -n "$rc" ] && [ "$rc" != 0 ]; } || [ -n "$NOEXIT" ]; then tail=$(tail_of "$log"); fi
   file "$id" "$due" "$rc" "$did" "$skipped" "$started" "$sig" "$tail" ''
   exit 0
 }
