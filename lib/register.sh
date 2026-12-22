@@ -59,14 +59,14 @@ FOLD='def fold: if type != "object" then .
 # its created_at and $m.at[id], the epoch of its latest report that settles a due, so a reused id does not inherit the
 # reports of the entry it replaces), owed_at (reported_at + due) and missed (whole dues past
 # owed_at: 0 until one full due after it). A run that failed (`failed`: a non-zero exit, a run put
-# off with 75 included, or a kill) settles no due, so a job that keeps failing is missed like one
+# off with 75 included, a kill, or an exit source that gave no number: never started) settles no due, so a job that keeps failing is missed like one
 # that stopped. The coordinator works only when woken: its due runs from the first batch after
 # reported_at ($m.batches: the log's `crew: batch` reports, crew.sh's batch_seen), and with none it
 # owes nothing (owed_at null, missed 0).
 DUES='
   def epoch: try (sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch null;
   def period: try ((.[:-1] | tonumber) * {"h": 3600, "d": 86400, "w": 604800}[.[-1:]]) catch null;
-  def failed: if (.exit | type) == "number" then .exit != 0 else .confirmed_by == "exit" and has("signal") end;
+  def failed: if (.exit | type) == "number" then .exit != 0 else .confirmed_by == "exit" end;
   def last_reports: {batches: [.[] | select(.kind == "report" and .crew == "batch") | .at | strings | epoch | values], at: (reduce (.[] | select(.kind == "report" and (.entry | type) == "string" and (failed | not))
       | {e: .entry, t: (.at | if type == "string" then epoch else null end)} | select(.t != null)) as $r
     ({}; .[$r.e] = ([.[$r.e] // $r.t, $r.t] | max)))};
