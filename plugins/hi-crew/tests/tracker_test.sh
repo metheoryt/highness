@@ -296,6 +296,11 @@ reset; route GET rest/api/2/issue/AB-1 200 issue.json
 out=$(run read AB-1); check "read: exit 0" "$?" 0
 check "read: normalized" "$(printf '%s' "$out" | jq -r '"\(.key)|\(.role)|\(.assignee)|\(.description)|\(.comments[0].author): \(.comments[0].body)"')" \
   'AB-1|todo|Ada Lovelace|Do the thing.|Bob: Please hurry.'
+check "read: no issue type on the ticket → null" "$(printf '%s' "$out" | jq -c .type)" null
+jq '.fields.issuetype = {name: "Task"}' "$FAKE/issue.json" >"$FAKE/issuetyped.json"
+reset; route GET rest/api/2/issue/AB-1 200 issuetyped.json
+check "read: the issue type" "$(run read AB-1 | jq -r .type)" Task
+has "read: asks for the issue type" "$(cat "$FAKE/req")" issuetype
 run read 'AB-1;rm' 2>/dev/null; check "read: a bad key → exit 3" "$?" 3
 # mine: the assignee is the credential's own user, by account id, never by display name (highness#323)
 body issuemine.json <<'EOF'
@@ -461,6 +466,10 @@ reset; route GET api/issues/AB-5 200 ytissue.json
 out=$(run read AB-5)
 check "youtrack read" "$(printf '%s' "$out" | jq -r '"\(.role)|\(.assignee)|\(.description)|\(.comments[0].author)|\(.comments[0].created)"')" \
   'todo|Ada Lovelace|Body.|Bob|2026-01-02T00:00:00Z'
+check "youtrack read: no Type field → null" "$(run read AB-5 | jq -c .type)" null
+jq '.customFields += [{name: "Type", value: {name: "Bug"}}]' "$FAKE/ytissue.json" >"$FAKE/yttyped.json"
+reset; route GET api/issues/AB-5 200 yttyped.json
+check "youtrack read: the Type field" "$(run read AB-5 | jq -r .type)" Bug
 body ytme-bob.json <<'EOF'
 {"login":"bob","fullName":"Ada Lovelace"}
 EOF
@@ -487,6 +496,7 @@ case "$1 $2" in
   "issue list") cat "$FAKE/gh-list.json" ;;
   "issue view") cat "$FAKE/gh-view.json" ;;
   "api user") echo ada ;;
+  "api repos/acme/widgets/issues/3") [ -f "$FAKE/gh-type" ] && cat "$FAKE/gh-type" || exit 1 ;;
   "repo view") echo '{"name":"widgets"}' ;;
   "issue comment") cat >"$FAKE/gh-comment"; echo https://github.com/acme/widgets/issues/3#c1 ;;
   "issue edit"|"issue close"|"issue reopen") : ;;
@@ -532,6 +542,10 @@ cat >"$FAKE/gh-view.json" <<'EOF'
 EOF
 out=$(run read widgets-3)
 check "github read" "$(printf '%s' "$out" | jq -r '"\(.role)|\(.assignee)|\(.description)|\(.comments[0].author)"')" 'active|ada|Text.|bob'
+check "github read: no issue type (gh api fails) → null" "$(printf '%s' "$out" | jq -c .type)" null
+echo Feature >"$FAKE/gh-type"
+check "github read: the issue type" "$(run read widgets-3 | jq -r .type)" Feature
+rm -f "$FAKE/gh-type"
 check "github read: mine when gh's login is an assignee" "$(printf '%s' "$out" | jq -r .mine)" true
 sed 's/"login":"ada"}\]/"login":"carol"}]/' "$FAKE/gh-view.json" >"$FAKE/gh-view.tmp" && mv "$FAKE/gh-view.tmp" "$FAKE/gh-view.json"
 check "github read: another assignee is not mine" "$(run read widgets-3 | jq -r .mine)" false

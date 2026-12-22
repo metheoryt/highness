@@ -101,6 +101,60 @@ out=$(FAKE_RULES=$CREATION FAKE_RULESET=$(ruleset never) b --key AB-1 --title 'F
 check 'unset crew.branch: exit 1, as before' "$rc [$out]" '1 []'
 echo '{}' >"$HIGHNESS_CONFIG"
 
+# --- {{TYPE}} from the tracker's issue type (highness#184). Fake curl answers as Jira with the type
+# in $T/jtype (empty: an issue with no type); FAKE_JIRA_FAIL makes it a 500. Each URL is logged.
+mkcurl() {
+cat >"$T/bin/curl" <<'EOS'
+#!/bin/sh
+cat >/dev/null
+for a in "$@"; do case "$a" in http*) printf '%s\n' "$a" >>"$FAKE_CURL_LOG" ;; esac; done
+[ -z "${FAKE_JIRA_FAIL:-}" ] || { printf '{"errorMessages":["boom"]}\n500'; exit 0; }
+jq -cj --arg t "$(cat "$FAKE_JTYPE")" '{key: "AB-7", fields: {summary: "Fix the login", status: {name: "To Do"},
+  assignee: null, issuetype: (if $t == "" then null else {name: $t} end)}}'  -n </dev/null
+printf '\n200'
+EOS
+chmod +x "$T/bin/curl"
+}
+mkcurl
+export FAKE_CURL_LOG="$T/curl.log" FAKE_JTYPE="$T/jtype" HI_TEST_TOKEN=tok
+CRED='{"trackers": {"example.atlassian.net": {"email": "a@b", "token_env": "HI_TEST_TOKEN"}}}'
+echo "$CRED" >"$HIGHNESS_CONFIG"
+jteam() { # <template> <types json, or null for none>
+  jq -n --arg b "$1" --argjson t "$2" '{crew: {branch: $b}, tracker: ({kind: "jira", base_url: "https://example.atlassian.net"}
+    + (if $t == null then {} else {types: $t} end))}' >"$T/root/.claude/highness.json"; }
+TYPES='{"Task": "task", "Bug": "bug"}'
+calls() { if [ -f "$T/curl.log" ]; then echo called; else echo none; fi; }
+typed() { rm -f "$T/curl.log"; printf '%s' "$1" >"$T/jtype"; shift; out=$(b --key AB-7 --title 'Fix it' "$@"); rc=$?; }
+
+jteam '{{TYPE}}/{{KEY}}' "$TYPES"
+typed Task --type fix
+check 'the tracker type, mapped, beats --type' "$rc $out [$(cat "$T/err")]" '0 task/AB-7 []'
+has 'the read asks Jira for the issue type' "$(cat "$T/curl.log")" 'issuetype'
+typed BUG
+check 'the type name matches ignoring case' "$rc $out" '0 bug/AB-7'
+typed '' --type fix
+check 'no type on the ticket: --type' "$rc $out" '0 fix/AB-7'
+typed ''
+check 'no type, no --type: feat' "$rc $out" '0 feat/AB-7'
+FAKE_JIRA_FAIL=1 typed Task --type fix
+check 'the read fails: --type' "$rc $out" '0 fix/AB-7'
+has 'the read fails: says so' "$(cat "$T/err")" "the tracker's read of AB-7 failed"
+typed Story --type fix
+check 'a type the map does not name: exit 2, no guess' "$rc [$out]" '2 []'
+has 'unmapped: names the type and the key to set' "$(cat "$T/err")" "'Story'"
+has 'unmapped: names the key' "$(cat "$T/err")" 'tracker.types'
+jteam '{{TYPE}}/{{KEY}}' '["task"]'
+typed Task
+check 'a map that is not an object: exit 2' "$rc [$out]" '2 []'
+jteam '{{TYPE}}/{{KEY}}' null
+typed Task --type fix
+check 'no map: --type, the tracker is not asked' "$rc $out $(calls)" '0 fix/AB-7 none'
+jteam '{{KEY}}' "$TYPES"
+typed Task
+check 'a template without TYPE: the tracker is not asked' "$rc $out $(calls)" '0 AB-7 none'
+rm -f "$T/bin/curl"
+echo '{}' >"$HIGHNESS_CONFIG"
+
 # --- autostart: with crew.branch set, the workspace is created on the branch, then the worker
 # starts in it. Fake Orca: worktree create checks out the branch in a new repo (with a -2 suffix
 # when FAKE_TAKEN is set, as Orca does for a taken name); worker-start answers a receipt.
@@ -181,6 +235,20 @@ echo '{}' >"$T/root/.claude/highness.json"
 bash "$C" autostart >/dev/null
 check 'unset: no worktree create' "$([ -f "$T/starts.create" ] && echo created || echo none)" none
 has 'unset: worker-start creates the workspace, as before' "$(cat "$T/starts")" "--worktree new-top-level --repo path:$T/root --name AB-7 --base-branch origin/main"
+
+# autostart takes the tracker's type over the candidate's, and a failed read leaves a clean name.
+cp "$HIGHNESS_CONFIG" "$T/user.keep"
+jq --argjson c "$CRED" '. + $c | .crew.autostart.take = "off"' "$T/user.keep" >"$HIGHNESS_CONFIG"
+mkcurl
+jteam '{{TYPE}}/{{KEY}}' "$TYPES"; printf Task >"$T/jtype"
+reset; rm -rf "$T/ws"/c*
+bash "$C" autostart >/dev/null
+has 'autostart: the branch takes the tracker type' "$(cat "$T/starts.create")" '--branch task/AB-7 '
+reset; rm -rf "$T/ws"/c*
+out=$(FAKE_JIRA_FAIL=1 bash "$C" autostart)
+has "autostart, the read fails: the candidate's type, a clean name" "$(cat "$T/starts.create")" '--branch fix/AB-7 '
+has 'autostart, the read fails: logged' "$out" "the tracker's read of AB-7 failed"
+rm -f "$T/bin/curl"; cp "$T/user.keep" "$HIGHNESS_CONFIG"
 
 # --- workspace in a wait-for-setup repo: Orca reports nothing for a plain create, so workspace
 # waits for the runner it wrote to stop running. Real runner processes, a fake Orca around them.
