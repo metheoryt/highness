@@ -11,7 +11,9 @@
 #                                  account no longer holds
 #   hold.sh held                   the stopped sessions, TSV: workspace, session, config dir, since
 #   hold.sh repoint <config dir>   the stopped sessions moved to that account: their markers follow,
-#                                  then its budget is checked and they resume (cmd_repoint)
+#                                  then its budget is checked and they resume (cmd_repoint). Not those
+#                                  of another organization: they did not move (account.sh same-org)
+#   hold.sh drop <workspace>       the session stopped there is gone for good: forget it
 #
 # Who is a worker. `--worker` says so: wt.sh dispatch --pretool puts `hold.sh hook --worker` in
 # the session's own --settings, so it reaches the autostarted session and nothing else — not a
@@ -199,11 +201,24 @@ cmd_repoint() {
   for m in "$HELD"/*.json; do
     [ -f "$m" ] || continue
     tmp="$m.tmp.$$"
+    # A resume there would reopen the chat under another organization (highness#544).
+    bash "$HERE/account.sh" same-org "$(jq -r '.config_dir // empty' "$m" 2>/dev/null)" "$d" 2>/dev/null </dev/null || continue
     jq --arg d "$d" '.config_dir = $d' "$m" >"$tmp" 2>/dev/null && mv "$tmp" "$m" || rm -f "$tmp"
   done
   log "repoint	$d"
   cmd_mark "$d" >/dev/null || :
   cmd_resume
+}
+
+cmd_drop() {
+  local m w
+  [ $# -eq 1 ] && [ -n "$1" ] || { printf 'usage: hold.sh drop <workspace>\n' >&2; return 2; }
+  for m in "$HELD"/*.json; do
+    [ -f "$m" ] && w=$(jq -r '.workspace // empty' "$m" 2>/dev/null) || continue
+    [ "$w" = "$1" ] || [ "$w" -ef "$1" ] || continue
+    rm -f "$m"; log "dropped	$w"
+  done
+  return 0
 }
 
 cmd_held() {
@@ -240,5 +255,6 @@ case "$sub" in
   resume) cmd_resume ;;
   held) cmd_held ;;
   repoint) cmd_repoint "$@" ;;
-  *) printf 'usage: hold.sh pass|mark|hook|resume|held|repoint <config dir>\n' >&2; exit 2 ;;
+  drop) cmd_drop "$@" ;;
+  *) printf 'usage: hold.sh pass|mark|hook|resume|held|repoint <config dir>|drop <workspace>\n' >&2; exit 2 ;;
 esac

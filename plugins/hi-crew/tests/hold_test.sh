@@ -26,7 +26,14 @@ live() { # <5h %> <7d %>, both windows fresh
      seven_day: {utilization: $p7, resets_at: ($now + 604800 | todate)}}' >"$T/live.json"
 }
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s/wt.log"\nexit "${WT_RC:-0}"\n' "$T" >"$T/wt.sh"
-printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s/orca.log"\n' "$T" >"$T/orca"; chmod +x "$T/orca"
+# Its accounts, both of one organization unless $T/org2 names another for the second.
+cat >"$T/orca" <<EOF
+#!/bin/sh
+[ "\$1 \$2" != "account list" ] || { o=\$(cat "$T/org2" 2>/dev/null || echo org-1)
+  printf '{"ok":true,"result":{"claude":{"accounts":[{"id":"a","home":"%s","organizationUuid":"org-1"},{"id":"b","home":"%s","organizationUuid":"%s"}]}}}\n' "$T/acct" "$T/acct2" "\$o"; exit; }
+printf "%s\n" "\$*" >>"$T/orca.log"
+EOF
+chmod +x "$T/orca"
 hook() { # [--worker]: the hook as a session in $W on account $A sees it
   printf '{"session_id":"sess-1","cwd":"%s"}' "$W" | CLAUDE_CONFIG_DIR=$A CLAUDE_PROJECT_DIR=$W bash "$H" hook "$@"
 }
@@ -135,6 +142,15 @@ echo '{}' >"$B2/highness-usage.json"
 HI_BUDGET_RESPONSE=fail bash "$H" repoint "$B2" >/dev/null
 [ -f "$T/wt.log" ] && no 'the new account cannot be read: typed into anyway' || ok 'the new account cannot be read: it waits'
 check 'its marker now names the new account' "$(bash "$H" held | cut -f3)" "$B2"
+# Another organization (highness#544): that session did not move, and a resume there would reopen its chat.
+rm -f "$T/state/held"/*.json "$T/wt.log" "$B2/highness-hold"; echo org-2 >"$T/org2"
+live 60 10; bash "$H" mark "$A" >/dev/null; hook --worker >/dev/null
+HI_BUDGET_RESPONSE=fail bash "$H" repoint "$B2" >/dev/null
+check 'another organization: its marker keeps the old account' "$(bash "$H" held | cut -f3)" "$A"
+[ -f "$T/wt.log" ] && no 'another organization: typed into' || ok 'another organization: not typed into'
+rm -f "$T/org2"
+bash "$H" drop "$T/other"; check 'drop: another workspace keeps its marker' "$(markers)" 1
+bash "$H" drop "$W"; check 'drop: forgotten' "$(markers)" 0
 bash "$H" repoint "$T/nope" >/dev/null 2>&1; check 'repoint without a dir: usage' "$?" 2
 
 # --- whose flag (highness#255): a new Orca profile home can get a copy of another dir's flag, with

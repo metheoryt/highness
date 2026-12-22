@@ -6,7 +6,7 @@
 #   starting      {id, pid, at, asked, prev, take, fresh}: a start that is not finished. `id` is the
 #                 process that holds it, `asked` the time just before Orca was asked (absent: no worker
 #                 can exist), `prev` the dispatch it replaces (resume), `take` the lock still to be
-#                 written (plain | exclusive), `fresh` that the entry was made for this start, `made`
+#                 written (plain | exclusive), `org` whose account it was asked on (replace.sh), `fresh` that the entry was made for this start, `made`
 #                 that a start made the ticket's workspace, not a person
 #   start_failed  the time a start failed for certain: it can be run again without asking Orca
 # It goes only once the ticket is taken, so what a dead process left is always seen: start_settle
@@ -200,6 +200,7 @@ start_note() {
       --arg w "$ws" --arg b "$branch" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
     ($t[0].starting.prev // "") as $prev
     | {dispatch: .result.dispatchId, task: .result.taskId}
+      + (if ($t[0].starting.org // "") != "" then {orgs: (($t[0].orgs // {}) + {(.result.dispatchId): $t[0].starting.org})} else {} end)
       + (if $w != "" then {workspace: $w, branch: $b} else {} end)
       + (if $prev != "" then {resumed_at: $now, resumed: (($t[0].resumed // []) + [$prev] | unique)} else {} end)
       + $m[0]')")
@@ -362,7 +363,8 @@ start_refused() {
 
 # start_ask <KEY>: from here a worker may exist.
 start_ask() {
-  start_put "$1" "$START_ID" "$(start_raw "$1" | jq -c --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{starting: (.starting + {asked: $now})}')" || return 1
+  start_put "$1" "$START_ID" "$(start_raw "$1" | jq -c --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg o "$(selected_org)" \
+    '{starting: (.starting + {asked: $now, org: $o})}')" || return 1
   START_KEY=''
 }
 

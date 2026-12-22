@@ -161,15 +161,16 @@ $(live_sessions)
 EOT
 }
 
-# lost_beside <workspace>: why a new worker may not start there with no person looking: a session still
-# runs in it, or that cannot be told. Nothing when it is empty.
+# lost_beside <workspace> [<pane>]: why a new worker may not start there with no person looking: a session still
+# runs in it (in another pane than <pane>, when given), or that cannot be told. Nothing when it is empty.
 lost_beside() {
   local ag pid s h dir real cwd
   ag=$(bash "$ORCA_SH" agents "$1" 2>/dev/null </dev/null) || { printf 'Orca did not say what runs in %s' "$1"; return 0; }
+  ag=$(printf '%s\n' "$ag" | awk -F'\t' -v p="${2:-}" 'NF && $1 != p')
   [ -z "$ag" ] || { printf 'an agent still runs in %s, in another pane than its own' "$1"; return 0; }
   real=$(cd "$1" 2>/dev/null && pwd -P) || real=$1
   while IFS="$TAB" read -r pid s h dir; do
-    [ -n "$pid" ] || continue
+    [ -n "$pid" ] && { [ -z "${2:-}" ] || [ "$h" != "$2" ]; } || continue
     cwd=$(jq -r '.cwd // empty' "$dir/sessions/$pid.json" 2>/dev/null)
     case "$cwd/" in "$1/"*|"$real/"*) printf 'a Claude session still runs in %s (pid %s)' "$1" "$pid"; return 0 ;; esac
   done <<EOT

@@ -73,6 +73,7 @@ case "$1 $2" in
     fi
     echo '{"ok":true}' ;;
   "terminal wait") echo '{"ok":true}' ;;
+  "account list") echo '{"ok":true,"result":{"claude":{"systemDefaultOrganizationUuid":"org-1"}}}' ;;
   "terminal list") # FAKE_TL: the file it answers; none: the call fails
     if [ -f "${FAKE_TL:-/nonexistent}" ]; then cat "$FAKE_TL"; else echo '{"ok":false}'; exit 1; fi ;;
   "worktree ps") # FAKE_PS_STATE: the pane's agent with that programStatus state
@@ -123,7 +124,7 @@ fresh() { # the facts of a worker lost on dispatch ctx_old
            body: "Yes, rename it"}' >"$S/unsent/AB-1.jsonl"
   bash "$C" record AB-1 "$(jq -nc --arg ws "$T/ws" --arg root "$T/root" --arg s "$S/specs/AB-1.md" \
     '{title: "First", workspace: $ws, run: "run_aaa111", dispatch: "ctx_old", task: "task_old",
-      agent: "claude", model: "opus", root: $root, spec: $s, pr: "https://forge/pr/1"}')"
+      agent: "claude", model: "opus", root: $root, spec: $s, pr: "https://forge/pr/1", orgs: {ctx_old: "org-1"}}')"
 }
 
 # --- the lost worker shows as an escalation until it is resumed
@@ -549,7 +550,7 @@ out=$(FAKE_PANE=term_pane HI_RESUME_START_WAIT=0 bash "$C" resume AB-1 2>&1)
 has 'copied session, neither runs: the later one is relaunched' "$(cat "$FAKE_LOG.send" 2>/dev/null)" '--resume sid0copy'
 # The Dispatch lost to the question never reached the session: an earlier one still finds it.
 fresh; transcripts; rm -f "$FAKE_LOG.send" "$FAKE_LOG.create"; running 4242 sid1 term_pane
-bash "$C" record AB-1 '{"dispatch":"ctx_eaten","resumed":["ctx_old"]}'
+bash "$C" record AB-1 '{"dispatch":"ctx_eaten","resumed":["ctx_old"],"orgs":{"ctx_old":"org-1","ctx_eaten":"org-1"}}'
 out=$(FAKE_NEWEST=ctx_eaten FAKE_PANE=term_pane bash "$C" resume AB-1 2>&1); rc=$?
 has 'the lost brief never reached the chat: its session is still found' "$(cat "$FAKE_LOG" 2>/dev/null)" '--terminal term_pane'
 
