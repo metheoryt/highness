@@ -654,6 +654,10 @@ case "$out" in *'Before you ask, do everything you can'*) ok 'ask: research befo
 case "$out" in *'`loses:`'*'`leans on:`'*'`no rule: <what this option favours> vs <what it gives up>`'*'side first'*'A bare'*) ok 'ask: options carry loses and leans on' ;; *) no 'ask: options carry loses and leans on' ;; esac
 # The ask is in the person's terms, short, with the agent's doubt and the sign of a wrong choice (highness#441).
 has_text() { case "$3" in *"$2"*) ok "$1" ;; *) no "$1" ;; esac; }
+# Before the ask, a step only a person may allow gets its independent check (highness#501).
+has_text 'spec: check a prepared step before asking' 'Before you ask, have it checked: `' "$out"
+has_text 'spec: a check that runs first, another model only when nothing can run' 'only when nothing can' "$out"
+has_text "coordinator: the check's line reaches the person as printed" 'never soften it, never leave it out' "$(cat "$HERE/../skills/start/SKILL.md")"
 has_text 'ask: loses says what the person will see and pay' 'what the person will see and pay if it is the wrong choice' "$out"
 has_text "ask: the agent's doubt, first person, one sentence" 'one first-person sentence on what you are unsure of' "$out"
 has_text 'ask: what a wrong choice would look like' 'how they would notice it was wrong' "$out"

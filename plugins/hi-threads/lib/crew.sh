@@ -79,7 +79,11 @@
 #                                     exact commands; the coordinator shows it verbatim with the
 #                                     HEAD now and runs it with relay --action --head
 #                                     (lib/action.sh)
-#   crew.sh deliver <KEY>             send the answers relay kept and the ticket's worker has not got
+#   crew.sh action-check <KEY> <id> [--run <command>]
+#                                     the independent check of a prepared step, by the worker before
+#                                     it asks: a command that runs, else a review by another Claude
+#                                     model; action-show prints its result (lib/action.sh)
+#   crew.sh deliver <KEY>            send the answers relay kept and the ticket's worker has not got
 #                                     (lib/answers.sh); safe to repeat, records no choice. Exit 1:
 #                                     one still waits, stderr says why. relay ends with it, and
 #                                     recording a dispatch runs it, so every new worker gets them
@@ -4969,6 +4973,7 @@ case "$sub" in
   dir) printf '%s\n' "$DIR" ;;
   action) cmd_action "$@" ;;
   action-show) cmd_action_show "$@" ;;
+  action-check) cmd_action_check "$@" ;;
   action-run) cmd_action_run "$@" ;;
   stranded) cmd_stranded ;;
   deliver) cmd_deliver "$@" ;;

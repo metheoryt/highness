@@ -22,6 +22,10 @@
 #                      unknown (no `claude`, or `claude plugin list --json` failed). HI_CLAUDE: the
 #                      claude binary. A yes or no only: never a path to that plugin's files.
 #
+#   timed <seconds> <command...>
+#                      the command's exit status, or 124 once it ran too long; it and what it
+#                      started are then killed. No `timeout` on macOS.
+#
 # Bump HI_STATE_FORMAT with any change to the state's shape, together with what moves the old
 # shape to the new one. Any script may raise it first, so what moves the shape never asks it.
 # 2 (highness#442): a register entry that was a `small-item` is a `pointer`; register.sh reads the
@@ -60,6 +64,19 @@ hi_plugin_enabled() {
   out=$(printf '%s' "$out" | jq -r --arg p "$1@" \
     'if type == "array" then any(.[]; ((.id // "") | startswith($p)) and .enabled != false) else "?" end' 2>/dev/null)
   case "$out" in true) return 0 ;; false) return 1 ;; *) return 2 ;; esac
+}
+
+timed() {
+  local s=$1 p rc late; shift
+  late=$(mktemp "${TMPDIR:-/tmp}/hi-timed.XXXXXX") || return 1
+  # <&0: inside $(…) bash gives a background command no stdin, job control or not.
+  set -m; "$@" <&0 & p=$!; set +m
+  (i=0; while [ "$i" -lt "$s" ]; do sleep 1; kill -0 "$p" 2>/dev/null || exit 0; i=$((i + 1)); done
+   echo late >"$late"; kill -TERM -- "-$p"; sleep 2; kill -KILL -- "-$p") </dev/null >/dev/null 2>&1 &
+  wait "$p" 2>/dev/null; rc=$?
+  [ ! -s "$late" ] || rc=124
+  rm -f "$late"
+  return "$rc"
 }
 
 # _hl_pin: when this copy runs from a project or local pin (installed_plugins.json beside the cache

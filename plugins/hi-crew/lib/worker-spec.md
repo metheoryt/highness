@@ -142,7 +142,11 @@ the team process below moves them at merge.
   the coordinator does not count as the person's own words in this session. Prepare it instead:
   push first, write the exact commands to a file with the Write tool (no input prompts: they run
   with no terminal, under `bash -e`), store it with `{{CREW}} action {{KEY}} <file>`, which prints
-  its id, and ask with that id and what it does. You may keep working while you wait, pushing each commit: the person
+  its id. Before you ask, have it checked: `{{CREW}} action-check {{KEY}} <id> --run '<command>'`
+  with a command that would fail if the step were wrong (a test, a dry run); only when nothing can
+  run, the same without `--run`: another Claude model reviews it (allow ten minutes). Run it again
+  after a later push. Fix what it finds in a new action, or say in the ask why not. Then ask with
+  that id, what it does and the line the check printed. You may keep working while you wait, pushing each commit: the person
   is shown the commits you add, and their yes covers the HEAD they were shown. On a yes the coordinator runs it once in this workspace and you hear
   the outcome: never run it again yourself; if it failed or was refused, prepare a new one. If its
   outcome is unknown (the run was cut off), check what it did before anything else.

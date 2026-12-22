@@ -345,7 +345,9 @@ so no retro.
   allows; it may have reported done without asking):
   `bash "$C" action-show <KEY> <id>` and show the user its script verbatim, with its `HEAD now`
   line and, when it prints one, its `HEAD moved since it was prepared` line (the commits the
-  worker added while waiting: the yes covers them too), next to the question. If it refuses because the workspace is not at
+  worker added while waiting: the yes covers them too), next to the question. Its check line (what
+  ran, or which other model reviewed it, or `NOT INDEPENDENTLY CHECKED`) goes into the question
+  itself, as printed: never soften it, never leave it out. It blocks nothing; the yes is the user's. If it refuses because the workspace is not at
   the PR's head, do not ask the user yet: tell the worker to push, then show it. On a yes, relay with
   `--action <id> --head <the HEAD now you showed>`, open question or not: the script runs once in
   the workspace, only while the workspace and the PR are still at that head, and the worker hears

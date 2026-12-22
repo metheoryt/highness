@@ -334,15 +334,18 @@ Code: `register.sh` (`log`), `goal.sh`.
 - An entry's state is the last decision naming one. `plugins/hi-crew/tests/register_test.sh::state: the last decision naming one`
 
 ## Irreversible action
-One that cannot be undone: a merge into what others use, a message in the person's name, a
-deletion, money. An agent's action is reversible by default (a branch, a PR, a draft), and cheap
+One that cannot be undone: a merge into what others use that no revert takes back, a message in the
+person's name, a deletion, money. An agent's action is reversible by default (a branch, a PR, a draft), and cheap
 control rests on that. A worker prepares an irreversible step as exact commands; it runs once, on
-the person's yes, at the head they were shown.
-Code: `action.sh`, `crew.sh` (`action`, `action-show`, `relay --action`), `guard.sh`.
+the person's yes, at the head they were shown. Before it asks, the worker starts the step's
+**independent check**; its result is kept with the step and shown with it.
+Code: `action.sh`, `check-prompt.md`, `crew.sh` (`action`, `action-check`, `action-show`, `relay --action`), `guard.sh`.
 Makes up for: an agent follows a rule in text only probably and shares its mistakes with its model family; a person's yes is not a check.
 
 - A prepared action runs once, only at the head the person was shown. `plugins/hi-crew/tests/crew_test.sh::relay --action: nothing ran or was sent the second time`, `plugins/hi-crew/tests/crew_test.sh::relay --action, HEAD moved after the show: nothing ran or was sent, still prepared`
-- Before it lands, an irreversible or hard-to-undo decision gets an independent check: first one that runs (a test, a reproduction), else a review by a different Claude model, which is weaker evidence since the models may share blind spots; the person's yes alone is not that check, and no strength note waives it. (metheoryt, 2026-12-22) Held by: nothing; not built: #501.
+- Before it lands, an irreversible or hard-to-undo decision gets an independent check: first one that runs (a test, a reproduction), else a review by a different Claude model, which is weaker evidence since the models may share blind spots; the person's yes alone is not that check, and no strength note waives it. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/action_check_test.sh::a check that runs: shown with the step`, `plugins/hi-crew/tests/action_check_test.sh::made on Opus: Fable reviews it`, `plugins/hi-crew/tests/action_check_test.sh::a missing check: the person sees it`, `plugins/hi-crew/tests/crew_test.sh::spec: check a prepared step before asking` (in part: that the worker starts it is the worker spec's text)
+- What counts is a step prepared for a person's yes, and nothing else: reversible work, a merge the agent may make itself included, is not checked this way, and neither are the verdicts of a deep review, whose findings had their own second pass. Held by: nothing.
+- With no different Claude model to be had inside the plan, the person sees "not independently checked" and why; the check never spends beyond the plan and never blocks the ask or the yes. `plugins/hi-crew/tests/action_check_test.sh::Fable not in the plan: said, no call`, `plugins/hi-crew/tests/action_check_test.sh::an objection does not stop the yes`
 
 ## Guard
 Hard limits on every shell command in every session, from a hook, whatever the prompt says:
