@@ -136,7 +136,7 @@ assert_eq 'many long tails: past what one argument holds' '45' \
 echo '--- a job that never started (job.sh report --exit with an empty status)'
 J_SH="$HERE/../lib/job.sh"
 never() { HIGHNESS_NOW=$1 bash "$J_SH" report "$2" --exit '' 2>/dev/null; }
-# job.sh stamps the report with the clock, which is past this entry's created_at.
+# HIGHNESS_NOW is the time the report is filed at.
 reg add N '{"kind":"recurring-job","parent":"person","due":"1w","created_at":"2026-03-01T00:00:00Z"}'
 never 2026-03-02T00:00:00Z N
 assert_eq 'at the person at once, never succeeded' '1 person null failed' "$(rise 2026-03-02T00:00:01Z N)"
