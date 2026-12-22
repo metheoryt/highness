@@ -20,7 +20,8 @@
 #
 # The figures come from lib/account-health.sh: live from the plan's usage endpoint (no tokens
 # spent), with the account's own OAuth token; with no figures (401, 429, any error) one tiny
-# `claude -p` refreshes the token and the call is retried once. A probe that fails says why: a
+# `claude -p` refreshes the token and the call is retried once; if that gives nothing either, the
+# turn's own figures count, as live as the endpoint's. A probe that fails says why: a
 # dead account (payment past due, disabled, logged out) or a reached usage limit holds, and says
 # so, whatever the cache or crew.budget.on_unknown says. Otherwise the statusline's cache
 # (<config dir>/highness-usage.json, `crew.sh usage-save`) is used while fresh. No figure at all =

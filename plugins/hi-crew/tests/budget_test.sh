@@ -166,6 +166,19 @@ check '429, refreshed by the probe: go' "$rc" 0
 has '…from live figures' "$out" '[live]; go'
 out=$(hc 401 ok)
 has '401 likewise' "$out" '[live]; go'
+# highness#511: the endpoint at 429 even after the probe: the probe's turn has the figures of now.
+turn() { # <5h 0..1>
+  jq -nc --argjson u "$1" --argjson now "$HI_NOW" '{type: "rate_limit_event", rate_limit_info: {unifiedWindows:
+    {five_hour: {utilization: $u, resetsAt: ($now + 18000)}, seven_day: {utilization: 0.1, resetsAt: ($now + 604800)}}}}, {type: "result", result: "ok"}' >"$T/turn"
+}
+cp "$T/bin/claude" "$T/claude.was"; printf '#!/bin/sh\ncat "%s/turn"\n' "$T" >"$T/bin/claude"
+jq -n --argjson now "$HI_NOW" '{five_hour: {used_percentage: 1, resets_at: ($now + 9000)},
+  seven_day: {used_percentage: 1, resets_at: ($now + 302400)}, updated_at: ($now - 60)}' >"$T/acct/highness-usage.json"
+turn 0.49; out=$(hc 429 ok); rc=$?
+check '429 throughout, the turn under the reserve: go' "$rc" 0
+turn 0.5; out=$(hc 429 ok); rc=$?
+check '429 throughout, the turn at the reserve: hold, over an older figure with room' "$rc $(printf '%s' "$out" | cut -c1-6)" '1 5h 50%'
+cp "$T/claude.was" "$T/bin/claude"; rm "$T/acct/highness-usage.json"
 jq -n --argjson now "$HI_NOW" '{five_hour: {used_percentage: 1, resets_at: ($now + 9000)},
   seven_day: {used_percentage: 1, resets_at: ($now + 302400)}, updated_at: ($now - 60)}' >"$T/acct/highness-usage.json"
 echo '{"crew": {"budget": {"on_unknown": "go"}}}' >"$HIGHNESS_CONFIG"
