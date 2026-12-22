@@ -77,6 +77,44 @@ bash "$C" autostart >/dev/null
 check 'its goal driven: the ticket starts on the next pass' "$(started_keys)" 'AB-2 AB-3 AB-1 '
 check 'its goal driven: the ticket takes the goal' "$(bash "$C" get AB-1 | jq -r .parent)" later
 
+# --- a direction's budget (highness#450, #448): "<n>/<period>" unattended starts under it in the
+# last period, counted from autostart's own start records; over it a ticket is skipped like one
+# under a parked goal (no try spent, no slot taken). No budget, or one not in that form: no limit.
+R="$HERE/../../hi/lib/register.sh"
+now=$(date +%s)
+reset; cfg '{"max_active": 5}'
+bash "$R" add inbox '{"budget":"1/1d"}' >/dev/null
+out=$(HI_NOW=$now bash "$C" autostart --dry-run)
+has 'inbox budget 1/1d: the dry run would start the oldest' "$out" 'would-start	AB-1'
+has 'and counts it, so it would skip the next' "$out" 'over-budget	AB-2	it serves inbox, whose budget of 1/1d unattended starts is spent'
+out=$(HI_NOW=$now bash "$C" autostart)
+check 'a ticket under the inbox starts only within its budget' "$(started_keys)" 'AB-1 '
+has 'over the budget: one log line' "$out" 'over-budget	AB-2	it serves inbox, whose budget of 1/1d unattended starts is spent'
+check 'over the budget: no try spent' "$(ls "$S/autostart/tried")" AB-1
+has 'over the budget: the pulse hears of it' "$(bash "$C" held)" 'autostart skips AB-2, AB-3: it serves inbox, whose budget'
+check 'over the budget: the log line is not repeated every pass' "$(HI_NOW=$((now + 3600)) bash "$C" autostart | grep -c AB-2)" 0
+HI_NOW=$((now + 86401)) bash "$C" autostart >/dev/null
+check 'the period rolls on: the next one starts' "$(started_keys)" 'AB-1 AB-2 '
+bash "$G" open ops '{"kind":"direction","bar":"green","budget":"2/1w"}' >/dev/null
+bash "$C" link AB-3 ops 2>/dev/null
+HI_NOW=$((now + 86402)) bash "$C" autostart >/dev/null
+check "another direction's budget is its own" "$(started_keys)" 'AB-1 AB-2 AB-3 '
+check 'each start is recorded with the direction it served' "$(cut -f2,3 "$S/autostart/starts" | tr '\t\n' ': ')" 'AB-1:inbox AB-2:inbox AB-3:ops '
+reset; cfg '{"max_active": 5}'
+bash "$R" add inbox '{"budget":"2/1d"}' >/dev/null
+out=$(HI_NOW=$now bash "$C" autostart --dry-run)
+check 'budget 2/1d: the dry run would start two' "$(printf '%s\n' "$out" | grep '^would-start' | cut -f2 | tr '\n' ' ')" 'AB-1 AB-2 '
+HI_NOW=$now bash "$C" autostart >/dev/null
+check 'budget 2/1d: a real pass starts two, each counted once' "$(started_keys)" 'AB-1 AB-2 '
+reset; cfg '{"max_active": 5}'
+bash "$R" add inbox '{"budget":"1h a day"}' >/dev/null
+out=$(bash "$C" autostart --dry-run)
+has 'a budget not in the form: the dry run says it sets no limit' "$out" 'budget	inbox	1h a day is not <n>/<period> (such as 3/1d): no limit on its starts'
+check 'and every ticket would start' "$(printf '%s\n' "$out" | grep -c '^would-start')" 3
+reset; cfg '{"max_active": 5}'
+bash "$C" autostart >/dev/null
+check 'no budget: no limit, as before' "$(started_keys)" 'AB-1 AB-2 AB-3 '
+
 # --- the label gate
 reset; cfg '{"label": "agent-go"}'
 bash "$C" autostart >/dev/null

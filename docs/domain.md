@@ -23,7 +23,7 @@ Which plugin carries a term matters only for its skills and hooks, since every p
 of `lib/`; each plugin works alone (highness#457, metheoryt, 2026-12-21). `hi`: Blind design,
 Domain model, the review of a pull request and its brief. `hi-space`: Workspace, and the launcher
 Orca's worktree hooks call. `hi-guard`: Guard. `hi-crew`: Worker, Coordinator, Register and its
-Entry, Goal, Standing goal, Inbox, Pointer to work, Recurring job, Channel, Capacity, Authority list, Ask,
+Entry, Direction, Goal, Inbox, Pointer to work, Recurring job, Channel, Capacity, Authority list, Ask,
 Decision, Irreversible action, Report, Rise, Feedback, Pulse, Status line; and the launcher too, so a worker
 never needs `hi-space`. `hi-threads`: Thread.
 
@@ -106,11 +106,11 @@ Fact: one JSON file per entry under `$STATE/register/`; an object over 128 KiB g
 - One file per entry. `plugins/hi-crew/tests/register_test.sh::one file per entry, under register/`
 - A finished entry leaves the register; its finishing decision carries it as facts. `plugins/hi-crew/tests/register_test.sh::the decision: kind, entry, state, its own fields, the entry as facts`
 - An entry is not finished or removed while another names it as parent. `plugins/hi-crew/tests/register_test.sh::finish: refused while another entry names it as parent`
-- A record of the register is a goal or a pointer to work; nothing else. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/pointer_kind_test.sh::every old entry is a pointer`, `plugins/hi-crew/tests/pointer_kind_test.sh::the old word given is stored as pointer`, `plugins/hi-crew/tests/register_test.sh::a channel is no record of the register` (a recurring job is a pointer whose source is its runs, stored under that source's name, `recurring-job`; metheoryt, 2026-12-22)
+- A record of the register is a direction, a goal or a pointer to work; nothing else. (metheoryt, 2026-12-20; the direction added by the two levels of work, metheoryt, 2026-12-20, #448) `plugins/hi-crew/tests/pointer_kind_test.sh::every old entry is a pointer`, `plugins/hi-crew/tests/pointer_kind_test.sh::the old word given is stored as pointer`, `plugins/hi-crew/tests/register_test.sh::a channel is no record of the register` (a recurring job is a pointer whose source is its runs, stored under that source's name, `recurring-job`; metheoryt, 2026-12-22)
 
 ## Entry
 The register's record of one **moving part**: anything that does work or waits for it and must
-answer for it. It has a **kind** (goal, or pointer to work; a recurring job is a pointer), a **parent** (another
+answer for it. It has a **kind** (direction, goal, or pointer to work; a recurring job is a pointer), a **parent** (another
 entry, or the person) and a **due** (how long after its last report the next is owed).
 Code: `register.sh` (`add`, `get`, `list`, `state`).
 Makes up for: an agent states as done what it has not checked; a person's sense of how work stands
@@ -129,13 +129,21 @@ Fact: a due is a period in hours, days or weeks, never minutes; default a day (m
 ## Direction
 The long-lived level of work: a node of the map (see *Map*). New ones open; an old one closes only
 when it is no longer relevant. While its work is ongoing it carries a **bar** (the level it is held
-to) and a **budget** (what it may spend). Goals sit under it (metheoryt, 2026-12-20); not built:
-#448.
-Code: none yet; today a standing goal stands for it.
+to) and a **budget** (what it may spend): `<n>/<period>`, at most n unattended starts of tickets linked
+directly to it in any rolling period, the period written like a due (`3/1d`; metheoryt, 2026-12-22). Goals sit under it
+(metheoryt, 2026-12-20). Until the map is built, a direction is opened by the person's word, like a
+goal, and its parent is the person or another entry.
+Not: "standing goal" (a goal with a bar, its shape before state format 3, still read as a direction).
+Code: `register.sh` (`FOLD`), `goal.sh`.
 Makes up for: a person's focus drifts from what lasts to what is loud; an agent sees only the task
 in front of it.
 
-- Ongoing work is held by a direction with a bar and a budget; there is no standing goal. (metheoryt, 2026-12-20) Held by: nothing; not built: #448.
+States: open → closed.
+
+- Ongoing work is held by a direction with a bar and a budget; there is no standing goal. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/direction_kind_test.sh::every standing goal is a direction, the inbox among them`, `plugins/hi-crew/tests/register_test.sh::a direction with no bar`, `plugins/hi-crew/tests/direction_kind_test.sh::the old shape given is stored as a direction` (in part: the budget is optional)
+- A goal with a bar written before reads as a direction, the same at every read, and reading writes nothing. `plugins/hi-crew/tests/direction_kind_test.sh::everything but the kind is as it was`, `plugins/hi-crew/tests/direction_kind_test.sh::a second read gives the same`, `plugins/hi-crew/tests/direction_kind_test.sh::reading writes to no entry and not to the log`, `plugins/hi-crew/tests/direction_kind_test.sh::a standing goal written after the format was raised is a direction too`
+- A direction's budget is at most n unattended starts of tickets linked directly to it in a rolling period; with none set, nothing limits them. (metheoryt, 2026-12-22) A budget not in that form limits nothing either, and the dry run says so. `plugins/hi-crew/tests/autostart_test.sh::a ticket under the inbox starts only within its budget`, `plugins/hi-crew/tests/autostart_test.sh::the period rolls on: the next one starts`, `plugins/hi-crew/tests/autostart_test.sh::another direction's budget is its own`, `plugins/hi-crew/tests/autostart_test.sh::no budget: no limit, as before`, `plugins/hi-crew/tests/autostart_test.sh::a budget not in the form: the dry run says it sets no limit`
+- A direction is never driven and never done; dropping it closes it. `plugins/hi-crew/tests/goal_test.sh::drive a direction`, `plugins/hi-crew/tests/goal_test.sh::a direction is never done`, `plugins/hi-crew/tests/goal_test.sh::drop closes a direction`
 
 ## Goal
 A moving part the person steers, like an epic under a direction; its life is their word. A goal
@@ -148,32 +156,20 @@ does not feel cost or time.
 
 States: open → driven ⇄ parked → done | dropped.
 
-- A goal always has an end: a done criterion. (metheoryt, 2026-12-20) Held by: nothing; not built: #448.
-- A goal carries exactly one of a done criterion and a bar. `plugins/hi-crew/tests/register_test.sh::a goal with neither a done criterion nor a bar`, `plugins/hi-crew/tests/register_test.sh::a goal with both a done criterion and a bar`
+- A goal always has an end: a done criterion, and no bar. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/register_test.sh::a goal with no done criterion`, `plugins/hi-crew/tests/register_test.sh::a goal with a done criterion and a bar`, `plugins/hi-crew/tests/goal_test.sh::a goal always has an end: open with no done criterion`
 - Each move is one decision in the log. `plugins/hi-crew/tests/goal_test.sh::each transition is one decision, in order`
 - Done needs the result that confirms the done criterion. `plugins/hi-crew/tests/goal_test.sh::done needs a result`
 - A dropped goal carries its reason. `plugins/hi-crew/tests/goal_test.sh::drop needs a reason`
 - A goal another entry names as parent is neither done nor dropped. `plugins/hi-crew/tests/goal_test.sh::a goal that is the parent of another entry is not done`
 - Any number of goals may be driven: driven and parked mark the person's focus, and driving one never warns about a count. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/goal_test.sh::driving a third says nothing`, `plugins/hi-crew/tests/goal_test.sh::five driven at once`
 
-## Standing goal
-Being replaced by *Direction* (metheoryt, 2026-12-20); not built: #448. The rules below hold the
-code until then; the inbox stays one until the map exists.
-A goal with no end: a **bar** it is held to and a **budget**, in place of a done criterion and an
-appetite; `bar` is what makes a goal standing.
-Code: `goal.sh`, `register.sh`.
-
-States: open → closed.
-
-- A standing goal is never driven and never done; dropping it closes it. `plugins/hi-crew/tests/goal_test.sh::drive a standing goal`, `plugins/hi-crew/tests/goal_test.sh::a standing goal is never done`, `plugins/hi-crew/tests/goal_test.sh::drop closes a standing goal`
-
 ## Inbox
-The standing goal "settle small items", parent the person: where a pointer to work lands until it
-joins a goal.
+The direction "settle small items", parent the person: where a pointer to work lands until it
+joins a goal. It stays the one direction every box has until the map exists.
 Code: `register.sh` (made on first use).
 
-- The register makes the inbox on first use. `plugins/hi-crew/tests/register_test.sh::first use creates the inbox, a standing goal`
-- The inbox is never dropped. `plugins/hi-crew/tests/goal_test.sh::the inbox is never dropped`
+- The register makes the inbox on first use, a direction. `plugins/hi-crew/tests/register_test.sh::first use creates the inbox, a direction`
+- The inbox is never closed. `plugins/hi-crew/tests/goal_test.sh::the inbox is never closed`
 
 ## Pointer to work
 A record of work that lives elsewhere (a ticket, a PR, a session, a worker's work), whose state is
@@ -264,7 +260,7 @@ Fact: the autostart fills at most 3 slots by default (`crew.autostart.max_active
 
 - One worker per entry: a second dispatch is refused. `plugins/hi-crew/tests/dispatch_test.sh::a second dispatch refused`, `plugins/hi-crew/tests/autostart_test.sh::open facts or a tried marker: never started twice` (in part: a task dispatch and an autostart; a ticket started by hand is not tested)
 - An unattended start needs a coordinator and a free slot, and only the person's file turns it on. `plugins/hi-crew/tests/autostart_test.sh::no coordinator: nothing starts`, `plugins/hi-crew/tests/autostart_test.sh::full slots: nothing more starts`, `plugins/hi-crew/tests/autostart_test.sh::a repo file cannot turn it on`
-- An unattended start is only on a step of a live goal's plan or on a small item within the inbox's budget; a parked goal starts nothing, and the code checks it, not the agent that sets the label. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/autostart_test.sh::a ticket linked to a parked goal does not start; a driven goal's and the inbox's do`, `plugins/hi-crew/tests/autostart_test.sh::its goal driven: the ticket starts on the next pass` (in part: the inbox's budget is not checked)
+- An unattended start is only on a step of a live goal's plan or on a small item within the inbox's budget; a parked goal starts nothing, and the code checks it, not the agent that sets the label. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/autostart_test.sh::a ticket linked to a parked goal does not start; a driven goal's and the inbox's do`, `plugins/hi-crew/tests/autostart_test.sh::its goal driven: the ticket starts on the next pass`, `plugins/hi-crew/tests/autostart_test.sh::a ticket under the inbox starts only within its budget`, `plugins/hi-crew/tests/autostart_test.sh::over the budget: no try spent`
 
 ## Coordinator
 A session that relays between workers and the person, starts workers and answers their asks with
@@ -377,7 +373,7 @@ Leans on: the forge, the tracker.
 ## Rise
 What happens to a fact the person must see: a missed report, or a pointer to work still undecided past
 its due. It climbs one level up the parent chain per due missed, and at the person it is a pulse item. A
-standing goal's last report says whether it is **past its bar** (`past_bar`).
+direction's last report says whether it is **past its bar** (`past_bar`).
 Code: `register.sh` (`rises`), `rise-check.sh`.
 Makes up for: an agent does not feel time passing; a person does not notice what went quiet.
 
@@ -402,19 +398,19 @@ Fact: a session is read once it has been still for 30 minutes, at most 5 session
 - A preference the person declined is not proposed again. `plugins/hi-crew/tests/prefs_test.sh::a no holds when a new ticket repeats it`
 
 ## Pulse
-What waits on the person, grouped by goal: driven goals first, then standing goals past their bar,
-the other goals, the inbox last; under each, its tickets, linked work and what rose. Built fresh at
+What waits on the person, grouped by goal: driven goals first, then directions past their bar,
+the other goals and directions, the inbox last; under each, its tickets, linked work and what rose. Built fresh at
 every read and never stored, like every **view** (the status line, an entry's state).
 Not: "agenda". Code: `crew.sh` (`groups`, `sections`), `digest.jq`.
 Makes up for: a person's attention is the scarcest thing highness spends.
 
-- A standing goal past its bar ranks right after the driven ones. `plugins/hi-crew/tests/groups_test.sh::a report past its bar ranks it after the driven`
+- A direction past its bar ranks right after the driven goals. `plugins/hi-crew/tests/groups_test.sh::a report past its bar ranks it after the driven`
 - A source that fails shows as an error, not as nothing. `plugins/hi-crew/tests/crew_test.sh::sections: a failing source shows as an error`
 
 ## Status line
 One segment in every session: how old the last rise check is, red once stale, and the parallel work
 now. An **urgent notification** goes to the desktop for two facts only: the checker itself stale,
-and a standing goal past its bar.
+and a direction past its bar.
 Code: `rise-check.sh`.
 Makes up for: a checker that stopped looks the same as one that found nothing.
 

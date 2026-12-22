@@ -42,7 +42,7 @@ reads() {
 echo '--- a state written before reads as pointers'
 old_state; was=$(files)
 check 'every old entry is a pointer' "$(bash "$R" list --kind pointer | jq -r .id | tr '\n' ' ')" 'AB-1 loose-1 ref-ab-2 '
-check 'a goal stays a goal' "$(bash "$R" list --kind goal | jq -r .id | tr '\n' ' ')" 'G-1 inbox '
+check 'a goal stays a goal' "$(bash "$R" list --kind goal | jq -r .id | tr '\n' ' ')" 'G-1 '
 check 'the old kind asked for finds the same' "$(bash "$R" list --kind small-item | jq -r .id | tr '\n' ' ')" 'AB-1 loose-1 ref-ab-2 '
 check 'get: a pointer' "$(bash "$R" get AB-1 | jq -r .kind)" pointer
 check 'everything but the kind is as it was' "$(bash "$R" get loose-1 | jq -c 'del(.kind)')" "$(jq -c 'del(.kind)' "$S/register/loose-1.json")"

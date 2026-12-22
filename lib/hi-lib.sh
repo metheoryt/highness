@@ -26,9 +26,11 @@
 # shape to the new one. Any script may raise it first, so what moves the shape never asks it.
 # 2 (highness#442): a register entry that was a `small-item` is a `pointer`; register.sh reads the
 # old word as the new one (its FOLD) and rewrites no file for it. bash 3.2, BSD tools.
+# 3 (highness#448): a register entry that was a `goal` with a `bar` and no `done_criterion` (a
+# standing goal) is a `direction`, the inbox among them; register.sh's FOLD reads it so, the same way.
 
 HL_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HI_STATE_FORMAT=2
+HI_STATE_FORMAT=3
 
 # _hl_field <name>: a string field of this plugin's plugin.json, without jq (hooks run this too).
 _hl_field() {

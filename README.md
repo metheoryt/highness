@@ -215,7 +215,7 @@ It is one `bash` and starts nothing more on the steady path (bash 4.2 or later),
 watch ever ran, and its output carries real ANSI bytes, so print it with `%s`. Two facts also come
 as a desktop notification (`notify-send`, else `osascript`), each once per occurrence: the stamp
 gone stale (sent by the first status line that sees it, so only while a session is open), and a
-standing goal whose last report says `past_bar` (sent by the watch).
+direction whose last report says `past_bar` (sent by the watch).
 
 ### Recurring background jobs
 
