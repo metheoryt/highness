@@ -185,7 +185,7 @@ this skill" printed above, two levels up.
    **Workers an Orca restart orphaned**: `bash "$C" orphaned` (TSV: key, workspace, dispatch,
    state). Orca left the worker's workspace with only orphaned terminals and no agent, so nothing
    there can act. `live` (Orca still counts it running) shows nowhere else; the watch resumes it
-   by itself, so name it only when it stays. A `lost` one is also an escalation in `asks`: show it once, by that line.
+   by itself ("Whose loss it is", in step 3). A `lost` one is also an escalation in `asks`: show it once, by that line.
 3. **Last reports**: `bash "$C" reports` — the latest `worker_done` per dispatch. A report no
    session handled lands here; record what it names (`pr`, `head`).
 4. **What the watch saw**: `bash "$C" events` — PRs merged or closed (a ticket's own, or one it
@@ -326,29 +326,31 @@ refused, and the refusal says where it went: answer in that tab, or take it on t
   with `bash "$C" relay <KEY> --id <message_id> <reply-file>`, which sends the reply and records
   the choices in one step (the reply file as `hi-crew:start` says), never with
   `orchestration reply` directly.
-- **Whose loss it is** (before any "resume it?"): the watch resumes a ticket worker lost by accident,
-  once per loss: "Worker exited without reporting" (Orca may word it "lost": its agent or its
-  terminal host is gone, a usage limit, an account switch), or one an Orca restart orphaned that
-  `orphaned` calls `live`; one whose PR merged before it reported too. Such a loss is the watch's
-  while there is no file
-  `${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/crew/watch/<KEY>.lost/<dispatch>/told`:
-  offer nothing, give it one line under Running, with what it waits for when you know it (the budget
-  held, its goal parked, no session holding the Run, a question of the worker's with no answer yet).
-  That question is still the person's: get the answer and `relay` it, and the watch resumes the
-  worker. With the file there, the watch has tried or given up and will not try again: offer
-  "resume it?" (it could not resume it, Orca did not see the new worker take the brief (look at the
-  pane first, never resume), or it was lost again within an hour; `events` had the reason). The
-  person also gets the offer for what the watch never takes: a tab closed by hand or a worker stopped
-  through Orca, one that never started, a review worker, an orphaned one Orca no longer counts
-  running and did not lose by accident, and a PR whose state cannot be read. A PR closed without a
-  merge: `resume` refuses it, so offer `/hi-crew:start` for a fresh attempt or closing the facts.
-- **A stranded answer** (`stranded`): when the loss is the watch's (above), say the answer is kept
-  and the next worker gets it; ask nothing. Otherwise show it as "answered, but the worker is gone:
-  resume it?" (or "asked, and the worker is gone"). `undelivered`, or a line with `kept` true: never
-  send it yourself and never ask the person again. On a yes, `bash "$C" resume <KEY>`: the new worker
-  is sent the answer when its dispatch is recorded. An `unanswered` one waits on the person's answer:
-  get it and `relay` it. When the worker is not gone (a send Orca refused),
-  `bash "$C" deliver <KEY>` sends it; it is safe to repeat, and says on stderr why one still waits.
+- **Whose loss it is** (before any "resume it?"): the watch resumes, once per loss, a ticket worker
+  lost by accident (its agent or terminal host is gone, a usage limit, an account switch, an Orca
+  restart), one whose PR merged before it reported too. An escalation's words do not tell an
+  accident from a tab closed by hand; the watch's own files do. In
+  `${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/crew/watch/<KEY>.lost/<dispatch>/`,
+  `<dispatch>` being the one in the ticket's facts:
+  - **`told` exists:** the watch is done with this loss and will not try again: offer "resume it?"
+    (it could not resume it, or the ticket was lost again within an hour; `events` had the reason).
+  - **`seen`, no `told`:** it is the watch's. Offer nothing; give it one line under Running, with
+    what it waits for when you know it (the budget held, its goal parked, no session holding the
+    Run, a question of the worker's with no answer yet). Two exceptions, where the watch waits for
+    good: the PR's state cannot be read (offer "resume it?"), and the PR was closed without a merge
+    (`resume` refuses it: offer `/hi-crew:start` for a fresh attempt, or closing the facts).
+  - **Neither:** the watch has not taken it. A loss a few minutes old may not have had its look
+    yet: name it under Running. An older one is the person's: offer "resume it?" (a tab closed by
+    hand, a worker stopped through Orca or one that never started, a review worker, or no watch
+    running).
+- **A stranded answer** (`stranded`): an `unanswered` one waits on the person, whoever's the loss:
+  get the answer and `relay` it (the watch then resumes a worker lost by accident). `undelivered`,
+  or a line with `kept` true: never send it yourself and never ask the person again; when the loss
+  is the watch's (above), say the answer is kept and the next worker gets it, and offer nothing.
+  Otherwise show it as "answered, but the worker is gone: resume it?". On a yes,
+  `bash "$C" resume <KEY>`: the new worker is sent the answer when its dispatch is recorded. When
+  the worker is not gone (a send Orca refused), `bash "$C" deliver <KEY>` sends it; it is safe to
+  repeat, and says on stderr why one still waits.
   Any other line, on a yes, carry the answer (`body` for `unsent`, the
   person's decision otherwise): with a `session`, through `threads-read.sh relay <workspace>
   <session> <brief file>` as for a thread below; without one, as a new round,
@@ -372,8 +374,8 @@ refused, and the refusal says where it went: answer in that tab, or take it on t
   show what it printed and look at that pane. It refuses when the workspace is gone, the PR is closed, or it is merged and the worker reported:
   say so, and offer `/hi-crew:start` for a fresh attempt or closing the facts. Never Orca's
   `--retry-of` for this: it needs the old Task, whose spec cannot carry the note.
-- **A worker an Orca restart orphaned** (`orphaned`): a `live` one is the watch's until its `told`
-  file exists ("Whose loss it is"); otherwise offer "resume it?" the same way. On a yes,
+- **A worker an Orca restart orphaned** (`orphaned`): offer "resume it?" only where "Whose loss it
+  is" leaves it to the person. On a yes,
   run `bash "$C" resume <KEY>`. It takes up a worker that Orca still counts running too, because
   its workspace has no agent left to act on that Dispatch (its stderr says so). It refuses while
   a Claude session still runs in one of that workspace's terminals: show what it says.
