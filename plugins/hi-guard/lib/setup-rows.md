@@ -134,7 +134,9 @@ as the whole new JSON before it happens, and keep every key it already has.
   it to the default on purpose: `null` there, which reads as `default` from then on.
 - `crew.effort unset`: workers run at the agent's own default effort. Nothing to fix and nothing to
   ask. `crew.effort wrong`: no worker starts until it is fixed; show the detail, which says the
-  levels or what else to set, and offer the corrected file.
+  levels or what else to set, and offer the corrected file. `crew.model wrong` the same way.
+- `crew.small wrong`: tickets with its label do not start until it is fixed; show the detail and offer the
+  corrected file. No row when it is not set: nothing to ask.
 - `preferences missing`: none of the person's preference files exists yet (hi-crew's `prefs.sh
   paths`), so workers have nothing of theirs to read before they ask. Offer `/hi-crew:meet` once, in one
   line: it seeds the file from their own past sessions, it is long and spends tokens, and it runs

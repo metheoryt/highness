@@ -108,7 +108,7 @@
 #                                     workspace is gone, the PR is merged or closed, or the worker
 #                                     is still live (cmd_resume)
 #   crew.sh adopt <KEY> --pr <url> [--title T] [--workspace P] [--repo SEL] [--brief-file F]
-#                 [--background X]... [--effort L] [--root R]
+#                 [--background X]... [--model M] [--effort L] [--root R]
 #                                     hand an open PR that another session drove, on any forge
 #                                     lib/forge.sh can read (GitHub, a configured Forgejo), to a
 #                                     new worker under this session's Run, in the follow-up phase:
@@ -368,15 +368,17 @@
 #                                     file). Exit 1 untrusted: ask the person once; only on their
 #                                     own yes run it again with --grant. Exit 3: it cannot tell
 #                                     (no wt.sh, an unknown repo) — said, and the start goes on
-#   crew.sh worker-flags [--effort L] [--repo SEL] [--root R]
+#   crew.sh worker-flags [--key KEY] [--model M] [--effort L] [--repo SEL] [--root R]
 #                                     before worker-start: the flags that say which agent it runs, on
 #                                     which model, at which effort, shell-quoted on one line: --agent,
 #                                     --model and --effort from crew.agent, crew.model and crew.effort
-#                                     at R (default `crew.sh root`), or this ticket's own effort L,
-#                                     which wins. An effort with no crew.model: a claude worker's own
+#                                     at R (default `crew.sh root`), or this ticket's own model M and
+#                                     effort L, which win. With KEY, a ticket that carries the label
+#                                     crew.small names gets crew.small's (ticket_small), said on
+#                                     stderr. An effort with no model: a claude worker's own
 #                                     default model is named (SEL: the repo it starts in), since Orca
-#                                     takes no effort without one. An effort no start would take: exit
-#                                     2, saying the levels (worker_flags)
+#                                     takes no effort without one. A model or an effort no start would
+#                                     take: exit 2, saying why (worker_flags)
 #   crew.sh loads <repo>              before worker-start: does the account the worker will run on
 #                                     (`crew.sh account`) load hi-crew in that repo? Without it
 #                                     none of its hooks run there, so the budget pause (hold.sh)
@@ -461,8 +463,9 @@
 #                                       orca-skill     ok | missing        Orca's orchestration skill installed
 #                                       watch          ok | stale | disabled | missing | unknown
 #                                       crew.agent     set | default | unset   (default: set to null on purpose)
-#                                       crew.model     set | default | unset
+#                                       crew.model     set | default | unset | wrong (no start takes it)
 #                                       crew.effort    set | default | unset | wrong (no start takes it)
+#                                       crew.small     set | wrong        only when the person set it
 #                                       preferences    ok | missing        a preference file exists
 #                                                                          (prefs.sh paths)
 #
@@ -642,18 +645,69 @@ worker_start() {
   [ "$(printf '%s' "$OC_OUT" | jq -r '.result.state // ""' 2>/dev/null)" = ready ] || return 5
 }
 
-# worker_config <root> [<effort>]: AGENT, MODEL and EFFORT as a start from <root> uses them: crew.agent
-# (default claude), crew.model, and the ticket's own effort, else crew.effort.
+# worker_config <root> [<effort>] [<model>]: AGENT, MODEL and EFFORT as a start from <root> uses them:
+# crew.agent (default claude), the ticket's own model, else crew.model, and its own effort, else crew.effort.
 worker_config() {
   AGENT=$(cd "$1" && bash "$CONFIG" get '.crew.agent') || AGENT=claude
-  MODEL=$(cd "$1" && bash "$CONFIG" get '.crew.model') || MODEL=''
+  MODEL=${3:-}
+  [ -n "$MODEL" ] || MODEL=$(cd "$1" && bash "$CONFIG" get '.crew.model') || MODEL=''
   EFFORT=${2:-}
   [ -n "$EFFORT" ] || EFFORT=$(cd "$1" && bash "$CONFIG" get '.crew.effort') || EFFORT=''
 }
 
+# small_setting: crew.small, what a small ticket runs on (highness#552), as SLABEL (default "small"),
+# SMODEL and SEFFORT (may be empty: crew.effort); all empty when it is not set. Exit 1 with WHY, and
+# SLABEL alone, when it is wrong. The person's own file only. Its model is a full id: an alias moves to another model
+# with no setting touched (2026-12-22).
+small_setting() {
+  local s
+  SLABEL='' SMODEL='' SEFFORT='' WHY=''
+  s=$(bash "$CONFIG" get --user '.crew.small | select(. != null) | tojson') || return 0
+  SLABEL=$(printf '%s' "$s" | jq -r '(.label? | strings | select(. != "")) // "small"' 2>/dev/null) || SLABEL=small
+  WHY=$(printf '%s' "$s" | jq -r '
+    if type != "object" then "crew.small is not an object {label, model, effort}"
+    elif any(.label, .model, .effort; . != null and type != "string") then "crew.small: label, model and effort are strings"
+    elif (.model // "") == "" then "crew.small names no model"
+    elif .model | test("^(opus|sonnet|haiku|fable|opusplan|best|default)(\\[1m\\])?$"; "i") then
+      "crew.small.model \(.model) is an alias, which moves to another model: name the full model id"
+    else empty end' 2>/dev/null) || WHY='crew.small could not be read'
+  [ -z "$WHY" ] || return 1
+  SMODEL=$(printf '%s' "$s" | jq -r .model)
+  SEFFORT=$(printf '%s' "$s" | jq -r '.effort // ""')
+}
+
+# ticket_small <facts: key, repo, pr> <root> <named>: small_setting's three for a ticket that carries
+# that label, all empty for one that does not. The label is what a person or an agent set on the
+# ticket, read from its tracker (ticket_route), never guessed from its text. A ticket in no tracker
+# highness reads has no labels. Exit 1 with WHY when the tracker does not answer, 2 when it carries the
+# label and the setting is wrong.
+ticket_small() {
+  local key cur='' rc bad=''
+  small_setting || bad=$WHY
+  WHY=''
+  [ -n "$SLABEL" ] || return 0
+  key=$(fact "$1" key)
+  if ticket_route "$1" "$2" "$3" 2>/dev/null \
+    && { [ -n "$ROUTE_GH" ] || (cd "$ROUTE_DIR" && bash "$CONFIG" get '.tracker.kind') >/dev/null 2>&1; }; then
+    cur=$(route_tracker read "$key" 2>&1 </dev/null); rc=$?
+    if [ "$rc" -eq 3 ]; then cur=''   # a key that is no ticket of that tracker
+    elif [ "$rc" -ne 0 ] || ! printf '%s' "$cur" | jq -e 'has("labels")' >/dev/null 2>&1; then
+      WHY="whether it carries the label $SLABEL could not be read: $(printf '%s\n' "$cur" | tail -1 | sed 's/^tracker: //')"
+      SLABEL='' SMODEL='' SEFFORT=''; return 1
+    fi
+  fi
+  [ -n "$cur" ] && printf '%s' "$cur" | jq -e --arg l "$SLABEL" '
+    [.labels[]? | ascii_downcase] | index($l | ascii_downcase) != null' >/dev/null 2>&1 \
+    || { SLABEL='' SMODEL='' SEFFORT=''; return 0; }
+  WHY=$bad
+  [ -z "$bad" ] || return 2
+}
+
 # worker_flags <repo or workspace dir, may be empty> <agent> <model> <effort>: WFLAGS, the model and
-# effort a new worker is started with; exit 1 with WHY when no start would take that effort. Every
-# start asks this before it creates or records anything.
+# effort a new worker is started with; exit 1 with WHY, and WFIELD (model or effort), when no start
+# would take one of them. Every start asks this before it creates or records anything.
+# Orca takes a model only for the agents it takes an effort for, and does not look at the id: one that
+# is well formed but does not exist starts a worker that fails on its first turn.
 # Orca passes an effort only to the agents its `worker-start --help` names, and only beside a
 # --model (measured, 1.4.318: "--effort requires --model."). So with no model chosen, a claude worker
 # gets the one it would have run on anyway: the repo's own Claude settings (local, then shared), else its account's, else
@@ -662,7 +716,7 @@ worker_config() {
 # Orca's to judge, which it does before it starts anything.
 worker_flags() {
   local dir=$1 agent=${2:-claude} model=$3 effort=$4 levels f
-  WFLAGS=() WHY=''
+  WFLAGS=() WHY='' WFIELD=effort
   if [ -n "$effort" ]; then
     case "$agent" in
       claude*) levels='low medium high xhigh max' ;;
@@ -688,25 +742,52 @@ worker_flags() {
       model=${model:-default}
     fi
   fi
+  WFIELD=model
+  case "$model" in
+    '') ;;
+    -*|*[!]A-Za-z0-9._:/@+[-]*) WHY="model '$model' is not a model id"; return 1 ;;
+    *) case "$agent" in
+         claude*|codex|copilot|cursor|antigravity|grok|muse|omp|opencode|opencode2|pi|dsh) ;;
+         *) WHY="Orca passes no model to $agent: unset it, or choose another crew.agent"; return 1 ;;
+       esac ;;
+  esac
   [ -z "$model" ] || WFLAGS+=(--model "$model")
   [ -z "$effort" ] || WFLAGS+=(--effort "$effort")
+}
+
+# hand_small <verb> <facts> <root> <named>: ticket_small for a start by hand: fills the caller's empty
+# `model` and `effort`. A wrong setting stops a labelled ticket; a tracker that does not answer only warns,
+# since a person is there to pass --model and --effort.
+hand_small() {
+  [ -z "$model" ] || [ -z "$effort" ] || return 0
+  ticket_small "$2" "$3" "$4"
+  case $? in
+    1) warn "$1: $WHY; it starts on the default (--model and --effort choose)"; return 0 ;;
+    2) die "$1: $WHY" ;;
+  esac
+  [ -n "$SMODEL" ] || return 0
+  model=${model:-$SMODEL} effort=${effort:-$SEFFORT}
+  warn "$1: it carries the label $SLABEL: model $model${effort:+, effort $effort}"
 }
 
 # worker-flags: see the header.
 cmd_worker_flags() {
   need_jq
-  local root='' repo='' effort='' dir='' AGENT MODEL EFFORT WFLAGS WHY
+  local root='' named=1 key='' repo='' model='' effort='' dir='' AGENT MODEL EFFORT WFLAGS WFIELD WHY SLABEL SMODEL SEFFORT
   while [ $# -gt 0 ]; do
     case "$1" in
+      --key) key=${2:-}; shift 2 ;;
+      --model) model=${2:-}; shift 2 ;;
       --effort) effort=${2:-}; shift 2 ;;
       --repo) repo=${2:-}; shift 2 ;;
       --root) root=${2:-}; shift 2 ;;
       *) die "worker-flags: unknown argument '$1'" ;;
     esac
   done
-  [ -n "$root" ] || root=$(cmd_root)
+  [ -n "$root" ] || { root=$(cmd_root); named=$(root_pinned); }
   [ -d "$root" ] || die "worker-flags: the root is not a directory: '$root'"
-  worker_config "$root" "$effort"
+  [ -z "$key" ] || hand_small worker-flags "$(jq -cn --arg k "$key" --arg r "${repo:-${key%-*}}" '{key: $k, repo: $r}')" "$root" "$named"
+  worker_config "$root" "$effort" "$model"
   [ -z "$EFFORT" ] || [ -z "$repo" ] || dir=$(repo_dir "$repo") || dir=''
   worker_flags "$dir" "$AGENT" "$MODEL" "$EFFORT" || die "worker-flags: $WHY"
   set -- --agent "$AGENT" ${WFLAGS[@]+"${WFLAGS[@]}"}
@@ -3754,9 +3835,10 @@ cmd_setup_status() {
     fi
   fi
   worker_config .
+  worker_flags '' "$AGENT" "$MODEL" "$EFFORT" && WFIELD=''
   for k in agent model effort; do
-    if [ "$k" = effort ] && ! worker_flags '' "$AGENT" "$MODEL" "$EFFORT"; then
-      printf 'crew.effort\twrong\t%s; no worker starts until it is fixed\n' "$WHY"
+    if [ "$k" = "$WFIELD" ]; then
+      printf 'crew.%s\twrong\t%s; no worker starts until it is fixed\n' "$k" "$WHY"
     elif v=$(bash "$CONFIG" get ".crew.$k"); then
       printf 'crew.%s\tset\t%s\n' "$k" "$v"
     elif a=$(bash "$CONFIG" has ".crew.$k"); then
@@ -3769,6 +3851,11 @@ cmd_setup_status() {
       printf 'crew.model\tunset\tworkers get the agent'"'"'s own default, which differs per person\n'
     fi
   done
+  if ! small_setting || { [ -n "$SMODEL" ] && ! worker_flags '' "$AGENT" "$SMODEL" "${SEFFORT:-$EFFORT}"; }; then
+    printf 'crew.small\twrong\t%s; no ticket with its label starts until it is fixed\n' "$WHY"
+  elif [ -n "$SMODEL" ]; then
+    printf 'crew.small\tset\tlabel %s: model %s%s\n' "$SLABEL" "$SMODEL" "${SEFFORT:+, effort $SEFFORT}"
+  fi
   # The person's preference files (prefs.sh): none yet is when /hi-crew:setup offers /hi-crew:meet.
   v=$(bash "$HERE/prefs.sh" --root "$(derive_root)" paths 2>/dev/null | awk 'NF { n++; if (n == 1) f = $0 } END { if (n) printf "%s%s", f, (n > 1 ? " (+" n - 1 " more)" : "") }')
   if [ -n "$v" ]; then printf 'preferences\tok\t%s\n' "$v"
@@ -4166,7 +4253,7 @@ as_usage() {
 
 as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves>]
   local c=$1 root=$2 run=$3 handle=$4 key title url repo base label sf bf out ws path branch err dir=''
-  local named='' wpath='' place setup_err='' branch_err why AGENT MODEL EFFORT WFLAGS WHY
+  local named='' wpath='' place setup_err='' branch_err why AGENT MODEL EFFORT WFLAGS WFIELD WHY SLABEL SMODEL SEFFORT
   key=$(printf '%s' "$c" | jq -r .key); title=$(printf '%s' "$c" | jq -r '.title // .key')
   url=$(printf '%s' "$c" | jq -r '.url // ""')
   repo=$(printf '%s' "$c" | jq -r '.repo // empty'); [ -n "$repo" ] || repo=$(as_get repo) || repo=$root
@@ -4200,9 +4287,15 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
   case "$AGENT" in
     claude*|'') why=$(bash "$HERE/crew.sh" loads "$repo" 2>/dev/null) || { as_unloaded "$key" "$why"; return 1; } ;;
   esac
+  # A small ticket's own model and effort (highness#552). Not known: this ticket waits, its try kept.
+  ticket_small "$(jq -cn --arg k "$key" --arg r "$repo" '{key: $k, repo: $r}')" "$root" 1 \
+    || { as_unloaded "$key" "$WHY"; return 1; }
+  [ -z "$SMODEL" ] || worker_config "$root" "$SEFFORT" "$SMODEL"
   [ -z "$EFFORT" ] || dir=$(repo_dir "$repo") || dir=''
   worker_flags "$dir" "$AGENT" "$MODEL" "$EFFORT" || { as_unloaded "$key" "$WHY"; return 1; }
-  if [ -n "$5" ]; then as_log would-start "$key" "$repo from $base${named:+ as $named}: $title"; return 0; fi
+  if [ -n "$5" ]; then
+    as_log would-start "$key" "$repo from $base${named:+ as $named}${SLABEL:+ on $MODEL${EFFORT:+ at $EFFORT} ($SLABEL)}: $title"; return 0
+  fi
   mkdir -p "$AS_DIR/tried" && date -u +%Y-%m-%dT%H:%M:%SZ >"$AS_DIR/tried/$key"
   if [ -n "$named" ]; then
     # worker-start has no branch option: create the workspace on the branch, then start in it.
@@ -4513,7 +4606,7 @@ cmd_autostart() {
     as_log skip - "$why; nothing started"
     [ -n "$dry" ] || return 0
   fi
-  # A wrong crew.effort fails every start: the pass holds before any ticket spends its one try.
+  # A wrong crew.model or crew.effort fails every start: the pass holds before any ticket spends its one try.
   worker_config "$root"
   if ! worker_flags '' "$AGENT" "$MODEL" "$EFFORT"; then
     as_log skip - "$WHY; nothing started"
@@ -4888,7 +4981,7 @@ EOF
 cmd_resume() {
   [ $# -eq 1 ] || die 'usage: resume <KEY>'
   need_jq
-  local key=$1 facts ws run spec root pr state d agent model handle title branch sf out rc m asked noted WFLAGS WHY
+  local key=$1 facts ws run spec root pr state d agent model handle title branch sf out rc m asked noted WFLAGS WFIELD WHY
   facts=$(cmd_get "$key") || die "resume: no open facts for $key"
   ws=$(printf '%s' "$facts" | jq -r "$WS_PATH")
   run=$(printf '%s' "$facts" | jq -r '.run // empty')
@@ -4926,7 +5019,7 @@ cmd_resume() {
   [ -n "$agent" ] || agent=$(cd "$root" && bash "$CONFIG" get '.crew.agent') || agent=claude
   model=$(printf '%s' "$facts" | jq -r '.model // empty')
   worker_flags "$ws" "$agent" "$model" "$(printf '%s' "$facts" | jq -r '.effort // empty')" \
-    || die "resume: nothing started: $WHY (recorded for $key; crew.sh record $key '{\"effort\":\"\"}' drops it)"
+    || die "resume: nothing started: $WHY (recorded for $key; crew.sh record $key '{\"$WFIELD\":\"\"}' drops it)"
   title=$(printf '%s' "$facts" | jq -r '.title // empty'); [ -n "$title" ] || title=$key
   branch=$(git -C "$ws" branch --show-current 2>/dev/null) || branch=''
   handle=${ORCA_TERMINAL_HANDLE:-$(cat "$DIR/handles/$run" 2>/dev/null)}
@@ -5019,7 +5112,7 @@ cmd_resume() {
 cmd_adopt() {
   need_jq
   local key='' pr='' title='' ws='' repo='' brief_file='' root='' bgs=() facts view state o r n run handle named
-  local branch head row rows sel cur bf sf setup_err wout out rc spec_args effort='' AGENT MODEL EFFORT WFLAGS WHY
+  local branch head row rows sel cur bf sf setup_err wout out rc spec_args model='' effort='' kept AGENT MODEL EFFORT WFLAGS WFIELD WHY SLABEL SMODEL SEFFORT
   [ $# -gt 0 ] && case "$1" in -*) ;; *) key=$1; shift ;; esac
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -5029,12 +5122,13 @@ cmd_adopt() {
       --repo) repo=${2:-}; shift 2 ;;
       --brief-file) brief_file=${2:-}; shift 2 ;;
       --background) bgs+=(--background "${2:-}"); shift 2 ;;
+      --model) model=${2:-}; shift 2 ;;
       --effort) effort=${2:-}; shift 2 ;;
       --root) root=${2:-}; shift 2 ;;
       *) die "adopt: unknown argument '$1'" ;;
     esac
   done
-  [ -n "$key" ] && [ -n "$pr" ] || die 'usage: adopt <KEY> --pr <url> [--title T] [--workspace P] [--repo SEL] [--brief-file F] [--background X]... [--effort L] [--root R]'
+  [ -n "$key" ] && [ -n "$pr" ] || die 'usage: adopt <KEY> --pr <url> [--title T] [--workspace P] [--repo SEL] [--brief-file F] [--background X]... [--model M] [--effort L] [--root R]'
   keyfile "$key" >/dev/null || exit 2
   [ -z "$brief_file" ] || [ -f "$brief_file" ] || die "adopt: no brief file: $brief_file"
   if facts=$(cmd_get "$key"); then
@@ -5045,7 +5139,18 @@ cmd_adopt() {
   handle=${ORCA_TERMINAL_HANDLE:-$(cat "$DIR/handles/$run" 2>/dev/null)}
   named=1; [ -n "$root" ] || { root=$(cmd_root); named=$(root_pinned); }
   [ -d "$root" ] || die "adopt: the root is not a directory: '$root'"
-  worker_config "$root" "$effort"
+  # The model and effort an earlier worker on this ticket started with, as a pair, when it ran the same
+  # agent: a handover keeps them. None (or one that never started): the ticket's label, then the config.
+  worker_config "$root"
+  kept=$(cmd_get --any "$key" | jq -c --arg a "$AGENT" '
+    select((.dispatch // "") != "" and (.agent // "claude") == $a and (.model // "") + (.effort // "") != "")') || kept=''
+  if [ -n "$kept" ]; then
+    MODEL=${model:-$(fact "$kept" model)} EFFORT=${effort:-$(fact "$kept" effort)}
+    warn "adopt: $key keeps what its earlier worker started with (--model and --effort win): model ${MODEL:-the default}${EFFORT:+, effort $EFFORT}"
+  else
+    hand_small adopt "$(jq -cn --arg k "$key" --arg r "$repo" --arg w "$ws" --arg p "$pr" '{key: $k, repo: $r, workspace: $w, pr: $p}')" "$root" "$named"
+    worker_config "$root" "$effort" "$model"
+  fi
   worker_flags "$ws" "$AGENT" "$MODEL" "$EFFORT" || die "adopt: $WHY"
   view=$(pr_view "$root" "$pr" "$named") || die "adopt: $view"
   state=$(printf '%s' "$view" | jq -r .state)

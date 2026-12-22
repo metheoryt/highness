@@ -29,8 +29,8 @@
 #            a worker loads it in any repo: ok, or gaps naming the dirs that do not),
 #            session-state (that hi-crew registers the session-state hooks),
 #            orchestration, orca-skill, watch (these three from `crew.sh setup-status`), board
-#   person   config, crew.agent, crew.model, crew.effort, preferences, tracker (from crew.sh; tracker only when
-#            one is configured), session.language (set, default when null, unset), umbrella (only
+#   person   config, crew.agent, crew.model, crew.effort, crew.small (only when set),
+#            preferences, tracker (from crew.sh; tracker only when one is configured), session.language (set, default when null, unset), umbrella (only
 #            when one is in use: ok, or a row per one the person's file does not name), overlay,
 #            job:<id> (each recurring job highness recommends for the project in the cwd: on,
 #            missing with the command that adds it, declined; with hi-crew on, inside a repo)

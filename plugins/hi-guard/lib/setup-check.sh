@@ -76,7 +76,7 @@ _sorted() { # [all]: the saved result, classified; the rows that need nothing (`
       if (n == "jq" || n == "orca" && s == "outdated" || n == "orchestration" || n == "hi-crew-user") return "breaks"
       if (n ~ /^plugin:/ && s == "double") return "breaks"
       if (n == "watch" && s != "missing") return "breaks"
-      if (n == "crew.effort" || n == "config" || n == "tracker" && s != "no-token") return "breaks"
+      if (n ~ /^crew\.(effort|small)$/ || n == "crew.model" && s == "wrong" || n == "config" || n == "tracker" && s != "no-token") return "breaks"
       return "advice"
     }
     $1 != "row" { known[$1, $2, $3, $4, $5] = 1; next }
