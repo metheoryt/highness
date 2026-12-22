@@ -59,6 +59,12 @@ echo '["doing","needs-decision","in-progress"]' >"$T/labels"; rec proj-8
 bash "$C" close proj-8 2>/dev/null
 check 'tracker.statuses: only the label mapped to active, in any case' "$(labels)" 'needs-decision in-progress'
 
+# The tracker in the person's own block for the owner, a repo file that says nothing of it.
+setup '{"docs": {}}'; echo '["doing","bug"]' >"$T/labels"; rec proj-20
+jq '.repos.team.tracker = {kind: "github", statuses: {"Doing": "active"}}' "$HIGHNESS_CONFIG" >"$T/u" && mv "$T/u" "$HIGHNESS_CONFIG"
+bash "$C" close proj-20 2>/dev/null
+check "statuses in the person's own file: the mapped label is off" "$(labels)" bug
+
 setup '{}'; rec proj-9 '{"pr": null}'
 bash "$C" close proj-9 2>/dev/null
 check 'no PR (a worker that built nothing): off too' "$(labels)" 'needs-decision bug'

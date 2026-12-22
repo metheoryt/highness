@@ -1285,7 +1285,9 @@ idle_ticket() {
     printf '%s: %s\n' "$may" "$(printf '%s\n' "$cur" | tail -1)" >&2; return 0
   fi
   [ "$(printf '%s' "$cur" | jq -r .role)" != done ] || return 0
-  names=$(cd "$ROUTE_DIR" && bash "$CONFIG" get '.tracker.statuses // {} | [to_entries[] | select(.value == "active") | .key] | tojson' 2>/dev/null) || names=''
+  # Only what is set, so a repo file with no statuses does not hide the person's (config.sh asks each source).
+  names=$(cd "$ROUTE_DIR" && bash "$CONFIG" get '.tracker.statuses | select(. != null) | tojson' 2>/dev/null \
+    | jq -c '[to_entries[] | select(.value == "active") | .key]' 2>/dev/null) || names=''
   case "$names" in ''|'[]') names='["in-progress"]' ;; esac
   names=$(printf '%s' "$cur" | jq -r --argjson n "$names" '($n | map(ascii_downcase)) as $n
     | .labels[] | select(ascii_downcase as $l | $n | index([$l]))')
