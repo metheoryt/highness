@@ -122,7 +122,8 @@
 #                                     started under this session's Run, its facts recorded and the
 #                                     ticket taken. One worker per ticket: a start that was cut off
 #                                     is finished by the next one, or by the watch, which first
-#                                     look in Orca for the worker it made (lib/start.sh). --facts:
+#                                     look in Orca for the worker it made (lib/start.sh); one that
+#                                     made none leaves its workspace, used again when clean. --facts:
 #                                     more facts (waits_on, url). --workspace: one that exists.
 #                                     Autostart runs it too (--run, --from, --branch, --exclusive,
 #                                     --decided: model and effort as given, --setup-timeout,
@@ -1411,7 +1412,7 @@ cmd_close() {
   # would also take a key that extends this one ("A-1" and "A-1.2").
   rm -f "$DIR/watch/$1.json" "$DIR/watch/$1.prompt" "$DIR/watch/$1.tool" "$DIR/watch/$1.waits" \
     "$DIR/watch/$1.linked" "$DIR/watch/$1.board" "$DIR/watch/$1.unread" "$DIR/watch/$1.skipped"
-  rm -rf "$DIR/watch/$1.slept" "$DIR/watch/$1.lost"
+  rm -rf "$DIR/watch/$1.slept" "$DIR/watch/$1.lost" "$DIR/starting/$1.left"
   idle_ticket "$1" "$t" "$(printf '%s' "$pr" | jq -r '.state? // empty' 2>/dev/null)"
   # Last, so a close cut off anywhere before it can be run again (highness#541).
   reg finish "$1" '{"crew":"closed","state":"closed"}' || exit 1
@@ -3012,17 +3013,23 @@ wait_state() { # <facts json> <pr url>
 
 # The worker's Dispatch to wake for these facts: a follow-up round gets a new Dispatch in the same
 # workspace, so it is looked up in the Run by the workspace (a live one first, then the newest
-# Orca lists), else the recorded `dispatch`. Exit 1 when there is none.
+# Orca lists), else the recorded `dispatch`. One on which no worker ever ran is none of them: a resume
+# that failed so leaves the lost worker the ticket's (highness#565). Exit 1 when there is none.
 worker_dispatch() { # <facts json>
-  local ws run d found
+  local ws run d found none START_W
   ws=$(printf '%s' "$1" | jq -r "$WS_PATH")
   run=$(printf '%s' "$1" | jq -r '.run // empty')
   d=$(printf '%s' "$1" | jq -r '.dispatch // empty')
   if [ -n "$ws" ] && [ -n "$run" ]; then
-    found=$("$(orca_cmd)" orchestration worker-list --run "$run" --limit 100 --json 2>/dev/null | jq -r --arg ws "$ws" '
+    while read -r found none; do
+      [ -n "$found" ] || continue
+      [ "$none" != true ] || ! start_never "$found" || continue
+      d=$found; break
+    done <<EOF
+$("$(orca_cmd)" orchestration worker-list --run "$run" --limit 100 --json 2>/dev/null </dev/null | jq -r --arg ws "$ws" '
       [.result.workers[]? | select(('"$WS_PATH"') == $ws)]
-      | (map(select(.liveness == "live")) + .) | .[0].dispatchId // empty' 2>/dev/null) || found=''
-    [ -n "$found" ] && d=$found
+      | (map(select(.liveness == "live")) + .)[] | select(.dispatchId) | "\(.dispatchId) \(.state == "failed" and (.terminal // "") == "")"' 2>/dev/null)
+EOF
   fi
   [ -n "$d" ] || return 1
   printf '%s\n' "$d"
