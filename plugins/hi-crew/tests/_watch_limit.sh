@@ -21,7 +21,7 @@ EOF
 chmod +x "$T/bin/fakeorca"
 # Slots for the four tickets' workers and one more start.
 reset; cfg '{"max_active": 5}'
-jq -c --arg t "$T" '.crew += {pr_state: "sh \($t)/pr.sh {{PR}}", jobs: {j: {run: "echo x >>\($t)/job", every: "daily"}}}' \
+jq -c --arg t "$T" '.crew += {pr_state: "sh \"\($t)/pr.sh\" {{PR}}", jobs: {j: {run: "echo x >>\"\($t)/job\"", every: "daily"}}}' \
   "$HIGHNESS_CONFIG" >"$T/c" && mv "$T/c" "$HIGHNESS_CONFIG"
 st() { printf '{"state":"%s","ci":"pending","head":"c1","people":%s}\n' "$2" "$3" >"$T/pr-$1"; }
 rec() { bash "$C" record "H-$1" "{\"pr\":\"https://forge/pr/$1\",\"run\":\"run_aaa111\",\"root\":\"$T/root\"}" >/dev/null; st "$1" open 0; }
