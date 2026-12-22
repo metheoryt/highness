@@ -10,6 +10,31 @@ they dig. The person stays in the loop to set the goal, decide trade-offs and co
 read wrongly, and highness helps them find out what they actually expect, sometimes only by
 experiment (metheoryt, 2026-12-20).
 
+The picture to hold it by: highness organizes labour, and the person is the head of a department or of
+a whole company. An employee is a **post**, a process an agent follows, never a particular agent: posts
+stay, agents take shifts in them. So what a post owes, its open questions included, belongs to the
+post and outlives the session on shift. (metheoryt, 2026-12-23) A ticket's worker is a post, its
+spec the job description, a session the shift; a direction is a department and its goals the
+projects; the register is the task board, the authority list the order on who decides what, the
+watch the dispatcher. The picture explains; the terms below stay as they are, since in a team
+"employee" would mix agents up with colleagues. Of a part that does no work such an organization
+needs, ask whether it is needed. Where the picture fails (metheoryt, 2026-12-23):
+- an agent gains no experience on the job: what it should know next time has to be written down;
+- "done" does not rest on reputation, only on a result confirmed by a source the agent cannot write;
+- a second opinion is weaker than among people: agents of one model family make the same mistakes;
+- hiring costs next to nothing while the head's attention does not grow, so layers of managers and
+  meetings are not copied.
+
+The bottleneck is the person who decides: how much gets done depends on how many decisions they
+have to make in a given time. So highness helps them hand decisions over, and learns which can be.
+They hold the balance between output and quality: when they feel they are losing control they go
+back to a more manual way of working, and the other way round (see *Authority list*).
+(metheoryt, 2026-12-23)
+
+The organization evolves by reflection: agents look back on their own work, on the decisions the
+person made and on the processes they work by, and what they find can change those processes
+(see *Feedback*, *Finding*). (metheoryt, 2026-12-23)
+
 How to read it: each rule ends with the test that holds it (`<test file>::<the assertion's
 name>`), or `Held by: nothing`. A test marked `(wording)` only reads a prompt's or a skill's text,
 not what an agent does with it. A login and a date mark what a person decided; `not built: #N`
@@ -312,6 +337,8 @@ Fact: the autostart fills at most 3 slots by default (`crew.autostart.max_active
 A session that relays between workers and the person, starts workers and answers their asks with
 the person's words. It is a recurring job under the person, due a day after a **batch** (the messages that
 woke it) it has not reported, and never depends on a live tab.
+Work is to move with no coordinator session at all, and what waits for the person is to be kept in an
+inbox of theirs that any session can show and answer (metheoryt, 2026-12-23); not built: #581.
 Code: `crew.sh` (`relay`, `batch-report`, `stranded`, `deliver`), `events.sh` (what the watch tells it).
 Makes up for: a person cannot watch several workers at once. (metheoryt, 2026-12-22)
 Leans on: Orca. (metheoryt, 2026-12-22)
@@ -352,6 +379,7 @@ Makes up for: a person cannot review every decision; an agent cannot be trusted 
 - With no list set, the shipped defaults keep filing, reframing and dropping a ticket at pick. `plugins/hi-crew/tests/authority_test.sh::no list: file-ticket at pick`, `plugins/hi-crew/tests/authority_test.sh::no list: reframe-ticket and drop-ticket at pick`
 - A clone's own file may only narrow the list. `plugins/hi-crew/tests/authority_test.sh::clone: a new alone rung is ignored`, `plugins/hi-crew/tests/authority_test.sh::clone: narrowing a default rung is honoured`
 - A rung moves only by the person's word, with the evidence attached, and can move back. Held by: nothing.
+- The person can take a more manual or a freer way of working whenever they feel the need, in either direction. (metheoryt, 2026-12-23) Held by: nothing; today each rung is moved by hand.
 
 ## Ask
 An agent's question to the person, always as a **trade-off**: the real options, what each loses,
