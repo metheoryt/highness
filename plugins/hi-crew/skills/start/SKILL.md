@@ -380,9 +380,12 @@ so no retro.
   you only when no worker Dispatch took them. A waited-on PR merging or closing (`a PR it waits on
   was …`) is not the ticket settling: never close its facts or run its retro for it; tell the
   user, and offer a round to the worker to merge the trunk in and carry on. Then
-  `bash "$C" events --ack`, and handle it as `hi-crew:pulse` does: the ticket's own PR merged or
+  `bash "$C" events --ack` (it reads this Run's events only; another session's stay for it), and handle it as `hi-crew:pulse` does: the ticket's own PR merged or
   closed → offer to close the facts; a person's comment, an approval, or a worker event that fell back to you →
   read it, show it with your read, and send the worker a round only on the user's decision.
+  `(seen <time>)` in the body: Orca did not take the first try, so the news is from then; check what
+  it is now. `an unattended start failed: <why>`: tell the user the ticket and why; autostart does not
+  try it again until the `tried` file it names is removed, on their yes.
   `cut off by the computer's sleep: the watch told it to continue` is news only: tell the user in
   one line. `… could not tell it to continue (<why>)`: nobody told the worker; look at it, and
   when it is still idle on that error, send it the round yourself
