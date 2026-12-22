@@ -157,11 +157,30 @@ has 'candidates fail: the skip line keeps their last stderr line' "$(bash "$C" a
 since=$(cut -f1 "$S/autostart/held"); HI_NOW=$((since + 900)) bash "$C" autostart >/dev/null
 check 'candidates fail: the hold keeps its first time across passes' "$(cut -f1 "$S/autostart/held")" "$since"
 reset; cfg '{}'
+told() { grep -c -- "--to run:run_aaa111 .*$1" "$T/starts.send" 2>/dev/null; }
 out=$(FAKE_FAIL=1 bash "$C" autostart)
+check 'failed start: the coordinator is told, with the reason' "$(told 'AB-1: an unattended start failed: worker-start: no such terminal')" 1
 has 'failed start: logged with the reason' "$out" 'failed	AB-1	worker-start: no such terminal'
 check 'failed start: no facts' "$(bash "$C" get AB-1 >/dev/null 2>&1 && echo yes || echo no)" no
 bash "$C" autostart >/dev/null
 check 'failed start: not retried' "$(started_keys)" 'AB-1 AB-2 AB-3 '
+check 'failed start: told once' "$(told 'AB-1: an unattended start failed')" 1
+# One that spends no try fails on every pass: told when its reason is new.
+reset; cfg '{}'; cp "$T/root/.claude/highness.json" "$T/team.json"
+jq '.crew.branch = "{{NOPE}}/{{KEY}}"' "$T/team.json" >"$T/root/.claude/highness.json"
+out=$(bash "$C" autostart --dry-run)
+check 'a start with no branch name, dry run: told to no one' "$(told 'an unattended start failed') $(ls "$S/watch" 2>/dev/null)" ' '
+bash "$C" autostart >/dev/null; bash "$C" autostart >/dev/null
+check 'a start with no branch name, every pass: told once' "$(told 'AB-1: an unattended start failed') $(starts)" '1 0'
+cp "$T/team.json" "$T/root/.claude/highness.json"
+# A start whose process died between its try and its outcome is told by the next look, once.
+reset; cfg '{"enabled": false}'; mkdir -p "$S/autostart/starting"
+printf '999999999\trun_aaa111\thttps://t/AB-1\n' >"$S/autostart/starting/AB-1"
+printf '%s\trun_aaa111\thttps://t/AB-2\n' "$$" >"$S/autostart/starting/AB-2"
+bash "$C" watch; bash "$C" watch
+check 'a start cut off midway: told once; one still running is left' "$(told 'AB-1: an unattended start failed: the start was cut off')$(told 'AB-2')" 10
+reset; cfg '{}'; bash "$C" autostart >/dev/null
+check 'a start that ended leaves nothing to tell' "$(ls "$S/autostart/starting")" ''
 # highness#324: Orca warns on stderr, exit 0, when it did not see the turn start. The ticket is
 # started and recorded, and the coordinator hears the brief is not confirmed.
 reset; cfg '{}'; rm -f "$T/starts.send"

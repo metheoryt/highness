@@ -143,6 +143,10 @@ watch; check 'and tells it when it is idle' "$(told)" 1
 start; err e1; FAKE_REFUSE=recipient_busy watch; FAKE_REFUSE=recipient_busy watch; watch
 check 'busy on two passes with the error still last: the coordinator is told' "$(told)|$(events | grep -c 'could not tell it')" '0|1'
 
+# --- a look cut off after its claim: it may have typed, so the coordinator looks; an older copy's claim was told
+start; err e1; mkdir -p "$W/S-1.slept/e1"; : >"$W/S-1.slept/e1/claimed"; watch; watch
+check 'a claim no one was told of: told once, never typed again' "$(told)|$(events | grep -c 'was itself cut off')" '0|1'
+
 # --- close takes the notes
 bash "$C" close S-1 2>/dev/null
 check 'close removes the notes' "$(ls "$W" | grep -c slept)" 0
