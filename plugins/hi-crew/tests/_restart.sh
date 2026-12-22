@@ -46,7 +46,8 @@ case "$sub" in
     jq -cn --arg to "$to" --arg b "$body" '{to: $to, body: $b}' >>"$t/sent"; echo '{"ok":true,"result":{}}' ;;
   "terminal show") [ -e "$t/live/$term" ] || { echo '{"ok":true,"result":{"terminal":{"connected":false}}}'; exit 0; }
     printf '{"ok":true,"result":{"terminal":{"handle":"%s","title":"tab","connected":true}}}\n' "$term" ;;
-  "terminal list") if [ -s "$t/terms" ]; then cat "$t/terms"; else echo '{"ok":true,"result":{"terminals":[]}}'; fi ;;
+  "terminal list") [ ! -e "$t/hang" ] || sleep 600
+    if [ -s "$t/terms" ]; then cat "$t/terms"; else echo '{"ok":true,"result":{"terminals":[]}}'; fi ;;
   "worktree ps") echo '{"ok":true,"result":{"worktrees":[]}}' ;;
   "account list") echo '{"ok":true,"result":{"activeAccountId":null,"accounts":[]}}' ;;
   *) echo '{"ok":false}'; exit 1 ;;
@@ -56,7 +57,7 @@ FAKE
 W="$S/watch"
 # world: run_a is coordinated from term_a and run_b from term_b, both live, and no ticket is open yet.
 world() {
-  reset; rm -rf "$T/live" "$T/was" "$T/bound" "$T/disp" "$T/binds" "$T/sent" "$T/down" "$T/terms" "$T/pr" "$T/state/held"
+  reset; rm -rf "$T/live" "$T/was" "$T/bound" "$T/disp" "$T/binds" "$T/sent" "$T/down" "$T/terms" "$T/hang" "$T/pr" "$T/state/held"
   mkdir -p "$T/live" "$T/was" "$T/bound" "$T/disp" "$T/pr" "$S/specs"; rm -f "$S/handles"/*; : >"$T/mail"; : >"$T/sent"
   for w in a b; do : >"$T/live/term_$w"; printf 'term_%s' $w >"$T/bound/run_$w"; echo "term_$w" >"$S/handles/run_$w"; echo "run_$w" >>"$S/run"; done
   live 20 20

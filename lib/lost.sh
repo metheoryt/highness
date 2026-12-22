@@ -25,6 +25,8 @@
 #                                 HI_LOST_SETTLE seconds later (default 300): an account move exits a
 #                                 session and relaunches it, and a person may be resuming it right now
 #                                 .../claimed  its one try is taken
+#                                 .../orphan   when a look last saw it orphaned (epoch): a gap starts `seen` anew,
+#                                              since panes look orphaned for a moment while Orca restores them
 #                                 .../asked    the coordinator was told of its open question
 #                                 .../told     how the try ended is settled: told, or nothing to tell
 
@@ -36,7 +38,8 @@ lost_accident() {
 }
 
 # lost_orphans: the keys of the tickets whose worker Orca counts running where nothing can act any more.
-lost_orphans() { cmd_orphaned 2>/dev/null </dev/null | awk -F'\t' '$4 == "live" { print $1 }'; }
+# Orca is asked now, so for at most HI_WATCH_LIMIT seconds: the look goes on without it.
+lost_orphans() { timed "${HI_WATCH_LIMIT:-60}" cmd_orphaned 2>/dev/null </dev/null | awk -F'\t' '$4 == "live" { print $1 }'; }
 
 # lost_tick: the watch's part: the runner starts when a ticket's worker is `failed` in what Orca last
 # said, or orphaned, detached from the look, which its automation ends (as jobs.sh start does).
@@ -110,10 +113,14 @@ lost_waits() {
 
 # lost_ticket <facts json>: one ticket whose recorded Dispatch Orca calls failed, or running and orphaned.
 lost_ticket() {
-  local t=$1 key d run c now seen at rh err rc why LOST_ASK
+  local t=$1 key d run c now seen o at rh err rc why LOST_ASK
   key=$(fact "$t" key); d=$(fact "$t" dispatch); run=$(fact "$t" run)
   case "$d" in *[!A-Za-z0-9_-]*) return 0 ;; esac
-  worker_show "$d" | lost_accident || printf '%s\n' "$LOST_ORPHANS" | grep -xF -- "$key" >/dev/null || return 0
+  o=''
+  if ! worker_show "$d" | lost_accident; then
+    printf '%s\n' "$LOST_ORPHANS" | grep -xF -- "$key" >/dev/null || return 0
+    o=1
+  fi
   # A round sent by hand and not recorded: another Dispatch is the ticket's worker now.
   [ "$(worker_dispatch "$t")" = "$d" ] || return 0
   c="$DIR/watch/$key.lost/$d"; now=${HI_NOW:-$(date +%s)}
@@ -124,12 +131,18 @@ lost_ticket() {
     return 0
   fi
   seen=$(cat "$c/seen" 2>/dev/null)
+  if [ -n "$o" ]; then
+    o=$(cat "$c/orphan" 2>/dev/null)
+    case "$o" in ''|*[!0-9]*) o=0 ;; esac
+    [ $((now - o)) -le 900 ] || seen=''
+    printf '%s\n' "$now" >"$c/orphan"
+  fi
   case "$seen" in ''|*[!0-9]*) printf '%s\n' "$now" >"$c/seen"; seen=$now ;; esac
   [ $((now - seen)) -ge "${HI_LOST_SETTLE:-300}" ] || return 0
   if lost_waits "$t" "$d"; then
     [ -n "$LOST_ASK" ] && [ ! -e "$c/asked" ] && as_coordinator "$run" >/dev/null || return 0
     event "$key" "$run" "$(printf '%s' "$t" | jq -r ".pr // ($WS_PATH)")" \
-      "its worker was lost ($d) with a question still open, which \`asks\` no longer lists: $LOST_ASK. Show it to the person; once their answer is relayed, the watch resumes the worker" \
+      "its worker was lost ($d) with a question still open: $LOST_ASK. Show it to the person; once their answer is relayed, the watch resumes the worker" \
       '' "asked $d $LOST_ASK" && : >"$c/asked"
     return 0
   fi

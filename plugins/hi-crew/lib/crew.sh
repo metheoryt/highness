@@ -119,7 +119,8 @@
 #                                     session brought back after a crash gets its Run on the terminal
 #                                     it has now and, only when its last turn was cut off or a message
 #                                     of the person never reached it, one message that says so
-#                                     (lib/restored.sh). Prints nothing, never fails a start
+#                                     (lib/restored.sh). It, and a worker's session, has the same in its
+#                                     context. Never fails a start
 #   crew.sh unheld                    the watch's own (lib/restored.sh): a Run with open tickets that
 #                                     no session has held for 30 minutes is named, once, to another
 #                                     live coordinator, with its tickets and how to take it

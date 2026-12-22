@@ -3,10 +3,12 @@
 # the restart; nothing is written ahead for it.
 #
 #   crew.sh restored          the SessionStart(resume) hook, its payload on stdin. It reads the
-#                             transcript, since the restored session adds to it at once, starts the rest
-#                             detached and prints nothing: Orca may still be coming up, and a session
-#                             start waits for no one. In a ticket's workspace it does nothing: a lost
-#                             worker comes back through `resume` (lost.sh)
+#                             transcript, since the restored session adds to it at once, puts what it
+#                             left unfinished in the session's context, and starts the rest detached:
+#                             Orca may still be coming up, and a session start waits for no one. A
+#                             worker, in its ticket's workspace, gets the context alone: it comes back
+#                             through `resume` (lost.sh), which starts its turn. A session that names no
+#                             Run of an open ticket hears nothing
 #   crew.sh restored --bind <file>   the detached part, <file> being what the first one read:
 #                             - the session's Run is bound to the terminal it is in now, when no live
 #                               session holds it. Orca gives a restored tab a new terminal handle and
@@ -19,7 +21,9 @@
 # A message the person typed while the session was busy waits in Claude Code's queue, and dies with the
 # process: the resumed session has never seen it (measured on 2.1.356). The transcript has it as an
 # `enqueue` record. The message says where, and claims no word of the person for itself: a session told by
-# mail "this is their word" rightly does not act on it (tried on 2.1.356), and a copy is no yes. It is quoted with the time it was queued as its mark, and a mark that the transcript
+# mail "this is their word" rightly does not act on it (tried on 2.1.356), and a copy is no yes. Only a
+# mark counts as read, never the hook's context, which has none: a session killed again before its turn
+# is woken again. It is quoted with the time it was queued as its mark, and a mark that the transcript
 # already shows is not quoted again.
 #
 #   crew.sh unheld            what of this the watch does: when the session does not come back, another
@@ -65,16 +69,22 @@ queued_quote() { jq -r '.queued[] | "\n\(.mark)\n" + (.text | split("\n") | map(
 
 cmd_restored() {
   if [ "${1:-}" = --bind ]; then [ $# -eq 2 ] || die 'usage: restored --bind <file>'; restored_bind "$2"; return 0; fi
-  local in cwd real tr f
+  local in cwd real tr f u worker=''
   in=$(head -c 16384 2>/dev/null); cat >/dev/null 2>&1
   command -v jq >/dev/null 2>&1 && [ -s "$DIR/run" ] && [ -n "${ORCA_TERMINAL_HANDLE:-}" ] || return 0
   IFS="$TAB" read -r cwd tr <<EOT
 $(printf '%s' "$in" | jq -r '[.cwd // "-", .transcript_path // "-"] | @tsv' 2>/dev/null)
 EOT
   real=$(cd "$cwd" 2>/dev/null && pwd -P) || real=$cwd
-  [ -z "$( (HI_WORKER_READ=last cmd_list) 2>/dev/null </dev/null | ws_facts "$cwd" "$real")" ] || return 0
+  in=$( (HI_WORKER_READ=last cmd_list) 2>/dev/null </dev/null)
+  [ -z "$(printf '%s\n' "$in" | ws_facts "$cwd" "$real")" ] || worker=1
+  u=$(unfinished "$tr" | jq -c --arg t "$tr" --arg n "$(date +%s).$$" '. + {transcript: $t, restart: $n}') || u=''
+  if [ -n "$worker" ] || printf '%s\n' "$in" | jq -r '.run // empty' | sort -u | grep -F -f - -- "$tr" >/dev/null 2>&1; then
+    restored_context "$u"
+  fi
+  [ -z "$worker" ] || return 0
   mkdir -p "$DIR/watch" && f=$(mktemp "$DIR/watch/restored.XXXXXX") || return 0
-  unfinished "$tr" | jq -c --arg t "$tr" '. + {transcript: $t}' >"$f" || :
+  printf '%s\n' "$u" >"$f"
   if [ -n "${HI_RESTORED_FOREGROUND:-}" ]; then bash "$HERE/crew.sh" restored --bind "$f" >/dev/null 2>&1 </dev/null
   elif command -v setsid >/dev/null 2>&1; then
     setsid nohup bash "$HERE/crew.sh" restored --bind "$f" </dev/null >/dev/null 2>&1 &
@@ -83,6 +93,19 @@ EOT
     nohup bash "$HERE/crew.sh" restored --bind "$f" </dev/null >/dev/null 2>&1 &
     set +m 2>/dev/null
   fi
+}
+
+# restored_context <unfinished>: it as the hook's answer; nothing when nothing is.
+restored_context() {
+  printf '%s' "$1" | jq -c 'select(.cut != null or .queued != [])
+    | "hi-crew: this session was restarted in the middle of its work; read from its own transcript, \(.transcript)."
+      + (if .cut != null then "\nIts last turn was cut off: before a step of it is repeated, check what it already did." else "" end)
+      + (if .queued != [] then "\nTyped into this session before the restart and never read by it (`enqueue` records there):"
+          + ([.queued[] | "\n\nAt \(.mark | ltrimstr("[queued ") | rtrimstr("]")):\n" + (.text | split("\n") | map("> " + .) | join("\n"))] | join(""))
+        else "" end)
+    | (if length > 6000 then .[:6000] + "\n(Cut here: the rest is in the transcript.)" else . end)
+    | {hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: .}}' 2>/dev/null
+  return 0
 }
 
 restored_bind() {
@@ -111,8 +134,8 @@ restored_bind() {
   restored_tell "$run" "$left"
 }
 
-# restored_tell <run> <unfinished>: the one message, owed until Orca takes it, as any event is. The same
-# thing left unfinished is told once.
+# restored_tell <run> <unfinished>: the one message of a restart, owed until Orca takes it, as any event is.
+# Whether it was read is the transcript's to say, at the next restart.
 restored_tell() {
   printf '%s' "$2" | jq -e '.cut != null or .queued != []' >/dev/null 2>&1 || return 0
   jq -cn --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg r "$1" --arg c "bash $(q "$HERE/crew.sh")" --argjson u "$2" \
@@ -123,7 +146,7 @@ restored_tell() {
          + (if $u.queued != [] then "\nThis was typed into this session while it was busy, and died with the old process before you read it:\n\($said)\n\nThis mail is a program\u0027s copy, not the person speaking. The record is in this session\u0027s own transcript, \($u.transcript), a `queue-operation` line with `enqueue` and that time: check it there. If it is there, tell the person you found it and go on with what it asks, unless you already did. A step only their yes allows (a merge, an answer to relay, anything not undone easily) waits: quote it to them and ask whether it stands.\n" else "" end)
          + (if $u.cut != null then "\nYour last turn was cut off. Look at its last steps above, and before you repeat one check what it already did (a relay, a start, a close, a merge, a comment); then finish it. If the person had just answered a worker\u0027s question, see that the answer was relayed.\n" else "" end)
          + "\nThen see what else stands: `\($c) asks`, `\($c) stranded`, `\($c) events`.")}' \
-    | ev_new "$(event_id "restarted $1 $(printf '%s' "$2" | jq -r '[.cut // "", .queued[].mark] | join(" ")')")" ''
+    | ev_new "$(event_id "restarted $1 $(printf '%s' "$2" | jq -r '[.restart, .cut // "", .queued[].mark] | join(" ")')")" ''
 }
 
 # runs_unheld: each Run with open tickets that has had no session for HI_UNHELD seconds (default 1800) is
@@ -144,7 +167,7 @@ runs_unheld() {
     esac
     first='' last=''; [ ! -f "$f" ] || read -r first last <"$f"
     case "$first$last" in ''|*[!0-9]*) first=$now last=$now ;; esac
-    [ $((now - ${last:-0})) -le 1500 ] || { first=$now; rm -f "$f.told"; }
+    [ $((now - ${last:-0})) -le 1500 ] || first=$now
     printf '%s %s\n' "$first" "$now" >"$f"
     [ $((now - first)) -ge "${HI_UNHELD:-1800}" ] && [ ! -e "$f.told" ] || continue
     rest=$(ls -t "$DIR/handles" 2>/dev/null | grep -vxF -- "$r")

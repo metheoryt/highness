@@ -28,6 +28,12 @@ orphan() { printf '{"ok":true,"result":{"terminals":[{"handle":"t_o","worktreePa
 world; tkt O-1 run_a open; orphan O-1; lk; lk; lk
 check 'an orphaned worker Orca calls live: resumed, once' "$(worked O-1)" 1
 world; tkt O-1 run_a open; lk; lk; check 'a live worker is left alone' "$(worked O-1)" 0
+s() { HI_LOST_SETTLE=300 HI_NOW=$((1800000000 + $1)) bash "$C" resume-lost; }
+world; tkt O-1 run_a open; orphan O-1; s 0; rm "$T/terms"; s 600; orphan O-1; s 3600
+check 'orphaned for a moment twice, an hour apart: not yet' "$(worked O-1)" 0
+s 4000; check 'and resumed once it lasts' "$(worked O-1)" 1
+world; tkt O-1 run_a open; : >"$T/hang"; t0=$(date +%s); HI_WATCH_LIMIT=2 bash -c 'timeout 60 bash "$1" resume-lost' - "$C"
+[ $(($(date +%s) - t0)) -lt 40 ] && ok 'an Orca that hangs is cut off' || no 'an Orca that hangs is cut off'
 
 # --- a Run no session holds
 at() { HI_NOW=$((1800000000 + $1 * 60)) bash "$C" unheld; }
@@ -44,6 +50,7 @@ check 'and the Run is not taken' "$(cat "$T/bound/run_a")" term_a
 at 100; check 'and told once more' "$(sent_n run:run_b)" 2
 world; tkt R-1 run_a open; rm "$T/live/term_a"; at 0; at 600
 check 'the machine was off between two looks: that time does not count' "$(sent_n run:run_b)" 0
+at 610; at 620; at 630; at 1200; at 1210; at 1220; at 1230; check 'told, then off for a night: not told again' "$(sent_n run:run_b)" 1
 world; tkt R-1 run_a open; rm "$T/live/term_a" "$T/live/term_b"; at 0; at 10; at 20; at 30; check 'no live coordinator: it waits' "$(wc -c <"$T/sent" | tr -d ' ')" 0
 : >"$T/live/term_b"; at 40; check 'and is told once there is one' "$(sent_n run:run_b)" 1
 world; tkt R-1 run_a open; at 0; : >"$T/down"; at 10; at 20; at 30; at 40; rm "$T/down"; at 50
