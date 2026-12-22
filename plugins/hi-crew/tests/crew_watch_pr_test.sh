@@ -423,6 +423,7 @@ check 'setup-status: orca skill ok' "$(r "$out" orca-skill)" ok
 check 'setup-status: no automation → watch missing' "$(r "$out" watch)" missing
 check 'setup-status: crew.agent unset' "$(r "$out" crew.agent)" unset
 check 'setup-status: crew.model unset' "$(r "$out" crew.model)" unset
+check 'setup-status: crew.effort unset' "$(r "$out" crew.effort)" unset
 check 'setup-status: no preference file → preferences missing' "$(r "$out" preferences)" missing
 mkdir -p "$T/store"; echo '# Mine' >"$T/store/values.md"
 echo '{"preferences": "'"$T"'/store"}' >"$HIGHNESS_CONFIG"
@@ -479,10 +480,13 @@ rm -f "$FAKE_PRE_LOG"
 ORCA_CLI_COMMAND="$T/bin/setuporca" bash "$T/profile-b/skills/hi-crew/lib/crew.sh" watch-install >/dev/null
 check 'watch-install writes the same precheck from either profile' "$(cat "$FAKE_PRE_LOG" 2>/dev/null)" "$PRE"
 unset FAKE_PRE_LOG
-printf '{"crew":{"agent":"codex","model":null}}\n' >"$HIGHNESS_CONFIG"
+printf '{"crew":{"agent":"codex","model":null,"effort":"low"}}\n' >"$HIGHNESS_CONFIG"
 out=$(ss)
 check 'setup-status: crew.agent set' "$(r "$out" crew.agent)" set
 check 'setup-status: crew.model null → default on purpose' "$(r "$out" crew.model)" default
+check 'setup-status: an effort no start would take → wrong' "$(r "$out" crew.effort)" wrong
+printf '{"crew":{"effort":"low"}}\n' >"$HIGHNESS_CONFIG"
+check 'setup-status: crew.effort set' "$(r "$(ss)" crew.effort)" set
 rm -f "$HIGHNESS_CONFIG"
 
 

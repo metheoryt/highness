@@ -47,6 +47,7 @@ Below, `$O` stands for that executable.
   | `crew.merge` | `on_green`: the worker merges its own PR once it is ready and its checks pass (a brief that says merging is the person's call still wins). For repos where the person has decided agents merge: it counts only from their own file or an umbrella they name in `umbrellas`; a repo's own file may only set `never`. The default of the `merge` rung of an `authority` list (README, Authority), which also sets the spec's ask lines | `never`: merging is a person's call |
   | `crew.agent` | Orca agent id for workers | `claude` |
   | `crew.model` | provider model id for workers | say so to the user once; Orca then uses the agent's own default, which differs per person |
+  | `crew.effort` | the effort workers run at: `low`, `medium`, `high`, `xhigh` or `max` for `claude`. Orca passes one only beside a model: with no `crew.model`, a `claude` worker is started on the model it would have run on anyway (the repo's Claude settings, local before shared, else the account's, else the `default` alias); another agent needs `crew.model` set. Another agent's levels depend on its model and Orca checks them at the start; an agent Orca passes no effort to (`zcode`) is refused. A wrong value starts nothing, and holds autostart. The ticket's own effort (step 6) wins; a resumed worker keeps the one it started with | the agent's own default |
   | `crew.branch` | the worker's branch name, for a team whose forge accepts only its own scheme: `{{KEY}}`, `{{SLUG}}` (a short slug of the title), `{{TYPE}}` (`feat`, `fix`, … from the ticket; default `feat`), `{{OWNER}}` (`crew.owner`). Example: `{{TYPE}}/{{OWNER}}/{{KEY}}-{{SLUG}}` | Orca names the branch from `--name` |
   | `crew.owner` | the person's own name in branch names, for `{{OWNER}}`; set it in the person's own file, not the team's | a template with `{{OWNER}}` refuses to start |
   | `crew.marker` | the prefix workers put on everything they post under the person's account | `(agent)` |
@@ -161,20 +162,26 @@ Below, `$O` stands for that executable.
    (its title words or a link, at most three; the spec tells the worker too): keep them for step 9.
    A line `crew: ideas: … skipped` (the tracker is not GitHub Issues) or `crew: ideas: not looked
    for (…)` (the forge did not answer): keep it too; the start goes on either way.
-6. **Start.** First the team's branch name:
+6. **Start.** First the worker flags, its agent, model and effort, once per ticket:
+   `bash "$C" worker-flags --root "$(bash "$C" root)" --repo id:<repo-id> [--effort <level>]`.
+   `--effort` is this ticket's own choice, over `crew.effort`: pass it when the user names a level,
+   or the ticket or its goal's plan does, and say so in step 9; else leave it out. Put the printed
+   line as it is where `<worker flags>` stands below. Exit 2: no start would take that effort; show
+   the line, which says what would, and create nothing.
+   Then the team's branch name:
    `bash "$C" branch --key <KEY> --title '<title>' --repo id:<repo-id> [--type <feat|fix|…, from the ticket>] [--slug '<short slug>']`.
    - It prints nothing (exit 1): no `crew.branch`, so Orca names the branch:
      ```bash
      $O orchestration worker-start --spec-file <spec-file> --task-title '<KEY>: <title>' \
        --worktree new-top-level --repo id:<repo-id> --name <KEY>-<short-slug> \
-       --base-branch origin/<trunk> --agent <crew.agent> [--model <crew.model>] --json
+       --base-branch origin/<trunk> <worker flags> --json
      ```
    - It prints a name: worker-start cannot name a branch, so create the workspace on it first,
      then start the worker there (`--keep-open`, or the worker closes when it reports):
      ```bash
      bash "$C" workspace --repo id:<repo-id> --name <KEY> --branch <name> --base origin/<trunk>
      $O orchestration worker-start --spec-file <spec-file> --task-title '<KEY>: <title>' \
-       --worktree path:<the printed path> --keep-open --agent <crew.agent> [--model <crew.model>] --json
+       --worktree path:<the printed path> --keep-open <worker flags> --json
      ```
      The workspace is the printed path, not the receipt's. In a repo whose Orca setup policy is
      wait-for-setup, `workspace` waits for the setup to finish (up to 9 minutes: give that Bash
@@ -194,8 +201,9 @@ Below, `$O` stands for that executable.
 7. **Record the facts** from the receipt, with the branch read from the workspace
    (`git -C <workspace path> branch --show-current`: Orca adds a suffix when the name is taken;
    until the worker records its PR, the digest and the watch find the PR by it):
-   `bash "$C" record <KEY> '{"title":…,"parent":…,"repo":…,"workspace":…,"branch":…,"dispatch":…,"task":…,"run":…,"agent":…,"model":…,"root":…,"spec":…}'`,
-   where `parent` is the goal from step 2 (left out, the ticket sits under the inbox), `root` is the coordinator root (`bash "$C" root`), never re-derived from the cwd: the watch
+   `bash "$C" record <KEY> '{"title":…,"parent":…,"repo":…,"workspace":…,"branch":…,"dispatch":…,"task":…,"run":…,"agent":…,"model":…,"effort":…,"root":…,"spec":…}'`,
+   where `parent` is the goal from step 2 (left out, the ticket sits under the inbox), `model` is `crew.model` (left out when unset, whatever model the flags named) and
+   `effort` the level in the flags (left out when they have none), which `resume` starts it at again, `root` is the coordinator root (`bash "$C" root`), never re-derived from the cwd: the watch
    reads the team's settings there; `spec` is the copy step 5 kept. After a compaction
    `crew.sh reentry` puts its binding rules back into the worker's context and names it for the
    rest, and the retro reads it. This session gets its Run, open tickets and driven goals the same way.
@@ -244,7 +252,8 @@ fit; one command does the whole start:
 3. A brief, only when there is something to add: the team's per-ticket notes (which base the PR
    targets, the merge path, what QA waits for) and the pulse's next step for it. The PR and the
    ticket the worker reads itself.
-4. `bash "$C" adopt <KEY> --pr <url> [--brief-file <file>] [--background <journal or chat>]...`
+4. `bash "$C" adopt <KEY> --pr <url> [--brief-file <file>] [--background <journal or chat>]... [--effort <level>]`
+   (`--effort` as in step 6 above).
    The PR may be on GitHub or on a Forgejo named under `forges` in the user's config. It reads the PR
    (state, draft or ready, base; on GitHub also CI and open review threads) and the ticket's status,
    writes them into the spec as "where it stands", and replaces the fresh-ticket steps with the
