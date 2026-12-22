@@ -117,9 +117,10 @@ assert_eq "gone: record dropped" no "$(listed "$G")"
 
 # create, dispatch and land never use a broken workspace, and name both ways out (highness#531)
 refused() { # <label> <want rc> <rc> <path> <output>
+  local q=$4; case "$q" in *' '*) q="'$q'" ;; esac   # a path with a space is quoted, ready to paste
   assert_status "$1: exit $2" "$2" "$3"
-  assert_contains "$1: names the repair" "$5" "git worktree repair $4"
-  assert_contains "$1: names the removal" "$5" "wt.sh remove $4"
+  assert_contains "$1: names the repair" "$5" "git worktree repair $q\`"
+  assert_contains "$1: names the removal" "$5" "wt.sh remove $q\`"
 }
 echo brief > "$SANDBOX/brief"
 P=$(broken AB-507 seven 57)
