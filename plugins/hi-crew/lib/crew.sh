@@ -3524,7 +3524,7 @@ cmd_watch() {
   act_sweep >/dev/null 2>&1 </dev/null || :
   # The starts that died midway: finished or undone (start.sh). Then those cut off with no trace of
   # it in the facts, then every event no one was woken with yet, tried again.
-  start_sweep
+  start_sweep "$limit" || :
   as_cut
   # Orca hung: cut off at the limit, as each ticket below is; what is owed stays owed.
   timed "$limit" ev_sweep </dev/null || :

@@ -335,32 +335,38 @@ start_counted() {
 # start_sweep: the watch's part: each start a dead process left is finished, or undone when no worker
 # came of it, and the coordinator told; what cannot be told is said once.
 start_sweep() {
-  local t key id run at told
+  local t
   mkdir -p "$DIR/starting" || return 0
   while IFS= read -r t; do
-    [ -n "$t" ] || continue
-    ! start_alive "$t" || continue
-    key=$(printf '%s' "$t" | jq -r .key); id=$(printf '%s' "$t" | jq -r .starting.id)
-    run=$(printf '%s' "$t" | jq -r '.run // ""'); at=$(printf '%s' "$t" | jq -r '.url // .workspace // .title // .key')
-    told=''
-    start_settle "$key" 2>/dev/null </dev/null
-    case "$ST" in
-      finished) start_counted "$key"; told="its start was cut off after its worker started; the worker, $ST_D, is recorded now and works on" ;;
-      lost) told="its start was cut off, and the worker it started ($ST_D) is gone: crew.sh resume $key continues it" ;;
-      free) start_drop "$key" "$ST_ID" || continue
-        told="its start was cut off before a worker ran: nothing runs, start it again"
-        [ -z "$ST_D" ] || told="its resume was cut off before a worker ran: crew.sh resume $key runs it again" ;;
-      unknown) [ -z "$WAIT" ] && [ "$(cat "$DIR/starting/$key.told" 2>/dev/null)" != "$id" ] || continue
-        event "$key" "$run" "$at" "its start was cut off, and whether a worker runs is not known: $WHY" </dev/null \
-          && printf '%s\n' "$id" >"$DIR/starting/$key.told"
-        continue ;;
-    esac
-    rm -f "$DIR/starting/$key.told"
-    [ -z "$told" ] || event "$key" "$run" "$at" "$told$([ ! -f "$AS_DIR/tried/$key" ] || [ "$ST" != free ] || echo " (rm $AS_DIR/tried/$key lets autostart try it again)")" </dev/null
-    [ -z "$told$([ "$ST" != stopped ] || echo x)" ] || rm -f "$AS_DIR/starting/$key"
+    [ -z "$t" ] || timed "$1" start_mend "$t" </dev/null &
   done <<EOF
 $(reg list --kind pointer 2>/dev/null </dev/null | jq -c 'select(has("key") and (.starting | type) == "object")')
 EOF
+  wait
+}
+
+# start_mend <facts json>: one of those. Cut off anywhere, the next look goes on from what it wrote.
+start_mend() {
+  local t=$1 key id run at told
+  ! start_alive "$t" || return 0
+  key=$(printf '%s' "$t" | jq -r .key); id=$(printf '%s' "$t" | jq -r .starting.id)
+  run=$(printf '%s' "$t" | jq -r '.run // ""'); at=$(printf '%s' "$t" | jq -r '.url // .workspace // .title // .key')
+  told=''
+  start_settle "$key" 2>/dev/null </dev/null
+  case "$ST" in
+    finished) start_counted "$key"; told="its start was cut off after its worker started; the worker, $ST_D, is recorded now and works on" ;;
+    lost) told="its start was cut off, and the worker it started ($ST_D) is gone: crew.sh resume $key continues it" ;;
+    free) start_drop "$key" "$ST_ID" || return 0
+      told="its start was cut off before a worker ran: nothing runs, start it again"
+      [ -z "$ST_D" ] || told="its resume was cut off before a worker ran: crew.sh resume $key runs it again" ;;
+    unknown) [ -z "$WAIT" ] && [ "$(cat "$DIR/starting/$key.told" 2>/dev/null)" != "$id" ] || return 0
+      event "$key" "$run" "$at" "its start was cut off, and whether a worker runs is not known: $WHY" </dev/null \
+        && printf '%s\n' "$id" >"$DIR/starting/$key.told"
+      return 0 ;;
+  esac
+  rm -f "$DIR/starting/$key.told"
+  [ -z "$told" ] || event "$key" "$run" "$at" "$told$([ ! -f "$AS_DIR/tried/$key" ] || [ "$ST" != free ] || echo " (rm $AS_DIR/tried/$key lets autostart try it again)")" </dev/null
+  [ -z "$told$([ "$ST" != stopped ] || echo x)" ] || rm -f "$AS_DIR/starting/$key"
 }
 
 # start <KEY>: see the header of crew.sh. Everything that can refuse is asked before the key is

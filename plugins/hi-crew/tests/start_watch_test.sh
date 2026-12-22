@@ -65,6 +65,13 @@ fresh; (FAKE_KILL=after kstart --facts '{"autostart":true}') 2>/dev/null
 bash "$C" watch >/dev/null 2>&1
 check 'watch: an unattended one is counted' "$(cut -f2,3 "$S/autostart/starts" | tr '\t' ' ')" 'widgets-8 inbox'
 
+# Orca hangs: the look goes on at its limit, the key stays held, and the next look finishes it.
+fresh; (FAKE_KILL=after kstart) 2>/dev/null
+s=$SECONDS; FAKE_HANG=1 HI_WATCH_LIMIT=2 bash "$C" watch >/dev/null 2>&1; s=$((SECONDS - s))
+check 'watch: a hung Orca is cut off, the key held' "$([ $s -lt 60 ] && echo soon || echo "$s s") $(fact '.starting != null')" 'soon true'
+bash "$C" watch >/dev/null 2>&1
+check 'watch: finished at the next look' "$(state)" '1 ctx_new1 1 done running'
+
 # --- the same under dispatch, adopt's shared half, and resume
 disp() { (cd "$T/root" && bash "$C" dispatch rv-1 --kind review --title t --workspace "$T/ws/rv" --task-file "$T/spec" --root "$T/root" >/dev/null 2>"$T/err"); }
 fresh; mkdir -p "$T/ws/rv"; export FAKE_KEY=rv-1
