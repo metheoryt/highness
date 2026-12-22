@@ -1,0 +1,165 @@
+# lost.sh — sourced by crew.sh: a ticket's worker lost without reporting is resumed without asking,
+# once per loss, within the budget (highness#543).
+#
+# The watch starts `resume-lost` detached: a resume takes a minute or two, and a dead terminal host
+# loses every worker at once, more than one look has time for. One runner at a time takes the lost
+# tickets one by one and runs `resume` for each, the same a person's yes runs.
+#
+# Lost is only what Orca says of an accident: the Dispatch `failed` at stage `process_exited`
+# ("Agent process lost; …", "The worker's agent exited"). Measured on Orca 1.4.318, a tab closed by hand
+# has the same state and stage, told apart by its error, "Terminal closed by operator request", and a
+# worker stopped with worker-stop is `stopped`: someone meant those, so they stay with the person, as
+# does a worker that never started and a task worker (a review).
+#
+# Under whose Run: only the session bound to a Run may resume there. The watch binds none and takes
+# none; it speaks from the terminal of the session that holds the ticket's Run, as autostart does
+# (as_coordinator). With no such session the ticket waits for the next look, as it does while the
+# budget holds or while something cannot be read: no try is spent and no one is told.
+#
+#   $DIR/watch/<KEY>.lost/<dispatch>/seen      when a look first saw this loss (epoch). It is acted on
+#                                 HI_LOST_SETTLE seconds later (default 300): an account move exits a
+#                                 session and relaunches it, and a person may be resuming it right now
+#                                 .../claimed  its one try is taken
+#                                 .../told     how the try ended is settled: told, or nothing to tell
+
+# lost_accident: worker-show's answer on stdin is a worker lost by accident.
+lost_accident() {
+  jq -e '.ok == true and (.result | .state == "failed" and .stage == "process_exited"
+    and ((.lastError // "") | test("operator request"; "i") | not)
+    and ((.attention // []) | index("interruption") | not))' >/dev/null 2>&1
+}
+
+# lost_tick: the watch's part: the runner starts when a ticket's worker is `failed` in what Orca last
+# said, detached from the look, which its automation ends (as jobs.sh start does).
+lost_tick() {
+  cmd_list --last | jq -se 'any(.[]; .worker_read.state? == "failed")' >/dev/null 2>&1 || return 0
+  if [ -n "${HI_LOST_FOREGROUND:-}" ]; then bash "$HERE/crew.sh" resume-lost
+  elif command -v setsid >/dev/null 2>&1; then
+    setsid nohup bash "$HERE/crew.sh" resume-lost </dev/null >/dev/null 2>&1 &
+  else
+    set -m 2>/dev/null
+    nohup bash "$HERE/crew.sh" resume-lost </dev/null >/dev/null 2>&1 &
+    set +m 2>/dev/null
+  fi
+}
+
+cmd_resume_lost() {
+  need_jq
+  local w="$DIR/watch" t
+  HI_NO_BIND=1; export HI_NO_BIND
+  # It speaks for each Run's own session, never for the one a person ran it from.
+  unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID
+  mkdir -p "$w"
+  watch_lock "$w/lost.lock" || return 0
+  trap '[ "$(cat "$DIR/watch/lost.lock/pid" 2>/dev/null)" != "$$" ] || rm -rf "$DIR/watch/lost.lock"' EXIT
+  while IFS= read -r t; do
+    [ -z "$t" ] || lost_ticket "$t" </dev/null
+  done <<EOT
+$(cmd_list </dev/null | jq -c 'select(.worker_read.state? == "failed" and (.worker_kind // "ticket") == "ticket"
+  and (.dispatch // "") != "" and (.run // "") != "" and (.starting | type) != "object" and .take_failed == null)')
+EOT
+}
+
+# lost_waits <facts json> <dispatch>: exit 0 when this loss is not to be resumed now, whatever the
+# budget: it reported, it waits on an answer to a question it asked (once relay has the answer, the
+# next worker gets it), the budget hold paused it, its goal is not live, its PR is over, or one of
+# these cannot be read.
+lost_waits() {
+  local t=$1 d=$2 m kept log ws real pr st
+  m=$(inbox "$(printf '%s' "$t" | jq -c '[.run]')") && [ -n "$m" ] || return 0
+  kept='[]'; [ ! -f "$(ans_file "$(fact "$t" key)")" ] \
+    || kept=$(jq -sc 'map(select(.status != "superseded") | .ask)' "$(ans_file "$(fact "$t" key)")") || return 0
+  printf '%s' "$m" | jq -e --arg d "$d" --argjson kept "$kept" "$JQ_ANSWER"'
+    . as $m | all($m[] | select(.dispatch == $d); . as $q
+      | .type != "worker_done"
+        and ((.type != "question" and .type != "decision_gate") or any($m[]; answers($q)) or ($kept | index($q.id)) != null))' \
+    >/dev/null 2>&1 || return 0
+  # The inbox reaches back 500 messages; the log keeps every report.
+  log=$(reg log read --entry "$(fact "$t" key)" --kind report 2>/dev/null) || return 0
+  ! printf '%s' "$log" | jq -se --arg d "$d" 'any(.[]; .crew == "worker_done" and .dispatch == $d)' >/dev/null 2>&1 || return 0
+  ws=$(printf '%s' "$t" | jq -r "$WS_PATH"); real=$(cd "$ws" 2>/dev/null && pwd -P) || real=$ws
+  ! bash "$HERE/hold.sh" held | cut -f1 | grep -xF -e "$ws" -e "$real" >/dev/null || return 0
+  st=$(fact "$t" parent); [ -z "$(as_goal_why "${st:-inbox}")" ] || return 0
+  pr=$(fact "$t" pr); [ -n "$pr" ] || pr=$(find_pr "$t") || pr=''
+  [ -n "$pr" ] || return 1
+  st=$(pr_state "$(printf '%s' "$t" | jq -c --arg p "$pr" '.pr = $p')" | jq -r '.state // empty' 2>/dev/null) || st=''
+  [ "$st" != open ] || return 1
+}
+
+# lost_ticket <facts json>: one ticket whose recorded Dispatch Orca calls failed.
+lost_ticket() {
+  local t=$1 key d run c now seen at rh err rc why
+  key=$(fact "$t" key); d=$(fact "$t" dispatch); run=$(fact "$t" run)
+  case "$d" in *[!A-Za-z0-9_-]*) return 0 ;; esac
+  worker_show "$d" | lost_accident || return 0
+  # A round sent by hand and not recorded: another Dispatch is the ticket's worker now.
+  [ "$(worker_dispatch "$t")" = "$d" ] || return 0
+  c="$DIR/watch/$key.lost/$d"; now=${HI_NOW:-$(date +%s)}
+  mkdir -p "$c" || return 0
+  if [ -e "$c/claimed" ]; then
+    # Its runner died in the try, and start_sweep found no worker of it.
+    [ -e "$c/told" ] || lost_tell "the watch was cut off while resuming it: nothing runs, crew.sh resume $key runs it again"
+    return 0
+  fi
+  seen=$(cat "$c/seen" 2>/dev/null)
+  case "$seen" in ''|*[!0-9]*) printf '%s\n' "$now" >"$c/seen"; seen=$now ;; esac
+  [ $((now - seen)) -ge "${HI_LOST_SETTLE:-300}" ] || return 0
+  ! lost_waits "$t" "$d" || return 0
+  # Lost again within an hour of a resume, whoever ran it: another would most likely go the same way.
+  at=$(printf '%s' "$t" | jq -r '.resumed_at // empty | fromdateiso8601? // empty')
+  if [ -n "$at" ] && [ $((seen - at)) -lt 3600 ]; then
+    : >"$c/claimed"
+    lost_tell "it was resumed at $(fact "$t" resumed_at) and lost again soon after, so the watch did not resume it: see why it stops, then crew.sh resume $key"
+    return 0
+  fi
+  as_usage >/dev/null 2>&1 || return 0
+  rh=$(as_coordinator "$run") || return 0
+  mkdir "$c/claimed" 2>/dev/null || return 0
+  lost_plugin
+  err=$(bash "$HERE/crew.sh" resume "$key" --lost "$d" --from "${rh#*"$TAB"}" 2>&1 >/dev/null </dev/null); rc=$?
+  case $rc in
+    0) : >"$c/told"
+      ticket_report "$key" "$(jq -cn --arg d "$d" '{crew: "watch", did: "its worker was lost; the watch resumed it", dispatch: $d}')"
+      return 0 ;;
+    5) lost_tell "the watch resumed it, but Orca did not see the worker take its brief: look at its pane; never resume it again before that"; return 0 ;;
+  esac
+  # Someone else gave it a worker meanwhile, or is doing it now: theirs to tell.
+  [ "$(start_raw "$key" 2>/dev/null | jq -r '.dispatch // empty')" = "$d" ] || { : >"$c/told"; return 0; }
+  case "$err" in *"another session is starting $key"*) : >"$c/told"; return 0 ;; esac
+  why=$(printf '%s\n' "$err" | sed -n 's/^crew: resume: //p' | tail -1 | cut -c1-600)
+  lost_tell "the watch could not resume it: ${why:-$(printf '%s\n' "$err" | tail -1 | cut -c1-300)}"
+}
+# lost_tell <what>: the one event of a loss, in lost_ticket's own variables.
+lost_tell() {
+  event "$key" "$run" "$(printf '%s' "$t" | jq -r ".pr // ($WS_PATH)")" "its worker was lost ($d); $1" '' "lost $d" && : >"$c/told"
+}
+
+# lost_plugin: Orca's agent-view plugin dir, which `resume` gives a session it relaunches. Orca sets
+# it for its own terminals only, so it is read from a session that runs in one.
+lost_plugin() {
+  local pid s h dir v
+  [ -z "${ORCA_CLAUDE_AGENT_VIEW_PLUGIN_DIR:-}" ] || return 0
+  while IFS="$TAB" read -r pid s h dir; do
+    [ -n "$pid" ] && [ "$h" != - ] || continue
+    v=$(proc_env "$pid" ORCA_CLAUDE_AGENT_VIEW_PLUGIN_DIR)
+    [ -z "$v" ] || { export ORCA_CLAUDE_AGENT_VIEW_PLUGIN_DIR="$v"; return 0; }
+  done <<EOT
+$(live_sessions)
+EOT
+}
+
+# lost_beside <workspace>: why a new worker may not start there with no person looking: a session still
+# runs in it, or that cannot be told. Nothing when it is empty.
+lost_beside() {
+  local ag pid s h dir real cwd
+  ag=$(bash "$ORCA_SH" agents "$1" 2>/dev/null </dev/null) || { printf 'Orca did not say what runs in %s' "$1"; return 0; }
+  [ -z "$ag" ] || { printf 'an agent still runs in %s, in another pane than its own' "$1"; return 0; }
+  real=$(cd "$1" 2>/dev/null && pwd -P) || real=$1
+  while IFS="$TAB" read -r pid s h dir; do
+    [ -n "$pid" ] || continue
+    cwd=$(jq -r '.cwd // empty' "$dir/sessions/$pid.json" 2>/dev/null)
+    case "$cwd/" in "$1/"*|"$real/"*) printf 'a Claude session still runs in %s (pid %s)' "$1" "$pid"; return 0 ;; esac
+  done <<EOT
+$(live_sessions)
+EOT
+}
