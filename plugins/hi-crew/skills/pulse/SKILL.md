@@ -120,9 +120,11 @@ this skill" printed above, two levels up.
    **A held autostart**: `bash "$C" held` — one line, "autostart held <N> h: <reason>", when
    autostart has started nothing for over an hour because every pass stopped short (the budget,
    no coordinator, no root). It also prints "autostart skips <KEY, …>: <why>", with no wait, for
-   labelled tickets it does not start because the workers' account does not load hi-crew in their
-   repo: the budget could not pause them there. Offer `/hi-crew:setup`, which enables it; they start on
-   the next pass. Nothing otherwise. Neither starts a worker or makes an event, so these
+   labelled tickets it does not start; they start on the next pass once the reason is gone. A repo
+   not trusted: ask the person, and only on their yes run the command the line ends with,
+   `bash "$C" trust <repo> --grant`. hi-crew not loaded in the repo (the budget could not pause a
+   worker there): offer `/hi-crew:setup`, which enables it. Nothing otherwise. None of these starts
+   a worker or makes an event, so these
    lines are the only place they show. `bash "$C" account` names the config dir whose budget it reads.
    When the hold is the budget, `bash "${CLAUDE_PLUGIN_ROOT}/lib/budget.sh" room` lists Orca's
    other Claude accounts that are under their line now (email, id, config dir, the check); each

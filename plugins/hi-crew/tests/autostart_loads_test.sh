@@ -31,12 +31,16 @@ HI_WT_SH="$T/no-wt.sh" bash "$C" trust "$T/root" >/dev/null 2>&1; check 'trust: 
 reset; cfg '{}'
 printf '%s\n' '{"key":"AB-1","title":"First","url":"https://t/AB-1","created":"2026-01-01"}' >"$T/cands1"
 has 'untrusted: dry run says so' "$(CANDS="$T/cands1" trun_t autostart --dry-run)" 'untrusted'
+check 'untrusted: a dry run writes nothing' "$(ls "$S/autostart" 2>/dev/null | wc -l | tr -d ' ')" 0
 out=$(CANDS="$T/cands1" trun_t autostart)
 check 'untrusted: starts nothing' "$(starts)" 0
 has 'untrusted: the log says how to clear it' "$out" "crew.sh trust path:$T/root --grant"
 check 'untrusted: the one try is kept' "$([ -f "$S/autostart/tried/AB-1" ] && echo spent || echo kept)" kept
 CANDS="$T/cands1" trun_t autostart >/dev/null
 check 'untrusted: logged once, not every pass' "$(grep -c 'untrusted' "$S/autostart/log")" 1
+# highness#553: the log is read by no one; the pulse shows `held`.
+check 'untrusted: the pulse hears, with the command' "$(bash "$C" held)" \
+  "autostart skips AB-1: path:$T/root: its main checkout is not trusted in the workers' Claude config; on the person's yes: crew.sh trust path:$T/root --grant"
 check 'untrusted: no trust written' "$(jq -r --arg k "$RT" '.projects[$k] // "none"' "$T/acct/.claude.json")" none
 
 out=$(trun_t trust "path:$T/root" --grant 2>/dev/null); rc=$?
@@ -45,7 +49,7 @@ check 'grant: granted' "$(printf '%s' "$out" | cut -f1)" granted
 check 'grant: trusted in the workers config' "$(jq -r --arg k "$RT" '.projects[$k].hasTrustDialogAccepted' "$T/acct/.claude.json")" true
 CANDS="$T/cands1" trun_t autostart >/dev/null
 check 'trusted: started' "$(starts)" 1
-check 'trusted: the untrusted mark cleared' "$([ -f "$S/autostart/untrusted/AB-1" ] && echo left || echo gone)" gone
+check 'trusted: the pulse says nothing more' "$(bash "$C" held)" ''
 
 # --- the worker's profile must load hi-crew in the ticket's repo (highness#347): without its hooks
 # the budget pause does nothing. Here it is enabled only in another project's settings (AB-2's
