@@ -55,29 +55,34 @@ FOLD='def fold: if type != "object" then .
     else . end;'
 
 # The dues view: jq defs shared by `state` and `list`. A time that does not parse gives null, for
-# that entry or record only. `dues($last; $now)` reads an entry and adds reported_at (the later of
-# its created_at and $last, the epoch of its latest report that settles a due, so a reused id does not inherit the
+# that entry or record only. `dues($m; $now)` reads an entry and adds reported_at (the later of
+# its created_at and $m.at[id], the epoch of its latest report that settles a due, so a reused id does not inherit the
 # reports of the entry it replaces), owed_at (reported_at + due) and missed (whole dues past
 # owed_at: 0 until one full due after it). A run that failed (`failed`: a non-zero exit, a run put
 # off with 75 included, or a kill) settles no due, so a job that keeps failing is missed like one
-# that stopped.
+# that stopped. The coordinator works only when woken: its due runs from the first batch after
+# reported_at ($m.batches: the log's `crew: batch` reports, crew.sh's batch_seen), and with none it
+# owes nothing (owed_at null, missed 0).
 DUES='
   def epoch: try (sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch null;
   def period: try ((.[:-1] | tonumber) * {"h": 3600, "d": 86400, "w": 604800}[.[-1:]]) catch null;
   def failed: if (.exit | type) == "number" then .exit != 0 else .confirmed_by == "exit" and has("signal") end;
-  def last_reports: reduce (.[] | select(.kind == "report" and (.entry | type) == "string" and (failed | not))
+  def last_reports: {batches: [.[] | select(.kind == "report" and .crew == "batch") | .at | strings | epoch | values], at: (reduce (.[] | select(.kind == "report" and (.entry | type) == "string" and (failed | not))
       | {e: .entry, t: (.at | if type == "string" then epoch else null end)} | select(.t != null)) as $r
-    ({}; .[$r.e] = ([.[$r.e] // $r.t, $r.t] | max));
-  def dues($last; $now):
+    ({}; .[$r.e] = ([.[$r.e] // $r.t, $r.t] | max)))};
+  def dues($m; $now):
+    ($m.at[.id]) as $last |
     ((.created_at | if type == "string" then epoch else null end) as $c
       | if $c == null then null elif $last == null then $c else ([$c, $last] | max) end) as $r
     | ((.due // "1d") | period) as $d
     | if $r == null or $d == null then {reported_at: null, owed_at: null, missed: null}
-      else ($r + $d) as $o
+      else (if .id == "coordinator" then [($m.batches // [])[] | select(. > $r)] | min else $r end) as $from
+        | if $from == null then {reported_at: ($r | todate), owed_at: null, missed: 0} else ($from + $d) as $o
         | {reported_at: ($r | todate), owed_at: ($o | todate),
-           missed: (if $now > $o then (($now - $o) / $d | floor) else 0 end)} end;'
+           missed: (if $now > $o then (($now - $o) / $d | floor) else 0 end)} end end;'
 
-# The epoch of each entry's latest report that settles a due, as one JSON object {id: epoch}: one pass over the log.
+# What the dues are counted from: `at` {id: epoch}, each entry's latest report that settles a due, and
+# `batches`, the epochs of the coordinator's batches: one pass over the log.
 last_reports() {
   if [ -f "$LOG" ]; then jq -cs "$DUES last_reports" "$LOG"; else printf '{}'; fi
 }
@@ -199,7 +204,7 @@ cmd_list() {
   for f in "$REG"/*.json; do
     [ -f "$f" ] || continue
     jq -c --arg k "$kind" --arg p "$parent" --argjson m "$last" --argjson now "$t" "$FOLD$DUES"'
-      fold | select(($k == "" or .kind == $k) and ($p == "" or .parent == $p)) | . + dues($m[.id]; $now)' "$f"
+      fold | select(($k == "" or .kind == $k) and ($p == "" or .parent == $p)) | . + dues($m; $now)' "$f"
   done
   return 0
 }
@@ -323,7 +328,7 @@ cmd_state() {
   [ -n "$last" ] || last=$(jq -c '{state: "open", since: .created_at}' "$f")
   local m t; m=$(last_reports) || die "state: could not read $LOG"; t=$(now_epoch) || exit 2
   printf '%s' "$last" | jq -c --arg id "$1" --slurpfile e "$f" --argjson m "$m" --argjson now "$t" \
-    "$DUES"'{id: $id} + . + ($e[0] | dues($m[$id]; $now))'
+    "$DUES"'{id: $id} + . + ($e[0] | dues($m; $now))'
 }
 
 # rises [--at ID]: what has risen (reference/register.md, Rise), one JSON line per entry, by id.
@@ -365,7 +370,7 @@ cmd_rises() {
         elif $E[$id].kind == "goal" or $E[$id].kind == "direction" then $id else goal_of($E[$id].parent // "person") end;
     .[]
     | . as $e
-    | dues($m[.id]; $now) as $d
+    | dues($m; $now) as $d
     | ((.due // "1d") | period) as $p
     | (if .kind == "pointer" and .parent == "inbox" and $p != null then
          ([(.created_at | if type == "string" then epoch else null end), ($dec[.id] // null | if type == "string" then epoch else null end)]

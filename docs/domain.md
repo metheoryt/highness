@@ -289,13 +289,14 @@ Fact: the autostart fills at most 3 slots by default (`crew.autostart.max_active
 
 ## Coordinator
 A session that relays between workers and the person, starts workers and answers their asks with
-the person's words. It is a recurring job under the person, due a day, and never depends on a live
-tab.
+the person's words. It is a recurring job under the person, due a day after a **batch** (the messages that
+woke it) it has not reported, and never depends on a live tab.
 Code: `crew.sh` (`relay`, `batch-report`, `stranded`, `deliver`).
 Makes up for: a person cannot watch several workers at once. (metheoryt, 2026-12-22)
 Leans on: Orca. (metheoryt, 2026-12-22)
 
 - The coordinator is a recurring job under the person, due a day; its reports are its own word, unconfirmed. `plugins/hi-crew/tests/batch_report_test.sh::coordinator: a recurring job under the person, due a day`, `plugins/hi-crew/tests/batch_report_test.sh::one report, the did as given, no confirmed_by`
+- The coordinator owes no report while no batch came; one that had a batch and filed nothing is missed like any job. `plugins/hi-crew/tests/batch_report_test.sh::a quiet week: nothing owed, nothing risen`, `plugins/hi-crew/tests/batch_report_test.sh::an ask left unreported: missed, at the person`
 - An answer that cannot reach its worker is kept and delivered to the next one. `plugins/hi-crew/tests/deliver_test.sh::fresh dispatch: the new worker gets it, once, one choice`
 
 ## Capacity
