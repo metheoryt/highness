@@ -307,8 +307,10 @@ as it says. Its answers still go through `relay`, below; it has no ticket and no
 so no retro.
 
 - **A question** (`ask`) or a **decision gate**: the worker stops for a person's decision. Never answer it yourself, even
-  when the answer looks obvious: show it to the user in plain words, point by point, with your own
-  read, and ask for their decision. Then relay it with one command, and only this one: it sends
+  when the answer looks obvious: show it to the user point by point,
+  short and in the person's terms: each option with what it loses, the recommendation,
+  the worker's doubt and how a wrong choice would show. Add your own read only where it differs, in
+  one sentence, and ask for their decision. Then relay it with one command, and only this one: it sends
   the reply and records the user's choices in the same step, so they can be read back across
   tickets. Never answer a worker with `orchestration reply` directly; `bash "$C" choices --gaps`
   lists every answer sent that way. Write a reply file:

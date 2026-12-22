@@ -651,7 +651,17 @@ case "$out" in *'Only landed work counts'*'An open pull request, or a branch fro
 case "$out" in *'**All of it is done:** open no pull request.'*'subject that starts `already done:`'*) ok 'already done: no PR, reported as such' ;; *) no 'already done: no PR, reported as such' ;; esac
 # The ask: research first, options with what each loses and what it leans on, a direction note.
 case "$out" in *'Before you ask, do everything you can'*) ok 'ask: research before asking' ;; *) no 'ask: research before asking' ;; esac
-case "$out" in *'`loses:`'*'`leans on:`'*'`no rule: <what this option favours> vs <what it gives up>`'*'side first'*'A bare'*'what would change your mind'*) ok 'ask: options carry loses and leans on' ;; *) no 'ask: options carry loses and leans on' ;; esac
+case "$out" in *'`loses:`'*'`leans on:`'*'`no rule: <what this option favours> vs <what it gives up>`'*'side first'*'A bare'*) ok 'ask: options carry loses and leans on' ;; *) no 'ask: options carry loses and leans on' ;; esac
+# The ask is in the person's terms, short, with the agent's doubt and the sign of a wrong choice (highness#441).
+has_text() { case "$3" in *"$2"*) ok "$1" ;; *) no "$1" ;; esac; }
+has_text 'ask: loses says what the person will see and pay' 'what the person will see and pay if it is the wrong choice' "$out"
+has_text "ask: the agent's doubt, first person, one sentence" 'one first-person sentence on what you are unsure of' "$out"
+has_text 'ask: what a wrong choice would look like' 'how they would notice it was wrong' "$out"
+has_text 'ask: short, and why' 'Keep it short: length wins a yes whether you are right or wrong' "$out"
+start_text=$(cat "$HERE/../skills/start/SKILL.md")
+has_text "coordinator: an ask is shown short, in the person's terms" "short and in the person's terms" "$start_text"
+has_text "coordinator: the worker's doubt and the sign of a wrong choice are kept" "the worker's doubt and how a wrong choice would show" "$start_text"
+has_text 'pulse: a question is shown as start says' 'show it as `hi-crew:start` says' "$(cat "$HERE/../skills/pulse/SKILL.md")"
 case "$out" in *'take it; do not ask to be safe'*) ok 'ask: obvious calls are taken' ;; *) no 'ask: obvious calls are taken' ;; esac
 case "$out" in *'write your direction in three lines'*'start without waiting'*) ok 'direction note before building' ;; *) no 'direction note before building' ;; esac
 # hi:reflect, when among the skills, checks the direction; its verdict is an ask, never a stop (highness#181).

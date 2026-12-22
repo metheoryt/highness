@@ -314,8 +314,8 @@ Makes up for: a person cannot review every decision; an agent cannot be trusted 
 
 ## Ask
 An agent's question to the person, always as a **trade-off**: the real options, what each loses,
-the rule it leans on (or `no rule` with the trade-off it decides), a recommendation and what would
-change the agent's mind. Before asking, the agent does all it can. Each answered ask is kept as a
+the rule it leans on (or `no rule` with the trade-off it decides), a recommendation, what the agent
+is unsure of and how a wrong choice would show. Before asking, the agent does all it can. Each answered ask is kept as a
 **choice**, so how often the person takes the recommendation (the **take rate**, never a target)
 can be read back.
 Code: `worker-spec.md`, `crew.sh` (`relay`, `choice`, `choices`).
@@ -323,8 +323,8 @@ Makes up for: a person who lacks the field's knowledge trusts the model; an agen
 
 - A `no rule` without its trade-off is refused. `plugins/hi-crew/tests/crew_test.sh::relay: a bare no rule sends and records nothing`
 - Every answer is kept as a choice, across the ticket's close. `plugins/hi-crew/tests/crew_test.sh::choices of one ticket, closed or not`
-- An ask is put in the person's terms: what they see and pay if the choice is wrong, the agent's uncertainty in the first person, and what a wrong choice would look like; it is short. (metheoryt, 2026-12-20) Held by: nothing; not built: #441.
-- How much an agent takes on is read first from the person's questions; a note of where they are strong is only a start, weighed against the record of their corrections. (metheoryt, 2026-12-20) Held by: nothing; not built: #441.
+- An ask is put in the person's terms: what they see and pay if the choice is wrong, the agent's uncertainty in the first person, and what a wrong choice would look like; it is short. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/crew_test.sh::ask: loses says what the person will see and pay`, `plugins/hi-crew/tests/crew_test.sh::ask: the agent's doubt, first person, one sentence`, `plugins/hi-crew/tests/crew_test.sh::ask: what a wrong choice would look like`, `plugins/hi-crew/tests/crew_test.sh::ask: short, and why`
+- How much an agent takes on is read first from the person's questions; a note of where they are strong is only a start, weighed against the record of their corrections. (metheoryt, 2026-12-20) Held by: nothing; not built: #502.
 
 ## Decision
 What the person settled. In force it lives in one place: a rung's in the authority list, a goal's in its
@@ -342,7 +342,7 @@ Code: `action.sh`, `crew.sh` (`action`, `action-show`, `relay --action`), `guard
 Makes up for: an agent follows a rule in text only probably and shares its mistakes with its model family; a person's yes is not a check.
 
 - A prepared action runs once, only at the head the person was shown. `plugins/hi-crew/tests/crew_test.sh::relay --action: nothing ran or was sent the second time`, `plugins/hi-crew/tests/crew_test.sh::relay --action, HEAD moved after the show: nothing ran or was sent, still prepared`
-- Before it lands, an irreversible or hard-to-undo decision gets a check independent of the model family (one that runs, another maker's model, a person with the field's knowledge); the person's yes alone is not that check, and no strength note waives it. (metheoryt, 2026-12-20) Held by: nothing; not built: #441.
+- Before it lands, an irreversible or hard-to-undo decision gets an independent check: first one that runs (a test, a reproduction), else a review by a different Claude model, which is weaker evidence since the models may share blind spots; the person's yes alone is not that check, and no strength note waives it. (metheoryt, 2026-12-22) Held by: nothing; not built: #501.
 
 ## Guard
 Hard limits on every shell command in every session, from a hook, whatever the prompt says:
