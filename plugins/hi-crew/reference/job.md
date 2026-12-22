@@ -3,7 +3,7 @@
 A **recurring job** is a pointer to work whose source is its runs, kept in the register
 (reference/register.md) as kind `recurring-job`: something that runs on a schedule. Its parent is `person` (or the goal it serves), and its `due` is its period. Every run leaves a
 `report` in the log, so a job that stops running shows up as a missed report. A failed run is filed as `exit N` and does not
-settle the due (nor does a kill, or a run put off with exit 75): a job whose last run
+settle the due (nor does a kill, a run that never started, or a run put off with exit 75): a job whose last run
 failed (75 aside) is a pulse item at once, until a run succeeds, with its last exit as the reason (`last_exit`), the end of that run's output, and when the job last
 succeeded (reference/register.md, Rise). The next success clears it.
 Scheduling stays with what already schedules the job: a systemd timer, the hi-crew job queue, an Orca
@@ -31,8 +31,9 @@ for the command and is noted in the report as `signal`. A KILL leaves no report,
 | Field | When |
 |---|---|
 | `kind: report`, `entry: <id>` | always |
-| `did` | `--did`, else `ran for <N>s`, else `ran` |
-| `result: "exit N"`, `confirmed_by: exit`, `exit: N` | with an exit status. Without one the report is unconfirmed (register.md). |
+| `did` | `--did`, else `ran for <N>s`, else `ran`; with `--exit ''`, the result's words |
+| `result: "exit N"`, `confirmed_by: exit`, `exit: N` | with an exit status. Without `--exit` the report is unconfirmed (register.md). |
+| `result: "never started, or its exit is unknown"`, `confirmed_by: exit`, no `exit` | `--exit ''`: a failed run |
 | `skipped` | `--skipped`, such as a queue's "not done: tries again at the next tick" |
 | `started_at`, `duration_s` | the run's start, and the seconds from it to the report (or `--duration`) |
 | `stdout_tail`, `stderr_tail` | a failed run only: the last 20 lines, at most 4000 bytes. With `report` it is the last lines of `--log FILE`, as `stdout_tail`. With `run` each stream gets its own tail, because two processes copy them and one file would mix up their order. |
@@ -71,5 +72,5 @@ the first sign, and the pulse sees it once a full due has been missed.
 
   systemd sets `$EXIT_STATUS` for `ExecStopPost=`: a number, the name of the signal that killed the job
   (`TERM`, filed as `result: "killed by TERM"` with `signal`), or empty when the job never started (filed
-  unconfirmed). The leading `-` lets a box without highness ignore the
+  as a failed run that says so; an exit status empty for any other reason shows as a failure too). The leading `-` lets a box without highness ignore the
   missing script. The output stays in the journal, so these reports carry no tail.
