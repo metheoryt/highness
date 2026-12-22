@@ -59,6 +59,8 @@ the first sign, and the pulse sees it once a full due has been missed.
   `coordinator`, due `1d`. These reports are the session's own word, so they carry no `confirmed_by`.
 - **hi-crew's reader over quiet sessions** (`turns.sh run`): as `turns`, due `1d`, after each run that called the
   model, with its counts and cost, and once an hour when idle.
+- **The sweep** (`sweep.sh run`, a recommended job of the queue): through the queue, under the job's name. What
+  each pass did is in the job's log, `jobs/<name>.log`.
 - **A systemd unit**: a drop-in that leaves `ExecStart=` and `OnFailure=` as they are:
 
   ```ini

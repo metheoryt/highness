@@ -255,6 +255,14 @@ assert_eq "config: ok" ok "$(row "$out" person config)"
 assert_eq "crew.model null → default" default "$(row "$out" person crew.model)"
 assert_eq "crew.agent set" set "$(row "$out" person crew.agent)"
 assert_eq "session.language: unset" unset "$(row "$out" person session.language)"
+assert_eq "job: rows only inside a repo" "" "$(row "$out" person job:sweep)"
+git init -q "$SANDBOX/proj"
+jobrow() { (cd "$SANDBOX/proj" && FAKE_PLUGINS="$(plugins hi-crew@highness:user)" bash "$S" status) | awk -F'\t' '$2 == "job:sweep"'; }
+out=$(jobrow)
+assert_eq "job:sweep: missing, offered" missing "$(row "$out" person job:sweep)"
+eval "$(detail "$out" person job:sweep | sed 's/.*; add: //')" >/dev/null
+assert_eq "job:sweep: the command in the row adds it" sweep "$(jq -r '.crew.jobs["sweep-proj"].recommended' "$XDG_CONFIG_HOME/highness/config.json")"
+assert_eq "job:sweep: then on" on "$(row "$(jobrow)" person job:sweep)"
 printf '{"session":{"language":"Russian"}}\n' > "$XDG_CONFIG_HOME/highness/config.json"
 out=$(cd "$SANDBOX" && bash "$S" status)
 assert_eq "session.language: set" set "$(row "$out" person session.language)"

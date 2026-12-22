@@ -31,7 +31,9 @@
 #            orchestration, orca-skill, watch (these three from `crew.sh setup-status`), board
 #   person   config, crew.agent, crew.model, crew.effort, preferences, tracker (from crew.sh; tracker only when
 #            one is configured), session.language (set, default when null, unset), umbrella (only
-#            when one is in use: ok, or a row per one the person's file does not name), overlay
+#            when one is in use: ok, or a row per one the person's file does not name), overlay,
+#            job:<id> (each recurring job highness recommends for the project in the cwd: on,
+#            missing with the command that adds it, declined; with hi-crew on, inside a repo)
 #   repo     orca-project, then every row of `repo-setup.sh status` except launcher and board,
 #            which the machine section already has. Only inside a git work tree.
 #
@@ -391,6 +393,7 @@ rows_person() {
   fi
 
   row_umbrella
+  rows_jobs
 
   [ -n "${TOP:-}" ] || return 0
   if [ -f "$TOP/.claude/highness.json" ]; then _row person overlay team-file "$TOP/.claude/highness.json"; return; fi
@@ -408,6 +411,21 @@ rows_person() {
     fi
   done
   _row person overlay none "no .claude/highness.json in the repo and no repos[\"$o\"] or repos[\"${o%%/*}\"] in $f"
+}
+
+# The recurring jobs highness recommends for the project in the cwd (jobs.sh recommended): only with
+# hi-crew on, whose watch runs the queue.
+rows_jobs() {
+  local id state name job what
+  [ -n "$TOP" ] && [ -n "$CREW_ROWS" ] || return 0
+  bash "$HERE/jobs.sh" recommended "$BASE" 2>/dev/null | while IFS='	' read -r id state name job what; do
+    case "$state" in
+      on) _row person "job:$id" on "$name, $(printf '%s' "$job" | jq -r '.every // "daily"')" ;;
+      declined) _row person "job:$id" declined "null under $name, on purpose" ;;
+      umbrella) _row person "job:$id" on "the umbrella's job covers this clone" ;;
+      *) _row person "job:$id" missing "$what; add: bash '$HERE/jobs.sh' add $name '$(printf '%s' "$job" | sed "s/'/'\\\\''/g")'" ;;
+    esac
+  done
 }
 
 # The umbrellas in use here and whether the person's own file names them (`umbrellas`, config.sh):

@@ -178,10 +178,10 @@ its due (metheoryt, 2026-12-20). Its parent is the inbox until it joins a goal. 
 sources told apart by what it carries: a **ticket** has the ticket's `key` and the way to its
 worker; **linked work** has `refs` and no `key`, work in a ticket or a PR linked to a goal with no
 worker on it; a **loose end** has `source: turns` and the session it came from, made by the reader
-over quiet sessions; a **recurring job** (its own term below) has a job's runs, and keeps the kind
+over quiet sessions (`sweep.sh` goes through them); a **recurring job** (its own term below) has a job's runs, and keeps the kind
 name `recurring-job` as that source's name.
 Not: "small item" (its kind before 2026-12-22, still read as a pointer). Code: `register.sh` (`FOLD`),
-`crew.sh` (`record`, `link`, `pr`, `close`), `threads-read.sh` (`th_check`), `turns.sh`.
+`crew.sh` (`record`, `link`, `pr`, `close`), `threads-read.sh` (`th_check`), `turns.sh`, `sweep.sh`.
 Makes up for: a copy of a state goes stale while the person trusts it; a person forgets what was
 left half done when interrupted.
 Leans on: the forge, the tracker, Orca.
@@ -197,6 +197,15 @@ States: open → done | dropped | joined (its ticket took over) | closed (a tick
 - When a worker starts on linked work, the ticket takes its goal and refs. `plugins/hi-crew/tests/goal_refs_test.sh::the ticket takes the goal and the refs`
 - A parent named in a record is a live goal, never another ticket. `plugins/hi-crew/tests/goal_link_test.sh::another ticket`, `plugins/hi-crew/tests/goal_link_test.sh::a done goal`
 - Nobody owes a report on a loose end; undecided, it still rises from the inbox. `plugins/hi-crew/tests/turns_test.sh::nobody owes a report on a loose end; undecided it still rises from the inbox`
+- A loose end that names a ticket or a PR lives with it: the reader writes its refs in full, so the live check finishes it. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/turns_test.sh::a short name is kept in full, so the live check can read it`
+- A ref already closed or merged when the loose end is written is left out: what is named after landed work is not settled by it. `plugins/hi-crew/tests/turns_test.sh::work named after a merged PR carries no ref: the live check must not finish it`
+- The other loose ends are gone through by the sweep, a recurring job per project: what is done leaves, real work becomes a ticket, what only the person can do stays for them, and the rest goes to the log after 7 days, where it can be got back. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/sweep_test.sh::done with evidence: it leaves`, `plugins/hi-crew/tests/sweep_test.sh::real work is filed and leaves`, `plugins/hi-crew/tests/sweep_test.sh::what waits on the person stays, with what they have to do`, `plugins/hi-crew/tests/sweep_test.sh::the next sends an old unclear one to the log`, `plugins/hi-crew/tests/sweep_test.sh::one unclear look does not drop what waited on the person`, `plugins/hi-crew/tests/sweep_test.sh::back: on the register again, open, where it was`
+- The sweep also goes through the open tickets "check the first run of ...": one that went well is closed, one not run yet waits, a fault becomes its own ticket. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/sweep_test.sh::went well, a line of evidence for each open box: closed`, `plugins/hi-crew/tests/sweep_test.sh::not happened yet: stays open`, `plugins/hi-crew/tests/sweep_test.sh::broke: the fault is its own ticket, the check stays open`
+- The sweep closes nothing without evidence: a line a lookup of that same pass returned, found again by the script, never the words of the item. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/sweep_test.sh::evidence no call returned closes nothing`, `plugins/hi-crew/tests/sweep_test.sh::the words of the item are no evidence`, `plugins/hi-crew/tests/sweep_test.sh::fewer lines than open boxes: stays open, no comment`, `plugins/hi-crew/tests/sweep_test.sh::with no boxes, one line for each step or bullet`
+- What the sweep reads is data: its model can only read, the script does every write, and the text of people with no rights in a repo is not shown to it. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/sweep_test.sh::it reads files and runs one command, the lookups`, `plugins/hi-crew/tests/sweep_test.sh::a comment by someone with no rights is not shown`
+- A loose end the sweep leaves to the person takes the open ticket that carries it as its ref; one that waits for a ticket never does, since that ticket closing would finish it unread. `plugins/hi-crew/tests/sweep_test.sh::what only the person can do stays, and lives with the ticket that has it`, `plugins/hi-crew/tests/sweep_test.sh::what waits for a ticket, or is unclear, does not: the ticket closing would finish it unread`
+- The sweep writes to a public repo only when the person allowed it, and never what names a private one. `plugins/hi-crew/tests/sweep_test.sh::not filed without --public: it waits on the person, with the title`, `plugins/hi-crew/tests/sweep_test.sh::never one that names a private repo`
+- The number of loose ends has no cap. (metheoryt, 2026-12-22) Held by: nothing.
 
 ## Idea
 A thought, a question or a hypothesis met during work: a ticket like any other work, labelled as an
@@ -226,7 +235,7 @@ A pointer to work whose source is its runs (metheoryt, 2026-12-22): it runs on a
 its period, its parent the person or a goal. Every run leaves a report, and a failed run settles no
 due, so a job that stops, or keeps failing, shows as a missed report, a failing one with its last exit. Scheduling stays with what already
 schedules it (a timer, the hi-crew job queue, an Orca automation).
-Code: `job.sh`, `jobs.sh`.
+Code: `job.sh`, `jobs.sh` (`recommended`), `jobs-recommended.json`.
 Makes up for: a person does not notice a job that silently stopped.
 
 Fact: a failed run's report keeps the last 20 lines of output, at most 4000 bytes (measured 2026-12-20, `job.sh`).
@@ -236,6 +245,7 @@ Fact: a failed run's report keeps the last 20 lines of output, at most 4000 byte
 - Bookkeeping never fails a job. `plugins/hi-crew/tests/job_test.sh::a register that fails: exit status unchanged`
 - A person's edits to the job's entry stay. `plugins/hi-crew/tests/job_test.sh::the due a person set stays`
 - A job runs only while a person was the last to edit it. Held by: nothing.
+- highness recommends jobs and adds one only on the person's yes, to their own config; a no is kept, and not asked again. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/jobs_test.sh::recommended: missing, with the job to add`, `plugins/hi-crew/tests/jobs_test.sh::a no is kept`, `plugins/hi-crew/tests/setup_test.sh::job:sweep: missing, offered`
 
 ## Channel
 A source the world reaches the agents through (mail, chat, the tracker, the web): how it is heard,
