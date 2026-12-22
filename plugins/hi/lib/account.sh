@@ -28,8 +28,10 @@
 #     It never types into a running turn, where the keys could answer a permission prompt.
 #     Still busy after --wait seconds (default 600): `busy`, and it is left where it is.
 #   - relaunches it with its own flags (--plugin-dir, the permission mode, --model…) read from
-#     its argv, minus any earlier --resume/--continue/--session-id. macOS gives the argv as one
-#     text: a session whose arguments cannot be told apart there is `skipped`, with the reason.
+#     its argv, minus any earlier --resume/--continue/--session-id and the prompt it was started
+#     with, which would be sent again. When a flag's value cannot be told from that prompt, or, on
+#     macOS, which gives the argv as one text, one argument from another, it is `skipped`, with
+#     the reason.
 #   - claude.ai connectors are per account. One the new account lacks is named in the row, for
 #     the person. The session is not told: a resumed one keeps its recorded system prompt (until
 #     it is compacted, says `claude --help`), so it does not see an --append-system-prompt on the
@@ -187,13 +189,13 @@ penv() {
   fi
 }
 
-# pargv <pid>: its argv, one argument per line. macOS has only the space-joined command line
+# pargv <pid>: its argv, one argument per line, a newline inside one as \036. macOS has only the space-joined command line
 # (`ps -o args=`): the arguments when it is certain where each one ends, else exit 1 with the
 # reason in place of them: see rejoin.
 pargv() {
   local p=${HI_PROC:-/proc}
   if [ -r "$p/$1/cmdline" ]; then
-    tr '\0' '\n' <"$p/$1/cmdline"
+    tr '\n\000' '\036\n' <"$p/$1/cmdline"
   elif [ -z "${HI_PROC:-}" ] || [ -n "${HI_PS:-}" ]; then
     # A UTF-8 locale: under C, macOS `ps` writes non-ASCII text as M-x escapes.
     LC_ALL=en_US.UTF-8 "${HI_PS:-ps}" -ww -o args= -p "$1" 2>/dev/null | sed -n 1p | rejoin
@@ -409,19 +411,79 @@ self_pid() {
 NL='
 '
 
-# relaunch_args: an argv (pargv) on stdin, the session's flags from it, without arg0, any earlier
-# resume and the note an earlier version left, one per line.
+# The flags of Claude Code by what follows them, from `claude --help` and, for the hidden ones, from
+# what the command does with them (measured, 2.1.355). A flag missing here is unknown, never guessed.
+FLAGS_NONE='--allow-account-switch --allow-dangerously-skip-permissions --ax-screen-reader --background
+  --bare --bg --brief --chrome --continue -c --dangerously-skip-permissions --desktop
+  --disable-slash-commands --enable-auth-status --enable-auto-mode
+  --exclude-dynamic-system-prompt-sections --fork-session --forward-subagent-text --ide
+  --include-hook-events --include-partial-messages --init --maintenance --no-chrome
+  --no-session-persistence --print -p --replay-user-messages --restricted --safe-mode
+  --strict-mcp-config --verbose'
+FLAGS_ONE='--advisor --agent --agent-color --agent-id --agent-name --agents --append-system-prompt
+  --append-system-prompt-file --autocompact --debug-file --effort --environment --fallback-model
+  --input-format --json-schema --max-budget-usd --max-thinking-tokens --max-turns --model --name -n
+  --output-format --parent-session-id --permission-mode --permission-prompt-tool
+  --permission-prompts --plugin-dir --plugin-dir-no-mcp --plugin-url --prefill
+  --remote-control-session-name-prefix --resume-session-at --rewind-files --sdk-url --session-id
+  --setting-sources --settings --system-prompt --system-prompt-file --system-prompt-snapshot
+  --task-budget --team-name --teammate-mode --thinking --workload'
+FLAGS_MAYBE='--cloud --debug -d --from-pr --prompt-suggestions --rc --remote-control --resume -r
+  --teleport --worktree -w'
+FLAGS_LIST='--add-dir --allowedTools --allowed-tools --betas --channels
+  --dangerously-load-development-channels --disallowedTools --disallowed-tools --file --mcp-config
+  --tools'
+
+# relaunch_args: an argv (pargv) on stdin, the session's flags and their values from it, one per
+# line, each after a "=" (so an empty value is still a line). Left out: arg0, any earlier resume, the
+# note an earlier version left, and the start prompt, which --resume would send again (highness#355).
+# It reads the line as Claude Code does (measured, 2.1.355): a flag that needs a value takes the next
+# argument whatever it is; one that may have a value takes the next unless it starts with a dash; a
+# list goes on up to the next dash; after --flag=value, and after --, a word is the prompt.
+# When it cannot be told what to keep, the reason and exit 1: a flag it does not know with a word
+# after it, or a kept value with a newline, which cannot be typed into a pane as one line.
 relaunch_args() {
-  NOTE="$NOTE_HEAD" awk '
-    NR == 1 { next }
-    skip { skip = 0; next }
-    asp { asp = 0; if (index($0, ENVIRON["NOTE"]) == 1) next
-          print "--append-system-prompt"; print; next }
-    $0 == "--append-system-prompt" { asp = 1; next }
-    $0 == "--resume" || $0 == "-r" || $0 == "--session-id" { skip = 1; next }
-    $0 ~ /^--resume=/ || $0 ~ /^--session-id=/ { next }
-    $0 == "--continue" || $0 == "-c" || $0 == "--fork-session" { next }
-    { print }'
+  NOTE="$NOTE_HEAD" NONE="$FLAGS_NONE" ONE="$FLAGS_ONE" MAYBE="$FLAGS_MAYBE" LIST="$FLAGS_LIST" awk '
+    function kinds(list, k,   a, n, i) { n = split(list, a, " "); for (i = 1; i <= n; i++) kind[a[i]] = k }
+    function put(s) {
+      if (drop || why != "") return
+      if (index(s, "\036")) { why = "the value of " flag " holds a newline"; return }
+      out = out "=" s "\n"
+    }
+    function value(s) {   # the first value of a flag that needs one: the flag was held until now
+      if (flag == "--append-system-prompt" && index(s, ENVIRON["NOTE"]) == 1) return
+      put(flag); put(s)
+    }
+    BEGIN {
+      kinds(ENVIRON["NONE"], "none"); kinds(ENVIRON["ONE"], "one")
+      kinds(ENVIRON["MAYBE"], "maybe"); kinds(ENVIRON["LIST"], "list")
+    }
+    NR == 1 || why != "" || ended { next }
+    st == "one" { value($0); st = ""; next }
+    st == "list" { value($0); st = "more"; next }
+    { dash = (length($0) > 1 && substr($0, 1, 1) == "-") }
+    st == "unknown" && (!dash || $0 == "--") {
+      why = "after " flag " it cannot be told whether the next argument is its value or the start prompt"; next }
+    !dash && st == "maybe" { put($0); st = ""; next }
+    !dash && st == "more" { put($0); next }
+    { st = "" }
+    $0 == "--" { ended = 1; next }
+    !dash { next }   # the start prompt
+    {
+      flag = $0; joined = 0
+      if (flag ~ /^--/) { if (i = index(flag, "=")) { flag = substr(flag, 1, i - 1); joined = 1 } }
+      else if (length(flag) > 2 && flag ~ /^-[ndrw]/) { flag = substr(flag, 1, 2); joined = 1 }
+      drop = (flag ~ /^(--resume|-r|--session-id|--continue|-c|--fork-session)$/)
+      if (joined) { put($0); next }
+      st = (flag in kind) ? kind[flag] : "unknown"
+      if (st != "one" && st != "list") put($0)
+    }
+    END {
+      # Claude Code does not start without the value: it was empty, and lost at the end of the text.
+      if (st == "one" || st == "list") value("")
+      if (why != "") { print why; exit 1 }
+      printf "%s", out
+    }'
 }
 
 # idle_wait <handle> <config dir> <pid> <deadline epoch>: exit 0 once the session is idle.
@@ -480,7 +542,7 @@ lost_list() { cmd_lost "$1" "$2" | paste -sd, - | sed 's/,/, /g'; }
 
 # move_one <handle> <session> <from dir> <pid> <to dir> <deadline> <dry> <cwd>: prints one result row.
 move_one() {
-  local h=$1 sid=$2 from=$3 pid=$4 to=$5 deadline=$6 dry=$7 cwd=${8:-} lost line a i k argv
+  local h=$1 sid=$2 from=$3 pid=$4 to=$5 deadline=$6 dry=$7 cwd=${8:-} lost line a i k argv flags
   if k=$(screen_waits "$ORCA" "$h"); then dialog_row "$h" "$sid" "$k"; return 1; fi
   if [ -z "$(penv "$pid" ORCA_CLAUDE_PROFILE_POINTER)" ]; then
     printf 'skipped\t%s\t%s\tits pane has no Orca claude wrapper: restart it there by hand\n' "$h" "$sid"
@@ -491,12 +553,17 @@ move_one() {
       "$h" "$sid" "$argv" "$sid"
     return 1
   fi
+  if ! flags=$(printf '%s\n' "$argv" | relaunch_args); then
+    printf 'skipped\t%s\t%s\tits start arguments cannot be carried over: %s. Restart it in its pane by hand: /exit, then claude --resume %s with the flags it had\n' \
+      "$h" "$sid" "$flags" "$sid"
+    return 1
+  fi
   lost=$(lost_list "$from" "$to")
   line="claude --resume $sid"
   while IFS= read -r a; do
-    [ -n "$a" ] && line="$line $(_q "$a")"
+    [ -n "$a" ] && line="$line $(_q "${a#=}")"
   done <<EOF
-$(printf '%s\n' "$argv" | relaunch_args)
+$flags
 EOF
   if [ "$dry" = 1 ]; then
     printf 'would-move\t%s\t%s\t%s%s\n' "$h" "$sid" "$line" "${lost:+${TAB}lost connectors: $lost}"
