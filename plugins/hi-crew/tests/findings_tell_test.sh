@@ -71,6 +71,8 @@ check 'answered in the pulse meanwhile: never sent' "$(grep -c finding "$SENT")|
 # --- and one that no longer holds is not sent either
 day 09; goal fourth; day 12
 touch "$T/refuse"; tell; check 'owed first' "$(grep -c 'goal fourth' "$D"/due/finding-*.json)" 1
+mv "$W/state/log.jsonl" "$T/log"; echo '{broken' >"$W/state/log.jsonl"; tell; rm "$W/state/log.jsonl"; mv "$T/log" "$W/state/log.jsonl"
+check 'a log that cannot be read drops nothing' "$(grep -c 'goal fourth' "$D"/due/finding-*.json)" 1
 bash "$R" log append '{"kind":"report","entry":"fourth","did":"x"}'; rm "$T/refuse"; : >"$SENT"; tell
 check 'its goal reported meanwhile: dropped' "$(grep -c 'goal fourth' "$SENT")" 0
 

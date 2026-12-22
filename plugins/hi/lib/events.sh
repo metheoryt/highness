@@ -237,10 +237,10 @@ finding_drop() {
   local x id one=''
   for x in "$DIR"/watch/due/finding-*.json; do
     [ -f "$x" ] || continue
-    [ -n "$one" ] || one=$(bash "$HERE/findings.sh" list --open | jq -r .finding; echo .)
+    # A register or log that cannot be read says nothing about any of them: all stay.
+    [ -n "$one" ] || { one=$(bash "$HERE/findings.sh" list --open) && one=$(printf '%s\n' "$one" | jq -r .finding) || return 0; one="$one$NL."; }
     id=${x##*/finding-}; id=${id%.json}
-    case "$NL$one$NL" in "$NL.$NL") ;; *"$NL$id$NL"*) continue ;; esac
-    rm -f "$x"
+    case "$NL$one$NL" in *"$NL$id$NL"*) ;; *) rm -f "$x" ;; esac
   done
 }
 

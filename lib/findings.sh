@@ -171,7 +171,7 @@ cmd_check() {
         {what: "\($name) has had no report since \(.since[:10]), \(.n) in a row missed",
          fix: "go over its plan against what was done, correct the plan and report; or park the goal"}
       else {what: "\($name) has \(.n) open tickets and none of them moved since \(.since[:10])",
-         fix: "choose which one goes next and close those no longer needed" + (if $v.goals[.goal].kind == "goal" then "; or park the goal" else "" end)} end)' \
+         fix: "choose which one goes next and close those no longer needed\(if $v.goals[.goal].kind == "goal" then "; or park the goal" else "" end)"} end)' \
     >"$W/new" || exit 1
   while IFS= read -r rec; do printf '%s' "$rec" | keep >/dev/null; done <"$W/new"
 }
