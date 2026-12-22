@@ -85,6 +85,45 @@ start_alive() {
   return 1
 }
 
+# Orca's answer to the ask for a branch's workspace takes its time, and may reach no one (highness#574).
+# So the workspace carries a mark, start_mark as its comment in Orca, and $DIR/starting/<KEY>.making {id, at,
+# repo} says that it was asked for, until its path is in the entry or Orca said no.
+start_mark() { printf 'hi-crew:start %s' "$1"; }   # <"KEY start-id">
+
+# start_making <KEY> <id> <repo>: Orca is asked for it now.
+start_making() {
+  jq -nc --arg i "$2" --arg r "$3" --argjson at "$(date +%s)" '{id: $i, at: $at, repo: $r}' >"$DIR/starting/$1.making"
+}
+
+# start_made <KEY> <id> <workspace>: Orca answered: the workspace is in the entry, and looked for no more.
+start_made() {
+  start_put "$1" "$2" "$(start_raw "$1" | jq -c --arg w "$3" --arg b "$(git -C "$3" branch --show-current 2>/dev/null)" \
+    '{workspace: $w, branch: $b, starting: (.starting + {made: true})}')" && rm -f "$DIR/starting/$1.making"
+}
+
+# start_left <KEY>: the workspace Orca made for a start that did not live to hear it, in LEFT. Exit 0: it
+# was found, there is none, or none was asked for. 2: it cannot be told, with WHY; WAIT when a later look may.
+start_left() {
+  local t at id out ws
+  [ -f "$DIR/starting/$1.making" ] || return 0
+  t=$(cat "$DIR/starting/$1.making")
+  at=$(printf '%s' "$t" | jq -r '.at | numbers' 2>/dev/null); id=$(printf '%s' "$t" | jq -r '.id // empty' 2>/dev/null)
+  [ -n "$at" ] && [ -n "$id" ] || { WHY="$DIR/starting/$1.making does not say which workspace Orca was asked for"; return 2; }
+  # Not worth a person's look before it has taken an hour.
+  [ $(($(date +%s) - at)) -ge 3600 ] || WAIT=1
+  # Orca goes on with it after the one who asked has died: it may not be listed, or whole, yet.
+  if [ $(($(date +%s) - at)) -lt "${HI_START_SETTLE:-120}" ] || ws_runner_running "$(start_mark "$1 $id")"; then
+    WHY="Orca was asked for its workspace and may still be making it"; return 2
+  fi
+  out=$("$(orca_cmd)" worktree list --repo "$(printf '%s' "$t" | jq -r .repo)" --limit 10000 --json 2>/dev/null </dev/null)
+  ws=$(printf '%s' "$out" | jq -rn --arg m "$(start_mark "$1 $id")" '[inputs][0]
+    | if .ok == true and .result.truncated != true and (.result.worktrees | type) == "array" then .result.worktrees else error("no list") end
+    | first(.[] | select(.comment == $m and (.isArchived | not)) | .path) // empty' 2>/dev/null) \
+    || { WHY="Orca did not say whether it made its workspace"; return 2; }
+  WAIT=''
+  [ -z "$ws" ] || LEFT=$ws
+}
+
 # start_never <dispatch>: exit 0 when Orca says for certain that no worker ever ran on this Dispatch; 1
 # when one did, or may still; 2 when it cannot be told. What worker-show said is in START_W. `failed`
 # with no terminal is not enough (Orca 1.4.318): a worker that ran and whose terminal was released looks
@@ -232,9 +271,13 @@ start_take() {
 #   lost      the same, but Orca says that worker is gone already: recorded, for resume
 #   pending   the same, but the ticket is not locked yet, with WHY: the watch tries again
 #   stopped   the same, but the ticket could not be taken, so the worker was stopped
-#   unknown   whether a worker exists cannot be told, with WHY (WAIT: not yet)
+#   unknown   whether a worker, or a workspace, exists cannot be told, with WHY (WAIT: not yet)
 # ST_ID and ST_D: the start and the dispatch it was read with, for start_claim.
 start_settle() {
+  start_settled "$1"
+  case "$ST" in none|free) start_left "$1" || ST=unknown ;; esac
+}
+start_settled() {
   local t rc prev
   ST='' WHY='' WAIT='' ST_ID='' ST_D='' LEFT=''
   t=$(start_raw "$1"); rc=$?
@@ -466,8 +509,13 @@ setup_left() {
 
 ## Check the workspace's setup
 
-An earlier start made this workspace and was cut off, so its Orca setup may not have finished. Before
-you build or test anything, see whether what it does is there; if not, run it: \`bash $(q "$1")\`.
+An earlier start made this workspace and was cut off, so its Orca setup may still run, or may not have
+finished. Before you install, build, test or commit anything, wait until this prints nothing (do not
+sleep-poll in the foreground, use a background wait):
+
+    ps -A -o args= | grep -F $(q "$1") | grep -Fv 'grep -F'
+
+Then see whether what the setup does is there; if not, run it: \`bash $(q "$1")\`.
 EOF
 }
 
@@ -546,7 +594,7 @@ cmd_start() {
   sf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-spec.XXXXXX") && cat "$spec" >"$sf" || die 'start: no temp file'
   [ -f "$DIR/specs/$key.md" ] || { mkdir -p "$DIR/specs" && cp "$sf" "$DIR/specs/$key.md"; }
   start_reserve start "$key" "$fields" "$take"
-  rm -f "$DIR/starting/$key.left"
+  rm -f "$DIR/starting/$key.left" "$DIR/starting/$key.making"
   # Orca runs a workspace's setup only as it makes it, and that start was cut off.
   [ -z "$left" ] || runner=$(ws_runner "$left")
   [ ! -f "$runner" ] || setup_left "$runner" >>"$sf"
@@ -554,18 +602,17 @@ cmd_start() {
     # worker-start has no branch option: create the workspace on the branch, then start in it.
     werr=$(mktemp "${TMPDIR:-/tmp}/hi-crew-ws.XXXXXX") || die 'start: no temp file'
     wout=$(cd "$root" && bash "$HERE/crew.sh" workspace --repo "$repo" --name "$key" --branch "$branch" --base "$base" \
-      --setup-timeout "$setup_t" 2>"$werr"); rc=$?
+      --setup-timeout "$setup_t" --reserved "$key $START_ID" 2>"$werr"); rc=$?
     case $rc in
       0) ;;
       # Its setup still runs: the worker is told to wait for it.
       3) cat "$werr" >>"$sf"; cat "$werr" >>"$DIR/specs/$key.md" ;;
-      *) cat "$werr" >&2; rm -f "$werr" "$sf"; exit 2 ;;
+      *) cat "$werr" >&2; rm -f "$werr" "$sf"
+        [ ! -f "$DIR/starting/$key.making" ] || { printf 'crew: start: %s: whether Orca made its workspace is not known; nothing started. Run it again in %s seconds\n' "$key" "${HI_START_SETTLE:-120}" >&2; exit 3; }
+        exit 2 ;;
     esac
     rm -f "$werr"
     ws=$(printf '%s\n' "$wout" | sed -n 1p)
-    start_put "$key" "$START_ID" "$(start_raw "$key" | jq -c --arg w "$ws" --arg b "$(git -C "$ws" branch --show-current 2>/dev/null)" \
-        '{workspace: $w, branch: $b, starting: (.starting + {made: true})}')" \
-      || { rm -f "$sf"; die "start: the reservation of $key is gone; its workspace $ws was created, no worker started"; }
   fi
   if [ -n "$ws" ]; then place=(--worktree "path:$ws" --keep-open)
   else
