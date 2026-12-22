@@ -87,6 +87,10 @@ A `feedback` record is the person's own words correcting the agents: `text`, `ta
 agents should work; `highness`: highness itself), `session`, `cwd`, `source` (`turns`: `lib/turns.sh` wrote it),
 `at` the time they said it.
 
+A `report` with `crew: batch` and no `entry` says a batch reached the coordinator: a worker's message, or
+one of the watch's own that woke it, `at` its time, `did` what it was. The watch writes it
+(`crew.sh`, `batch_seen`), only while the coordinator owes nothing, and `coordinator`'s due runs from it.
+
 hi-crew's retro keeps its own `report` records here, marked by `crew`: `retro-answer`, `retro-finding` and
 `retro-readout` (`lib/retro.sh`). The ticket is in `key`, not `entry`, so none of them is a ticket's report.
 
@@ -107,7 +111,7 @@ them):
 | Field | Is |
 |---|---|
 | `reported_at` | the `at` of the latest `report` about the entry, else its `created_at`; never before `created_at`, so an id used again does not inherit the reports of the entry it replaces. The latest by time, not the last line: a migrated record keeps its own older `at`. A report counts whether its result is confirmed or not; one of a failed run (a non-zero `exit`, 75 included, or a kill) does not, so a job that keeps failing is missed like one that stopped. |
-| `owed_at` | `reported_at` + `due` (`h` 3600 s, `d` 86400 s, `w` 604800 s). |
+| `owed_at` | `reported_at` + `due` (`h` 3600 s, `d` 86400 s, `w` 604800 s). For the entry `coordinator`, the first batch after `reported_at` + `due`, and `null` (with `missed` 0) while there is none: it works only when woken. |
 | `missed` | whole dues past `owed_at`: `floor((now − owed_at) / due)`, 0 before it. So it stays 0 until one full due after `owed_at`; a report late by less than a due shows only as `owed_at` behind now. |
 
 Times are UTC (`2026-03-02T00:00:00Z`). A time that does not parse makes that entry's three fields `null`,
