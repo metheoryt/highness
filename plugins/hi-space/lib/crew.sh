@@ -3808,7 +3808,8 @@ cmd_setup_status() {
 # (review, merge) holds no slot, so it does not block tickets that wait only for one; the watch
 # wakes it with a new dispatch, which holds a slot again. Several woken at once can pass
 # max_active for a while: nothing new starts until they drop below it. A merged PR frees the
-# slot even when the ticket stays open. A ticket is tried once: autostart/tried/<KEY> is written before the start
+# slot even when the ticket stays open. A ticket with open facts is skipped, so one a person started
+# by hand is left to its worker. A ticket is tried once: autostart/tried/<KEY> is written before the start
 # and never cleared, so a failed start, or a ticket whose facts were closed but which keeps the
 # label, is not picked again (delete the file to let it try again). One log line per start or
 # skip, in autostart/log and on stdout.
@@ -4461,7 +4462,7 @@ take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
 
 cmd_autostart() {
   need_jq
-  local dry='' root label max run handle rh busy nbusy free cands c key why errf linked goal n=0 passed=''
+  local dry='' root label max run handle rh busy nbusy free cands c key why errf linked goal n=0 passed='' rc
   AS_NOTED=''
   [ "${1:-}" = --dry-run ] && dry=1
   AS_DRY=$dry
@@ -4522,8 +4523,15 @@ cmd_autostart() {
       continue
     fi
     case "$key" in (''|*[!A-Za-z0-9._-]*|.*) as_log skip "$key" 'not a valid ticket key'; continue ;; esac
-    if [ -f "$DIR/$key.json" ]; then continue; fi
     if [ -f "$AS_DIR/tried/$key" ]; then continue; fi
+    # Open facts: someone holds it, a start by hand included (highness#539). 1 is none; any other
+    # failure starts nothing. A subshell: die exits, and --last (no Orca call) sets a global.
+    (cmd_get --last "$key") >/dev/null </dev/null; rc=$?
+    case $rc in
+      1) ;;
+      0) continue ;;
+      *) as_log skip "$key" 'its facts could not be read'; continue ;;
+    esac
     # Not a step of a live goal: no try spent and no slot taken, so it starts once the goal is.
     goal=$(as_goal_of "$c" "$linked") || goal=''
     why=$(as_goal_why "${goal:-?}")

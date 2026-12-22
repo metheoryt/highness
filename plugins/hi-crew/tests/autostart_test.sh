@@ -40,6 +40,14 @@ bash "$C" close AB-1; cfg '{"max_active": 9}'
 bash "$C" autostart >/dev/null
 check 'a closed ticket that keeps the label is not started again' "$(starts)" 3
 
+# A person's own start leaves open facts and no tried marker (highness#539).
+reset; cfg '{"max_active": 5}'
+bash "$C" record AB-1 '{"dispatch":"ctx_hand","run":"run_aaa111","taken":"2026-01-01T00:00:00Z"}'
+bash "$C" autostart >/dev/null
+check 'a ticket started by hand: not started again' "$(started_keys)" 'AB-2 AB-3 '
+check 'a ticket started by hand: its dispatch stays' "$(bash "$C" get AB-1 | jq -r .dispatch)" ctx_hand
+check 'a ticket started by hand: no try spent' "$(ls "$S/autostart/tried")" "$(printf 'AB-2\nAB-3')"
+
 # --- slots: a merged PR or a worker that reported frees one, PR or not (one that waits on people)
 reset; cfg '{"max_active": 3}'
 mkdir -p "$S/watch"
