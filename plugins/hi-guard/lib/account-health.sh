@@ -30,7 +30,8 @@
 # `claude auth status` is no help: it said loggedIn, subscriptionType pro, for the past-due one.
 #
 # Seams: HI_BUDGET_URL, HI_BUDGET_RESPONSE (a file holding the endpoint's JSON, or the word
-# "fail"), HI_BUDGET_REFRESH=0 (no probe), HI_BUDGET_KEYCHAIN=1 (read the macOS Keychain
+# "fail"), HI_BUDGET_REFRESH=0 (no probe), HI_BUDGET_KEEP=0 (keep no per-model windows: a dry
+# run writes nothing),HI_BUDGET_KEYCHAIN=1 (read the macOS Keychain
 # anywhere), HI_HEALTH_PROBE_TIMEOUT (seconds, default 120), HI_NOW (epoch seconds).
 # bash 3.2, BSD tools.
 
@@ -130,6 +131,7 @@ ah_owner() { # <config dir>
 # Keep the per-model windows of the endpoint's answer in AH_BODY. Failing to costs nothing now.
 ah_keep() { # <config dir>
   local f="$1/highness-limits.json" t
+  [ "${HI_BUDGET_KEEP:-1}" != 0 ] || return 0
   t="$f.tmp.$$"
   printf '%s' "$AH_BODY" | jq -c --arg o "$(ah_owner "$1")" --argjson now "$(ah_now)" \
     '{owner: $o, updated_at: $now, limits: [.limits[]? | select(.kind == "weekly_scoped")]}' >"$t" 2>/dev/null \

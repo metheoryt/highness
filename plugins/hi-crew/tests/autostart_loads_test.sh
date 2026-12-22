@@ -43,6 +43,36 @@ check 'untrusted: the pulse hears, with the command' "$(bash "$C" held)" \
   "autostart skips AB-1: path:$T/root: its main checkout is not trusted in the workers' Claude config; on the person's yes: crew.sh trust path:$T/root --grant"
 check 'untrusted: no trust written' "$(jq -r --arg k "$RT" '.projects[$k] // "none"' "$T/acct/.claude.json")" none
 
+# highness#575: trust the person gave in another of their configs is copied by a real pass only; a
+# dry run says it would be, and leaves the config and autostart's state as they were.
+mkdir -p "$TH/.claude" "$S/autostart/failed"
+jq -n --arg k "$RT" '{numStartups: 1, projects: {($k): {hasTrustDialogAccepted: true}}}' >"$TH/.claude.json"
+reset; cfg '{}'; mkdir -p "$S/autostart/failed"; echo 'an old branch error' >"$S/autostart/failed/AB-1"
+# Orca's cached answers are any read's, and change no decision.
+snap() { (cd "$T" && find acct state -type f ! -path '*/crew/orca/*' -exec cksum {} + | sort -k3); }
+# The register's inbox is made by its first reader, a preview too; a box in use has it.
+bash "$HERE/../lib/register.sh" list >/dev/null
+before=$(snap)
+out=$(CANDS="$T/cands1" trun_t autostart --dry-run)
+has 'copyable trust: a dry run says the pass would start it' "$out" 'would-start	AB-1'
+has 'copyable trust: and that it would copy the trust' "$out" 'would copy'
+check 'copyable trust: a dry run changes no config or state' "$(snap)" "$before"
+out=$(trun_t trust "$T/root" --dry-run 2>/dev/null)
+check 'trust --dry-run: the row' "$out" "$(printf 'would-copy\t%s\t%s' "$RT" "$T/acct/.claude.json")"
+trun_t trust "$T/root" --dry-run --grant >/dev/null 2>&1; check 'trust --dry-run takes no --grant' "$?" 3
+check 'trust --dry-run writes nothing' "$(snap)" "$before"
+# No figures: the real pass would run one headless turn to read them, which writes the config.
+mkdir -p "$T/probe"; printf '#!/bin/sh\ntouch "%s/probe/ran"\nexit 1\n' "$T" >"$T/probe/claude"; chmod +x "$T/probe/claude"
+out=$(CANDS="$T/cands1" PATH="$T/probe:$PATH" HI_BUDGET_REFRESH=1 HI_BUDGET_RESPONSE=fail trun_t autostart --dry-run 2>&1)
+check 'no figures: a dry run runs no turn' "$([ -e "$T/probe/ran" ] && echo ran || echo not)" not
+has 'no figures: a dry run says the real pass would' "$out" 'would first run one turn'
+CANDS="$T/cands1" trun_t autostart >/dev/null
+check 'copyable trust: the real pass copies it' "$(jq -r --arg k "$RT" '.projects[$k].hasTrustDialogAccepted' "$T/acct/.claude.json")" true
+check 'copyable trust: and starts' "$(starts)" 1
+bash "$C" close AB-1 2>/dev/null; rm -f "$TH/.claude.json"
+jq -n '{numStartups: 1, projects: {"/elsewhere": {hasTrustDialogAccepted: true}}}' >"$T/acct/.claude.json"
+reset; cfg '{}'
+
 out=$(trun_t trust "path:$T/root" --grant 2>/dev/null); rc=$?
 check 'grant: exit 0' "$rc" 0
 check 'grant: granted' "$(printf '%s' "$out" | cut -f1)" granted

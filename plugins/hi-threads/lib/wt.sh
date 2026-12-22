@@ -81,9 +81,9 @@ U
                     folder; the other remove verbs, create, dispatch (exit 1) and land
                     (exit 3) refuse it; find warns on stderr)
        wt.sh review-head --pr N --base-ref B | waiting
-       wt.sh trust [--config-dir D] [--grant]   (is the main checkout trusted in D's Claude config,
-                    so a new workspace's session opens on no folder-trust dialog? exit 1: no —
-                    ask the person; --grant records their yes. See cmd_trust)
+       wt.sh trust [--config-dir D] [--grant | --dry-run]   (is the main checkout trusted in D's
+                    Claude config, so a new workspace's session opens on no folder-trust dialog? exit 1:
+                    no — ask the person; --grant records their yes; --dry-run writes nothing. See cmd_trust)
        wt.sh trust --here [--from D1] --config-dir D   (this directory's own trust, copied into D's
                     config for a session that moves there; never made)
        wt.sh board <path> <column>   (Orca board column: board.sh lists them; prints one row)
@@ -1253,6 +1253,7 @@ _config_write() {
 # - untrusted (exit 1): neither. Trusting a folder is the person's decision: ask them, and only
 #   on their yes run it again with --grant;
 # - granted (exit 0): --grant recorded the main checkout as trusted in D's config.
+# --dry-run writes nothing: where it would copy, it prints `would-copy` (exit 0) (highness#575).
 # Exit 1 also when D has no config file yet, or the write failed (said on stderr, nothing printed).
 #
 # trust --here [--from D1] --config-dir D: the same for a session that already ran in this directory
@@ -1263,17 +1264,19 @@ _config_write() {
 # a trusted sibling workspace is not an answer about this one. Same row and exits. Whatever the
 # trust, the person's answer on external CLAUDE.md imports is copied too (_imports_copy, highness#353).
 cmd_trust() {
-  local d='' grant='' here='' from='' f m c src='' tree rc MAIN=${MAINP:-}
+  local d='' grant='' here='' from='' dry='' f m c src='' tree rc MAIN=${MAINP:-}
   while [ $# -gt 0 ]; do
     case "$1" in
       --config-dir) d=${2:-}; shift 2 ;;
       --grant) grant=1; shift ;;
+      --dry-run) dry=1; shift ;;
       --here) here=1; shift ;;
       --from) from=${2:-}; shift 2 ;;
       *) say "trust: unknown argument '$1'"; return 2 ;;
     esac
   done
   [ -z "$here" ] || [ -z "$grant" ] || { say 'trust: --here only copies; it takes no --grant'; return 2; }
+  [ -z "$dry" ] || [ -z "$grant$here" ] || { say 'trust: --dry-run takes no --grant or --here'; return 2; }
   if [ -n "$here" ]; then
     _trust_here "$d" "$from"; rc=$?
     _imports_here "$d" "$from"
@@ -1299,6 +1302,7 @@ EOF
       return 1
     fi
   fi
+  if [ -n "$dry" ]; then printf 'would-copy\t%s\t%s\n' "$MAIN" "$f"; return 0; fi
   if ! _config_write "$f" '.projects[$m] = ($defaults + {hasTrustDialogAccepted: false} + (.projects[$m] // {}) + {hasTrustDialogAccepted: true})' \
        --arg m "$MAIN"; then
     if [ "$_CW_ERR" = locked ]; then say "trust: $f.lock is held — $MAIN not trusted; try again"
