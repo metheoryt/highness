@@ -33,8 +33,10 @@ usage() { # <week%> [<fable%>]: the endpoint's answer, with a Fable window when 
       + (if $f == null then [] else [{kind: "weekly_scoped", percent: $f, scope: {surface: null}, scope_key: "fable"}] end))}' >"$T/usage"
 }
 # claude: keeps its arguments, input, key and directory; answers with $T/says as $T/as (else the model asked for).
+# The usage probe (haiku), run only while HI_BUDGET_REFRESH=1, prints $T/probe and is not a review.
 cat >"$T/bin/claude" <<'EOF'
 #!/bin/sh
+case "$*" in *'--model haiku'*) cat "$FAKE_T/probe"; exit 0 ;; esac
 printf '%s\n' "$*" | tr '\n' ' ' >>"$FAKE_T/called"; echo >>"$FAKE_T/called"; cat >"$FAKE_T/got"; pwd -P >"$FAKE_T/cwd"; printf '%s' "${ANTHROPIC_API_KEY:-unset}" >"$FAKE_T/key"
 while [ $# -gt 0 ]; do [ "$1" = --model ] && m=$2; shift; done
 [ ! -e "$FAKE_T/slow" ] || sleep 30
@@ -103,15 +105,35 @@ none() { # <name> <why> <calls>
 }
 made_by claude-opus-5-6 claude-fable-5-2; none 'both worked on it: said, no call' 'both Opus and Fable' 0
 made_by claude-opus-5-6
-usage 30;       none 'Fable not in the plan: said, no call' 'no room for fable' 0
-usage 30 100;   none 'the Fable window is spent: said, no call' 'no room for fable' 0
-usage 100 11;   none 'the plan is spent: said, no call' '(limited)' 0
-rm "$T/usage";  none 'no usage figures: said, no call' '(unknown)' 0
+usage 30;       none 'Fable not in the plan: said, no call' 'does not include fable' 0
+usage 30 100;   none 'the Fable window is spent: said, no call' 'window for fable, the one model left to review it, is spent' 0
+usage 100 11;   none 'the plan is spent: said, no call' 'cannot run a review by fable now: limited (7d window spent)' 0
+rm "$T/usage";  none 'no usage figures: said, no call' 'usage figures could not be read, so whether it has room for a review by fable is not known (usage endpoint: ' 0
 usage 30 11
 CLAUDE_CODE_SESSION_ID=other; none 'an unknown maker: said, no call' 'was not found' 0; CLAUDE_CODE_SESSION_ID=s1
 none 'the same model answered after all: said' 'no usable answer' 1 'echo claude-opus-5-6 >"$T/as"'
 export HI_CHECK_TIMEOUT=1; none 'too slow: said' 'took too long' 1 'touch "$T/slow"'; unset HI_CHECK_TIMEOUT
 echo 'Looks fine to me.' >"$T/says"; none 'no verdict in the answer: said' 'no usable answer' 1
+
+# --- the usage endpoint at 429 throughout (highness#511): the probe's turn carries the 5h and 7d
+# figures as they are now, and Fable's own window is the one the endpoint last gave.
+probe() { # <week 0..1>
+  jq -nc --argjson w "$1" '{type: "rate_limit_event", rate_limit_info: {unifiedWindows: {five_hour: {utilization: 0.19, resetsAt: 4000000000}, seven_day: {utilization: $w, resetsAt: 4000000000}}}},
+    {type: "result", is_error: false, result: "ok"}' >"$T/probe"
+}
+echo '{"objects": false, "why": "The target matches the config file."}' >"$T/says"
+echo '{"claudeAiOauth": {"accessToken": "sk-test"}}' >"$T/ccd/.credentials.json"
+export HI_BUDGET_REFRESH=1 HI_NOW=2000000000; K="$T/ccd/highness-limits.json"
+seen() { usage 30 "$1"; HI_BUDGET_RESPONSE="$T/usage"; new; bash "$C" action-check K-1 "$a" >/dev/null; HI_BUDGET_RESPONSE=fail; }
+seen 11; probe 0.31; HI_NOW=2000001200
+new; bash "$C" action-check K-1 "$a" >/dev/null
+has 'the endpoint does not answer, the plan has room: reviewed' "$(show)" 'reviewed by claude-fable-5'
+probe 1; none '…the week is spent by now: said, no call' 'limited (7d window spent' 0
+echo ok >"$T/probe"; none '…the turn carries no figures: said, no call, however fresh the kept window' 'usage figures could not be read' 0
+probe 0.31; HI_NOW=2000001801; none "…Fable's window read over 30 minutes ago: said, no call" 'the room left for fable in the Claude plan could not be read' 0
+HI_NOW=2000000000; seen 85; none "…Fable's window close to its limit: said, no call" 'too close to its limit to rely on' 0
+rm "$K"; none "…Fable's window never read: said, no call" 'the room left for fable in the Claude plan could not be read' 0
+unset HI_NOW; export HI_BUDGET_REFRESH=0 HI_BUDGET_RESPONSE="$T/usage"; usage 30 11
 
 # --- it advises: an objection is shown, and the yes works as before
 echo 'Here: {"objects": true, "why": "It deletes\nthe wrong folder."}' | sed 's/\\n/\\\\n/' >"$T/says"

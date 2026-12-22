@@ -306,6 +306,7 @@ Fact: agents may run while used% < 100 − reserve × (time left / window length
 
 - A fresh window lets agents spend up to its line. `plugins/hi-crew/tests/budget_test.sh::a fresh window: agents up to 100 - 50`
 - No figure means hold. `plugins/hi-crew/tests/budget_test.sh::the endpoint failing, no cache: hold`
+- When the plan's usage endpoint does not answer, a start is judged by the figures a small turn on the same account reports then, before any older figure. `plugins/hi-crew/tests/budget_test.sh::429 throughout, the turn at the reserve: hold, over an older figure with room`
 - A pause stops only workers, never the person's own session. `plugins/hi-crew/tests/hold_test.sh::a session of the person (no record): untouched`
 
 ## Authority list
@@ -356,6 +357,7 @@ Makes up for: an agent follows a rule in text only probably and shares its mista
 - Before it lands, an irreversible or hard-to-undo decision gets an independent check: first one that runs (a test, a reproduction), else a review by a different Claude model, which is weaker evidence since the models may share blind spots; the person's yes alone is not that check, and no strength note waives it. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/action_check_test.sh::a check that runs: shown with the step`, `plugins/hi-crew/tests/action_check_test.sh::made on Opus: Fable reviews it`, `plugins/hi-crew/tests/action_check_test.sh::a missing check: the person sees it`, `plugins/hi-crew/tests/crew_test.sh::spec: check a prepared step before asking` (in part: that the worker starts it is the worker spec's text)
 - What counts is a step prepared for a person's yes, and nothing else: reversible work, a merge the agent may make itself included, is not checked this way, and neither are the verdicts of a deep review, whose findings had their own second pass. Held by: nothing.
 - With no different Claude model to be had inside the plan, the person sees "not independently checked" and why; the check never spends beyond the plan and never blocks the ask or the yes. `plugins/hi-crew/tests/action_check_test.sh::Fable not in the plan: said, no call`, `plugins/hi-crew/tests/action_check_test.sh::an objection does not stop the yes`
+- Figures that could not be read are said as that, never as a plan with no room. Only a model's own weekly window may be judged by an earlier figure: at most 30 minutes old and under 80%. `plugins/hi-crew/tests/action_check_test.sh::no usage figures: said, no call`, `plugins/hi-crew/tests/action_check_test.sh::the endpoint does not answer, the plan has room: reviewed`, `tests/account_health_test.sh::30 minutes old: still used`
 
 ## Guard
 Hard limits on every shell command in every session, from a hook, whatever the prompt says:

@@ -8,6 +8,8 @@
 #   account-health.sh <config dir>    one line: state<TAB>detail; exit 0 when ok, 1 otherwise
 #   . account-health.sh               then: account_health <config dir> sets AH_STATE, AH_DETAIL,
 #                                     AH_ROWS (window<TAB>used%<TAB>resets_at epoch or -)
+#   ah_limits <config dir> <model>    after account_health: has the model room in its own weekly
+#                                     window? sets AH_LIMIT, AH_LIMIT_DETAIL (see there)
 #
 # States: ok (the figures read, no window spent) · limited (a window at 100%, or the probe says
 # the usage limit is reached) · dead (the probe says why: payment past due, account disabled,
@@ -19,6 +21,12 @@
 # refreshes an expired token as it starts. Measured 2026-11-20: the endpoint answered 429 for a
 # healthy account until such a turn ran, and 429 on every call for one whose payment was past
 # due, so 429 alone says nothing. A turn that fails says why on stdout; that line is classified.
+# When the endpoint still gives nothing after a turn that worked (429 for minutes while several
+# sessions read it, 2026-12-22), the figures are the turn's own: its stream-json carries a
+# rate_limit_event with both windows as they are now. So no reader ever judges a window by an old
+# figure from here: the 5-hour one rose 88 points in 30 minutes once, which no age limit covers.
+# The turn does not name the per-model windows; those alone are kept from the endpoint's last answer,
+# in <config dir>/highness-limits.json, for ah_limits.
 # `claude auth status` is no help: it said loggedIn, subscriptionType pro, for the past-due one.
 #
 # Seams: HI_BUDGET_URL, HI_BUDGET_RESPONSE (a file holding the endpoint's JSON, or the word
@@ -27,6 +35,7 @@
 # bash 3.2, BSD tools.
 
 AH_STATE=''; AH_DETAIL=''; AH_ROWS=''; AH_CODE=''; AH_BODY=''; AH_PROBE_RC=''; AH_PROBE_LINE=''
+AH_PROBE_ROWS=''; AH_LIVE=''; AH_LIMIT=''; AH_LIMIT_DETAIL=''
 
 ah_now() { printf '%s' "${HI_NOW:-$(date +%s)}"; }
 
@@ -112,11 +121,81 @@ ah_figures() {
   AH_ROWS=$r
 }
 
-# One tiny headless turn. Sets AH_PROBE_RC and AH_PROBE_LINE (what it said, stdout first: stderr
-# carries warnings even on success, such as "this sign-in ends between …"). Exit 1 = no probe ran.
+# Whose figures: a hash of the account's token, so what is kept is never read for another account
+# (a config dir signed in again, or a file Orca copied into a new profile home).
+ah_owner() { # <config dir>
+  ah_token "$1" | { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; } 2>/dev/null | cut -d' ' -f1
+}
+
+# Keep the per-model windows of the endpoint's answer in AH_BODY. Failing to costs nothing now.
+ah_keep() { # <config dir>
+  local f="$1/highness-limits.json" t
+  t="$f.tmp.$$"
+  printf '%s' "$AH_BODY" | jq -c --arg o "$(ah_owner "$1")" --argjson now "$(ah_now)" \
+    '{owner: $o, updated_at: $now, limits: [.limits[]? | select(.kind == "weekly_scoped")]}' >"$t" 2>/dev/null \
+    && mv "$t" "$f" 2>/dev/null || rm -f "$t" 2>/dev/null
+  return 0
+}
+
+# ah_limits <config dir> <model>, after account_health: the model's own weekly window, from the
+# endpoint's answer just read, else from the one last kept. AH_LIMIT is
+#   room     it is under 100%
+#   none     the plan shows no window of its own for the model
+#   spent    it is at 100%
+#   near     a kept figure at 80% or more: it may be spent by now
+#   unknown  the endpoint did not answer and nothing recent is kept
+# and AH_LIMIT_DETAIL says how old a kept figure is. Kept ones count for 30 minutes, three passes of
+# a watch that reads the endpoint every 10. The whole week rose at most 9 points in 30 minutes
+# (measured 2026-12-22), and Fable's window is half of the week's, so it can rise 18: under 80% it
+# has not run out since.
+ah_limits() {
+  local j='' age kept=false
+  AH_LIMIT=unknown; AH_LIMIT_DETAIL='none kept from the last 30 minutes'
+  if [ -n "$AH_LIVE" ]; then
+    j=$AH_BODY; AH_LIMIT_DETAIL=''
+  else
+    j=$(jq -c --arg o "$(ah_owner "$1")" --argjson now "$(ah_now)" \
+      'select(.owner == $o and .updated_at <= $now and $now - .updated_at <= 1800 and (.limits | type) == "array")' \
+      "$1/highness-limits.json" 2>/dev/null) && [ -n "$j" ] || return 0
+    age=$(printf '%s' "$j" | jq -r --argjson now "$(ah_now)" '$now - .updated_at')
+    kept=true; AH_LIMIT_DETAIL="read $(ah_span "$age") ago"
+  fi
+  AH_LIMIT=$(printf '%s' "$j" | jq -r --arg m "$2" --argjson kept "$kept" '
+    [.limits[]? | select(.kind == "weekly_scoped" and .scope_key == $m and .scope.surface == null) | .percent]
+    | if length == 0 then "none"
+      elif any(.[]; type != "number") then "unknown"
+      elif $kept and max >= 80 then "near"
+      elif max >= 100 then "spent" else "room" end' 2>/dev/null)
+  [ -n "$AH_LIMIT" ] || AH_LIMIT=unknown
+}
+
+# Only the plan may pay, and only its own figures count: a key, a token or a provider in the
+# environment would win over the config dir's sign-in.
+ah_plan_only() {
+  unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_OAUTH_TOKEN \
+    CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY
+}
+
+# The turn's stream-json on stdin → rows as ah_parse's, from its last rate_limit_event. Both windows
+# or nothing.
+ah_turn_rows() {
+  jq -Rr 'fromjson? | select(type == "object" and .type == "rate_limit_event") | .rate_limit_info.unifiedWindows
+      | select((.five_hour.utilization | type) == "number" and (.seven_day.utilization | type) == "number")
+      | [("five_hour", "seven_day") as $w | .[$w]
+         | "\($w)\t\(.utilization * 1000 | round / 10)\t\(if (.resetsAt | type) == "number" then .resetsAt | floor else "-" end)"]
+      | join("\n")' 2>/dev/null | tail -n 2
+}
+
+# One tiny headless turn. Sets AH_PROBE_RC, AH_PROBE_ROWS (its own figures, when it carries them)
+# and AH_PROBE_LINE: what it said, from its result (the other events hold words such as "disabled"
+# that are no verdict), else a plain line of stdout, else stderr, which carries warnings even on
+# success, such as "this sign-in ends between …". Exit 1 = no probe ran.
+# A dir with no sign-in of its own (a key or a token in the environment is the sign-in) keeps that
+# environment, and the turn's figures are then dropped: they may be another account's.
 ah_probe() { # <config dir>
-  local o e p w
-  AH_PROBE_RC=''; AH_PROBE_LINE=''
+  local o e p w own
+  own=$(ah_token "$1")
+  AH_PROBE_RC=''; AH_PROBE_LINE=''; AH_PROBE_ROWS=''
   [ "${HI_BUDGET_REFRESH:-1}" != 0 ] || return 1
   command -v claude >/dev/null 2>&1 || return 1
   o=$(mktemp "${TMPDIR:-/tmp}/ah-probe.XXXXXX") || return 1
@@ -124,8 +203,9 @@ ah_probe() { # <config dir>
   # Not for Claude Code's default ~/.claude: set to it, CLAUDE_CONFIG_DIR makes Claude read
   # ~/.claude/.claude.json instead of ~/.claude.json, a second global config (highness-91).
   (cd "${TMPDIR:-/tmp}" || exit
+   [ -z "$own" ] || ah_plan_only
    if [ "${1%/}" = "$HOME/.claude" ]; then unset CLAUDE_CONFIG_DIR; else export CLAUDE_CONFIG_DIR="$1"; fi
-   exec claude -p --model haiku --max-turns 1 \
+   exec claude -p --model haiku --max-turns 1 --output-format stream-json --verbose \
      --no-session-persistence --strict-mcp-config --setting-sources '' -- 'reply ok' >"$o" 2>"$e" </dev/null) &
   p=$!
   # No `timeout` on macOS: a watchdog, its output away from any caller's pipe.
@@ -133,7 +213,9 @@ ah_probe() { # <config dir>
   w=$!
   wait "$p"; AH_PROBE_RC=$?
   kill "$w" 2>/dev/null; wait "$w" 2>/dev/null
-  AH_PROBE_LINE=$(awk 'NF { print; exit }' "$o")
+  [ -z "$own" ] || AH_PROBE_ROWS=$(ah_turn_rows <"$o")
+  AH_PROBE_LINE=$(jq -Rr 'fromjson? | select(type == "object" and .type == "result") | .result | strings' "$o" 2>/dev/null | awk 'NF && !n++')
+  [ -n "$AH_PROBE_LINE" ] || AH_PROBE_LINE=$(awk 'NF && !/^[{]/ { print; exit }' "$o")
   [ -n "$AH_PROBE_LINE" ] || AH_PROBE_LINE=$(awk 'NF { print; exit }' "$e")
   AH_PROBE_LINE=$(printf '%s' "$AH_PROBE_LINE" | cut -c1-300)
   rm -f "$o" "$e"
@@ -177,9 +259,9 @@ EOF
 
 account_health() { # <config dir>
   local d=$1 first v
-  AH_STATE=unknown; AH_DETAIL=''; AH_ROWS=''
+  AH_STATE=unknown; AH_DETAIL=''; AH_ROWS=''; AH_LIVE=''
   ah_fetch "$d"
-  if ah_figures; then ah_judge; return 0; fi
+  if ah_figures; then AH_LIVE=1; ah_keep "$d"; ah_judge; return 0; fi
   first=$AH_CODE
   if ! ah_probe "$d"; then
     AH_DETAIL="usage endpoint: $first; no probe ran"
@@ -187,7 +269,8 @@ account_health() { # <config dir>
   fi
   if [ "$AH_PROBE_RC" = 0 ]; then
     ah_fetch "$d"
-    if ah_figures; then ah_judge; return 0; fi
+    if ah_figures; then AH_LIVE=1; ah_keep "$d"; ah_judge; return 0; fi
+    if [ -n "$AH_PROBE_ROWS" ]; then AH_ROWS=$AH_PROBE_ROWS; ah_judge; return 0; fi
     AH_DETAIL="the probe ran, but the usage endpoint still answers $AH_CODE (first $first): no figures"
     return 0
   fi

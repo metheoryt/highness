@@ -20,7 +20,8 @@
 #
 # The figures come from lib/account-health.sh: live from the plan's usage endpoint (no tokens
 # spent), with the account's own OAuth token; with no figures (401, 429, any error) one tiny
-# `claude -p` refreshes the token and the call is retried once. A probe that fails says why: a
+# `claude -p` refreshes the token and the call is retried once; if that gives nothing either, the
+# turn's own figures count, as live as the endpoint's. A probe that fails says why: a
 # dead account (payment past due, disabled, logged out) or a reached usage limit holds, and says
 # so, whatever the cache or crew.budget.on_unknown says. Otherwise the statusline's cache
 # (<config dir>/highness-usage.json, `crew.sh usage-save`) is used while fresh. No figure at all =
@@ -66,12 +67,12 @@ parse_cache() { # <config dir>
     | "\($w)\t\($v.used_percentage)\t\($v.resets_at | floor)"' "$1/highness-usage.json" 2>/dev/null
 }
 
-# Sets ROWS (the windows) and SRC (live or cache); exit 1 when no figure can be read. A probe's
+# Sets ROWS (the windows) and SRC (live, turn: the health check's own turn, or cache); exit 1 when no figure can be read. A probe's
 # verdict (dead, or limited with no figures) wins over the cache: it is newer than any cache.
 ROWS=''; SRC=''
 windows() { # <config dir>
   account_health "$1"
-  if [ -n "$AH_ROWS" ]; then ROWS=$AH_ROWS; SRC=live; return 0; fi
+  if [ -n "$AH_ROWS" ]; then ROWS=$AH_ROWS; SRC=live; [ -n "$AH_LIVE" ] || SRC=turn; return 0; fi
   case "$AH_STATE" in dead|limited) ROWS=''; SRC=''; return 1 ;; esac
   ROWS=$(parse_cache "$1")
   if [ -n "$ROWS" ]; then SRC=cache; return 0; fi

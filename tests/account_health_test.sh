@@ -114,4 +114,58 @@ check 'not logged in' "$(ah_classify 'Invalid API key · Please run /login')" "d
 check 'usage limit, other wording' "$(ah_classify 'Claude AI usage limit reached|2000003600')" limited
 check 'a busy endpoint is not a verdict' "$(ah_classify 'API Error: 429 rate limited')" unknown
 
+echo '== the endpoint at 429 throughout: the figures the probe turn itself carries'
+# events <status> <5h 0..1> <7d 0..1 or null> <is_error> <text>: a turn's stream-json, as Claude Code 2.1.355 prints it.
+events() {
+  jq -nc --arg s "$1" --argjson a "$2" --argjson b "$3" --argjson e "$4" --arg t "$5" --argjson now "$HI_NOW" '
+    {type: "system", subtype: "init"},
+    {type: "rate_limit_event", rate_limit_info: {status: $s, overageDisabledReason: "org_level_disabled",
+      unifiedWindows: ({five_hour: {utilization: $a, resetsAt: ($now + 3600)}}
+        + (if $b == null then {} else {seven_day: {utilization: $b, resetsAt: ($now + 86400)}} end))}},
+    {type: "result", is_error: $e, result: $t}' >"$T/events"
+  rm -f "$T/refreshed"
+}
+printf '#!/bin/sh\nprintf "%%s" "${ANTHROPIC_API_KEY-unset}" >"%s/key"\ncat "%s/events"\nexit "$(cat "%s/rc")"\n' "$T" "$T" "$T" >"$T/bin/claude"
+echo 0 >"$T/rc"; events allowed 0.29 0.07 false ok
+check 'the turn has both windows: ok, from them' "$(ANTHROPIC_API_KEY=k bash "$H" "$T/acct")" "ok	5h 29%, 7d 7%"
+check '…the turn runs on the plan, not on an API key' "$(cat "$T/key")" unset
+events allowed 1 0.07 false ok
+check 'a window at 100% in the turn: limited' "$(bash "$H" "$T/acct")" "limited	5h window spent, resets in 1h00m"
+events allowed 0.29 null false ok
+has 'one window only: no figures' "$(bash "$H" "$T/acct")" 'unknown	the probe ran, but the usage endpoint still answers 429'
+echo 1 >"$T/rc"; events rejected 1 0.07 true "You've hit your session limit · resets 3pm"
+check 'a refused turn: limited, by its own words' "$(bash "$H" "$T/acct")" "limited	usage limit reached: You've hit your session limit · resets 3pm"
+events allowed 0.29 0.07 true 'API Error: socket hang up'
+has 'a turn that failed: unknown, never dead over a word in its events' "$(bash "$H" "$T/acct")" 'unknown	usage endpoint: 429; the probe failed (exit 1): API Error: socket hang up'
+
+echo '== the per-model windows: from the endpoint, else the ones it last gave'
+export HI_BUDGET_REFRESH=0
+answer() { # <fable %>
+  figures 10 10
+  jq --argjson f "$1" '.limits = [{kind: "weekly_all", percent: 10}, {kind: "weekly_scoped", percent: $f, scope: {surface: null}, scope_key: "fable"}]' "$T/figures" >"$T/answer"
+}
+K="$T/acct/highness-limits.json"
+lim() { ( . "$H"; account_health "$T/acct"; ah_limits "$T/acct" fable; printf '%s %s' "$AH_LIMIT" "$AH_LIMIT_DETAIL" ); }
+answer 11; export HI_BUDGET_RESPONSE="$T/answer"
+check 'the endpoint answers: its own' "$(lim)" 'room '
+check '…kept without the token' "$(grep -c 'sk-test' "$K")" 0
+HI_BUDGET_RESPONSE=fail
+check 'then it does not: the kept ones' "$(lim)" 'room read 0m ago'
+HI_NOW=$((HI_NOW + 1800)); check '30 minutes old: still used' "$(lim)" 'room read 30m ago'
+HI_NOW=$((HI_NOW + 1)); check 'older: not known' "$(lim | cut -d' ' -f1)" unknown
+HI_NOW=$((HI_NOW - 1802)); check 'from the future: not known' "$(lim | cut -d' ' -f1)" unknown
+HI_NOW=$((HI_NOW + 1))
+for f in 79:room 80:near 100:near; do
+  HI_BUDGET_RESPONSE="$T/answer"; answer "${f%:*}"; lim >/dev/null; HI_BUDGET_RESPONSE=fail
+  check "kept at ${f%:*}%: ${f#*:}" "$(lim | cut -d' ' -f1)" "${f#*:}"
+done
+HI_BUDGET_RESPONSE="$T/answer"
+answer 99; check 'live at 99%: room' "$(lim)" 'room '
+answer 100; check 'live at 100%: spent' "$(lim)" 'spent '
+cp "$T/figures" "$T/answer"; check 'live, no window of its own: none' "$(lim)" 'none '
+answer 11; lim >/dev/null; HI_BUDGET_RESPONSE=fail
+echo '{"claudeAiOauth": {"accessToken": "sk-other"}}' >"$T/acct/.credentials.json"
+check 'kept for another account: not known' "$(lim | cut -d' ' -f1)" unknown
+rm "$K"; check 'none kept: not known' "$(lim | cut -d' ' -f1)" unknown
+
 exit $fail

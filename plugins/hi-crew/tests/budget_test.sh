@@ -166,6 +166,29 @@ check '429, refreshed by the probe: go' "$rc" 0
 has '…from live figures' "$out" '[live]; go'
 out=$(hc 401 ok)
 has '401 likewise' "$out" '[live]; go'
+# highness#511: the endpoint at 429 even after the probe: the probe's turn has the figures of now.
+turn() { # <5h 0..1>
+  jq -nc --argjson u "$1" --argjson now "$HI_NOW" '{type: "rate_limit_event", rate_limit_info: {unifiedWindows:
+    {five_hour: {utilization: $u, resetsAt: ($now + 18000)}, seven_day: {utilization: 0.1, resetsAt: ($now + 604800)}}}}, {type: "result", result: "ok"}' >"$T/turn"
+}
+cp "$T/bin/claude" "$T/claude.was"; printf '#!/bin/sh\ncat "%s/turn"\n' "$T" >"$T/bin/claude"
+jq -n --argjson now "$HI_NOW" '{five_hour: {used_percentage: 1, resets_at: ($now + 9000)},
+  seven_day: {used_percentage: 1, resets_at: ($now + 302400)}, updated_at: ($now - 60)}' >"$T/acct/highness-usage.json"
+turn 0.49; out=$(hc 429 ok); rc=$?
+check '429 throughout, the turn under the reserve: go' "$rc" 0
+has '…named as the turn'"'"'s figures' "$out" '[turn]; go'
+turn 0.5; out=$(hc 429 ok); rc=$?
+check '429 throughout, the turn at the reserve: hold, over an older figure with room' "$rc $(printf '%s' "$out" | cut -c1-6)" '1 5h 50%'
+rm "$T/acct/highness-usage.json"
+# Signed in by the environment alone: the turn runs with it, and its figures are not taken for the dir's.
+mv "$T/acct/.credentials.json" "$T/creds"
+printf '#!/bin/sh\n[ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] || { echo "Not logged in · Please run /login"; exit 1; }\ncat "%s/turn"\n' "$T" >"$T/bin/claude"
+has 'no sign-in in the dir, one in the environment: unknown, not dead' "$(CLAUDE_CODE_OAUTH_TOKEN=t hc 429 ok)" 'usage unknown on'
+echo '{"crew": {"budget": {"on_unknown": "go"}}}' >"$HIGHNESS_CONFIG"
+out=$(CLAUDE_CODE_OAUTH_TOKEN=t hc 429 ok); rc=$?
+check '…and on_unknown go still goes' "$rc" 0
+echo '{}' >"$HIGHNESS_CONFIG"; mv "$T/creds" "$T/acct/.credentials.json"
+cp "$T/claude.was" "$T/bin/claude"
 jq -n --argjson now "$HI_NOW" '{five_hour: {used_percentage: 1, resets_at: ($now + 9000)},
   seven_day: {used_percentage: 1, resets_at: ($now + 302400)}, updated_at: ($now - 60)}' >"$T/acct/highness-usage.json"
 echo '{"crew": {"budget": {"on_unknown": "go"}}}' >"$HIGHNESS_CONFIG"

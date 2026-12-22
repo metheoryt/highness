@@ -184,7 +184,8 @@ act_check_line() { # <meta> <HEAD now>
 # there is out, since a session can switch models half way. Opus or Fable, whichever is left (the owner's choice, 2026-12-22).
 # It may cost nothing beyond the plan: with extra usage on, `claude -p` bills credits without asking.
 # So the keys and providers that would bill elsewhere are unset, and the plan's own figures must show
-# room; Fable is in the plan only when it has a weekly window of its own there (highness#390).
+# room; Fable is in the plan only when it has a weekly window of its own there (highness#390). Figures
+# that cannot be read are said as that, never as a plan with no room (highness#511).
 # No settings are loaded: a project's could bring hooks, or another key.
 act_review() (
   m=$1 ws=$2
@@ -201,15 +202,23 @@ act_review() (
     *opus*) f=fable ;;
     *) f=opus ;;
   esac
-  unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_OAUTH_TOKEN \
-    CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY
   . "$HERE/account-health.sh"
-  account_health "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-  [ "$AH_STATE" = ok ] || none "no room seen in the Claude plan for a review by $f ($AH_STATE)"
-  printf '%s' "$AH_BODY" | jq -e --arg f "$f" '
-    [.limits[]? | select(.kind == "weekly_scoped" and .scope_key == $f and .scope.surface == null)]
-    | (length > 0 or $f != "fable") and all(.[]; (.percent | type) == "number" and .percent < 100)' >/dev/null 2>&1 \
-    || none "the Claude plan has no room for $f, the one model left to review it"
+  ah_plan_only
+  d=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+  account_health "$d"
+  case "$AH_STATE" in
+    ok) ;;
+    unknown) none "the Claude plan's usage figures could not be read, so whether it has room for a review by $f is not known ($AH_DETAIL)" ;;
+    *) none "the Claude account cannot run a review by $f now: $AH_STATE ($AH_DETAIL)" ;;
+  esac
+  ah_limits "$d" "$f"
+  case "$AH_LIMIT" in
+    room) ;;
+    none) [ "$f" != fable ] || none 'the Claude plan does not include fable, the one model left to review it' ;;
+    spent) none "the Claude plan's weekly window for $f, the one model left to review it, is spent" ;;
+    near) none "the usage endpoint does not answer, and the last figure for $f's own window ($AH_LIMIT_DETAIL) is too close to its limit to rely on" ;;
+    *) none "the room left for $f in the Claude plan could not be read from the usage endpoint (${AH_LIMIT_DETAIL:-it answered in another shape})" ;;
+  esac
   . "$HERE/hi-lib.sh"
   w=$(mktemp -d "${TMPDIR:-/tmp}/hi-check.XXXXXX") || none 'no temporary directory'
   trap 'rm -rf "$w"' EXIT
