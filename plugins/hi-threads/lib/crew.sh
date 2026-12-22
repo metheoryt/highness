@@ -1401,7 +1401,11 @@ fold_run() {
 cmd_close() {
   [ $# -eq 1 ] || die 'usage: close <KEY>'
   local t pr
-  t=$(cmd_get "$1") || die "no open facts for $1"
+  t=$(cmd_get "$1") || {
+    # A start with no worker, whose workspace is not known, keeps no facts: closing it forgets that one.
+    keyfile "$1" >/dev/null && [ -f "$DIR/starting/$1.making" ] || die "no open facts for $1"
+    rm -f "$DIR/starting/$1.making"; return 0
+  }
   printf '%s' "$t" | jq -e '.retro_at' >/dev/null 2>&1 || printf 'crew: %s closed without a retro (lib/retro.sh, reference/retro.md)\n' "$1" >&2
   # register.sh finish: the closed decision with the facts as they are, then the entry leaves the
   # register (reference/register.md, "Finished entries leave the register"). An hi older than
@@ -2571,8 +2575,9 @@ cmd_workspace() {
     || die 'usage: workspace --repo SEL --name N --branch B --base REF [--pr N] [--setup-timeout S]'
   case "$timeout" in ''|*[!0-9]*) die "workspace: --setup-timeout takes seconds, not '$timeout'" ;; esac
   case "$prn" in *[!0-9]*) die "workspace: --pr takes a PR number, not '$prn'" ;; esac
+  [ -z "$key" ] || start_making "$key" "$id" "$repo" || die "workspace: could not write $DIR/starting/$key.making; nothing created"
   orca_call worktree create --repo "$repo" --name "$name" --branch "$branch" --base-branch "$base" \
-    ${prn:+--pr "$prn"} ${key:+--comment "$(start_mark "$key $id")"} --no-parent
+    ${prn:+--pr "$prn"} --no-parent ${key:+--comment "$(start_mark "$key $id")"}
   path=$(printf '%s' "$OC_OUT" | jq -r 'select(.ok == true) | .result.worktree.path // empty' 2>/dev/null) || path=''
   if [ -z "$path" ]; then
     err=$(oc_why)

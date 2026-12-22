@@ -63,6 +63,12 @@ FAKE_SETUP=0 cut_at made; rm "$T/state/register/widgets-8.json"; again; rc=$?
 check 'the entry dropped meanwhile: still the same workspace' "$rc $(state) $(trees)" '0 1 ctx_new1 1 done running c1 '
 FAKE_SETUP=0 cut_at made; bash "$C" close widgets-8 >/dev/null 2>&1
 check 'closed: nothing is looked for' "$(ls "$S/starting")" ''
+clean; FAKE_CREATE='{"ok":false,"error":{"code":"runtime_timeout","message":"timed out"}}' again
+bash "$C" close widgets-8 >/dev/null 2>&1; rc=$?
+check 'closed with no entry, as an unclear answer leaves it: the same' "$rc $(ls "$S/starting")" '0 '
+bash "$C" close widgets-8 >/dev/null 2>&1; check 'and once more: refused as before' "$?" 2
+clean; again --setup-timeout soon; rc=$?
+check 'refused before Orca was asked: nothing is looked for' "$rc $(starts) $(ls "$S/starting")" '2 0 '
 
 # --- a person's workspace on the same branch is not the start's
 cut_at unmade; git -C "$T/root" worktree add -q -b fix/eight "$T/ws/mine" origin/main

@@ -90,6 +90,11 @@ start_alive() {
 # repo} says that it was asked for, until its path is in the entry or Orca said no.
 start_mark() { printf 'hi-crew:start %s' "$1"; }   # <"KEY start-id">
 
+# start_making <KEY> <id> <repo>: Orca is asked for it now.
+start_making() {
+  jq -nc --arg i "$2" --arg r "$3" --argjson at "$(date +%s)" '{id: $i, at: $at, repo: $r}' >"$DIR/starting/$1.making"
+}
+
 # start_made <KEY> <id> <workspace>: Orca answered: the workspace is in the entry, and looked for no more.
 start_made() {
   start_put "$1" "$2" "$(start_raw "$1" | jq -c --arg w "$3" --arg b "$(git -C "$3" branch --show-current 2>/dev/null)" \
@@ -596,8 +601,6 @@ cmd_start() {
   if [ -z "$ws" ] && [ -n "$branch" ]; then
     # worker-start has no branch option: create the workspace on the branch, then start in it.
     werr=$(mktemp "${TMPDIR:-/tmp}/hi-crew-ws.XXXXXX") || die 'start: no temp file'
-    jq -nc --arg i "$START_ID" --arg r "$repo" --argjson at "$(date +%s)" '{id: $i, at: $at, repo: $r}' >"$DIR/starting/$key.making" \
-      || die "start: could not write $DIR/starting/$key.making; nothing started"
     wout=$(cd "$root" && bash "$HERE/crew.sh" workspace --repo "$repo" --name "$key" --branch "$branch" --base "$base" \
       --setup-timeout "$setup_t" --reserved "$key $START_ID" 2>"$werr"); rc=$?
     case $rc in
