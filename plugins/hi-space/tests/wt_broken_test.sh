@@ -115,4 +115,57 @@ assert_status "gone: exit 0" 0 "$rc"
 assert_contains "gone: says so" "$out" "already gone"
 assert_eq "gone: record dropped" no "$(listed "$G")"
 
+# create, dispatch and land never use a broken workspace, and name both ways out (highness#531)
+refused() { # <label> <want rc> <rc> <path> <output>
+  local q=$4; case "$q" in *' '*) q="'$q'" ;; esac   # a path with a space is quoted, ready to paste
+  assert_status "$1: exit $2" "$2" "$3"
+  assert_contains "$1: names the repair" "$5" "git worktree repair $q\`"
+  assert_contains "$1: names the removal" "$5" "wt.sh remove $q\`"
+}
+echo brief > "$SANDBOX/brief"
+P=$(broken AB-507 seven 57)
+out=$(bash "$WT" create --kind ticket --key AB-507 --name "AB-507 · seven" --base main --branch task/dev/AB-507-seven 2>"$SANDBOX/err"); rc=$?
+refused "create, a ticket" 1 "$rc" "$P" "$(cat "$SANDBOX/err")"
+assert_eq "create: no row handed out" "" "$out"
+reset_log; out=$(bash "$WT" dispatch "$P" --brief "$SANDBOX/brief" 2>&1); rc=$?
+refused "dispatch" 1 "$rc" "$P" "$out"
+assert_not_contains "dispatch: no session started" "$(logged)" "new-window"
+out=$(bash "$WT" land "$P" --test true 2>&1); rc=$?
+refused "land" 3 "$rc" "$P" "$out"
+out=$(bash "$WT" find --ticket AB-507 2>"$SANDBOX/err"); rc=$?
+refused "find" 0 "$rc" "$P" "$(cat "$SANDBOX/err")"
+assert_eq "find: still says where it is" "$P" "$(printf '%s\n' "$out" | cut -f1)"
+git worktree repair "$P" >/dev/null 2>&1
+out=$(bash "$WT" create --kind ticket --key AB-507 --name "AB-507 · seven" --base main --branch task/dev/AB-507-seven 2>&1); rc=$?
+assert_status "create, repaired: exit 0" 0 "$rc"
+assert_contains "create, repaired: reused" "$out" "reusing"
+
+# inside another checkout, where git run in the folder reads and moves that checkout
+O="$SANDBOX/other"; git clone -q -b main "$UP" "$O"; echo trees/ > "$O/.git/info/exclude"
+old_root=$HI_WT_ROOT; export HI_WT_ROOT="$O/trees"
+V=$(bash "$WT" create --kind review --key 9 --name r9 --detach "$(git rev-parse HEAD)" 2>/dev/null | cut -f1)
+W=$(bash "$WT" create --kind work --key w1 --name w1 --base main --branch work/w1 2>/dev/null | cut -f1)
+rm "$V/.git" "$W/.git"
+git commit -q --allow-empty -m next; git push -q origin main; git -C "$O" fetch -q
+was=$(git -C "$O" symbolic-ref HEAD)
+out=$(bash "$WT" create --kind review --key 9 --name r9 --detach "$(git rev-parse HEAD)" 2>&1); rc=$?
+refused "create, a review at a new head" 1 "$rc" "$V" "$out"
+assert_eq "create, a review: the checkout around it keeps its branch" "$was" "$(git -C "$O" symbolic-ref HEAD 2>&1)"
+out=$(bash "$WT" create --kind work --key w1 --name w1 --base main --branch work/w1 2>&1); rc=$?
+refused "create, work" 1 "$rc" "$W" "$out"
+out=$(bash "$WT" land "$W" --test "touch $SANDBOX/ran" 2>&1); rc=$?
+refused "land inside another checkout" 3 "$rc" "$W" "$out"
+assert_eq "land inside another checkout: no tests run" no "$([ -e "$SANDBOX/ran" ] && echo yes || echo no)"
+
+# land with no path, from inside one: never the checkout around it, a workspace or the main one
+A=$(mk AB-508 outer); export HI_WT_ROOT=$old_root
+git worktree add -q -b in-ws "$A/in" main; rm "$A/in/.git"; mkdir "$A/in/deep"
+out=$(cd "$A/in/deep" && bash "$WT" land --test true 2>&1); rc=$?
+refused "land from inside, in a workspace" 3 "$rc" "$A/in" "$out"
+out=$(cd "$A/in" && bash "$WT" --repo "$R" land --test true 2>&1); rc=$?
+refused "land from inside, with --repo" 3 "$rc" "$A/in" "$out"
+I="$R/.claude/worktrees/inner"; rm -f "$I/.git"   # `git worktree repair` above brought back every broken tree
+out=$(cd "$I" && bash "$WT" land --test true 2>&1); rc=$?
+refused "land from inside, in the main checkout" 3 "$rc" "$I" "$out"
+
 assert_summary

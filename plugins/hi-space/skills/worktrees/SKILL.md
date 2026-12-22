@@ -62,6 +62,8 @@ Render one table. A child (its col 8 is another row's col 1) goes right under it
   `broken` the folder lost its `.git` file, so nothing in it can be checked (cols 11–13 and 16 are
   `-`): mark it ❓ whatever col 14 says. `remove <path>` only clears git's record and keeps the
   folder and branch; `git worktree repair <path>` from the main checkout brings it back instead.
+  `create`, `dispatch` and `land` refuse such a workspace and `find` warns on stderr: show the person
+  both ways out, and never work in the folder.
   Empty: col 15 (`idle` → "Claude idle").
 - Nothing else: no paths, no shas. A path is shown only when the user asks where something is.
 
