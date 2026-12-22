@@ -602,6 +602,13 @@ check 'resume: the effort stays in the facts' "$(bash "$C" get AB-1 | jq -r .eff
 eff '{}'; rm -rf "$P"/*.jsonl
 bash "$C" resume AB-1 >/dev/null 2>&1
 hasnt 'new worker: none recorded, none passed' "$(cat "$FAKE_LOG")" '--effort'
+# The ticket's own model (highness#552), whatever crew.model says now.
+eff '{"model":"claude-sonnet-5-6","effort":"medium"}'
+env FAKE_PANE=term_pane FAKE_START=1 bash "$C" resume AB-1 >/dev/null 2>&1
+has 'pane: relaunched on its model' "$(cat "$FAKE_LOG.send" 2>/dev/null)" "--model 'claude-sonnet-5-6' --effort 'medium' --enter"
+eff '{"model":"claude-sonnet-5-6","effort":"medium"}'; rm -rf "$P"/*.jsonl
+bash "$C" resume AB-1 >/dev/null 2>&1
+has 'new worker: the recorded model, not crew.model' "$(cat "$FAKE_LOG")" '--model claude-sonnet-5-6 --effort medium'
 eff '{"effort":"bogus"}'
 out=$(env FAKE_PANE=term_pane FAKE_START=1 bash "$C" resume AB-1 2>&1); check 'a wrong recorded effort: refused' "$?" 2
 check 'a wrong recorded effort: nothing typed or started' "$(cat "$FAKE_LOG.send" "$FAKE_LOG" 2>/dev/null)" ''

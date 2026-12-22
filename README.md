@@ -30,7 +30,7 @@ For a team, add the marketplace and the plugins to the repo's `.claude/settings.
    (jq, Orca and its orchestration, the launcher, that every Claude profile Orca uses loads each
    highness plugin once, stale project pins of them and live ones at another version than the user
    install, the hi-crew watch, the board columns), your config (`crew.agent`, `crew.model`,
-   `crew.effort`, `session.language`, a repo overlay) and the repo
+   `crew.effort`, `crew.small`, `session.language`, a repo overlay) and the repo
    (an Orca project, plus the repo-setup rows), and proposes one fix per gap. Some steps are yours in
    the Orca window; it gives them.
 3. `/hi-crew:start <KEY>`. A key is letters, digits, `.`, `_` and `-` only (`[A-Za-z0-9._-]`), not

@@ -327,4 +327,27 @@ check 'adopt: a wrong effort refused' "$rc" 2
 has 'adopt: a wrong effort is said' "$out" "effort 'bogus' is not one claude takes"
 check 'adopt: and nothing started, created or recorded' "$args$(cat "$T/creates" 2>/dev/null)$(bash "$C" get AB-7)" ''
 
+# --- the ticket's own model (highness#552)
+adopted --model claude-opus-5-6
+has 'adopt: the ticket'"'"'s model wins' "$args" '--model claude-opus-5-6 --effort high'
+# An earlier worker on it, its facts closed since: the handover keeps what it started with.
+again() { : >"$T/starts"; bash "$C" close AB-7 >/dev/null 2>&1; out=$(bash "$C" adopt AB-7 --pr "$PR" --workspace "$T/new-AB-7" "$@" 2>&1); args=$(cat "$T/starts"); }
+adopted --model claude-sonnet-5-6 --effort medium; again
+has 'adopt: keeps the model and effort of the closed start' "$args" '--model claude-sonnet-5-6 --effort medium'
+has 'adopt: and says so' "$out" 'AB-7 keeps what its earlier worker started with'
+check 'adopt: kept in the facts' "$(bash "$C" get AB-7 | jq -r '"\(.model) \(.effort)"')" 'claude-sonnet-5-6 medium'
+adopted --model claude-sonnet-5-6 --effort medium; bash "$C" close AB-7 >/dev/null 2>&1
+FAKE_FAIL=1 bash "$C" adopt AB-7 --pr "$PR" --workspace "$T/new-AB-7" >/dev/null 2>&1; : >"$T/starts"
+bash "$C" adopt AB-7 --pr "$PR" --workspace "$T/new-AB-7" >/dev/null 2>&1
+has 'adopt: a failed handover run again still keeps them' "$(cat "$T/starts")" '--model claude-sonnet-5-6 --effort medium'
+again --model claude-opus-5-6
+has 'adopt: a model given wins over the kept one' "$args" '--model claude-opus-5-6 --effort medium'
+echo '{"crew":{"process":"P","agent":"codex","model":"gpt"}}' >"$T/user.json"; again
+has 'adopt: another agent does not get the kept model' "$args" '--agent codex --model gpt'
+# No earlier worker: the ticket's label, read from its tracker.
+echo '{"crew":{"process":"P","model":"opus","small":{"model":"claude-sonnet-5-6","effort":"medium"}},"tracker":{"kind":"github","repo":"o/r"}}' >"$T/user.json"
+sed 's|^  "pr view")|  "issue view") echo "{\\"number\\":7,\\"title\\":\\"t\\",\\"state\\":\\"OPEN\\",\\"url\\":\\"u\\",\\"labels\\":[{\\"name\\":\\"small\\"}]}" ;;\n&|' "$T/bin/gh" >"$T/gh.new" && cat "$T/gh.new" >"$T/bin/gh"
+reset; prview OPEN; out=$(bash "$C" adopt r-7 --pr "$PR" --workspace "$T/new-AB-7" 2>&1)
+has 'adopt: the label decides' "$(cat "$T/starts" 2>/dev/null)" '--model claude-sonnet-5-6 --effort medium'
+
 exit $fail

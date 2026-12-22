@@ -48,6 +48,7 @@ Below, `$O` stands for that executable.
   | `crew.agent` | Orca agent id for workers | `claude` |
   | `crew.model` | provider model id for workers | say so to the user once; Orca then uses the agent's own default, which differs per person |
   | `crew.effort` | the effort workers run at: `low`, `medium`, `high`, `xhigh` or `max` for `claude`. Orca passes one only beside a model: with no `crew.model`, a `claude` worker is started on the model it would have run on anyway (the repo's Claude settings, local before shared, else the account's, else the `default` alias); another agent needs `crew.model` set. Another agent's levels depend on its model and Orca checks them at the start; an agent Orca passes no effort to (`zcode`) is refused. A wrong value starts nothing, and holds autostart. The ticket's own effort (step 6) wins; a resumed worker keeps the one it started with | the agent's own default |
+  | `crew.small` | what a small ticket runs on, in the person's own file only: `{"label": "small", "model": "claude-sonnet-5-6", "effort": "medium"}`. A ticket carrying that label in its tracker (a tag in YouTrack; default `small`) starts on that model and effort, by hand and by autostart; any other ticket on `crew.model` and `crew.effort`. `model` is a full id, never an alias, which moves to another model by itself; `effort` left out is `crew.effort`. Small is one clear change with a known way to check it: not design work, not an unclear bug, not something that runs on its own after the merge. A person or an agent sets the label; nothing guesses it from the text. A wrong setting, or a tracker that does not answer, holds those tickets in autostart with no try spent | every ticket on the default |
   | `crew.branch` | the worker's branch name, for a team whose forge accepts only its own scheme: `{{KEY}}`, `{{SLUG}}` (a short slug of the title), `{{TYPE}}` (the tracker's issue type through `tracker.types`, a map such as `{"Task": "task", "Bug": "bug"}` in the team file; without the map or a type, `--type`; default `feat`), `{{OWNER}}` (`crew.owner`). Example: `{{TYPE}}/{{OWNER}}/{{KEY}}-{{SLUG}}` | Orca names the branch from `--name` |
   | `crew.owner` | the person's own name in branch names, for `{{OWNER}}`; set it in the person's own file, not the team's | a template with `{{OWNER}}` refuses to start |
   | `crew.marker` | the prefix workers put on everything they post under the person's account | `(agent)` |
@@ -164,11 +165,13 @@ Below, `$O` stands for that executable.
    A line `crew: ideas: … skipped` (the tracker is not GitHub Issues) or `crew: ideas: not looked
    for (…)` (the forge did not answer): keep it too; the start goes on either way.
 6. **Start.** First the worker flags, its agent, model and effort, once per ticket:
-   `bash "$C" worker-flags --root "$(bash "$C" root)" --repo id:<repo-id> [--effort <level>]`.
-   `--effort` is this ticket's own choice, over `crew.effort`: pass it when the user names a level,
-   or the ticket or its goal's plan does, and say so in step 9; else leave it out. Put the printed
-   line as it is where `<worker flags>` stands below. Exit 2: no start would take that effort; show
-   the line, which says what would, and create nothing.
+   `bash "$C" worker-flags --root "$(bash "$C" root)" --key <KEY> --repo id:<repo-id> [--model <full id>] [--effort <level>]`.
+   With `crew.small` set, it reads the ticket's labels itself and says on stderr when the ticket
+   carries that label: say the model in step 9. `--model` and `--effort` are this ticket's own choice,
+   over the label, `crew.model` and `crew.effort`: pass one when the user names it, or the ticket or its
+   goal's plan does, and say so in step 9; else leave it out. Put the printed
+   line as it is where `<worker flags>` stands below. Exit 2: no start would take that model or effort;
+   show the line, which says why, and create nothing.
    Then the team's branch name:
    `bash "$C" branch --key <KEY> --title '<title>' --repo id:<repo-id> [--type <feat|fix|…, from the ticket>] [--slug '<short slug>']`.
    With `tracker.types` set, the tracker's issue type wins over `--type`, which is then only the
@@ -207,8 +210,8 @@ Below, `$O` stands for that executable.
    (`git -C <workspace path> branch --show-current`: Orca adds a suffix when the name is taken;
    until the worker records its PR, the digest and the watch find the PR by it):
    `bash "$C" record <KEY> '{"title":…,"parent":…,"repo":…,"workspace":…,"branch":…,"dispatch":…,"task":…,"run":…,"agent":…,"model":…,"effort":…,"root":…,"spec":…}'`,
-   where `parent` is the goal from step 2 (left out, the ticket sits under the inbox), `model` is `crew.model` (left out when unset, whatever model the flags named) and
-   `effort` the level in the flags (left out when they have none), which `resume` starts it at again, `root` is the coordinator root (`bash "$C" root`), never re-derived from the cwd: the watch
+   where `parent` is the goal from step 2 (left out, the ticket sits under the inbox), `model` and
+   `effort` are those in the flags (each left out when they have none), which `resume` and a later `adopt` start it at again, `root` is the coordinator root (`bash "$C" root`), never re-derived from the cwd: the watch
    reads the team's settings there; `spec` is the copy step 5 kept. After a compaction
    `crew.sh reentry` puts its binding rules back into the worker's context and names it for the
    rest, and the retro reads it. This session gets its Run, open tickets and driven goals the same way.
@@ -260,8 +263,9 @@ fit; one command does the whole start:
 3. A brief, only when there is something to add: the team's per-ticket notes (which base the PR
    targets, the merge path, what QA waits for) and the pulse's next step for it. The PR and the
    ticket the worker reads itself.
-4. `bash "$C" adopt <KEY> --pr <url> [--brief-file <file>] [--background <journal or chat>]... [--effort <level>]`
-   (`--effort` as in step 6 above).
+4. `bash "$C" adopt <KEY> --pr <url> [--brief-file <file>] [--background <journal or chat>]... [--model <full id>] [--effort <level>]`
+   (`--model` and `--effort` as in step 6 above; without them the ticket keeps the model and effort an
+   earlier hi-crew worker on it started with, else its label decides as in step 6. A stderr line says which).
    The PR may be on GitHub or on a Forgejo named under `forges` in the user's config. It reads the PR
    (state, draft or ready, base; on GitHub also CI and open review threads) and the ticket's status,
    writes them into the spec as "where it stands", and replaces the fresh-ticket steps with the
