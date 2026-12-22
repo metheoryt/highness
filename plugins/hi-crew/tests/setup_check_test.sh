@@ -133,7 +133,10 @@ NOJQ="$SANDBOX/nojq"; mkdir -p "$NOJQ"
 for t in bash cat sed awk tr cksum git date mkdir find rmdir basename dirname nohup sort tail head mktemp mv rm wc sleep; do ln -s "$(command -v "$t")" "$NOJQ/$t"; done
 out=$(printf '{"session_id":"nj","cwd":"%s","source":"startup"}' "$R" | (cd / && PATH="$NOJQ" "$NOJQ/bash" "$K" hook))
 assert_contains "without jq: said" "$(printf '%s' "$out" | jq -r .hookSpecificOutput.additionalContext)" 'jq missing'
-rows machine tracker config 'a "quoted" \ path	tab'; k rows >/dev/null
+rows person crew.effort wrong 'EVIL TEXT' person tracker config 'EVIL TEXT'; k rows >/dev/null
+assert_contains "a person row: the row and its state" "$(said)" '- crew.effort wrong'
+assert_not_contains "nothing of a repo file's own words" "$(said)$(k seen)" 'EVIL TEXT'
+rows machine watch stale 'a "quoted" \ path	tab'; k rows >/dev/null
 assert_contains "any detail is valid JSON" "$(said)" 'a "quoted" \ path'
 
 # --- a no ------------------------------------------------------------------------------------
