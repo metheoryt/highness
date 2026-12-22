@@ -49,7 +49,6 @@ advice machine profile:/a gaps
 advice machine gone:/a gone
 advice machine pins:/a stale
 advice machine drift:/a drift
-breaks machine hi-crew-user gaps
 fine machine hi-crew off|ok
 advice machine hi-crew unknown
 advice machine session-state old
@@ -87,6 +86,10 @@ rows machine orca ok v machine orchestration off 'no answer'
 assert_eq "orchestration off, Orca up: breaks" breaks "$(k rows | cut -f1)"
 rows machine orca unavailable v machine orchestration off 'no answer'
 assert_contains "orchestration off, Orca closed: not checked" "$(k rows)" 'unchecked	machine	orchestration'
+rows machine plugin:hi-crew on v machine hi-crew-user gaps 'not enabled in: /b'
+assert_eq "hi-crew on here, off at user scope elsewhere: breaks" breaks "$(k rows | cut -f1)"
+rows machine plugin:hi-crew off v machine hi-crew-user gaps 'not enabled in: /b'
+assert_not_contains "a person without hi-crew has no hi-crew fault" "$(k rows)" hi-crew-user
 rows machine watch ok fine
 assert_eq "nothing to do: nothing printed" '' "$(k rows)"
 

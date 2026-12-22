@@ -69,6 +69,7 @@ _sorted() { # [all]: the saved result, classified; the rows that need nothing (`
       if (n == "orca-yaml" && s == "none") return ""                  # orca-setup says what runs
       if (n == "launcher" && s != "foreign") return ""                # the session start rewrites it
       if (n == "hi-crew" && s == "off" || n == "plugin:hi-space" && s == "off") return ""
+      if (n == "hi-crew-user" && crew != "on") return ""              # this person does not use hi-crew
       if (n == "hi-crew") return "advice"                             # unknown: an older hi-crew
       if (s == "unknown" || s == "UNKNOWN" || n == "tracker" && s == "error") return "unchecked"
       if (n == "orchestration" && orca != "ok") return "unchecked"    # Orca is closed: no answer
@@ -81,6 +82,7 @@ _sorted() { # [all]: the saved result, classified; the rows that need nothing (`
     $1 != "row" { known[$1, $2, $3, $4, $5] = 1; next }
     $2 == "#" || NF < 4 { next }
     $3 == "orca" { orca = $4 }
+    $3 == "plugin:hi-crew" { crew = $4 }
     { c = class($2, $3, $4)
       if (c == "") { if (all == "") next; c = "fine" }
       why = cause($3, $5); at = ($2 == "repo" ? base : "-")

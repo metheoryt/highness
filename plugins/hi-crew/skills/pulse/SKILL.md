@@ -132,8 +132,8 @@ this skill" printed above, two levels up.
    rows`, what is wrong with the setup of this machine, this person and this repo, read-only. Rows are
    `class<TAB>section<TAB>name<TAB>state<TAB>detail`; nothing printed is nothing to do. Show them as
    "The setup" says below. A `declined` row is never shown.
-   No open tickets: skip steps 2–6. No tickets, no sections, no held autostart and no setup row to
-   show: say there is nothing on the person and stop.
+   No open tickets: skip steps 2–6. No tickets, no sections, no setup row to show and
+   no held autostart: say there is nothing on the person and stop.
 2. **Who coordinates what**: `bash "$C" runs` (TSV: run, holder, its terminal, its tab title, repos,
    open tickets, open asks, `autostart` or `-`). holder: `self` this session, `terminal` another live session, `none` no
    session (it closed), `unknown` a chat or a bot may hold it, or Orca did not say, `gone` Orca no
