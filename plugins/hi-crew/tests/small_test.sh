@@ -82,6 +82,9 @@ check 'by hand: no label, the default' "$(wf --key widgets-2)$(cat "$T/err")" "-
 check "by hand: the ticket's own model and effort win" "$(wf --key widgets-1 --model claude-opus-5-6 --effort low)" "--agent 'claude' --model 'claude-opus-5-6' --effort 'low'"
 check 'by hand: labels unreadable, the default' "$(FAKE_VIEW_FAIL=1 wf --key widgets-1)" "--agent 'claude' --model 'opus'"
 has 'by hand: labels unreadable, said' "$(cat "$T/err")" 'could not be read'
+check 'by hand: a provider id of any shape passes' "$(wf --model 'p/m=v1,x~2')" "--agent 'claude' --model 'p/m=v1,x~2'"
+check 'by hand: no tracker for it, the default' "$(bash "$C" worker-flags --root "$T/root" --repo "path:$T/other" --key x-1 2>"$T/err")" "--agent 'claude' --model 'opus'"
+has 'by hand: no tracker for it, said' "$(cat "$T/err")" 'its label is not known: the default'
 wf --model 'bad id'; check 'by hand: a malformed model, exit 2' "$?" 2
 conf '{"model":"sonnet"}'; wf --key widgets-1; check 'crew.small on an alias: exit 2' "$?" 2
 has 'crew.small on an alias: said' "$(cat "$T/err")" 'is an alias'

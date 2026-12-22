@@ -254,8 +254,13 @@ out=$(cd "$SANDBOX" && FAKE_PLUGINS="$(plugins hi-crew@highness:user)" bash "$S"
 assert_eq "config: ok" ok "$(row "$out" person config)"
 assert_eq "crew.model null → default" default "$(row "$out" person crew.model)"
 assert_eq "crew.agent set" set "$(row "$out" person crew.agent)"
+assert_eq "crew.small: no row when it is not set" "" "$(row "$out" person crew.small)"
 assert_eq "session.language: unset" unset "$(row "$out" person session.language)"
 assert_eq "job: rows only inside a repo" "" "$(row "$out" person job:sweep)"
+printf '{"crew":{"agent":"claude","model":null,"small":{"model":"sonnet"}}}\n' > "$XDG_CONFIG_HOME/highness/config.json"
+out=$(cd "$SANDBOX" && FAKE_PLUGINS="$(plugins hi-crew@highness:user)" bash "$S" status)
+assert_eq "crew.small: a wrong one is in the person section" wrong "$(row "$out" person crew.small)"
+printf '{"crew":{"agent":"claude","model":null}}\n' > "$XDG_CONFIG_HOME/highness/config.json"
 git init -q "$SANDBOX/proj"
 jobrow() { (cd "$SANDBOX/proj" && FAKE_PLUGINS="$(plugins hi-crew@highness:user)" bash "$S" status) | awk -F'\t' '$2 == "job:sweep"'; }
 out=$(jobrow)

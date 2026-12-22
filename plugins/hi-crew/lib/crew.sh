@@ -679,16 +679,17 @@ small_setting() {
 # ticket_small <facts: key, repo, pr> <root> <named>: small_setting's three for a ticket that carries
 # that label, all empty for one that does not. The label is what a person or an agent set on the
 # ticket, read from its tracker (ticket_route), never guessed from its text. A ticket in no tracker
-# highness reads has no labels. Exit 1 with WHY when the tracker does not answer, 2 when it carries the
+# highness reads has no labels to go by: the default, with WHY saying so. Exit 1 with WHY when the tracker does not answer, 2 when it carries the
 # label and the setting is wrong.
 ticket_small() {
   local key cur='' rc bad=''
   small_setting || bad=$WHY
-  WHY=''
   [ -n "$SLABEL" ] || return 0
   key=$(fact "$1" key)
+  WHY="no tracker highness reads was found for it, so its label is not known"
   if ticket_route "$1" "$2" "$3" 2>/dev/null \
     && { [ -n "$ROUTE_GH" ] || (cd "$ROUTE_DIR" && bash "$CONFIG" get '.tracker.kind') >/dev/null 2>&1; }; then
+    WHY=''
     cur=$(route_tracker read "$key" 2>&1 </dev/null); rc=$?
     if [ "$rc" -eq 3 ]; then cur=''   # a key that is no ticket of that tracker
     elif [ "$rc" -ne 0 ] || ! printf '%s' "$cur" | jq -e 'has("labels")' >/dev/null 2>&1; then
@@ -745,7 +746,7 @@ worker_flags() {
   WFIELD=model
   case "$model" in
     '') ;;
-    -*|*[!]A-Za-z0-9._:/@+[-]*) WHY="model '$model' is not a model id"; return 1 ;;
+    -*|*[[:space:][:cntrl:]]*) WHY="model '$model' is not a model id"; return 1 ;;
     *) case "$agent" in
          claude*|codex|copilot|cursor|antigravity|grok|muse|omp|opencode|opencode2|pi|dsh) ;;
          *) WHY="Orca passes no model to $agent: unset it, or choose another crew.agent"; return 1 ;;
@@ -765,7 +766,7 @@ hand_small() {
     1) warn "$1: $WHY; it starts on the default (--model and --effort choose)"; return 0 ;;
     2) die "$1: $WHY" ;;
   esac
-  [ -n "$SMODEL" ] || return 0
+  [ -n "$SMODEL" ] || { [ -z "$WHY" ] || warn "$1: $WHY: the default"; return 0; }
   model=${model:-$SMODEL} effort=${effort:-$SEFFORT}
   warn "$1: it carries the label $SLABEL: model $model${effort:+, effort $effort}"
 }
@@ -4290,6 +4291,7 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
   # A small ticket's own model and effort (highness#552). Not known: this ticket waits, its try kept.
   ticket_small "$(jq -cn --arg k "$key" --arg r "$repo" '{key: $k, repo: $r}')" "$root" 1 \
     || { as_unloaded "$key" "$WHY"; return 1; }
+  [ -z "$WHY" ] || as_log note "$key" "$WHY: the default"
   [ -z "$SMODEL" ] || worker_config "$root" "$SEFFORT" "$SMODEL"
   [ -z "$EFFORT" ] || dir=$(repo_dir "$repo") || dir=''
   worker_flags "$dir" "$AGENT" "$MODEL" "$EFFORT" || { as_unloaded "$key" "$WHY"; return 1; }
@@ -5140,10 +5142,10 @@ cmd_adopt() {
   named=1; [ -n "$root" ] || { root=$(cmd_root); named=$(root_pinned); }
   [ -d "$root" ] || die "adopt: the root is not a directory: '$root'"
   # The model and effort an earlier worker on this ticket started with, as a pair, when it ran the same
-  # agent: a handover keeps them. None (or one that never started): the ticket's label, then the config.
+  # agent: a handover keeps them, a failed one run again too. None: the ticket's label, then the config.
   worker_config "$root"
   kept=$(cmd_get --any "$key" | jq -c --arg a "$AGENT" '
-    select((.dispatch // "") != "" and (.agent // "claude") == $a and (.model // "") + (.effort // "") != "")') || kept=''
+    select(((.dispatch // "") != "" or .handover == true) and (.agent // "claude") == $a and (.model // "") + (.effort // "") != "")') || kept=''
   if [ -n "$kept" ]; then
     MODEL=${model:-$(fact "$kept" model)} EFFORT=${effort:-$(fact "$kept" effort)}
     warn "adopt: $key keeps what its earlier worker started with (--model and --effort win): model ${MODEL:-the default}${EFFORT:+, effort $EFFORT}"

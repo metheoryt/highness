@@ -336,6 +336,10 @@ adopted --model claude-sonnet-5-6 --effort medium; again
 has 'adopt: keeps the model and effort of the closed start' "$args" '--model claude-sonnet-5-6 --effort medium'
 has 'adopt: and says so' "$out" 'AB-7 keeps what its earlier worker started with'
 check 'adopt: kept in the facts' "$(bash "$C" get AB-7 | jq -r '"\(.model) \(.effort)"')" 'claude-sonnet-5-6 medium'
+adopted --model claude-sonnet-5-6 --effort medium; bash "$C" close AB-7 >/dev/null 2>&1
+FAKE_FAIL=1 bash "$C" adopt AB-7 --pr "$PR" --workspace "$T/new-AB-7" >/dev/null 2>&1; : >"$T/starts"
+bash "$C" adopt AB-7 --pr "$PR" --workspace "$T/new-AB-7" >/dev/null 2>&1
+has 'adopt: a failed handover run again still keeps them' "$(cat "$T/starts")" '--model claude-sonnet-5-6 --effort medium'
 again --model claude-opus-5-6
 has 'adopt: a model given wins over the kept one' "$args" '--model claude-opus-5-6 --effort medium'
 echo '{"crew":{"process":"P","agent":"codex","model":"gpt"}}' >"$T/user.json"; again
