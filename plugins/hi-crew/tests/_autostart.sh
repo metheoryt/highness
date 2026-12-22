@@ -49,6 +49,14 @@ git -C "$T/root" init -q && echo '{"crew": {"process": "Team process."}}' >"$T/r
 cat >"$T/bin/fakeorca" <<'EOF'
 #!/bin/sh
 case "$1 $2" in
+  # From inside a terminal Orca lets it speak only as itself (highness#555).
+  "orchestration run-current"|"orchestration worker-start")
+    h=$(printf '%s\n' "$@" | sed -n '/^--from$/{n;p;}')
+    [ -z "${ORCA_TERMINAL_HANDLE:-}" ] || [ -z "$h" ] || [ "$h" = "$ORCA_TERMINAL_HANDLE" ] \
+      || { echo '{"ok":false,"error":{"code":"consumer_fenced"}}'; exit 1; } ;;
+esac
+# FAKE_DEAF: the error code run-current answers with instead, `mute` for no answer at all.
+case "$1 $2" in
   "orchestration worker-start")
     printf '%s\n' "$*" >>"$FAKE_LOG"
     [ -z "${FAKE_FAIL:-}" ] || { echo '{"ok":false,"error":{"message":"no such terminal"}}'; exit 1; }
@@ -62,7 +70,8 @@ case "$1 $2" in
   # The Run a terminal is bound to: FAKE_BOUND "<handle> <run>" lines (default term_1 on
   # run_aaa111); a terminal not listed is not live (Orca: stable_pane_required).
   "orchestration run-current")
-    h=$(printf '%s\n' "$@" | sed -n '/^--from$/{n;p;}')
+    [ "${FAKE_DEAF:-}" != mute ] || exit 1
+    [ -z "${FAKE_DEAF:-}" ] || { printf '{"ok":false,"error":{"code":"%s"}}\n' "$FAKE_DEAF"; exit 1; }
     r=$(printf '%s\n' "${FAKE_BOUND-term_1 run_aaa111}" | awk -v h="$h" '$1 == h { print $2; exit }')
     [ -n "$r" ] || { echo '{"ok":false,"error":{"code":"stable_pane_required"}}'; exit 1; }
     printf '{"ok":true,"result":{"runId":"%s"}}\n' "$r" ;;

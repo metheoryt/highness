@@ -298,6 +298,8 @@ Fact: the autostart fills at most 3 slots by default (`crew.autostart.max_active
 - An unattended start needs a coordinator and a free slot, and only the person's file turns it on. `plugins/hi-crew/tests/autostart_test.sh::no coordinator: nothing starts`, `plugins/hi-crew/tests/autostart_test.sh::full slots: nothing more starts`, `plugins/hi-crew/tests/autostart_test.sh::a repo file cannot turn it on`
 - An unattended start is only on a step of a live goal's plan or on a small item within the inbox's budget; a parked goal starts nothing, and the code checks it, not the agent that sets the label. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/autostart_test.sh::a ticket linked to a parked goal does not start; a driven goal's and the inbox's do`, `plugins/hi-crew/tests/autostart_test.sh::its goal driven: the ticket starts on the next pass`, `plugins/hi-crew/tests/autostart_test.sh::a ticket under the inbox starts only within its budget`, `plugins/hi-crew/tests/autostart_test.sh::over the budget: no try spent`
 - An unattended start that fails, or is cut off midway, is told to the coordinator, once. `plugins/hi-crew/tests/autostart_test.sh::failed start: the coordinator is told, with the reason`, `plugins/hi-crew/tests/autostart_test.sh::a start cut off midway: told once; one still running is left`
+- A ticket autostart holds back for a reason of its own, an untrusted repo among them, is named to the person with that reason until it is gone. `plugins/hi-crew/tests/autostart_loads_test.sh::untrusted: the pulse hears, with the command`, `plugins/hi-crew/tests/autostart_loads_test.sh::trusted: the pulse says nothing more`
+- A pass of autostart run from any tab asks and starts as the watch's would; when Orca does not say who holds the Run, it says it cannot tell and advises no take. `plugins/hi-crew/tests/autostart_test.sh::another tab, dry run: no false alarm`, `plugins/hi-crew/tests/autostart_test.sh::another tab, the holder gone: still reported`, `plugins/hi-crew/tests/autostart_test.sh::another tab, a real pass: the tickets start under the holder`, `plugins/hi-crew/tests/autostart_test.sh::Orca does not say ($deaf): cannot tell`, `plugins/hi-crew/tests/autostart_test.sh::Orca does not say ($deaf): no advice to take the Run`
 - A worker runs at its ticket's own effort, else `crew.effort`, else the agent's default; a resumed one keeps the effort it started with. `plugins/hi-crew/tests/adopt_test.sh::adopt: the ticket's effort wins`, `plugins/hi-crew/tests/resume_test.sh::pane: relaunched at its effort`, `plugins/hi-crew/tests/resume_test.sh::new worker: the recorded effort, not crew.effort`
 - A worker runs on its ticket's own model, else, when the ticket carries the label the person's `crew.small` names, on that setting's model and effort, else on `crew.model`; the label is set on the ticket, never guessed from its text. `plugins/hi-crew/tests/small_test.sh::autostart: the marked ticket on the small model, the other on the default`, `plugins/hi-crew/tests/small_test.sh::by hand: the label decides`, `plugins/hi-crew/tests/small_test.sh::by hand: the ticket's own model and effort win`
 - A resumed or handed-over ticket keeps the model it started with. `plugins/hi-crew/tests/resume_test.sh::new worker: the recorded model, not crew.model`, `plugins/hi-crew/tests/adopt_test.sh::adopt: keeps the model and effort of the closed start`
@@ -544,13 +546,18 @@ Leans on: Claude Code hooks. (metheoryt, 2026-12-22)
 
 ## Blind design
 A second design made by a fresh agent that has not seen the proposal, then compared with it by
-another fresh agent that owns neither (`/hi:reflect`); it advises, never blocks. `/hi:rebuild`
-does the same for a whole system from its domain model.
-Code: `model.sh`; the `hi:designer` agent.
+another fresh agent that owns neither (`/hi:reflect`); it advises, never blocks. It starts from the
+**need** behind the idea, settled by the questions in `need.md` and picked by the person when one is
+there, and from what a third fresh agent, which knows the need and never the idea, found that already
+meets it. "Build nothing" is a design. `/hi:rebuild` does the same for a whole system from its domain
+model.
+Code: `need.md`, `model.sh`, `tracker.sh` (`search`); the `hi:finder` and `hi:designer` agents.
 Makes up for: an agent anchors on what is already written, and defends a proposal it has seen. (metheoryt, 2026-12-22)
 Leans on: Claude Code subagents. (metheoryt, 2026-12-22)
 
 - The design phase never sees the proposal. `plugins/hi/tests/reflect_test.sh::the design phase refuses a proposal` (wording)
+- Nor does the search: what carries the idea is left out by the script that asks the tracker. `plugins/hi/tests/reflect_test.sh::the search refuses the idea` (wording), `plugins/hi-crew/tests/tracker_test.sh::github search: --not by key, number and URL`
+- A search never ends in a bare "no": it names the places searched and those it could not look at. `plugins/hi/tests/reflect_test.sh::what could not be searched is said` (wording)
 
 ## Domain model
 This file's kind: a repo's terms, their states and the rules with the test that holds each, found
