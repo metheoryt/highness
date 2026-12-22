@@ -190,8 +190,11 @@ ah_turn_rows() {
 # and AH_PROBE_LINE: what it said, from its result (the other events hold words such as "disabled"
 # that are no verdict), else a plain line of stdout, else stderr, which carries warnings even on
 # success, such as "this sign-in ends between …". Exit 1 = no probe ran.
+# A dir with no sign-in of its own (a key or a token in the environment is the sign-in) keeps that
+# environment, and the turn's figures are then dropped: they may be another account's.
 ah_probe() { # <config dir>
-  local o e p w
+  local o e p w own
+  own=$(ah_token "$1")
   AH_PROBE_RC=''; AH_PROBE_LINE=''; AH_PROBE_ROWS=''
   [ "${HI_BUDGET_REFRESH:-1}" != 0 ] || return 1
   command -v claude >/dev/null 2>&1 || return 1
@@ -200,7 +203,7 @@ ah_probe() { # <config dir>
   # Not for Claude Code's default ~/.claude: set to it, CLAUDE_CONFIG_DIR makes Claude read
   # ~/.claude/.claude.json instead of ~/.claude.json, a second global config (highness-91).
   (cd "${TMPDIR:-/tmp}" || exit
-   ah_plan_only
+   [ -z "$own" ] || ah_plan_only
    if [ "${1%/}" = "$HOME/.claude" ]; then unset CLAUDE_CONFIG_DIR; else export CLAUDE_CONFIG_DIR="$1"; fi
    exec claude -p --model haiku --max-turns 1 --output-format stream-json --verbose \
      --no-session-persistence --strict-mcp-config --setting-sources '' -- 'reply ok' >"$o" 2>"$e" </dev/null) &
@@ -210,7 +213,7 @@ ah_probe() { # <config dir>
   w=$!
   wait "$p"; AH_PROBE_RC=$?
   kill "$w" 2>/dev/null; wait "$w" 2>/dev/null
-  AH_PROBE_ROWS=$(ah_turn_rows <"$o")
+  [ -z "$own" ] || AH_PROBE_ROWS=$(ah_turn_rows <"$o")
   AH_PROBE_LINE=$(jq -Rr 'fromjson? | select(type == "object" and .type == "result") | .result | strings' "$o" 2>/dev/null | awk 'NF && !n++')
   [ -n "$AH_PROBE_LINE" ] || AH_PROBE_LINE=$(awk 'NF && !/^[{]/ { print; exit }' "$o")
   [ -n "$AH_PROBE_LINE" ] || AH_PROBE_LINE=$(awk 'NF { print; exit }' "$e")

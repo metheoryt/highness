@@ -122,6 +122,7 @@ probe() { # <week 0..1>
     {type: "result", is_error: false, result: "ok"}' >"$T/probe"
 }
 echo '{"objects": false, "why": "The target matches the config file."}' >"$T/says"
+echo '{"claudeAiOauth": {"accessToken": "sk-test"}}' >"$T/ccd/.credentials.json"
 export HI_BUDGET_REFRESH=1 HI_NOW=2000000000; K="$T/ccd/highness-limits.json"
 seen() { usage 30 "$1"; HI_BUDGET_RESPONSE="$T/usage"; new; bash "$C" action-check K-1 "$a" >/dev/null; HI_BUDGET_RESPONSE=fail; }
 seen 11; probe 0.31; HI_NOW=2000001200

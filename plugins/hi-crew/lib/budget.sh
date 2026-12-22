@@ -67,12 +67,12 @@ parse_cache() { # <config dir>
     | "\($w)\t\($v.used_percentage)\t\($v.resets_at | floor)"' "$1/highness-usage.json" 2>/dev/null
 }
 
-# Sets ROWS (the windows) and SRC (live or cache); exit 1 when no figure can be read. A probe's
+# Sets ROWS (the windows) and SRC (live, turn: the health check's own turn, or cache); exit 1 when no figure can be read. A probe's
 # verdict (dead, or limited with no figures) wins over the cache: it is newer than any cache.
 ROWS=''; SRC=''
 windows() { # <config dir>
   account_health "$1"
-  if [ -n "$AH_ROWS" ]; then ROWS=$AH_ROWS; SRC=live; return 0; fi
+  if [ -n "$AH_ROWS" ]; then ROWS=$AH_ROWS; SRC=live; [ -n "$AH_LIVE" ] || SRC=turn; return 0; fi
   case "$AH_STATE" in dead|limited) ROWS=''; SRC=''; return 1 ;; esac
   ROWS=$(parse_cache "$1")
   if [ -n "$ROWS" ]; then SRC=cache; return 0; fi
