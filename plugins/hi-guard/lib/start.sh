@@ -456,10 +456,11 @@ start_mend() {
 }
 
 # setup_left <runner>: the spec paragraph for a workspace a start left before its worker ran.
+SETUP_LEFT="## Check the workspace's setup"
 setup_left() {
   cat <<EOF
 
-## Check the workspace's setup
+$SETUP_LEFT
 
 An earlier start made this workspace and was cut off, so its Orca setup may not have finished. Before
 you build or test anything, see whether what it does is there; if not, run it: \`bash $(q "$1")\`.
@@ -537,11 +538,15 @@ cmd_start() {
   bad=$(record_refuses "$key" "$fields"); [ -z "$bad" ] || die "start: $bad; nothing started"
   sf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-spec.XXXXXX") && cat "$spec" >"$sf" || die 'start: no temp file'
   [ -f "$DIR/specs/$key.md" ] || { mkdir -p "$DIR/specs" && cp "$sf" "$DIR/specs/$key.md"; }
-  # Orca runs a workspace's setup only as it makes it, and that start was cut off.
-  [ -z "$left" ] || runner=$(ws_runner "$left")
-  [ ! -f "$runner" ] || { setup_left "$runner" >>"$sf"; setup_left "$runner" >>"$DIR/specs/$key.md"; }
   start_reserve start "$key" "$fields" "$take"
   rm -f "$DIR/starting/$key.left"
+  # Orca runs a workspace's setup only as it makes it, and that start was cut off.
+  [ -z "$left" ] || runner=$(ws_runner "$left")
+  if [ -f "$runner" ]; then
+    for spec in "$sf" "$DIR/specs/$key.md"; do
+      grep -F "$SETUP_LEFT" "$spec" >/dev/null 2>&1 || setup_left "$runner" >>"$spec"
+    done
+  fi
   if [ -z "$ws" ] && [ -n "$branch" ]; then
     # worker-start has no branch option: create the workspace on the branch, then start in it.
     werr=$(mktemp "${TMPDIR:-/tmp}/hi-crew-ws.XXXXXX") || die 'start: no temp file'

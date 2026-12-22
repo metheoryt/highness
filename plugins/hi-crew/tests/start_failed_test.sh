@@ -28,7 +28,22 @@ check 'the start lived to hear it failed: the workspace is kept' "$(cat "$S/star
 failed; git -C "$T/root" worktree remove --force "$T/ws/w1"; start >/dev/null; rc=$?
 check 'its workspace is gone: a new one' "$rc $(trees)$(place)" "0 w2 $T/ws/w2"
 failed; watch; mkdir -p "$T/ws/mine"; start --workspace "$T/ws/mine" >/dev/null; rc=$?
-check 'another workspace named: that one' "$rc $(place) $(ls "$S/starting")" "0 $T/ws/mine "
+check 'another workspace named: that one' "$rc $(place | sed 's|.*/ws/||') $(ls "$S/starting")" '0 mine '
+
+# --- its setup may not have finished: the worker is told, once however often a start fails
+failed; mkdir -p "$(git -C "$T/ws/w1" rev-parse --git-path orca)"; r=$(git -C "$T/ws/w1" rev-parse --git-path orca/setup-runner.sh); : >"$r"
+FAKE_FAIL=1 start >/dev/null; start >/dev/null
+check 'a setup that may be unfinished: in the spec, once' "$? $(grep -c 'Check the workspace' "$S/specs/widgets-8.md") $(grep -c "bash .*setup-runner.sh" "$S/specs/widgets-8.md")" '0 1 1'
+
+# --- an unattended start, let try again
+echo '{"key":"widgets-8","title":"Eight","url":"https://github.com/acme/widgets/issues/8","created":"2026-01-01"}' >"$CANDS"
+cfg '{"max_active":1}'; clean
+FAKE_KILL=failed bash "$C" autostart >/dev/null 2>&1; watch
+check 'autostart: settled as failed: the key is free, its marker holds it' "$(starts) $(fact .key) $(ls "$S/autostart/tried")" '1  widgets-8'
+has 'autostart: settled as failed: it holds no slot' "$(bash "$C" autostart --dry-run 2>/dev/null)" '1 free of 1'
+rm "$S/autostart/tried/widgets-8"; bash "$C" autostart >/dev/null 2>&1
+check 'autostart: its marker removed: one worker, one lock, one workspace' "$(state) $(trees)" '2 ctx_new2 1 done running w1 '
+echo '{}' >"$HIGHNESS_CONFIG"
 
 # --- a resume that failed the same way: the lost worker stays the ticket's, and resume runs again
 fresh; rm -rf "$T/ws"; mkdir -p "$T/ws"; start >/dev/null

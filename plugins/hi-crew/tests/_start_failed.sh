@@ -5,12 +5,13 @@
 export HI_CLAUDE_DIRS="$T/none" HI_PROC="$T/noproc"
 git -C "$T/root" -c user.name=t -c user.email=t@t commit -q --allow-empty -m one
 git -C "$T/root" update-ref refs/remotes/origin/main HEAD
+# clean: a fresh state, and no workspace of an earlier case.
 # failed [<start args>…]: a start whose process died, settled by Orca as failed.
-failed() {
+clean() {
   fresh; rm -rf "$T/ws" "$T/starts.create"; mkdir -p "$T/ws"; git -C "$T/root" worktree prune
   for b in $(git -C "$T/root" for-each-ref --format='%(refname:short)' refs/heads | grep -E '^(w[0-9]|fix/)'); do git -C "$T/root" branch -q -D "$b"; done
-  (FAKE_KILL=failed kstart "$@") 2>/dev/null
 }
+failed() { clean; (FAKE_KILL=failed kstart "$@") 2>/dev/null; }
 place() { fact '.workspace | sub("^[^/]*::"; "")'; }
 trees() { ls "$T/ws" | tr '\n' ' '; }
 told() { cut -f5 "$S/watch/events" 2>/dev/null; }
