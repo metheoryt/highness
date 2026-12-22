@@ -327,7 +327,8 @@
 #                                     stamps the busy worker slots, their max and the jobs
 #                                     running for the status line's ⚙️ 2/3+1 (rise-check.sh slots).
 #                                     Up to HI_WATCH_AT_ONCE tickets (default 5) are looked at at a
-#                                     time, each for at most HI_WATCH_LIMIT seconds (default 60): one
+#                                     time, each for at most HI_WATCH_LIMIT seconds (default 60; all of
+#                                     them for HI_WATCH_TOTAL, default 240): one
 #                                     whose look hangs is skipped, named on stderr and in the look's
 #                                     report, and at its third skip in a row the coordinator hears it.
 #                                     Each look ends with its report to the register, as the
@@ -3409,38 +3410,50 @@ watch_ticket() {
 # each for at most HI_WATCH_LIMIT seconds (default 60; a whole look took 18 s at the median and
 # 172 s at most, highness#542), so a hung forge costs its ticket's look and nothing else. A few at a
 # time, not one by one: with a forge down, every ticket hangs, and the automation ends the look at
-# 600 s. One skipped is named on stderr and in the look's report ($w/lock/skipped), and from its third
-# look in a row the coordinator hears it, once (the note $w/<KEY>.skipped: since when, how many, told).
+# 600 s. For the same reason all of them share HI_WATCH_TOTAL seconds (default 240): past 20 tickets
+# each has less than its limit. One skipped is named on stderr and in the look's report
+# ($w/lock/skipped), and from its third look in a row the coordinator hears it, once (the note
+# $w/<KEY>.skipped: since when, how many, told).
 # In cmd_watch's variables: w, limit.
 watch_tickets() {
-  local all t key n=0 note since run told
+  local all t key n once=${HI_WATCH_AT_ONCE:-5} each
   # Reading the facts asks Orca about the workers: hung, what it last said of them serves.
   all=$(timed "$limit" cmd_list </dev/null) || all=$(cmd_list --last </dev/null)
+  [ -n "$all" ] || return 0
+  n=$(printf '%s\n' "$all" | wc -l | tr -d ' ')
+  each=$((${HI_WATCH_TOTAL:-240} / ((n + once - 1) / once)))
+  [ "$each" -ge 1 ] || each=1
+  [ "$each" -le "$limit" ] || each=$limit
+  n=0
   while IFS= read -r t; do
-    [ -n "$t" ] || continue
     key=$(printf '%s' "$t" | jq -r .key)
-    { if timed "$limit" watch_ticket "$t" </dev/null; then rm -f "$w/$key.skipped"
+    { if timed "$each" watch_ticket "$t" </dev/null; then rm -f "$w/$key.skipped"
       elif [ "$(cat "$w/lock/pid" 2>/dev/null)" = "$$" ]; then printf '%s\n' "$key" >>"$w/lock/skipped"; fi; } &
-    n=$((n + 1)); [ $((n % ${HI_WATCH_AT_ONCE:-5})) -ne 0 ] || wait
+    n=$((n + 1)); [ $((n % once)) -ne 0 ] || wait
   done <<EOT
 $all
 EOT
   wait
   [ -f "$w/lock/skipped" ] || return 0
   while IFS= read -r key; do
-    warn "watch: $key: skipped, its look did not finish (limit $limit s); tried again at the next look"
-    note="$w/$key.skipped"
-    since=$(sed -n 1p "$note" 2>/dev/null); [ -n "$since" ] || since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    n=$(sed -n 2p "$note" 2>/dev/null); case "$n" in ''|*[!0-9]*) n=0 ;; esac
-    told=$(sed -n 3p "$note" 2>/dev/null)
-    printf '%s\n%s\n%s\n' "$since" $((n + 1)) "$told" >"$note"
-    [ "$n" -ge 2 ] && [ -z "$told" ] || continue
-    t=$(printf '%s\n' "$all" | jq -c --arg k "$key" 'select(.key == $k)')
-    run=$(printf '%s' "$t" | jq -r '.run // empty')
-    timed "$limit" event "$key" "$run" "$(printf '%s' "$t" | jq -r ".pr // ($WS_PATH)")" \
-      "the watch could not finish looking at it since $since: the forge, the tracker or Orca does not answer about it" \
-      '' "skipped $since" </dev/null && { sed -n 1,2p "$note"; echo told; } >"$note.new" && mv "$note.new" "$note"
+    warn "watch: $key: skipped, its look did not finish (limit $each s); tried again at the next look"
+    # At once: with Orca down each of these waits to the limit too.
+    watch_skipped "$key" "$(printf '%s\n' "$all" | jq -c --arg k "$key" 'select(.key == $k)')" </dev/null &
   done <"$w/lock/skipped"
+  wait
+}
+
+# watch_skipped <KEY> <facts json>: count a skipped look, and tell the coordinator at the third in a row.
+watch_skipped() {
+  local note="$w/$1.skipped" since n told
+  since=$(sed -n 1p "$note" 2>/dev/null); [ -n "$since" ] || since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  n=$(sed -n 2p "$note" 2>/dev/null); case "$n" in ''|*[!0-9]*) n=0 ;; esac
+  told=$(sed -n 3p "$note" 2>/dev/null)
+  printf '%s\n%s\n%s\n' "$since" $((n + 1)) "$told" >"$note"
+  [ "$n" -ge 2 ] && [ -z "$told" ] || return 0
+  timed "$limit" event "$1" "$(printf '%s' "$2" | jq -r '.run // empty')" "$(printf '%s' "$2" | jq -r ".pr // ($WS_PATH)")" \
+    "the watch could not finish looking at it since $since: the forge, the tracker or Orca does not answer about it" \
+    '' "skipped $since" && printf '%s\n%s\ntold\n' "$since" $((n + 1)) >"$note"
 }
 
 # watch_lock <lock dir>: one look at a time. The lock names its process, so a dead look's is taken over
