@@ -3,14 +3,18 @@
 # as a desktop notification (hi-crew/reference/register.md, Rise; the domain model's Status line and
 # Urgent notification).
 #
-#   rise-check.sh stamp <stale-after-seconds>   the rise check ran now: the watch calls it on every
-#                                               look, once `register.sh rises` answered
+#   rise-check.sh stamp <stale-after-seconds> [<crew.sh>]
+#                                               the rise check ran now: the watch calls it on every
+#                                               look, once `register.sh rises` answered, with the
+#                                               crew.sh that runs it
 #   rise-check.sh status                        one segment for the person's status line: the
 #                                               stamp's age (4m, 2h, 3d), dim, or red once older
 #                                               than its stale-after; nothing when no watch ever
 #                                               stamped on this box. A stamp gone stale notifies
 #                                               once (the checker stale), whichever session's
-#                                               status line sees it first
+#                                               status line sees it first; the notice gives the
+#                                               command that reinstalls the watch, and names its
+#                                               crew.sh when that file is gone
 #   rise-check.sh slots <stale-after-seconds> <busy> <max> <jobs>
 #                                               the parallel work now (highness#311): the watch
 #                                               calls it at the end of every look with the busy
@@ -26,8 +30,9 @@
 #
 # Claude Code reruns the status line after every message in every session, so `status` starts no
 # process on its steady path: bash builtins only (bash 4.2+ reads the clock without `date`; 3.2
-# runs one), an exec only to notify. The stamp is two lines, the epoch of the check and the
-# seconds after which it counts as stale; the watch writes the second from
+# runs one), an exec only to notify. The stamp is three lines: the epoch of the check, the
+# seconds after which it counts as stale, and the crew.sh that ran it (an older highness wrote the
+# first two, and reads only them); the watch writes the second from
 # crew.rise_check.stale_min (default 30, three looks of the default 10-minute watch: a watch
 # installed on another cron wants it set). A stamp told stale leaves `rise-check.told-<epoch>`
 # beside it, created exclusively, so two sessions racing tell it once; the next stamp is a new
@@ -61,12 +66,12 @@ cmd_notify() {
 }
 
 cmd_stamp() {
-  case "${1:-}" in ''|*[!0-9]*) echo 'usage: rise-check.sh stamp <stale-after-seconds>' >&2; exit 2 ;; esac
+  case "${1:-}" in ''|*[!0-9]*) echo 'usage: rise-check.sh stamp <stale-after-seconds> [<crew.sh>]' >&2; exit 2 ;; esac
   local t
   mkdir -p "$DIR" || exit 1
   t="$STAMP.$$"
   now
-  printf '%s\n%s\n' "$NOW" "$1" >"$t" && mv -f "$t" "$STAMP"
+  printf '%s\n%s\n%s\n' "$NOW" "$1" "${2:-}" >"$t" && mv -f "$t" "$STAMP"
 }
 
 # The slots stamp is three lines: the epoch, the stale-after, then "busy max jobs".
@@ -101,12 +106,12 @@ human() {
 }
 
 cmd_status() {
-  local at='' after='' age m f SEG NOW
+  local at='' after='' by='' why age m f SEG NOW
   # No stamp of either kind (no watch on this box): nothing, before the clock (bash 3.2 forks it).
   [ -f "$STAMP" ] || [ -f "$SLOTS" ] || return 0
   now
   slots_seg
-  if [ -f "$STAMP" ]; then { read -r at; read -r after; } 2>/dev/null <"$STAMP"; fi
+  if [ -f "$STAMP" ]; then { read -r at; read -r after; IFS= read -r by; } 2>/dev/null <"$STAMP"; fi
   case "$at" in ''|*[!0-9]*)
     # No rise stamp (or a broken one): the slots alone, when the watch stamped them.
     [ -z "$SEG" ] || printf '\033[2m%s\033[0m' "$SEG"
@@ -125,8 +130,10 @@ cmd_status() {
   [ -e "$m" ] && return 0
   ( set -C; : >"$m" ) 2>/dev/null || return 0
   for f in "$STAMP".told-*; do [ "$f" = "$m" ] || rm -f "$f"; done
+  why='is its Orca automation alive?'
+  [ -z "$by" ] || [ -f "$by" ] || why="$by is gone."
   ( cmd_notify 'highness: the rise check is stale' \
-      "The hi-crew watch last ran the rise check $(human "$age") ago: is its Orca automation alive?" \
+      "The hi-crew watch last ran the rise check $(human "$age") ago: $why To reinstall it: bash \"$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/crew.sh\" watch-install" \
       >/dev/null 2>&1 </dev/null & ) >/dev/null 2>&1
   return 0
 }
@@ -136,5 +143,5 @@ case "${1:-}" in
   slots) shift; cmd_slots "$@" ;;
   status) shift; cmd_status ;;
   notify) shift; cmd_notify "$@" ;;
-  *) echo 'usage: rise-check.sh stamp <stale-after-seconds> | slots <stale-after-seconds> <busy> <max> <jobs> | status | notify <title> <body>' >&2; exit 2 ;;
+  *) echo 'usage: rise-check.sh stamp <stale-after-seconds> [<crew.sh>] | slots <stale-after-seconds> <busy> <max> <jobs> | status | notify <title> <body>' >&2; exit 2 ;;
 esac

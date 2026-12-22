@@ -90,7 +90,8 @@ check 'the default stale-after: 30 minutes' "$(sed -n 2p "$T/state/crew/rise-che
 echo '{"crew":{"rise_check":{"stale_min":45}}}' >"$HIGHNESS_CONFIG"
 HI_NOW=2000000600 bash "$C" watch
 check 'the next look stamps again, crew.rise_check.stale_min' \
-  "$(tr '\n' ' ' <"$T/state/crew/rise-check")" '2000000600 2700 '
+  "$(sed -n 1,2p "$T/state/crew/rise-check" | tr '\n' ' ')" '2000000600 2700 '
+check 'and the crew.sh that looked' "$(sed -n 3p "$T/state/crew/rise-check")" "$(cd "$HERE/../lib" && pwd)/crew.sh"
 echo '{}' >"$HIGHNESS_CONFIG"
 printf '#!/bin/sh\nexit 2\n' >"$T/broken.sh"
 HI_REGISTER_SH="$T/broken.sh" HI_NOW=2000001200 bash "$C" watch

@@ -132,7 +132,8 @@ file a repo tracks is a printed proposal: the exact block and where it goes.
   detected agents; `--dry-run` first shows what it writes).
 - `watch missing` / `disabled` / `stale`: `bash <hi-crew lib>/crew.sh watch-install` (the crew.sh
   next to the hi-crew the `plugin:hi-crew` row found). `stale`: the automation runs a crew.sh
-  from another install; the same command repoints it.
+  from another install, its script is gone, or an older highness installed it and it would stop with
+  the Claude config dir it came from; the same command settles each.
 - `board missing <labels>`: the workspace board lacks a column hi moves workspaces to (In
   progress, Review queue); `wt.sh
   board` skips a move to a missing one, so a workspace waiting on the person never shows it.

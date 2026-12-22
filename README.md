@@ -214,8 +214,14 @@ same `stale_min`, so an old count never reads as a live one.
 It is one `bash` and starts nothing more on the steady path (bash 4.2 or later), prints nothing on a box where no
 watch ever ran, and its output carries real ANSI bytes, so print it with `%s`. Two facts also come
 as a desktop notification (`notify-send`, else `osascript`), each once per occurrence: the stamp
-gone stale (sent by the first status line that sees it, so only while a session is open), and a
+gone stale (sent by the first status line that sees it, so only while a session is open; it gives the
+command that reinstalls the watch, and names its script when that file is gone), and a
 direction whose last report says `past_bar` (sent by the watch).
+
+A watch installed from a Claude config dir (a plugin install) outlives that dir: when Orca removes the
+account it belonged to, the next pass runs hi-crew's copy in `~/.claude` or another Orca profile. With
+no copy left, the run's output in Orca's history names the missing script. A watch installed before
+0.1.107 gets this after one `crew.sh watch-install` (`/hi-crew:setup` shows it as `stale`).
 
 ### Recurring background jobs
 
