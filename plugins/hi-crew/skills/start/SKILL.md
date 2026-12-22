@@ -196,7 +196,9 @@ Below, `$O` stands for that executable.
      start would take is fixed in the settings it names (`crew.branch`, `tracker.types`, or the
      ticket's `--type`). When Orca's worker-start failed, read `failedStage` and load
      `$O skills get orchestration --reference references/recovery-and-cleanup.md`, then run the same
-     `start` again, with `--workspace <path>` when the line names one it created.
+     `start` again: it uses the workspace the failed one made while that is clean. One that is not is
+     named, and nothing starts beside it: look at what is in it, then pass `--workspace <path>` to
+     start in it as it is, or remove it.
    - **3**: nothing was started: a worker or another session's start has the ticket, or it cannot be
      told whether a worker runs. Show the line; never start it another way. The watch looks again.
    - **4**: the take failed, the worker was stopped (its facts closed once the stop is confirmed) and
