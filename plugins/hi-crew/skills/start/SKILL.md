@@ -413,7 +413,8 @@ so no retro.
 
 When the ticket is settled (PR merged or closed), run the short retro in this session first
 (`reference/retro.md`, `lib/retro.sh`), then `bash "$C" close <KEY>` and offer to release the
-workspace.
+workspace. A ticket that stays open says what it waits for in the retro's note; `close` takes its
+in-progress label off.
 
 ## A design the person proposes
 

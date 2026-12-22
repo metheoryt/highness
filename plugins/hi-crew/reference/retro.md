@@ -141,8 +141,15 @@ is worth keeping; leave it out otherwise. It goes through `crew.retro_comment` w
 it (a command that posts the comment file on the ticket, see `lib/retro.sh`), else the tracker set at
 the root or for the ticket's clone (`tracker.kind`, or `tracker.commands.comment` for a team's own
 script), else the ticket's GitHub issue. A clone on another forge with no tracker set is refused, and
-the message names the key to set. Then `bash "$C" close <KEY>`; it warns when a ticket is
-closed without a retro.
+the message names the key to set.
+
+When the ticket stays open after its PR (a live proof, a later stage), the note is not optional: it
+has the line `Stays open: waits for <what>`, naming what and who or when.
+
+Then `bash "$C" close <KEY>`; it warns when a ticket is closed without a retro. On a GitHub issue that
+stays open it takes off the label for work in progress (`tracker.statuses`' active ones, else
+`in-progress`), unless another worker has the issue, and says so. Then give the issue the label the
+team's process has for what it waits for, when it has one, so that it stays on some list.
 
 Tell the person in one or two lines: the ticket, the findings and where they went, or that there
 were none.
