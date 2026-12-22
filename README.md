@@ -77,11 +77,16 @@ only, since it runs a command and starts agents:
   (`crew.sh take`), so another machine's autostart or a session told to take it sees it taken.
   With a tracker configured, the default moves it to `active` and comments
   `<crew.marker> hi-crew took this ticket for workspace <name>, dispatch <id>.`, a fixed prefix
-  a team's own take step can check. `take` sets your own command instead (`{{KEY}}`,
+  a team's own take step can check. With no tracker, a ticket in GitHub Issues gets the same comment
+  and the label `in-progress` (or the one `tracker.statuses` maps to `active`), which is what
+  another machine's autostart goes by; `crew.sh close` takes the label off. The worker still does the
+  rest of your team's take step there. In a repo without that label, or where you may not set it, only
+  the comment is posted: it tells people, but does not hold another machine back. `take` sets your own command instead (`{{KEY}}`,
   `{{WORKSPACE}}`, `{{DISPATCH}}`, `{{ROOT}}`, `{{MARKER}}` (the comment's text), `{{TRACKER}}`);
   `false` turns the take off. A ticket no longer ready by then, or a take that fails, stops the
-  worker and leaves the ticket as it was; the pulse says so. The worker's spec says the ticket
-  is already taken. `/hi-crew:start` takes the ticket the same way, except that with a tracker
+  worker and leaves the ticket as it was; the pulse says so (with no tracker, a GitHub issue that
+  cannot be read or written only warns). With a tracker or your own command, the worker's spec says
+  the ticket is already taken. `/hi-crew:start` takes the ticket the same way, except that
   the default take also takes your own ticket already in progress, and one in progress under
   someone else is refused before the worker starts (`crew.sh take --check`). Your own command,
   when set, still decides for your own tickets. A worker that stops later

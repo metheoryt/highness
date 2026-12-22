@@ -336,7 +336,8 @@
 #                                     another is a not-live line
 #   crew.sh take <KEY> [--exclusive]  take the ticket (its lock) for the worker just started and
 #                                     recorded: crew.autostart.take, else with a tracker the move
-#                                     to active plus a lock comment naming workspace and dispatch.
+#                                     to active plus a lock comment naming workspace and dispatch;
+#                                     with neither, the same on a ticket in GitHub Issues.
 #                                     Exit 0 taken (or already), 1 no take configured, 2 failed:
 #                                     the worker is stopped, its facts closed once the stop is
 #                                     confirmed, and the coordinator told (see "take" below).
@@ -345,7 +346,8 @@
 #                                     a take would run, which is when the spec says "taken".
 #                                     `take --check <KEY> [<root>]`, before a manual start: exit
 #                                     2, saying whose, when the tracker has it in progress under
-#                                     someone else; else 0 (no tracker: nothing to check)
+#                                     someone else; else 0 (no tracker and no GitHub issue
+#                                     found: nothing to check)
 #   crew.sh usage [<config dir>]      the plan usage autostart checks, TSV: window, used percent;
 #                                     nothing when unknown
 #   crew.sh account                   the config dir autostart checks the budget of: Orca's active
@@ -1264,6 +1266,27 @@ cmd_close() {
   return 0
 }
 
+# github_ticket <facts> <root> <named>: ticket_route, for a ticket in GitHub Issues only; exit 1 for
+# one in another tracker, one no route finds, and one only a team's own comment script reaches.
+github_ticket() {
+  ticket_route "$1" "$2" "$3" 2>/dev/null || return 1
+  # A comment script set but not accepted yet routes to GitHub: the tickets are still not known to be there.
+  ! (cd "$ROUTE_DIR" && bash "$CONFIG" get '.tracker.commands.comment') >/dev/null 2>&1 \
+    || (cd "$ROUTE_DIR" && bash "$CONFIG" get '.tracker.kind') >/dev/null 2>&1 || return 1
+  [ -n "$ROUTE_GH" ] || [ "$(cd "$ROUTE_DIR" && bash "$CONFIG" get '.tracker.kind' 2>/dev/null)" = github ]
+}
+
+# The labels that say an issue is worked on, as a JSON list: those tracker.statuses at <dir> maps to
+# active, "in-progress" when it maps none (tracker.sh --github has the same default).
+active_labels() { # <dir>
+  local names
+  # Only what is set, so a repo file with no statuses does not hide the person's (config.sh asks each source).
+  names=$(cd "$1" && bash "$CONFIG" get '.tracker.statuses | select(. != null) | tojson' 2>/dev/null \
+    | jq -c '[to_entries[] | select(.value == "active") | .key]' 2>/dev/null) || names=''
+  case "$names" in ''|'[]') names='["in-progress"]' ;; esac
+  printf '%s\n' "$names"
+}
+
 # idle_ticket <KEY> <facts> <PR state>: the ticket is settled and its GitHub issue stays open (a live
 # proof, a later stage): nobody works on it now, so the labels tracker.statuses maps to active come
 # off ("in-progress" when it maps none), and no other label. Run once the facts are closed. Left as
@@ -1274,21 +1297,14 @@ cmd_close() {
 idle_ticket() {
   local key=$1 t=$2 cur rc names l held off='' may="crew: $1: its issue may still say it is worked on"
   ! printf '%s' "$t" | jq -e '.take_failed' >/dev/null 2>&1 || return 0
-  ticket_route "$t" "$(facts_root "$t")" "$(facts_named "$t")" 2>/dev/null || return 0
-  # A comment script set but not accepted yet routes to GitHub: the tickets are still not known to be there.
-  ! (cd "$ROUTE_DIR" && bash "$CONFIG" get '.tracker.commands.comment') >/dev/null 2>&1 \
-    || (cd "$ROUTE_DIR" && bash "$CONFIG" get '.tracker.kind') >/dev/null 2>&1 || return 0
-  [ -n "$ROUTE_GH" ] || [ "$(cd "$ROUTE_DIR" && bash "$CONFIG" get '.tracker.kind' 2>/dev/null)" = github ] || return 0
+  github_ticket "$t" "$(facts_root "$t")" "$(facts_named "$t")" || return 0
   cur=$(route_tracker read "$key" 2>&1 </dev/null); rc=$?
   [ "$rc" -ne 3 ] || return 0   # a key that is no issue of that repo
   if [ "$rc" -ne 0 ] || ! printf '%s' "$cur" | jq -e 'has("labels")' >/dev/null 2>&1; then
     printf '%s: %s\n' "$may" "$(printf '%s\n' "$cur" | tail -1)" >&2; return 0
   fi
   [ "$(printf '%s' "$cur" | jq -r .role)" != done ] || return 0
-  # Only what is set, so a repo file with no statuses does not hide the person's (config.sh asks each source).
-  names=$(cd "$ROUTE_DIR" && bash "$CONFIG" get '.tracker.statuses | select(. != null) | tojson' 2>/dev/null \
-    | jq -c '[to_entries[] | select(.value == "active") | .key]' 2>/dev/null) || names=''
-  case "$names" in ''|'[]') names='["in-progress"]' ;; esac
+  names=$(active_labels "$ROUTE_DIR")
   names=$(printf '%s' "$cur" | jq -r --argjson n "$names" '($n | map(ascii_downcase)) as $n
     | .labels[] | select(ascii_downcase as $l | $n | index([$l]))')
   if [ -n "$names" ]; then
@@ -2118,6 +2134,14 @@ $bg"
   fi
   # The take step: the worker's own, unless the coordinator takes the ticket at its start (take).
   # Its last line runs on into the template's next one ("the person or the coordinator binds…").
+  # With none set the ticket may still be locked as a GitHub issue (take_github), which only the facts
+  # recorded after the start can tell: the text holds either way.
+  local lock=''
+  take_how "$root" >/dev/null; case $? in 1) lock=' On a GitHub
+  issue the coordinator may have locked it for you as you were started: a
+  "'"$TAKE_PREFIX"'" comment that names your workspace is your own lock, with the
+  label for work in progress. Look for it again right before you take the ticket; when it is
+  there, post no other and do only the rest of the team process'"'"'s step (its other labels).' ;; esac
   if take_how "$root" >/dev/null; then
     take='- Read the ticket in full, comments included, then check it is not already done (below) before
   you plan, branch or change anything. The ticket is already taken: the coordinator took it
@@ -2127,7 +2151,7 @@ $bg"
   your worker_done that the ticket is still taken, for a person to release. A comment from'
   else
     take='- Read the ticket in full, comments included, then check it is not already done (below) before
-  you take it, plan, branch or change anything. Then take it per the team process. A comment from'
+  you take it, plan, branch or change anything. Then take it per the team process.'"$lock"' A comment from'
   fi
   spec_rules "$root"
   # {{WATCHES}}: what the watch can tell of this PR (pr_state): all of it through gh or the team's own
@@ -3899,7 +3923,7 @@ as_busy() {
 
 # Ready tickets, one JSON object per line, oldest first.
 as_candidates() { # <root> <label>
-  local cmd line name idea
+  local cmd line name idea active
   cmd=$(as_get candidates) || cmd=''
   if [ -z "$cmd" ] && (cd "$1" && bash "$CONFIG" get '.tracker.kind' >/dev/null 2>&1); then
     bash "$HERE/tracker.sh" --root "$1" candidates "$2" \
@@ -3908,9 +3932,10 @@ as_candidates() { # <root> <label>
     name=$(git -C "$1" config --get remote.origin.url 2>/dev/null) || { echo "no origin remote in $1" >&2; return 1; }
     name=${name%/}; name=${name%.git}; name=${name##*/}; name=${name##*:}
     idea=$(cd "$1" && bash "$CONFIG" get '.tracker.ideas_label' 2>/dev/null) || idea=''
+    active=$(active_labels "$1")
     (cd "$1" && gh issue list --label "$2" --state open --limit 100 --json number,title,url,createdAt,labels) \
-      | jq -c --arg p "$name" --arg l "${idea:-idea}" '.[]
-          | select([.labels[]?.name | ascii_downcase] | index($l | ascii_downcase) | not)
+      | jq -c --arg p "$name" --arg l "${idea:-idea}" --argjson a "$active" '.[]
+          | select(([.labels[]?.name | ascii_downcase] - ([$l] + $a | map(ascii_downcase))) == [.labels[]?.name | ascii_downcase])
           | {key: "\($p)-\(.number)", title, url, created: .createdAt}' || return 1
   else
     line=$(LABEL=$(q "$2") ROOT=$(q "$1") TRACKER=$(tracker_cmd "$1" 1) awk '
@@ -4180,7 +4205,8 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
   # The lock, before the worker gets to the ticket (highness#40). A subshell: take dies on bad facts.
   err=$( (cmd_take "$key" --exclusive) 2>&1 >/dev/null )
   case $? in
-    0|1) ;;
+    0|1) err=$(printf '%s\n' "$err" | sed -n "s/^crew: $key: \(its lock: .*\)/\1/p" | tail -1)
+      [ -z "$err" ] || as_log note "$key" "$err" ;;
     *) as_log failed "$key" "$(printf '%s\n' "$err" | tail -1 | sed "s/^crew: $key: //")"; return 1 ;;
   esac
   event "$key" "$run" "${url:-$path}" "started by autostart in $path${unseen:+; $unseen}"
@@ -4201,8 +4227,9 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
 #                          {{MARKER}} (the lock comment's text) shell-quoted, {{TRACKER}} the
 #                          tracker adapter. It applies to crew.autostart.root's tickets only;
 #                          any other root, or unset: with tracker.kind at the root, the default
-#                          below; else no take, and the worker takes the ticket per the team
-#                          process as before. false or "off": no take, tracker or not
+#                          below; else, for a ticket in GitHub Issues, take_github; else no take,
+#                          and the worker takes the ticket per the team process. false or "off":
+#                          no take, tracker or not
 # The default: the tracker adapter moves the ticket to role active and comments it with the lock
 # comment, "<crew.marker> hi-crew took this ticket for workspace <name>, dispatch <id>." — a
 # fixed prefix a team's own "take a ticket" step can check as the lock. The workspace is named by
@@ -4219,9 +4246,15 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
 # Either way the coordinator hears of it as a watch event, which the pulse shows. A worker that
 # stops later without worker_done keeps the lock: the person releases it from the pulse, since
 # `resume` may continue the worker under it.
+# With no tracker at the root (take_github, highness#404) the lock is the same: the label for work in
+# progress, which `close` takes off again, and the lock comment. Only what shows that someone has the
+# issue refuses it. A repo without that label, or one the person may not label, gets the comment
+# alone, which another machine's autostart does not see; a forge that does not answer locks nothing.
+# Both only warn, since no one there asked for a lock. The team's step may do more than that label,
+# so the worker's spec leaves it the rest, and is true whether or not the lock came to be.
 TAKE_PREFIX='hi-crew took this ticket'
 
-take_how() { # <root> → "default", or "custom" and the command on the next line; exit 1: no take
+take_how() { # <root> → "default", or "custom" and the command on the next line; exit 1: none set, 3: off
   local cmd ar
   cmd=$(bash "$CONFIG" get --user '.crew.autostart.take' 2>/dev/null) || cmd=''
   # The person's command is written for autostart's root: another root's tickets get its default.
@@ -4231,7 +4264,7 @@ take_how() { # <root> → "default", or "custom" and the command on the next lin
     [ -n "$ar" ] && [ "$(cd "$ar" 2>/dev/null && pwd -P)" = "$(cd "$1" 2>/dev/null && pwd -P)" ] || cmd='' ;;
   esac
   case "$cmd" in
-    false|off) return 1 ;;
+    false|off) return 3 ;;
     '') (cd "$1" 2>/dev/null && bash "$CONFIG" get '.tracker.kind' >/dev/null 2>&1) || return 1
       echo default ;;
     *) printf 'custom\n%s\n' "$cmd" ;;
@@ -4247,12 +4280,50 @@ take_held() {
       + (if .mine == null then " (the tracker did not say whether that is you)" else ", not you" end)' 2>/dev/null
 }
 
+# take_github <KEY> <facts> <root> <named> <lock comment> <exclusive>: the take of a ticket in GitHub
+# Issues with no tracker at the root. Exit 0 locked, 1 no lock (not such a ticket, or nothing could be
+# written; a reason on stderr when there is one), 2 someone has it, the reason on stdout.
+take_github() {
+  local key=$1 cur rc role why='' warn="crew: $1: its lock:"
+  github_ticket "$2" "$3" "$4" || return 1
+  cur=$(route_tracker read "$key" 2>&1 </dev/null); rc=$?
+  [ "$rc" -ne 3 ] || return 1   # a key that is no issue of that repo
+  role=$(printf '%s' "$cur" | jq -r '.role // empty' 2>/dev/null) || role=''
+  if [ "$rc" -ne 0 ] || [ -z "$role" ]; then
+    printf '%s the issue was not read, nothing was written: %s\n' "$warn" "$(printf '%s\n' "$cur" | tail -1 | sed 's/^tracker: //')" >&2
+    return 1
+  fi
+  if [ -n "$6" ]; then
+    [ "$role" = todo ] || { printf 'it is no longer ready (role %s): someone may have taken it\n' "$role"; return 2; }
+  else
+    ! take_held "$cur" || return 2
+    [ "$role" != done ] || return 1   # a closed issue a person starts on: never reopened from here
+  fi
+  if ! cur=$(route_tracker move "$key" active 2>&1 </dev/null); then
+    why=1
+    printf '%s the label could not be set, so another machine may still start it: %s\n' "$warn" "$(printf '%s\n' "$cur" | tail -1 | sed 's/^tracker: //')" >&2
+  fi
+  cur=$(printf '%s\n' "$5" | route_tracker comment "$key" 2>&1) && return 0
+  printf '%s the comment failed: %s\n' "$warn" "$(printf '%s\n' "$cur" | tail -1 | sed 's/^tracker: //')" >&2
+  [ -z "$why" ]
+}
+
 # take_check <KEY> <root> <named>: exit 2 with the reason on stdout when the tracker at the root has
-# the ticket under someone else; 0 when it does not, or there is no tracker or no answer to check.
-# <named>: see tracker_cmd.
+# the ticket under someone else; 0 when it does not, or there is no answer to check. With no tracker
+# there, the GitHub issue the key names (<repo>-<n>: the root's own repo, else a clone of that name),
+# when take_github would run. <named>: see tracker_cmd.
 take_check() {
-  local cur why
-  (cd "$2" 2>/dev/null && bash "$CONFIG" get '.tracker.kind' >/dev/null 2>&1) || return 0
+  local cur why repo
+  if ! (cd "$2" 2>/dev/null && bash "$CONFIG" get '.tracker.kind' >/dev/null 2>&1); then
+    take_how "$2" >/dev/null; [ $? -eq 1 ] || return 0
+    repo=${1%-*}
+    why=$(dir_origin "$2" | cut -f3)
+    [ "$(lower "${why##*/}")" != "$(lower "$repo")" ] || repo="path:$2"
+    github_ticket "$(jq -cn --arg k "$1" --arg r "$repo" '{key: $k, repo: $r}')" "$2" "${3:-}" || return 0
+    cur=$(route_tracker read "$1" 2>/dev/null </dev/null) || return 0
+    why=$(take_held "$cur") || return 0
+    printf '%s\n' "$why"; return 2
+  fi
   cur=$(cd "$2" && sh -c "$(tracker_cmd "$2" "${3:-}") read $(q "$1")" 2>/dev/null) || return 0
   why=$(take_held "$cur") || return 0
   printf '%s\n' "$why"; return 2
@@ -4285,13 +4356,18 @@ cmd_take() {
   root=$(printf '%s' "$facts" | jq -r '.root // empty'); [ -n "$root" ] || root=$(cmd_root)
   ws=$(printf '%s' "$facts" | jq -r "$WS_PATH"); d=$(printf '%s' "$facts" | jq -r '.dispatch // empty')
   run=$(printf '%s' "$facts" | jq -r '.run // empty'); url=$(printf '%s' "$facts" | jq -r '.url // empty')
-  how=$(take_how "$root") || { echo "crew: no take configured for $key (crew.autostart.take, tracker.kind)" >&2; return 1; }
+  how=$(take_how "$root"); rc=$?
+  [ "$rc" -ne 1 ] || how=github
+  [ "$rc" -ne 3 ] || { echo "crew: the take is off, $key is not taken (crew.autostart.take)" >&2; return 1; }
   marker=$(cd "$root" 2>/dev/null && bash "$CONFIG" get '.crew.marker') || marker='(agent)'
   text="$marker $TAKE_PREFIX for workspace ${ws##*/}, dispatch ${d:-none}."
   # The tracker runs at <root>; its shared tracker.commands run once accepted (lib/own-command.sh).
   if [ -n "$(facts_named "$facts")" ]; then named=1; else named=$(root_pinned); fi
   tr=$(tracker_cmd "$root" "$named")
-  if [ "$how" = default ]; then
+  if [ "$how" = github ]; then
+    err=$(take_github "$key" "$facts" "$root" "$named" "$text" "$excl"); rc=$?
+    [ "$rc" -ne 1 ] || { echo "crew: no take configured for $key (crew.autostart.take, tracker.kind), and no GitHub issue was locked" >&2; return 1; }
+  elif [ "$how" = default ]; then
     if ! cur=$(cd "$root" && sh -c "$tr read $(q "$key")" 2>&1); then
       err="the tracker did not read it: $(printf '%s\n' "$cur" | tail -1 | sed 's/^tracker: //')"
     else

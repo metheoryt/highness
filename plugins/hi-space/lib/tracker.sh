@@ -47,7 +47,9 @@
 #                                              the same on that repo's GitHub issue, whatever tracker
 #                                              is configured (retro.sh, for a root with none; an idea's
 #                                              write-back from an ideas list); the key is
-#                                              <repo>-<number> in any case, another key is refused
+#                                              <repo>-<number> in any case, another key is refused;
+#                                              with no status mapped to active, the label
+#                                              "in-progress" is
 # An idea never rises: sections and candidates leave out every ticket carrying the idea label.
 #
 # --root: read the config at DIR's git root rather than the cwd's (a worker runs in another tree).
@@ -201,6 +203,9 @@ bad=$(printf '%s' "$STATUSES" | jq -r --arg r "$ROLES" '
   else [ .[] | select(type != "string" or (. as $v | ($r | split(" ") | index($v)) == null)) ]
        | if length > 0 then "tracker.statuses has a role that is not one of: \($r)" else empty end end')
 [ -z "$bad" ] || die 4 "$bad"
+# A repo named by --github has no tracker set, so mostly no statuses: its label for work in progress is
+# "in-progress" then, the one crew.sh close takes off.
+[ -z "$GITHUB" ] || STATUSES=$(printf '%s' "$STATUSES" | jq -c 'if any(.[]; . == "active") then . else {"in-progress": "active"} + . end')
 printf '%s' "$PROJECTS" | jq -e 'type == "array"' >/dev/null 2>&1 || die 4 'tracker.projects is not a list'
 
 # One role, checked against the list.
