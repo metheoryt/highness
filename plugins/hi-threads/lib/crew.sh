@@ -106,14 +106,24 @@
 #                                     the noted spec recorded as `resumed_spec` (<state dir>/specs/
 #                                     <KEY>.resumed.md, for that dispatch: `resumed_for`). Either
 #                                     way the new dispatch and task are recorded. Refuses when the
-#                                     workspace is gone, the PR is merged or closed, or the worker
-#                                     is still live (cmd_resume)
+#                                     workspace is gone, the PR is closed, or merged with the worker's
+#                                     report in, or the worker is still live (cmd_resume)
 #   crew.sh resume-lost               the watch's own (lib/lost.sh), started by each look that sees a
 #                                     failed worker: resumes each ticket whose worker was lost by
 #                                     accident, once per loss, 5 minutes after it was first seen,
 #                                     within the budget, for the session that holds its Run. The
 #                                     coordinator hears only of a resume that refused or needs a
-#                                     person, and of a ticket lost again within an hour of one
+#                                     person, of a ticket lost again within an hour of one, and of
+#                                     a lost worker's question that waits for the person
+#   crew.sh restored                  SessionStart(resume) hook, payload on stdin: a coordinator's
+#                                     session brought back after a crash gets its Run on the terminal
+#                                     it has now and, only when its last turn was cut off or a message
+#                                     of the person never reached it, one message that says so
+#                                     (lib/restored.sh). It, and a worker's session, has the same in its
+#                                     context. Never fails a start
+#   crew.sh unheld                    the watch's own (lib/restored.sh): a Run with open tickets that
+#                                     no session has held for 30 minutes is named, once, to another
+#                                     live coordinator, with its tickets and how to take it
 #   crew.sh start <KEY> --title T --spec-file F --repo SEL --base REF [--parent GOAL] [--facts JSON]
 #                 [--type X] [--slug S] [--model M] [--effort L] [--workspace P] [--root R]
 #                                     start a ticket's worker, the whole of it: the key is reserved
@@ -3576,6 +3586,8 @@ cmd_watch() {
   if [ "$(as_get enabled)" = true ] || [ -n "$(bash "$HERE/hold.sh" held)" ]; then
     bash "$HERE/hold.sh" pass "${HI_ACCOUNT:-$(as_account)}" >/dev/null 2>&1 || :
   fi
+  # The Runs whose session did not come back (lib/restored.sh): another coordinator hears of each once.
+  timed "$limit" runs_unheld </dev/null || :
   # The workers lost without reporting (lib/lost.sh): resumed by a runner of its own, detached.
   lost_tick || :
   # Last, with the PR states just read: start labelled tickets into free slots (off by default).
@@ -4984,6 +4996,10 @@ no_question() {
 # open lost one, another session runs in that pane, or no new terminal could be opened; the
 # caller falls back to a new worker. Dies when it relaunched the session but could not see it
 # start: a dialog may be open there, and a second worker must not start beside it.
+# resume_merged: the note's line on a PR that merged before the worker reported. In cmd_resume's own variables.
+resume_merged() {
+  [ "$state" != merged ] || printf 'Its pull request %s is merged: open no second one. Only what your brief asks after a merge is left:\ncheck what of it was already done, do the rest, then report (worker_done).\n\n' "$pr"
+}
 resume_in_pane() {
   local key=$1 facts=$2 d=$3 handle=$4 asked=$5 ws run pane sid sids row s pid h dir cd acct line tr model title sf out rc i where
   shift 5
@@ -5076,6 +5092,7 @@ EOF
     printf 'ask, escalation and worker_done, never the earlier ones. Your spec still binds.\n\n'
     [ -z "$asked" ] || printf 'Questions you asked under the lost Dispatch whose answer never reached you:\n\n%s\n\n' "$asked"
     rules_now "$key" "$(facts_root "$facts")" "$(spec_mode "$facts")"
+    resume_merged
     printf 'Continue where you stopped.\n'
   } >"$sf"
   start_run resume "$key" "$(facts_root "$facts")" "$(jq -nc --argjson f "$facts" --arg d "$d" --arg p "$pane" --arg s "$sid" '
@@ -5155,7 +5172,7 @@ cmd_resume() {
   if [ $# -eq 5 ] && [ "$2" = --lost ] && [ "$4" = --from ]; then lost=$3 from=$5
   else [ $# -eq 1 ] || die 'usage: resume <KEY>'; fi
   need_jq
-  local key=$1 facts ws run spec root pr state d agent model handle title branch sf out rc m asked noted WFLAGS WFIELD WHY
+  local key=$1 facts ws run spec root pr state='' d agent model handle title branch sf out rc m asked noted WFLAGS WFIELD WHY
   # A start or a resume that was cut off may have a worker nobody recorded: that one goes on.
   start_settle "$key"
   case "$ST" in
@@ -5180,7 +5197,15 @@ cmd_resume() {
   if [ -n "$pr" ]; then
     state=$(pr_state "$(printf '%s' "$facts" | jq -c --arg p "$pr" '.pr = $p')" | jq -r '.state // empty' 2>/dev/null) || state=''
     case "$state" in
-      merged|closed) die "resume: $key's PR is $state ($pr): nothing to resume" ;;
+      closed) die "resume: $key's PR is $state ($pr): nothing to resume" ;;
+      # Merged before its worker reported: the checks and the report are still owed (highness#566).
+      merged) d=$(worker_dispatch "$facts") || d=''
+        lost_reported "$facts" "$d"
+        case $? in
+          1) ;;
+          0) die "resume: $key's PR is $state ($pr) and its worker reported: nothing to resume" ;;
+          *) die "resume: $key's PR is $state ($pr), and whether its worker reported cannot be read; nothing started" ;;
+        esac ;;
       '') printf 'crew: resume: could not read the state of %s; resuming anyway\n' "$pr" >&2 ;;
     esac
   fi
@@ -5269,6 +5294,7 @@ cmd_resume() {
       printf 'second one, and do not redo committed work. The spec'"'"'s "Already done?" check is about this\n'
       printf 'ticket landing elsewhere, not about the earlier worker'"'"'s progress here.\n\n'
     fi
+    resume_merged
     rules_now "$key" "$root" "$(spec_mode "$facts")"
     printf -- '---\n\n'
     cat "$spec"
@@ -5524,6 +5550,7 @@ cmd_dispatch() {
 . "$HERE/runs.sh"
 . "$HERE/start.sh"
 . "$HERE/lost.sh"
+. "$HERE/restored.sh"
 
 # A state written by a newer highness: refused, never misread (the SessionStart reentry hook shows
 # the reason at the session's start).
@@ -5540,6 +5567,8 @@ case "$sub" in
   deliver) cmd_deliver "$@" ;;
   resume) cmd_resume "$@" ;;
   resume-lost) cmd_resume_lost ;;
+  restored) cmd_restored "$@"; exit 0 ;;
+  unheld) need_jq; runs_unheld ;;
   start) cmd_start "$@" ;;
   adopt) cmd_adopt "$@" ;;
   dispatch) cmd_dispatch "$@" ;;

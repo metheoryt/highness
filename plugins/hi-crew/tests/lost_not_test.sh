@@ -14,7 +14,7 @@ msg() { jq -cn --arg i "$1" --arg t "$2" --arg th "$3" --arg d "$4" '{id: $i, ru
 lose; FAKE_MSGS=$(msg w1 worker_done '' ctx_old) run; idle 'one that reported'
 lose; bash "$HERE/../lib/register.sh" log append '{"kind":"report","entry":"AB-1","crew":"worker_done","dispatch":"ctx_old","message":"w1","did":"done"}' >/dev/null
 run; idle 'one whose report only the log still has'
-lose; Q=$(msg q1 question q1 ctx_old); FAKE_MSGS=$Q run; idle 'one with an open question'
+lose; Q=$(msg q1 question q1 ctx_old); FAKE_MSGS=$Q run; check 'one with an open question' "$(state)" '0|1'
 FAKE_MSGS="$Q,$(msg r1 status q1 '')" run; check 'and once it is answered, it is resumed' "$(starts)" 1
 lose; mkdir -p "$S/answers"; echo '{"id":"a1","ask":"q1","status":"kept","asked_by":"ctx_old","at":"2026-01-01T11:00:00Z","question":"Which?","body":"B"}' >"$S/answers/AB-1.jsonl"
 FAKE_MSGS=$Q run; check 'an answer relay kept counts as one' "$(starts)" 1
@@ -24,7 +24,7 @@ G="$HERE/../../hi/lib/goal.sh"
 lose; bash "$G" open later '{"done_criterion":"some day","appetite":"1w"}' >/dev/null; bash "$G" park later >/dev/null
 bash "$C" record AB-1 '{"parent":"later"}'
 run; idle 'a ticket under a parked goal'
-for s in merged closed; do lose; echo "{\"state\":\"$s\"}" >"$T/prstate"; run; idle "a PR that is $s"; done
+lose; echo '{"state":"closed"}' >"$T/prstate"; run; idle 'a PR closed without a merge'
 
 # --- not now: no try spent
 lose; echo 'not json' >"$T/prstate"; run; idle 'a PR that cannot be read'; echo '{"state":"open"}' >"$T/prstate"; later 'a PR that cannot be read'
