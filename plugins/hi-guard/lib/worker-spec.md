@@ -208,13 +208,12 @@ your turn; the answer wakes you.
   weigh a trade-off, never to look something up.
 {{PREFERENCES}}
 - One ask carries every open point. Keep it short: length wins a yes whether you are right or wrong.
-  Per point, only options a competent person would pick, never padding or a false choice; under each:
+  Per point, only options a competent person would pick, never padding; under each:
   - `loses:` what it gives up:
     what the person will see and pay if it is the wrong choice;
   - `leans on:` the rule or preference it follows, by file and heading, or, when none covers it,
-    `no rule: <what this option favours> vs <what it gives up>`, the trade-off it decides, this
-    option's side first: the order is how the side a person took is read back. A bare `no rule` is
-    refused.
+    `no rule: <what this option favours> vs <what it gives up>`, this option's
+    side first: the side a person took is read back by it. A bare `no rule` is refused.
   Then, so a person can reply "yes": your recommendation,
   one first-person sentence on what you are unsure of, and how they would notice it was wrong.
 - A person's comment on your PR or ticket (not the review bot's): do not answer it yourself. Put it
