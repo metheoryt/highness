@@ -25,9 +25,16 @@
 #                                        and that HEAD is not the PR's head: a yes to it could not
 #                                        run. Without: one line per action, TSV: id, status,
 #                                        prepared_at, head
+#   crew.sh action-check <KEY> <id> [--run <command>]
+#                                        the step's independent check, started by the worker before
+#                                        it asks: the command, run in the workspace, or, with none, a
+#                                        review by a Claude model other than the caller's own. Kept
+#                                        on the action; prints the line action-show will print.
+#                                        Exit 0 whatever it found
 #
 # Store: $DIR/actions/<KEY>/<id>.sh (the script), <id>.json.out (its output) and <id>.json:
-#   {id, key, workspace, head, pr, sha256, prepared_at, ran_head,
+#   {id, key, workspace, head, pr, sha256, prepared_at, by (the Claude session that did), ran_head,
+#    check: null | {head, at, and one of: ran, rc | model, objects, why | none},
 #    status: prepared | running | applied | failed | refused | interrupted,
 #    approved: {head, at}, answer, pid, rc, ran_at, reason, tail, delivered}
 # head is where it was prepared; approved the person's yes: the head it named (ran_head too) and
@@ -81,8 +88,8 @@ cmd_action() {
   [ ! -e "$d/$id.sh" ] || die "action: $id exists"
   cp "$src" "$d/$id.sh" && chmod a-w "$d/$id.sh" || die "action: cannot store the script"
   jq -n --arg id "$id" --arg key "$key" --arg ws "$ws" --arg head "$head" --arg pr "$pr" \
-    --arg sha "$(act_sha "$d/$id.sh")" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-    '{id: $id, key: $key, workspace: $ws, head: $head, pr: $pr, sha256: $sha, prepared_at: $now, status: "prepared"}' \
+    --arg sha "$(act_sha "$d/$id.sh")" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg by "${CLAUDE_CODE_SESSION_ID:-}" \
+    '{id: $id, key: $key, workspace: $ws, head: $head, pr: $pr, sha256: $sha, prepared_at: $now, by: $by, status: "prepared"}' \
     >"$d/$id.json" || die "action: cannot write $d/$id.json"
   printf '%s\n' "$id"
 }
@@ -118,9 +125,112 @@ cmd_action_show() {
     printf 'HEAD now %s (relay --head %s)\n' "$now" "$now"
     [ "$now" = "$prep" ] || printf 'HEAD moved since it was prepared at %s: %s\n' "${prep:0:12}" "$(act_moved "$ws" "$prep" "$now")"
   fi
+  act_check_line "$m" "$now"
   echo '---'
   cat "${m%.json}.sh"
 }
+
+# The independent check of a prepared action (highness#501; the rule: docs/domain.md, Irreversible
+# action). The worker starts it, before its ask; the result is written here, by the script that ran
+# it, never retold by the worker, and action-show prints it with the step. It advises: a missing or
+# a failed check never stops the show, the ask or the run.
+cmd_action_check() {
+  local usage='usage: action-check <KEY> <id> [--run <command>]' m ws head cmd='' out rc
+  case $# in 2) ;; 4) [ "$3" = --run ] && [ -n "$4" ] || die "$usage"; cmd=$4 ;; *) die "$usage" ;; esac
+  need_jq
+  keyfile "$1" >/dev/null || exit 2
+  m=$(act_meta "$1" "$2"); [ -f "$m" ] || die "action-check: $1 has no action $2"
+  [ "$(jq -r .status "$m")" = prepared ] || die "action-check: $2 was run already"
+  [ "$(act_sha "${m%.json}.sh")" = "$(jq -r .sha256 "$m")" ] || die 'action-check: the stored script changed after it was prepared'
+  ws=$(jq -r .workspace "$m")
+  head=$(git -C "$ws" rev-parse HEAD 2>/dev/null) || die "action-check: cannot read HEAD in $ws"
+  # Whatever cuts this one short leaves no result of an earlier check standing as its own.
+  act_note "$m" '{"check": null}' || die "action-check: cannot write $m"
+  if [ -n "$cmd" ]; then
+    # In the worker's own tool call it is only an argument: hi-guard judges it as a command here.
+    out=$(act_guard <(printf '%s\n' "$cmd") "$ws") || die "action-check: not run: $out"
+    out=$(cd "$ws" && bash -c "$cmd" </dev/null 2>&1); rc=$?
+    [ -z "$out" ] || printf '%s\n' "$out" | tail -n 20
+    out=$(jq -nc --arg c "$cmd" --argjson rc "$rc" '{ran: $c, rc: $rc}')
+  else
+    out=$(act_review "$m" "$ws")
+  fi
+  act_note "$m" "$(printf '%s' "$out" | jq -c --arg h "$head" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{check: (. + {head: $h, at: $now})}')" \
+    || die "action-check: cannot write $m"
+  act_check_line "$m" "$(git -C "$ws" rev-parse HEAD 2>/dev/null)"
+}
+
+# act_set under the record's lock: a person's yes may be written to it meanwhile.
+act_note() { act_lock "$1" || return 1; act_set "$1" "$2"; local rc=$?; act_unlock "$1"; return "$rc"; }
+
+# One line on an action's check, for the person. A check counts for the HEAD it ran at: before the
+# yes that is the HEAD now, after it the one the yes named.
+act_check_line() { # <meta> <HEAD now>
+  jq -r --arg now "$2" 'def line: gsub("[[:cntrl:]]+"; " ") | if length > 400 then .[:400] + "…" else . end;
+    (.approved.head // $now) as $h | .check as $c
+    | (if $c == null then "NOT INDEPENDENTLY CHECKED: no check was run"
+       elif $c.none then "NOT INDEPENDENTLY CHECKED: \($c.none)"
+       elif $c.ran then "checked by running `\($c.ran | if length > 200 then .[:200] + "…" else . end)`: " + (if $c.rc == 0 then "it passed" else "it FAILED (exit \($c.rc))" end)
+       else "reviewed by \($c.model), another Claude model (weaker than a check that runs: the models may share blind spots): "
+         + (if $c.objects then "it OBJECTS: " else "no objection: " end) + $c.why end) as $l
+    | if $c == null or $c.none or $c.head == $h then $l
+      else "NOT INDEPENDENTLY CHECKED at this HEAD: it moved since the check at \($c.head[:12]), which said: \($l)" end
+    | line' "$1"
+}
+
+# act_review <meta> <workspace>: a review by a Claude model that did not work on the step, as JSON:
+# {model, objects, why}, or {none: why there was none}. The makers are the session that prepared it
+# and the caller's (a new worker can take over): every model family their transcripts show answered
+# there is out, since a session can switch models half way. Opus or Fable, whichever is left (the owner's choice, 2026-12-22).
+# It may cost nothing beyond the plan: with extra usage on, `claude -p` bills credits without asking.
+# So the keys and providers that would bill elsewhere are unset, and the plan's own figures must show
+# room; Fable is in the plan only when it has a weekly window of its own there (highness#390).
+# No settings are loaded: a project's could bring hooks, or another key.
+act_review() (
+  m=$1 ws=$2
+  none() { jq -nc --arg w "$1" '{none: $w}'; exit 0; }
+  made=''
+  for s in "$(jq -r '.by // ""' "$m")" "${CLAUDE_CODE_SESSION_ID:-}"; do
+    t=$(transcript_of "$ws" "${s:--}") || none 'the session that prepared it was not found, so neither was its model'
+    t=$(jq -r 'select(.type == "assistant" and .isSidechain != true) | .message.model // empty | select(. != "<synthetic>")' "$t" 2>/dev/null | sort -u)
+    [ -n "$t" ] || none 'the model that prepared it is unknown'
+    made="$made $t"
+  done
+  case "$made" in
+    *opus*fable*|*fable*opus*) none 'both Opus and Fable worked on it, and no other model may review it' ;;
+    *opus*) f=fable ;;
+    *) f=opus ;;
+  esac
+  unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_OAUTH_TOKEN \
+    CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY
+  . "$HERE/account-health.sh"
+  account_health "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+  [ "$AH_STATE" = ok ] || none "no room seen in the Claude plan for a review by $f ($AH_STATE)"
+  printf '%s' "$AH_BODY" | jq -e --arg f "$f" '
+    [.limits[]? | select(.kind == "weekly_scoped" and .scope_key == $f and .scope.surface == null)]
+    | (length > 0 or $f != "fable") and all(.[]; (.percent | type) == "number" and .percent < 100)' >/dev/null 2>&1 \
+    || none "the Claude plan has no room for $f, the one model left to review it"
+  . "$HERE/hi-lib.sh"
+  w=$(mktemp -d "${TMPDIR:-/tmp}/hi-check.XXXXXX") || none 'no temporary directory'
+  trap 'rm -rf "$w"' EXIT
+  { jq -r --arg h "$(git -C "$ws" rev-parse HEAD)" '"The step is for \(.key)" + (if .pr != "" then ", pull request \(.pr)" else "" end)
+      + ". The workspace is at commit \($h); hi-crew runs the script there only while it still is, under `bash -e`. The script:\n"' "$m"
+    cat "${m%.json}.sh"; } >"$w/in"
+  cd "$ws" || none 'the workspace is gone'
+  HI_THREADS_INNER=1 timed "${HI_CHECK_TIMEOUT:-540}" claude -p --model "$f" --output-format json --no-session-persistence \
+    --tools 'Read,Grep,Glob' --strict-mcp-config --setting-sources '' --settings '{"disableAllHooks":true}' \
+    --system-prompt "$(cat "$HERE/check-prompt.md")" <"$w/in" >"$w/raw" 2>/dev/null
+  rc=$?
+  [ "$rc" != 124 ] || none "the review by $f took too long"
+  # Who answered is read from the reply, not from what was asked for: Claude Code can fall back.
+  jq -sce --arg f "$f" '
+    flatten | map(select(type == "object" and .type == "result")) | last | select(.is_error != true)
+    | (.modelUsage | keys) as $used | select(all($used[]; contains($f) or contains("haiku")))   # haiku: its small helper calls
+    | ($used | map(select(contains($f))) | first // empty) as $model
+    | .result | strings | (index("{") // empty) as $i | .[$i:] | .[:(rindex("}") // -1) + 1] | fromjson?
+    | select((.objects | type) == "boolean" and (.why | type) == "string" and .why != "")
+    | {model: $model, objects, why}' "$w/raw" 2>/dev/null || none "the review by $f gave no usable answer (exit $rc)"
+)
 
 # act_unpushed <KEY> <meta> <head>: exit 0, saying why, when the ticket's PR is not at <head>: a
 # deploy or a merge acts on what was pushed. No PR, or one whose head cannot be read: exit 1.

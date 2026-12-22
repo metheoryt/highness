@@ -80,7 +80,8 @@ coordinator).
      would be posted.
   2. `bash "$C" action-show "$KEY" <id>` for each action the ask names: each must be one
      `review.sh submit` of that verdict's payload in the worker's workspace. One that is anything
-     else is not offered; say so.
+     else is not offered; say so. Its `NOT INDEPENDENTLY CHECKED` line is expected here (the
+     findings were verified in the review itself): leave it out.
   3. One `AskUserQuestion`, as step 8.2 of the skill: the ask's verdicts, its recommendation
      first and marked recommended, and **Terminal only**. Edits ("drop 2", "softer on 3") come as
      the free-text answer.
@@ -140,7 +141,8 @@ is the review workspace.
    ```
 
    (`--seen-pending` only when that file exists; the sha256 from `sha256sum`, or `shasum -a 256`
-   on macOS), and store it as the spec's action rule says; keep each printed id. `submit` posts
+   on macOS), and store it as the spec's action rule says, without its `action-check`: the findings had
+   their verify pass, and the person reads the cards; keep each printed id. `submit` posts
    only what the cards showed: the PR's head moved, the payload changed, or the person's pending
    review is not the one the cards showed → exit 4, nothing posted.
 9. **The one ask**, then end your turn:

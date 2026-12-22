@@ -74,18 +74,6 @@ field() { printf '%s' "$1" | jq -r ".$2"; } # <channel> <field>
 
 # --- one read of the source
 
-# timed <seconds> <command...>: its exit status, or 124 once it ran too long; it and what it started
-# are then killed. No `timeout` on macOS.
-timed() {
-  local s=$1 p rc; shift
-  set -m; "$@" & p=$!; set +m
-  (i=0; while [ "$i" -lt "$s" ]; do sleep 1; kill -0 "$p" 2>/dev/null || exit 0; i=$((i + 1)); done
-   : >"$W/late"; kill -TERM -- "-$p"; sleep 2; kill -KILL -- "-$p") </dev/null >/dev/null 2>&1 &
-  wait "$p" 2>/dev/null; rc=$?
-  [ ! -f "$W/late" ] || { rm -f "$W/late"; return 124; }
-  return "$rc"
-}
-
 # read_source <channel> <place file>: $W/read, {items (those this place has not had, oldest first; `t`
 # their epoch), bad (lines that are no item), since, next (the place after them)}, and `last` renewed.
 # Fails with the command's exit status and WHY. Only the command's stderr is quoted, never what it
