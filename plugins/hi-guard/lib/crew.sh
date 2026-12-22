@@ -4200,7 +4200,7 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
     # worker-start has no branch option: create the workspace on the branch, then start in it.
     # A wait-for-setup repo's setup is waited for at most 120 s here, not to hold the watch's pass;
     # still running then (exit 3), the spec tells the worker to wait for it.
-    setup_err=$(mktemp "${TMPDIR:-/tmp}/hi-crew-ws.XXXXXX") || { as_failed "$key" "no temp file"; return 1; }
+    setup_err=$(mktemp "${TMPDIR:-/tmp}/hi-crew-ws.XXXXXX") || { as_failed "$key" "no temp file; not retried (rm $AS_DIR/tried/$key to retry)"; return 1; }
     wpath=$(cd "$root" && bash "$HERE/crew.sh" workspace --repo "$repo" --name "$key" --branch "$named" --base "$base" \
       --setup-timeout "${HI_CREW_AUTOSTART_SETUP_TIMEOUT:-120}" 2>"$setup_err")
     case $? in
@@ -4213,12 +4213,12 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
   else
     place=(--worktree new-top-level --repo "$repo" --name "$key" --base-branch "$base")
   fi
-  bf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-brief.XXXXXX") && sf="$bf.spec" || { as_failed "$key" "no temp file"; return 1; }
+  bf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-brief.XXXXXX") && sf="$bf.spec" || { as_failed "$key" "no temp file; not retried (rm $AS_DIR/tried/$key to retry)"; return 1; }
   printf 'Started by hi-crew autostart: the ticket carries the label `%s`, and no person has read it\nbefore this start. Read the ticket yourself%s; when it is not clear enough to act on, ask.\n' \
     "$label" "${url:+ ($url)}" >"$bf"
   [ -z "$setup_err" ] || { cat "$setup_err" >>"$bf"; rm -f "$setup_err"; }
   err=$( (cd "$root" && bash "$HERE/crew.sh" spec --key "$key" --title "$title" --brief-file "$bf" --root "$root") 2>&1 >"$sf") \
-    || { rm -f "$bf" "$sf"; as_failed "$key" "could not build the spec${err:+: $(printf '%s\n' "$err" | sed 's/^crew: //' | sed -n 1p)}"; return 1; }
+    || { rm -f "$bf" "$sf"; as_failed "$key" "could not build the spec${err:+: $(printf '%s\n' "$err" | sed 's/^crew: //' | sed -n 1p)}; not retried (rm $AS_DIR/tried/$key to retry)"; return 1; }
   worker_start "$root" --spec-file "$sf" --task-title "$key: $title" \
     "${place[@]}" --agent "$AGENT" \
     ${WFLAGS[@]+"${WFLAGS[@]}"} --run "$run" --from "$handle" --timeout-ms 90000
@@ -4238,7 +4238,7 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
       --arg b "$branch" --arg root "$root" --arg a "$AGENT" --arg m "$MODEL" --arg e "$EFFORT" --arg u "$url" --arg s "$DIR/specs/$key.md" '
       {title: $t, repo: $r, workspace: $p, branch: $b, dispatch: .result.dispatchId, task: .result.taskId,
        run: .result.runId, agent: $a, model: $m, effort: $e, root: $root, url: $u, spec: $s, autostart: true}')" \
-    || as_failed "$key" "started, but its facts were not recorded"
+    || as_failed "$key" "its worker was started, but its facts were not recorded: look for it in Orca (dispatch $(printf '%s' "$out" | jq -r '.result.dispatchId // "unknown"')) before any other start"
   # The lock, before the worker gets to the ticket (highness#40). A subshell: take dies on bad facts.
   err=$( (cmd_take "$key" --exclusive) 2>&1 >/dev/null )
   case $? in

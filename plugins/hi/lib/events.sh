@@ -100,7 +100,7 @@ ev_settled() {
 
 # ev_from <run>: the terminal a message to that Run is sent from: its coordinator's, else (a
 # coordinator in a chat has none) another one kept here. The watch has no terminal and Orca sends from
-# none; it takes one whose tab is closed (measured on 1.4.318), and the mail waits in the Run.
+# none; it takes one whose tab is closed or that holds another Run (measured on 1.4.318), and the mail waits in the Run.
 ev_from() {
   local h r
   h=$(cat "$DIR/handles/$1" 2>/dev/null) || h=''
@@ -134,7 +134,8 @@ ev_try() {
   fi
   if [ -n "$run" ]; then to="run:$run"; h=$(ev_from "$run") || h=''
   elif h=$(as_coordinator "$(ls -t "$DIR/handles" 2>/dev/null)"); then to="run:${h%%"$TAB"*}"; h=${h#*"$TAB"}
-    ev_run "$1" "${to#run:}"
+    # Only before its line is written: the line of a later try is the one it has.
+    [ -n "$late" ] || ev_run "$1" "${to#run:}"
   else h=''; fi
   if [ -z "$h" ]; then rc=1
   else ev_send "$1" "$to" "$h" "$(printf '%s' "$e" | jq -r .subject)" "$(printf '%s' "$e" | jq -r .body)$late"; rc=$?; fi
