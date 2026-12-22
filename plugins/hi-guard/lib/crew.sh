@@ -49,7 +49,10 @@
 #                                     its register entry `coordinator` (a recurring job, parent
 #                                     the person, due a day; added when absent)
 #   crew.sh close <KEY>               close <KEY> (the ticket is settled): a `closed` decision in the
-#                                     log carrying its facts; and drop the watch's notes on it
+#                                     log carrying its facts; and drop the watch's notes on it.
+#                                     A GitHub issue that stays open loses its label for work in
+#                                     progress (idle_ticket), unless another worker has it; a forge
+#                                     that does not answer only warns
 #   crew.sh pr <KEY>                  the open ticket's PR as the forge has it now, with `read`
 #                                     {current, at, source}; when the forge does not answer, what the
 #                                     watch last read of it, `current` false; exit 1: never read
@@ -541,6 +544,7 @@ ticket_report() {
 }
 # WS_PATH: the facts' `workspace` as a path (jq), either form it is recorded in.
 . "$HERE/ws.sh"
+. "$HERE/ticket-route.sh"   # ticket_route, route_tracker: the tracker a ticket is in
 . "$HERE/screen.sh"   # screen_waits, screen_settled, screen_say: the question on a pane; orca_terminal
 
 die() { printf 'crew: %s\n' "$*" >&2; exit 2; }
@@ -1223,7 +1227,7 @@ fold_run() {
 
 cmd_close() {
   [ $# -eq 1 ] || die 'usage: close <KEY>'
-  local t
+  local t pr
   t=$(cmd_get "$1") || die "no open facts for $1"
   printf '%s' "$t" | jq -e '.retro_at' >/dev/null 2>&1 || printf 'crew: %s closed without a retro (lib/retro.sh, reference/retro.md)\n' "$1" >&2
   # register.sh finish: the closed decision with the facts as they are, then the entry leaves the
@@ -1233,7 +1237,8 @@ cmd_close() {
   grep -q 'cmd_finish' "$REGISTER_SH" || die "close: $REGISTER_SH has no finish: update the hi plugin"
   # The last report before it leaves the register: closed, with the PR merged or closed as its
   # result when the forge says so (pr_read: now, else when it was last read); else none to confirm.
-  ticket_report "$1" "$(jq -cn --slurpfile n <(pr_read "$t" || echo null) --arg pr "$(printf '%s' "$t" | jq -r '.pr // ""')" '
+  pr=$(pr_read "$t") || pr=null
+  ticket_report "$1" "$(jq -cn --slurpfile n <(printf '%s' "$pr") --arg pr "$(printf '%s' "$t" | jq -r '.pr // ""')" '
     ($n[0] // {} | if type == "object" then .state // "" else "" end) as $s
     | {crew: "close", did: "closed"}
       + (if $pr != "" and ($s == "merged" or $s == "closed") then {result: "PR \($s): \($pr)", confirmed_by: "forge"} else {} end)')"
@@ -1255,6 +1260,58 @@ cmd_close() {
   rm -f "$DIR/watch/$1.json" "$DIR/watch/$1.prompt" "$DIR/watch/$1.tool" "$DIR/watch/$1.waits" \
     "$DIR/watch/$1.linked" "$DIR/watch/$1.board" "$DIR/watch/$1.unread"
   rm -rf "$DIR/watch/$1.slept"
+  idle_ticket "$1" "$t" "$(printf '%s' "$pr" | jq -r '.state? // empty' 2>/dev/null)"
+  return 0
+}
+
+# idle_ticket <KEY> <facts> <PR state>: the ticket is settled and its GitHub issue stays open (a live
+# proof, a later stage): nobody works on it now, so the labels tracker.statuses maps to active come
+# off ("in-progress" when it maps none), and no other label. Run once the facts are closed. Left as
+# it is: an issue its worker never took (`take_failed`), one whose PR is open, and one another worker
+# has: an open ticket here that names it, or a lock comment (take) later than this ticket's start by
+# another workspace and dispatch. Jira and YouTrack tickets are never moved, nor is one only a
+# team's own comment script reaches. What the issue waits for is the retro comment's to say.
+idle_ticket() {
+  local key=$1 t=$2 cur rc names l held off='' may="crew: $1: its issue may still say it is worked on"
+  ! printf '%s' "$t" | jq -e '.take_failed' >/dev/null 2>&1 || return 0
+  ticket_route "$t" "$(facts_root "$t")" "$(facts_named "$t")" 2>/dev/null || return 0
+  # A comment script set but not accepted yet routes to GitHub: the tickets are still not known to be there.
+  ! (cd "$ROUTE_DIR" && bash "$CONFIG" get '.tracker.commands.comment') >/dev/null 2>&1 \
+    || (cd "$ROUTE_DIR" && bash "$CONFIG" get '.tracker.kind') >/dev/null 2>&1 || return 0
+  [ -n "$ROUTE_GH" ] || [ "$(cd "$ROUTE_DIR" && bash "$CONFIG" get '.tracker.kind' 2>/dev/null)" = github ] || return 0
+  cur=$(route_tracker read "$key" 2>&1 </dev/null); rc=$?
+  [ "$rc" -ne 3 ] || return 0   # a key that is no issue of that repo
+  if [ "$rc" -ne 0 ] || ! printf '%s' "$cur" | jq -e 'has("labels")' >/dev/null 2>&1; then
+    printf '%s: %s\n' "$may" "$(printf '%s\n' "$cur" | tail -1)" >&2; return 0
+  fi
+  [ "$(printf '%s' "$cur" | jq -r .role)" != done ] || return 0
+  names=$(cd "$ROUTE_DIR" && bash "$CONFIG" get '.tracker.statuses // {} | [to_entries[] | select(.value == "active") | .key] | tojson' 2>/dev/null) || names=''
+  case "$names" in ''|'[]') names='["in-progress"]' ;; esac
+  names=$(printf '%s' "$cur" | jq -r --argjson n "$names" '($n | map(ascii_downcase)) as $n
+    | .labels[] | select(ascii_downcase as $l | $n | index([$l]))')
+  if [ -n "$names" ]; then
+    case "$3" in
+      open) printf 'crew: %s: its PR is still open: the issue keeps its label\n' "$key" >&2; return 0 ;;
+      '') [ -z "$(fact "$t" pr)" ] || { printf "%s: its PR's state could not be read\n" "$may" >&2; return 0; } ;;
+    esac
+    held=$(printf '%s' "$cur" | jq -r --argjson t "$t" --arg p "$TAKE_PREFIX" --arg ws "$(printf '%s' "$t" | jq -r "$WS_PATH" | sed 's#.*/##')" '
+      [.comments[] | select(.created > ($t.created_at // ""))
+       | .body | capture("^[^\n]*\($p) for workspace (?<w>[^,\n]*), dispatch (?<d>[A-Za-z0-9_]+)")] | last // empty
+      | select(.w != $ws and (.d as $d | [$t.dispatch, ($t.resumed // [] | .[]?)] | index([$d]) | not))
+      | "workspace \(.w)"')
+    if [ -z "$held" ]; then
+      l=$(reg list --kind pointer 2>/dev/null) || { printf '%s: the register could not be read\n' "$may" >&2; return 0; }
+      held=$(printf '%s\n' "$l" | jq -rs --argjson i "$(printf '%s' "$cur" | jq -c '{url}')" "$REFS"'
+        ($i | names | full_refs) as $full
+        | [.[] | select(has("key") and meets(refs($full); $full)) | .key] | first // empty')
+    fi
+    [ -z "$held" ] || { printf 'crew: %s: %s has the issue now: it keeps its label\n' "$key" "$held" >&2; return 0; }
+    while IFS= read -r l; do
+      if cur=$(route_tracker unlabel "$key" "$l" 2>&1 </dev/null); then off="$off${off:+, }$l"
+      else printf '%s: %s\n' "$may" "$(printf '%s\n' "$cur" | tail -1)" >&2; fi
+    done <<<"$names"
+  fi
+  printf 'crew: %s stays open%s: its ticket must say what it waits for\n' "$key" "${off:+, label $off taken off}" >&2
 }
 
 # The facts of <KEY>: open, else the last it had when closed. Exit 1 when there are none.
@@ -4272,7 +4329,8 @@ cmd_take() {
   fi
   if [ -z "$err" ]; then
     how=$(printf '%s\n' "$how" | sed -n 1p)
-    cmd_record "$key" "$(jq -cn --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg h "$how" '{taken: $t, taken_by: $h}')"
+    cmd_record "$key" "$(jq -cn --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg h "$how" --argjson f "$facts" '
+      {taken: $t, taken_by: $h} + (if $f.take_failed then {take_failed: null} else {} end)')"
     printf 'crew: took %s (%s)\n' "$key" "$how"
     return 0
   fi
@@ -4283,6 +4341,8 @@ cmd_take() {
 take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
   local what again=''
   [ ! -f "$AS_DIR/tried/$1" ] || again=" (rm $AS_DIR/tried/$1 to let autostart try it again)"
+  # Kept in the facts, so that a close, now or by hand later, leaves the ticket as it was (idle_ticket).
+  (cmd_record "$1" "$(jq -cn --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{take_failed: $t}')") >/dev/null
   [ -z "$2" ] || orca_call orchestration worker-stop --dispatch "$2"
   if [ -n "$2" ] && oc_ok; then
     cmd_close "$1" 2>/dev/null

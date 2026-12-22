@@ -392,6 +392,10 @@ that posts the file on the ticket and exits 0, else through the root's tracker (
 `tracker.commands.comment`, below), else through the one set for the ticket's own clone, else to its
 GitHub issue `<repo>-<number>` in that clone's origin.
 
+A GitHub issue that stays open after its PR (a live proof, a later stage) says in that comment what it
+waits for, and `crew.sh close` takes off its label for work in progress (those `tracker.statuses` maps
+to `active`, else `in-progress`), unless another worker has the issue.
+
 To have something else counted for a while, add a question to `crew.retro_questions`, in your own
 config or the team's (the lists add up):
 

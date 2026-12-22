@@ -395,8 +395,8 @@ refused, and the refusal says where it went: answer in that tab, or take it on t
   never proposed again, even when a new ticket repeats it.
 - **A section item**: its `next` says what to do; do it with the team's own tools (the item's
   `url`, the skill the team's process names). Starting a ticket on a worker is `/hi-crew:start`.
-- **Merged or closed**: run the retro (`reference/retro.md`), then `bash "$C" close <KEY>`. For a
-  merged PR, offer the release in one line: "<KEY> <title>: merged — remove the workspace?"; on a
+- **Merged or closed**: run the retro (`reference/retro.md`), then `bash "$C" close <KEY>`; a
+  ticket that stays open says what it waits for in the retro's note. For a merged PR, offer the release in one line: "<KEY> <title>: merged — remove the workspace?"; on a
   yes, `bash "$C" release <KEY>`, the only way to remove a ticket's workspace here. It asks the PR
   state again and removes only a merged one, through hi's `wt.sh remove-if-safe`. When it
   answers `unsafe` lines, show them; they are why the workspace stays. Do not offer removal for a

@@ -88,6 +88,7 @@ has 'comment fails: moved back to the role it had' "$out" 'moved back to todo'
 has 'comment fails: the move is undone' "$(tail -1 "$T/ghlog")" 'issue edit 8 -R acme/widgets --remove-label in-progress'
 has 'comment fails: its worker is stopped' "$(cat "$T/starts.stop")" 'worker-stop --dispatch ctx_new1'
 check 'comment fails: its facts are closed' "$(bash "$C" get widgets-8 >/dev/null 2>&1 && echo open || echo closed)" closed
+check 'comment fails: the closed facts say it was never taken' "$(bash "$C" get --any widgets-8 | jq -r '.take_failed != null')" true
 has 'comment fails: a watch event for the pulse' "$(cut -f2,5 "$S/watch/events")" 'widgets-8	could not take the ticket'
 has 'comment fails: the coordinator hears of it' "$(cat "$T/starts.send")" 'could not take the ticket'
 trun autostart >/dev/null 2>&1

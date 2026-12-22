@@ -33,6 +33,7 @@ case "$1 $2" in
     case "$*" in *needs-decision*) [ -n "${GH_NO_LABEL:-}" ] && { echo 'could not add label' >&2; exit 1; } ;; esac
     n=$(($(grep -c '^create' "$log") + 100)); echo "https://github.com/x/y/issues/$n" ;;
   "issue comment") printf 'comment %s\n' "$*" >>"$log"; cat >>"$GH_COMMENT" ;;
+  "issue view") echo '{"number":7,"title":"Seven","state":"CLOSED","labels":[],"comments":[]}' ;;
   *) echo "fake gh: $*" >&2; exit 1 ;;
 esac
 EOF
