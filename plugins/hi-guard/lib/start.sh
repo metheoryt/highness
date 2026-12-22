@@ -359,8 +359,8 @@ start_mend() {
     free) start_drop "$key" "$ST_ID" || return 0
       told="its start was cut off before a worker ran: nothing runs, start it again"
       [ -z "$ST_D" ] || told="its resume was cut off before a worker ran: crew.sh resume $key runs it again"
-      # The watch's own resume of a lost worker: lost.sh tells how that one ended.
-      [ -z "$ST_D" ] || [ ! -e "$DIR/watch/$key.lost/$ST_D/claimed" ] || told='' ;;
+      # The watch's own resume of a lost worker, not settled yet: lost.sh tells how that one ended.
+      [ -z "$ST_D" ] || [ ! -e "$DIR/watch/$key.lost/$ST_D/claimed" ] || [ -e "$DIR/watch/$key.lost/$ST_D/told" ] || told='' ;;
     unknown) [ -z "$WAIT" ] && [ "$(cat "$DIR/starting/$key.told" 2>/dev/null)" != "$id" ] || return 0
       event "$key" "$run" "$at" "its start was cut off, and whether a worker runs is not known: $WHY" </dev/null \
         && printf '%s\n' "$id" >"$DIR/starting/$key.told"

@@ -22,6 +22,12 @@ check 'a loss long after a resume is a new one' "$(state)" '1|0'
 lose; HI_LOST_SETTLE=300 run; HI_LOST_SETTLE=300 run; idle 'a loss seen under five minutes ago waits'
 HI_LOST_SETTLE=300 HI_NOW=$(($(date +%s) + 301)) run; check 'and is resumed after them' "$(starts)" 1
 
+# --- detached: the look ends, the runner goes on without it
+lose; env -u HI_LOST_FOREGROUND bash "$C" watch
+i=0; until [ -e "$W/AB-1.lost/ctx_old/told" ] || [ $i -ge 60 ]; do sleep 1; i=$((i + 1)); done
+check 'the runner the watch starts by itself resumes it' "$(state)" '1|0'
+until [ ! -e "$W/lost.lock" ] || [ $i -ge 60 ]; do sleep 1; i=$((i + 1)); done
+
 # --- the resume refuses: told once, with why
 lose; FAKE_FAIL=1 two; check 'a start Orca refuses: told once' "$(state)" '0|1'
 has 'with the reason' "$(told)" 'the watch could not resume it: worker-start failed (no such workspace)'
@@ -33,6 +39,13 @@ lose; FAKE_RSTATE=outcome_unknown run; check 'Orca saw it take the brief only af
 lose; FAKE_RSTATE=outcome_unknown FAKE_NSTAGE=input_typed two; check 'Orca did not see it take the brief: told' "$(state)" '1|1'
 lose; mv "$WS" "$WS.away"; two; check 'its workspace gone: told once' "$(state)" '0|1'; mv "$WS.away" "$WS"
 lose; mkdir -p "$W/AB-1.lost/ctx_old/claimed"; two; check 'its runner died in the try: told once, not tried again' "$(state)" '0|1'
+# A resume that died before it asked Orca: its own (claimed, not told) is told by lost.sh alone; one run by
+# hand after the watch's was told is start_mend's to tell. Either way one event.
+dead() { bash "$HERE/../lib/register.sh" add AB-1 '{"starting":{"id":"x","pid":999999,"at":"2026-01-01T00:00:00Z","prev":"ctx_old"}}'; }
+lose; mkdir -p "$W/AB-1.lost/ctx_old/claimed"; dead; bash "$C" watch; bash "$C" watch
+check "the watch's own resume cut off: told once" "$(state)|$(told | grep -c 'the watch was cut off')" '0|1|1'
+lose; mkdir -p "$W/AB-1.lost/ctx_old/claimed"; : >"$W/AB-1.lost/ctx_old/told"; dead; bash "$C" watch; bash "$C" watch
+check 'a later resume by hand cut off: told once too' "$(state)|$(told | grep -c 'its resume was cut off')" '0|1|1'
 bash "$C" close AB-1 2>/dev/null; check 'close takes the notes' "$(ls "$W" | grep -c 'AB-1.lost')" 0
 
 [ "$fail" = 0 ] && echo 'lost: all passed'

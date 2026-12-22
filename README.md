@@ -208,7 +208,8 @@ plan's budget lets a start through, and only while the session that coordinates 
 open, from whose terminal it speaks.
 
 It leaves alone a worker that reported, waits on an answer from you or is paused by the budget, one
-whose tab you closed or that was stopped on purpose, and a ticket whose goal is parked or whose PR is
+whose tab you closed or that was stopped through Orca (`/exit` in its pane looks like a crash, so
+that one comes back), and a ticket whose goal is parked or whose PR is
 merged, closed or cannot be read. You hear of a loss only when the resume refused, when it needs an
 answer that is yours (whose account the session is, folder trust), or when the ticket was lost again
 within an hour of a resume.
