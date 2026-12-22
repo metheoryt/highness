@@ -76,7 +76,9 @@ U
                     the trunk; loops while the trunk moves. CMD default: config land.test;
                     refused when config land.via is pr)
        wt.sh remove-if-safe <path> | remove-if-landed <path> | remove <path> | sweep
-                (remove* take a workspace's path, or its folder or name when that names one)
+                (remove* take a workspace's path, or its folder or name when that names one;
+                    a broken one, its `.git` gone: remove clears git's record and keeps the
+                    folder; the others refuse it)
        wt.sh review-head --pr N --base-ref B | waiting
        wt.sh trust [--config-dir D] [--grant]   (is the main checkout trusted in D's Claude config,
                     so a new workspace's session opens on no folder-trust dialog? exit 1: no —
@@ -284,6 +286,40 @@ _git_rows() {
     /^HEAD /     { h = substr($0, 6); next }
     /^branch /   { b = substr($0, 8); sub(/^refs\/heads\//, "", b); next }
     END          { out() }' | _norm1
+}
+
+# _broken <path>: the folder is there but its `.git` is not, so git cannot read it (git marks the
+# record `prunable`; a locked one not even that). No git runs inside such a folder: from one that
+# sits in another repo's tree it would answer for that repo (highness#523).
+_broken() { [ -d "$1" ] && [ ! -e "$1/.git" ]; }
+
+# _prune_missing: drop the records of worktrees whose directory is gone, and only those.
+# `git worktree prune` also drops every broken record, a detached HEAD with it. A locked record
+# stays: `remove --force` refuses it, as prune skips it.
+_prune_missing() {
+  local l p
+  l=$(git -C "$MAIN" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
+  while IFS= read -r p; do
+    [ -n "$p" ] && [ ! -e "$p" ] && git -C "$MAIN" worktree remove --force "$p" >/dev/null 2>&1
+  done <<EOF
+$l
+EOF
+  return 0
+}
+
+# _drop_record <path>: delete git's record of the worktree at <path> and nothing else (git has no
+# verb for one broken tree). Exit 1: no record names it, or it could not be deleted; 2: locked.
+_drop_record() {
+  local e g d
+  for e in "$COMMON"/worktrees/*; do
+    [ -f "$e/gitdir" ] || continue
+    g=$(sed -n 1p "$e/gitdir"); case "$g" in /*|?:*) ;; *) g="$e/$g" ;; esac
+    d=${g%/.git}
+    [ -d "$d" ] && [ "$(hi_path "$d")" = "$1" ] || continue
+    [ ! -e "$e/locked" ] || return 2
+    rm -rf "$e"; [ ! -e "$e" ]; return
+  done
+  return 1
 }
 
 # _norm1: the first tab-separated column of each line on stdin, as hi_path spells it.
@@ -588,7 +624,7 @@ _create_orca() {
   if ! _land_orca; then
     say "create: could not land $WT on the requested branch — removing the fresh Orca tree (it holds no work)"
     "$ORCA" worktree rm --worktree "$(_osel "$SEL" "$WT")" --force --run-hooks --json >/dev/null 2>&1
-    git -C "$MAIN" worktree prune >/dev/null 2>&1
+    _prune_missing
     if [ -n "$auto" ] && git -C "$MAIN" show-ref --verify --quiet "refs/heads/$auto" &&
        [ "$(git -C "$MAIN" rev-parse "refs/heads/$auto")" = "$(git -C "$MAIN" rev-parse --verify --quiet "$target^{commit}")" ]; then
       git -C "$MAIN" branch -D "$auto" >/dev/null 2>&1
@@ -1614,6 +1650,7 @@ _facts_pr() {
   [ -n "$(_col "$f" 2)" ] || return 1
   at=$(_col "$f" 4)
   if [ -n "$at" ]; then
+    ! _broken "$1" || return 1   # its reflog cannot be read, so closed facts do not speak for it
     at=$(jq -rn --arg t "$at" '$t | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601' 2>/dev/null) || return 1
     born=$(git -C "$1" reflog show --date=unix --format=%gd HEAD -- 2>/dev/null | tail -1 | sed 's/.*{\([0-9]*\)}$/\1/')
     [ -n "$born" ] && [ "$born" -le "$at" ] 2>/dev/null || return 1
@@ -1834,6 +1871,18 @@ _state() {
   local row="$1" p b h kind key name sel pp dirty=0 pushed=- memory=ok prs pr oid='' away='' term age now ct reasons=''
   p=$(_col "$row" 1); b=$(_col "$row" 3); h=$(_col "$row" 4); kind=$(_col "$row" 5)
   key=$(_col "$row" 6); name=$(_col "$row" 7); sel=$(_col "$row" 2)
+  # A broken tree holds files nothing can account for: never safe, whatever its PR says.
+  if _broken "$p"; then
+    prs=$(_pr "$kind" "$key" "$b" "$p"); pr=$(_col "$prs" 1)
+    case "$pr" in
+      none|unknown) _landed "$kind" "$key" "$b" "$h" "$p" && pr=landed ;;
+      *) pr="$pr#$(_col "$prs" 2)" ;;
+    esac
+    pp=$(cd "$p" 2>/dev/null && pwd -P)
+    case "$CALLER_PWD/" in "$pp/"*) reasons='cwd;' ;; esac
+    printf -- '-\t-\t-\t%s\t%s\t-\tno\t%sbroken\n' "$pr" "$(_terminal "$p" "$name" "$sel")" "$reasons"
+    return
+  fi
   [ -n "$(git -C "$p" status --porcelain 2>/dev/null)" ] && dirty=1
   _memory_bad "$p" >/dev/null && memory=unique
   prs=$(_pr "$kind" "$key" "$b" "$p")
@@ -1907,6 +1956,7 @@ EOF
 _reason_text() {
   case "$1" in
     cwd)         echo 'this session is inside it' ;;
+    broken)      echo "broken: its .git file is gone, so what is in it cannot be checked. \`git worktree repair $(_q "$(_col "$2" 1)")\` in the main checkout brings it back; \`remove\` clears git's record and leaves the folder" ;;
     pr-open)     echo "PR #$(_col "$3" 4 | sed 's/^open#//') is open" ;;
     pr-unknown)  echo 'cannot read the PR state from its forge (no access, a host missing from `forges` in the highness config, or no such PR)' ;;
     no-pr)       echo 'no PR, and no commit of its own in origin/HEAD yet (a fresh workspace, or work not landed)' ;;
@@ -1933,7 +1983,7 @@ _guard_target() {
   [ -n "$p" ] || { say 'refusing an empty path'; return 2; }
   # A tree whose directory is gone is still listed until a prune: drop it first, so a path
   # removed by hand or by Orca reads as gone, not as a workspace to remove.
-  git -C "$MAIN" worktree prune >/dev/null 2>&1
+  _prune_missing
   case "$p" in
     */*) TROW=$(_find --path "$p" 2>/dev/null) || TROW='' ;;
     *)   TROW=$(_find_name "$p") || return 2 ;;
@@ -1986,22 +2036,50 @@ _is_wt() {
 }
 
 # _gone <path> <secs>: prune until <path> is neither a directory nor a worktree, or <secs> pass.
+# <path> is being removed, so a half-done removal that took its `.git` drops its record too.
 _gone() {
   local end=$(( $(date +%s) + $2 ))
   while :; do
-    git -C "$MAIN" worktree prune >/dev/null 2>&1
+    _prune_missing
+    ! _broken "$1" || _drop_record "$1"
     [ -d "$1" ] || _is_wt "$1" || return 0
     [ "$(date +%s)" -lt "$end" ] || return 1
     sleep 0.5
   done
 }
 
-# _do_remove: removes TROW's workspace. 0 removed, 1 failed (nothing removed), 4 leaked.
+# _forget_record <kind> <key> <path>: what any removal clears of hi's own.
+_forget_record() {
+  [ "$1" = review ] && git -C "$MAIN" update-ref -d "refs/hi-review/$2" >/dev/null 2>&1
+  # The record is per key: clear it only when it names this tree, or removing an old tree of a
+  # ticket would blank the live one's record.
+  [ "$(_rec_get "$1" "$2" workspace 2>/dev/null)" = "$3" ] &&
+    _rec_set "$1" "$2" workspace '' >/dev/null 2>&1
+  return 0
+}
+
+# _remove_broken <path> <branch> <head> <kind> <key> <name> <session>: clear git's record of a
+# broken tree and leave its folder. No Orca rm, which deletes the folder, and no teardown.
+_remove_broken() {
+  local rc=0 was
+  _drop_record "$1" || rc=$?
+  case "$rc" in
+    2) say "$1 is broken and locked: \`git worktree unlock $(_q "$1")\`, then remove again — nothing removed"; return 1 ;;
+    1) say "$1 is broken, but git's record of it could not be deleted — nothing removed"; return 1 ;;
+  esac
+  _forget_record "$4" "$5" "$1"
+  if [ -n "$2" ]; then was="branch $2 is kept"; else was="it was detached at $3 (keep that commit: git branch <name> $3)"; fi
+  say "cleared git's record of the broken workspace \"$6\": the folder $1 stays with everything in it — $was${7:+ — resume the chat: claude --resume $7}"
+}
+
+# _do_remove: removes TROW's workspace. 0 removed (a broken one: its record cleared, the folder
+# kept), 1 failed (nothing removed), 4 leaked.
 _do_remove() {
   local p sel b h kind key name session js code out n td bnote wait rc=0
   p=$(_col "$TROW" 1); sel=$(_col "$TROW" 2); b=$(_col "$TROW" 3); h=$(_col "$TROW" 4); kind=$(_col "$TROW" 5)
   key=$(_col "$TROW" 6); name=$(_col "$TROW" 7); session=$(_col "$TROW" 9)
   [ -n "$p" ] || { say 'refusing an empty path'; return 1; }
+  if _broken "$p"; then _remove_broken "$p" "$b" "$h" "$kind" "$key" "$name" "$session"; return; fi
   if [ -n "$sel" ] && [ -n "$ORCA" ]; then
     # --run-hooks: without it the repo's archive hook (test-DB teardown) is skipped.
     js=$("$ORCA" worktree rm --worktree "$(_osel "$sel" "$p")" --force --run-hooks --json 2>/dev/null)
@@ -2030,11 +2108,7 @@ _do_remove() {
     say "LEAKED the directory $p ($n files): git no longer knows it, but files remain — usually root-owned files a container wrote. Clear it by hand: sudo rm -rf $(_q "$p")"
     rc=4
   fi
-  [ "$kind" = review ] && git -C "$MAIN" update-ref -d "refs/hi-review/$key" >/dev/null 2>&1
-  # The record is per key: clear it only when it names this tree, or removing an old tree of a
-  # ticket would blank the live one's record.
-  [ "$(_rec_get "$kind" "$key" workspace 2>/dev/null)" = "$p" ] &&
-    _rec_set "$kind" "$key" workspace '' >/dev/null 2>&1
+  _forget_record "$kind" "$key" "$p"
   # A branch whose work is proven in — its head is in origin/<trunk>, or its PR merged at that
   # head — is deleted: nothing is lost. Any other branch is kept: both backends leave it alone
   # (Orca keeps the branch on rm since 1.4.246 unless given --delete-branch, never passed here).
@@ -2115,7 +2189,7 @@ _remove_unless() {
 # runs from another session that cannot tell whose it is (highness#13).
 cmd_sweep() {
   local rows row st reasons pr p name code texts TROW rc err
-  git -C "$MAIN" worktree prune >/dev/null 2>&1
+  _prune_missing
   rows=$(_rows) || return 1
   # Every call in the loop reads /dev/null: the loop's stdin is the rows.
   while IFS= read -r row; do
