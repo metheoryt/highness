@@ -5,7 +5,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 C="$HERE/../lib/crew.sh"
-T=$(mktemp -d); trap 'touch "$T/go"; rm -rf "$T"' EXIT
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export HIGHNESS_STATE="$T/state" HIGHNESS_CONFIG="$T/user.json" XDG_CONFIG_HOME="$T/xdg" ORCA_TERMINAL_HANDLE=term_coord
 export HI_WT_SH="$T/no-wt.sh" HI_GUARD="$T/none" HI_CLAUDE_DIRS="$T/none" FAKE_T="$T"
 unset ORCA_AGENT_SESSION_ID HI_NO_BIND HI_ACTION_WAIT HI_ACTION_SETSID
@@ -65,8 +65,9 @@ fresh() { # <dispatch> [<inbox message>]: ticket K-1 with a PR at the workspace'
   bash "$C" record K-1 "{\"workspace\":\"$W\",\"root\":\"$W\",\"run\":\"run_a\",\"dispatch\":\"$1\",\"pr\":\"https://forge/pr/1\"}"
 }
 echo "echo ran >>'$T/ran'; echo step done" >"$T/quick.sh"
-# Runs until $T/go is there, so a test decides when it ends.
-echo "echo ran >>'$T/ran'; echo half way; until [ -e '$T/go' ]; do sleep 0.1; done; echo step done" >"$T/slow.sh"
+# Runs until $T/go is there, so a test decides when it ends, or until this test is gone ($$, written
+# into the script): the action runs detached, and no trap runs on SIGKILL (highness#558).
+echo "echo ran >>'$T/ran'; echo half way; until [ -e '$T/go' ] || ! kill -0 $$ 2>/dev/null; do sleep 0.1; done; echo step done" >"$T/slow.sh"
 meta() { jq -r "$1" "$S/actions/K-1/$a.json"; }
 is() { [ "$(meta .status)" = "$1" ]; }
 relay() { bash "$C" relay K-1 --action "$a" --head "$(head)" "$@" "$T/r" 2>&1; }
