@@ -74,9 +74,10 @@ Below, `$O` stands for that executable.
   on this machine: that session gets their questions. Keys and rules: `bash "$C"` (the `autostart` part of its help);
   `bash "$C" autostart --dry-run` shows the free slots and what would start. A slot frees when
   the worker has reported (a worker waiting on people's review holds none; woken for a new
-  round, it holds one again) or its PR is merged or closed. Each ticket is
-  tried once. Right after a start the watch takes the ticket (`crew.sh take --exclusive`, step 8
-  below) so no other machine or session takes it meanwhile; a take that fails stops the worker.
+  round, it holds one again) or its PR is merged or closed. A ticket with open
+  facts (started by hand) is skipped. Each ticket is tried once. Right after a
+  start the watch takes the ticket (`crew.sh take --exclusive`, step 8 below) so no other machine or
+  session takes it meanwhile; a take that fails stops the worker.
   Before a start the watch asks `lib/budget.sh check` whether the account may
   spend: the person keeps a reserve of each plan window (`crew.budget.*`, 50% of a fresh window),
   shrinking toward its reset. Over it, or with no figure, nothing starts, and an autostarted
