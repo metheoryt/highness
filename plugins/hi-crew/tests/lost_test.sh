@@ -29,7 +29,8 @@ has 'the coordinator of its Run is woken' "$(cat "$T/starts.send")" '--to run:ru
 run; check 'and not tried again' "$(state)" '0|1'
 lose; FAKE_AGENT=1 two; check 'an agent still in the workspace: no second one beside it' "$(state)" '0|1'
 has 'and says so' "$(told)" "an agent still runs in $WS"
-lose; FAKE_RSTATE=outcome_unknown two; check 'Orca did not see it take the brief: told' "$(state)" '1|1'
+lose; FAKE_RSTATE=outcome_unknown run; check 'Orca saw it take the brief only after its answer: no one is told' "$(state)" '1|0'
+lose; FAKE_RSTATE=outcome_unknown FAKE_NSTAGE=input_typed two; check 'Orca did not see it take the brief: told' "$(state)" '1|1'
 lose; mv "$WS" "$WS.away"; two; check 'its workspace gone: told once' "$(state)" '0|1'; mv "$WS.away" "$WS"
 lose; mkdir -p "$W/AB-1.lost/ctx_old/claimed"; two; check 'its runner died in the try: told once, not tried again' "$(state)" '0|1'
 bash "$C" close AB-1 2>/dev/null; check 'close takes the notes' "$(ls "$W" | grep -c 'AB-1.lost')" 0

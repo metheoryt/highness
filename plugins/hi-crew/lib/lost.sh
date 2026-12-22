@@ -117,6 +117,8 @@ lost_ticket() {
   mkdir "$c/claimed" 2>/dev/null || return 0
   lost_plugin
   err=$(bash "$HERE/crew.sh" resume "$key" --lost "$d" --from "${rh#*"$TAB"}" 2>&1 >/dev/null </dev/null); rc=$?
+  # Exit 5 is Orca's answer as it typed the brief; measured, it often sees the turn start seconds later.
+  [ $rc -ne 5 ] || ! lost_taken || rc=0
   case $rc in
     0) : >"$c/told"
       ticket_report "$key" "$(jq -cn --arg d "$d" '{crew: "watch", did: "its worker was lost; the watch resumed it", dispatch: $d}')"
@@ -128,6 +130,17 @@ lost_ticket() {
   case "$err" in *"another session is starting $key"*) : >"$c/told"; return 0 ;; esac
   why=$(printf '%s\n' "$err" | sed -n 's/^crew: resume: //p' | tail -1 | cut -c1-600)
   lost_tell "the watch could not resume it: ${why:-$(printf '%s\n' "$err" | tail -1 | cut -c1-300)}"
+}
+# lost_taken: Orca saw the new worker take its brief after all, within HI_LOST_TAKEN seconds (default 30).
+# In lost_ticket's own variables.
+lost_taken() {
+  local n i=0
+  n=$(start_raw "$key" 2>/dev/null | jq -r '.dispatch // empty')
+  [ -n "$n" ] && [ "$n" != "$d" ] || return 1
+  until worker_show "$n" | jq -e '.ok == true and .result.stage == "input_accepted"' >/dev/null 2>&1; do
+    [ "$i" -lt "${HI_LOST_TAKEN:-30}" ] || return 1
+    i=$((i + 3)); sleep 3
+  done
 }
 # lost_tell <what>: the one event of a loss, in lost_ticket's own variables.
 lost_tell() {

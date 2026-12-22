@@ -1,19 +1,20 @@
 # _lost.sh — the shared start of lost_test.sh and lost_not_test.sh (lib/lost.sh, highness#543): a fake
 # Orca answering as 1.4.318 did for lost workers.
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_autostart.sh"
-export HI_LOST_FOREGROUND=1 HI_LOST_SETTLE=0 HI_CLAUDE_DIRS="$T/acct" HI_WORKER_TTL=0
+export HI_LOST_FOREGROUND=1 HI_LOST_SETTLE=0 HI_LOST_TAKEN=0 HI_CLAUDE_DIRS="$T/acct" HI_WORKER_TTL=0
 unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID
 WS="$T/ws/AB-1"; mkdir -p "$WS"
 export FAKE_WS="$WS" FAKE_T="$T"
 
 # FAKE_STATE, FAKE_STAGE, FAKE_ERR: the lost Dispatch as worker-show has it; FAKE_MSGS: the inbox;
 # FAKE_BOUND: the terminal that holds the Run ("": none); FAKE_AGENT: an agent runs in the workspace;
-# FAKE_FAIL: worker-start refuses; FAKE_RSTATE: its receipt's state.
+# FAKE_FAIL: worker-start refuses; FAKE_RSTATE: its receipt's state;
+# FAKE_NSTAGE: the new worker's stage.
 cat >"$T/bin/fakeorca" <<'FAKE'
 #!/bin/sh
 new=''; [ ! -s "$FAKE_LOG" ] || new="ctx_new$(wc -l <"$FAKE_LOG" | tr -d ' ')"
 row() { # <dispatch>
-  if [ "$1" = "$new" ] && [ -z "${FAKE_NEW_LOST:-}" ]; then printf '{"dispatchId":"%s","state":"ready","stage":"input_accepted","liveness":"live","workspace":"r::%s"}' "$1" "$FAKE_WS"
+  if [ "$1" = "$new" ] && [ -z "${FAKE_NEW_LOST:-}" ]; then printf '{"dispatchId":"%s","state":"ready","stage":"%s","liveness":"live","workspace":"r::%s"}' "$1" "${FAKE_NSTAGE:-input_accepted}" "$FAKE_WS"
   else jq -nc --arg d "$1" --arg w "$FAKE_WS" --arg s "${FAKE_STATE:-failed}" --arg g "${FAKE_STAGE:-process_exited}" \
     --arg e "${FAKE_ERR:-Agent process lost; its terminal host or session is gone}" \
     '{dispatchId: $d, state: $s, stage: $g, liveness: "unverifiable", workspace: "r::\($w)", attention: ["failure", "unverifiable"], lastError: $e}'; fi; }
