@@ -17,7 +17,8 @@
 #   crew.sh record <KEY> <json>       merge a JSON object into <KEY>'s facts (creates them; a key
 #                                     closed before starts clean). `kind` is the entry's
 #                                     (pointer); a worker's own kind is worker_kind
-#   crew.sh get [--any] [--last] <KEY>   <KEY>'s open facts; exit 1 when there are none. --any: open
+#   crew.sh get [--any] [--last] <KEY>   <KEY>'s open facts; exit 1 when there are none, 2 when its
+#                                     entry is there and cannot be read. --any: open
 #                                     or closed, the last facts it had. A worker's task, run,
 #                                     workspace and terminal are read from Orca (worker_facts), with
 #                                     `worker_read` {current, at, source, tried, state, liveness,
@@ -107,6 +108,24 @@
 #                                     way the new dispatch and task are recorded. Refuses when the
 #                                     workspace is gone, the PR is merged or closed, or the worker
 #                                     is still live (cmd_resume)
+#   crew.sh start <KEY> --title T --spec-file F --repo SEL --base REF [--parent GOAL] [--facts JSON]
+#                 [--type X] [--slug S] [--model M] [--effort L] [--workspace P] [--root R]
+#                                     start a ticket's worker, the whole of it: the key is reserved
+#                                     in the facts, the workspace created on the team's branch name
+#                                     (crew.branch; none: Orca creates and names it), the worker
+#                                     started under this session's Run, its facts recorded and the
+#                                     ticket taken. One worker per ticket: a start that was cut off
+#                                     is finished by the next one, or by the watch, which first
+#                                     look in Orca for the worker it made (lib/start.sh). --facts:
+#                                     more facts (waits_on, url). --workspace: one that exists.
+#                                     Autostart runs it too (--run, --from, --branch, --exclusive,
+#                                     --decided: model and effort as given, --setup-timeout,
+#                                     --timeout-ms). Prints the facts it recorded. Exit 0 started,
+#                                     or found started; 2 nothing started, run it again once the
+#                                     cause is fixed; 3 nothing started: a worker or another start
+#                                     has the key, or it cannot be told whether one does; 4 the take
+#                                     failed, the worker was stopped; 5 started and recorded, but
+#                                     Orca did not see it take its brief: never start it again
 #   crew.sh adopt <KEY> --pr <url> [--title T] [--workspace P] [--repo SEL] [--brief-file F]
 #                 [--background X]... [--model M] [--effort L] [--root R]
 #                                     hand an open PR that another session drove, on any forge
@@ -346,8 +365,7 @@
 #                                     configured, off, or no GitHub issue locked), 2 failed:
 #                                     the worker is stopped, its facts closed once the stop is
 #                                     confirmed, and the coordinator told (see "take" below).
-#                                     Autostart runs it with --exclusive; /hi-crew:start after
-#                                     its record step. `take --configured [<root>]`: exit 0 when
+#                                     `start` runs it, for autostart with --exclusive. `take --configured [<root>]`: exit 0 when
 #                                     a take would run, which is when the spec says "taken".
 #                                     `take --check <KEY> [<root>]`, before a manual start: exit
 #                                     2, saying whose, when the tracker has it in progress under
@@ -4351,7 +4369,7 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
 # its start (it reads the ticket and checks the work is not done first), and in that window the
 # ticket still looks free to another machine's autostart or a session told to take it. So the
 # coordinator takes it right after a successful worker-start, before the worker reads anything:
-# autostart does it itself, /hi-crew:start runs `take` after recording the facts.
+# `crew.sh start` does it, for autostart and /hi-crew:start alike.
 #   crew.autostart.take    the person's own file only (it runs shell): a command run at the root,
 #                          with {{KEY}}, {{WORKSPACE}} (the path), {{DISPATCH}}, {{ROOT}} and
 #                          {{MARKER}} (the lock comment's text) shell-quoted, {{TRACKER}} the

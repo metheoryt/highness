@@ -77,7 +77,7 @@ Below, `$O` stands for that executable.
   the worker has reported (a worker waiting on people's review holds none; woken for a new
   round, it holds one again) or its PR is merged or closed. A ticket with open
   facts (started by hand) is skipped. Each ticket is tried once. Right after a
-  start the watch takes the ticket (`crew.sh take --exclusive`, step 8 below) so no other machine or
+  start the watch takes the ticket (its lock, step 6 below) so no other machine or
   session takes it meanwhile; a take that fails stops the worker.
   Before a start the watch asks `lib/budget.sh check` whether the account may
   spend: the person keeps a reserve of each plan window (`crew.budget.*`, 50% of a fresh window),
@@ -92,14 +92,15 @@ Below, `$O` stands for that executable.
 ## Start a ticket
 
 1. **Already running?** `bash "$C" get <KEY>`. Open facts mean a worker exists: show them and stop,
-   unless the user asks for a second attempt (then start with `--retry-of <dispatch>`). One start
-   per ticket and attempt. A worker lost without reporting (a usage limit, an account switch) is
+   unless the user asks for a second attempt (then stop the old worker, `bash "$C" close <KEY>`, and
+   start afresh). One start per ticket and attempt. Facts with `starting` are a start that was cut
+   off or runs now: step 6 finishes it. Exit 2: the entry cannot be read; show the line and stop. A worker lost without reporting (a usage limit, an account switch) is
    not a second attempt: `bash "$C" resume <KEY>` continues it in its own pane and chat when they
    are still there, else in its own workspace. A ticket that already has an open PR, driven by a
    session outside hi-crew: hand it over (below) instead.
    **Someone else's?** `bash "$C" take --check <KEY>`. Exit 2: the tracker (or, with none, its
-   GitHub issue) has it in progress under someone else; show the line it printed and do not start it (step 8 would refuse the
-   take and stop the worker). The user's own ticket in progress is fine: step 8 locks it.
+   GitHub issue) has it in progress under someone else; show the line it printed and do not start it (step 6 would refuse the
+   take and stop the worker). The user's own ticket in progress is fine: step 6 locks it.
    **Then the budget, once for the whole request** (all the tickets that passed step 1; a resume
    is no new start and is not counted):
    `bash "${CLAUDE_PLUGIN_ROOT}/lib/budget.sh" starts <N> "$(bash "$C" account)"`. It prints each
@@ -116,7 +117,7 @@ Below, `$O` stands for that executable.
    can serve (a goal open, driven or parked, a direction open), a goal with its `done_criterion` and
    `plan`, a direction with its `bar`; the inbox, a direction, is always there. Propose one from the ticket: what it says, its links, its epic or parent
    issue, what the user said when they asked for the start. Only the inbox, or no goal the ticket
-   serves: the inbox, no question. One goal clearly fits: take it, and name it in step 9. Two or
+   serves: the inbox, no question. One goal clearly fits: take it, and name it in step 7. Two or
    more could: ask the user, with those goals and the inbox as the options and your pick first,
    together with any folder-trust question of step 3 (one question for the whole request), or
    alone when there is none.
@@ -161,84 +162,58 @@ Below, `$O` stands for that executable.
    that a team file's authority list or `crew.merge` `grants nothing` means the worker gets the default rights
    only (often: never merge): show the person the line, and add it to their config only on their yes.
    Each stderr line `crew: idea <key> <title> (<why>) <url>` is an open idea this ticket touches
-   (its title words or a link, at most three; the spec tells the worker too): keep them for step 9.
+   (its title words or a link, at most three; the spec tells the worker too): keep them for step 7.
    A line `crew: ideas: … skipped` (the tracker is not GitHub Issues) or `crew: ideas: not looked
    for (…)` (the forge did not answer): keep it too; the start goes on either way.
-6. **Start.** First the worker flags, its agent, model and effort, once per ticket:
-   `bash "$C" worker-flags --root "$(bash "$C" root)" --key <KEY> --repo id:<repo-id> [--model <full id>] [--effort <level>]`.
-   With `crew.small` set, it reads the ticket's labels itself and says on stderr when the ticket
-   carries that label: say the model in step 9. `--model` and `--effort` are this ticket's own choice,
-   over the label, `crew.model` and `crew.effort`: pass one when the user names it, or the ticket or its
-   goal's plan does, and say so in step 9; else leave it out. Put the printed
-   line as it is where `<worker flags>` stands below. Exit 2: no start would take that model or effort;
-   show the line, which says why, and create nothing.
-   Then the team's branch name:
-   `bash "$C" branch --key <KEY> --title '<title>' --repo id:<repo-id> [--type <feat|fix|…, from the ticket>] [--slug '<short slug>']`.
-   With `tracker.types` set, the tracker's issue type wins over `--type`, which is then only the
-   fallback for a ticket with no type. A stderr line that the tracker's read failed means the name
-   came from `--type`: show it to the person.
-   - It prints nothing (exit 1): no `crew.branch`, so Orca names the branch:
-     ```bash
-     $O orchestration worker-start --spec-file <spec-file> --task-title '<KEY>: <title>' \
-       --worktree new-top-level --repo id:<repo-id> --name <KEY>-<short-slug> \
-       --base-branch origin/<trunk> <worker flags> --json
-     ```
-   - It prints a name: worker-start cannot name a branch, so create the workspace on it first,
-     then start the worker there (`--keep-open`, or the worker closes when it reports):
-     ```bash
-     bash "$C" workspace --repo id:<repo-id> --name <KEY> --branch <name> --base origin/<trunk>
-     $O orchestration worker-start --spec-file <spec-file> --task-title '<KEY>: <title>' \
-       --worktree path:<the printed path> --keep-open <worker flags> --json
-     ```
-     The workspace is the printed path, not the receipt's. In a repo whose Orca setup policy is
-     wait-for-setup, `workspace` waits for the setup to finish (up to 9 minutes: give that Bash
-     call a 600000 ms timeout), since Orca holds back only an agent it starts with the workspace.
-     Exit 3: the workspace exists but its setup still runs; append what it printed on stderr to
-     the spec file (it tells the worker to wait for the setup), then start.
-   - Exit 2 (a placeholder with no value, a bad template, or a name the repo's GitHub ruleset
-     refuses to create): show the error and stop. For a refused name the fix is the team's
-     `crew.branch` (or its `tracker.types`, or the ticket's `--type`), set to a name the patterns it
-     quotes accept. An issue type `tracker.types` does not name is exit 2 too: the team adds it there.
+6. **Start**, one command for the whole of it: it reserves the ticket, creates the workspace, starts
+   the worker under this session's Run, records the facts and takes the ticket (its lock).
+   ```bash
+   bash "$C" start <KEY> --title '<title>' --spec-file <spec-file> --repo id:<repo-id> \
+     --base origin/<trunk> --root "$(bash "$C" root)" [--parent <goal>] [--slug '<short slug>'] \
+     [--type <feat|fix|…, from the ticket>] [--model <full id>] [--effort <level>] [--facts '<json>']
+   ```
+   Give that Bash call a 600000 ms timeout: in a wait-for-setup repo it waits for the workspace's
+   setup. Never run Orca's `worker-start` yourself: a worker started outside this command is one
+   nobody knows of when the session dies.
+   - `--parent` is the goal from step 2 (left out, the ticket sits under the inbox).
+   - `--model` and `--effort` are this ticket's own choice, over its label (`crew.small`),
+     `crew.model` and `crew.effort`: pass one when the user names it, or the ticket or its goal's plan
+     does, and say so in step 7; else leave it out. When the label decided, a stderr line says so:
+     name the model in step 7.
+   - The branch is the team's `crew.branch`, when set. With `tracker.types` set, the tracker's issue
+     type wins over `--type`, which is then only the fallback for a ticket with no type. A stderr line
+     that the tracker's read failed means the name came from `--type`: show it to the person.
+   - When the ticket must wait for another pull request to merge first (its links name one, a note
+     on merge order, the same migration number taken twice), pass
+     `--facts '{"waits_on":["<PR url>",…]}'`: the watch tells the worker once each one merges or
+     closes, so no one has to ask a person when it did.
 
-   If worker-start fails, do not rerun it: read `failedStage` and load
-   `$O skills get orchestration --reference references/recovery-and-cleanup.md`.
-   A receipt whose `.result.state` is not `ready` (Orca warns `turn_start_unobserved` or
-   `agent_not_ready` on stderr, exit 0) is a started worker whose brief is not confirmed: record
-   its facts as below, never start it again, and look at its pane. A question of Claude Code's
-   there (folder trust, the account) is the person's to answer.
-7. **Record the facts** from the receipt, with the branch read from the workspace
-   (`git -C <workspace path> branch --show-current`: Orca adds a suffix when the name is taken;
-   until the worker records its PR, the digest and the watch find the PR by it):
-   `bash "$C" record <KEY> '{"title":…,"parent":…,"repo":…,"workspace":…,"branch":…,"dispatch":…,"task":…,"run":…,"agent":…,"model":…,"effort":…,"root":…,"spec":…}'`,
-   where `parent` is the goal from step 2 (left out, the ticket sits under the inbox), `model` and
-   `effort` are those in the flags (each left out when they have none), which `resume` and a later `adopt` start it at again, `root` is the coordinator root (`bash "$C" root`), never re-derived from the cwd: the watch
-   reads the team's settings there; `spec` is the copy step 5 kept. After a compaction
-   `crew.sh reentry` puts its binding rules back into the worker's context and names it for the
-   rest, and the retro reads it. This session gets its Run, open tickets and driven goals the same way.
-   When the ticket must wait for another pull request to merge first (its links name one, a note
-   on merge order, the same migration number taken twice), add `"waits_on":["<PR url>",…]`: the
-   watch tells the worker once each one merges or closes, so no one has to ask a person when it
-   did. The worker records more itself; a later record replaces the whole list.
-8. **Take the ticket** (its lock) right away, before the worker gets to it: `bash "$C" take <KEY>`.
-   With `crew.autostart.take` set, or a tracker configured at the root, it moves the ticket to
-   active and comments it with a lock naming the workspace and dispatch (the spec already told
-   the worker it is taken, so never skip this step then). With the default take, the user's own
-   ticket already in progress is taken too; a team's own take command decides that itself.
-   With neither, a ticket in GitHub Issues gets the same comment and its label for work in progress
-   (`in-progress` by default); its worker does the rest of the team's take step. Show the user an
-   `its lock:` line it prints: the label or the comment could not be written.
-   Exit 1: nothing was taken (no take configured and no GitHub issue locked), and the
-   worker takes it per the team process. Exit 2: the take failed, the worker was stopped (its
-   facts closed once the stop is confirmed) and the ticket left as it was: tell the user why it
-   printed, and start again only once the cause is fixed.
-9. Tell the user in one or two lines: the ticket, the goal it serves, the workspace, what the worker will do, that its
+   It prints the facts it recorded, the workspace among them. By its exit:
+   - **0**: started, and taken when there is a take to do. Show the user an `its lock:` line: the
+     label or the comment could not be written. A line that an earlier start was cut off: its worker
+     was there, and is recorded now.
+   - **2**: nothing was started and nothing holds the ticket. Show the error. A model, effort or branch name no
+     start would take is fixed in the settings it names (`crew.branch`, `tracker.types`, or the
+     ticket's `--type`). When Orca's worker-start failed, read `failedStage` and load
+     `$O skills get orchestration --reference references/recovery-and-cleanup.md`, then run the same
+     `start` again, with `--workspace <path>` when the line names one it created.
+   - **3**: nothing was started: a worker or another session's start has the ticket, or it cannot be
+     told whether a worker runs. Show the line; never start it another way. The watch looks again.
+   - **4**: the take failed, the worker was stopped (its facts closed once the stop is confirmed) and
+     the ticket left as it was: tell the user why it printed, and start again only once the cause is fixed.
+   - **5**: started and recorded, but its brief is not confirmed: never start it again, and look at
+     its pane. A question of Claude Code's there (folder trust, the account) is the person's to answer.
+
+   After a compaction `crew.sh reentry` puts the spec's binding rules back into the worker's context;
+   this session gets its Run, open tickets and driven goals the same way.
+7. Tell the user in one or two lines: the ticket, the goal it serves, the workspace, what the worker will do, that its
    questions come here. Then the ideas step 5 printed, one line each (the idea, its link, why it
    matched); none, say nothing of ideas; ideas skipped or not looked for, say so in one line, with
    why. Then **end your turn** (after the idle offer below, when
    it applies). Never poll; Orca wakes you.
 
 Several tickets: step 1 for each, the budget once for all of them, steps 2–3 for each with one
-question for every untrusted repo and every unclear goal among them, then steps 4–8 for each, then
+question for every untrusted repo and every unclear goal among them, then steps 4–6 for each, then
 end the turn once.
 
 **Re-link a running ticket** when the user says it serves another goal (or none):
@@ -283,7 +258,7 @@ fit; one command does the whole start:
 5. **The goal it serves**, picked as in step 2 above (asked, when unclear, with this request's other
    questions): once `adopt` has recorded the facts, `bash "$C" link <KEY> <goal>`; with the inbox,
    nothing to do.
-6. Tell the user in one or two lines, as step 9, and end your turn.
+6. Tell the user in one or two lines, as step 7, and end your turn.
 
 ## When Orca wakes you
 
