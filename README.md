@@ -297,6 +297,25 @@ start with a small N. A worker's session is read only when you typed into it you
 a line in `<state>/turns/parts.jsonl`: what came of it and what it cost. All `turns` keys are read
 from your own config only.
 
+### Channels
+
+A chat your agents hear (`lib/channel.sh`, `hi-crew/reference/channel.md`). You give a command that
+prints its new messages as JSON lines; where they come from (a bot's database, your own archive, a chat
+service's client) is yours. In your own config file:
+
+```json
+{"channels": {"team": {"command": "~/bin/team-chat --since {{SINCE}}", "reads": "all"}}}
+```
+
+Each watch pass polls it. A message that mentions you wakes the coordinator session within minutes, once;
+the rest is read when you open `/hi-crew:pulse`, which shows what matters to your work with its link, and
+one line per channel saying what was read and how new the newest message is, so a source that stopped
+never looks quiet. `reads` says how much of it a model sees: `mentions` (the default) or `all`.
+
+Messages are read only by a model with no tools, no MCP servers and no hooks. Your sessions get what it
+wrote and the links, never the text, and nothing in a message counts as your yes. A poll with no mention
+costs no tokens; the pulse's read costs in proportion to what was written since the last one.
+
 ### The retro at close
 
 When a ticket is settled, the coordinator runs a short retro in its own session before

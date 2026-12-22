@@ -53,6 +53,8 @@ the first sign, and the pulse sees it once a full due has been missed.
   is filed as skipped. The entry's id is the job's name.
 - **hi-crew's watch** (`crew.sh watch`): from its exit trap, as `hi-crew-watch`, due `1h`. A look that finds
   another watch holding the lock files nothing.
+- **A channel's poll** (`channel.sh run`, started by the watch): through `run`, as `channel-<name>`, due the
+  channel's `due` (`1h`). It prints no message, so a failed run's tail holds none (reference/channel.md).
 - **hi-crew's coordinator** (`crew.sh batch-report <did> [<skipped>]`): once per batch it handles, as
   `coordinator`, due `1d`. These reports are the session's own word, so they carry no `confirmed_by`.
 - **hi-crew's reader over quiet sessions** (`turns.sh run`): as `turns`, due `1d`, after each run that called the
