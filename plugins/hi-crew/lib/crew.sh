@@ -315,7 +315,10 @@
 #                                     exit 3; add it to the spec before the start. Start the worker in it with
 #                                     worker-start --worktree path:<path> --keep-open (a worker in
 #                                     an existing workspace otherwise closes when it reports).
-#                                     worker-start has no branch option
+#                                     worker-start has no branch option. `start` adds --reserved
+#                                     "<KEY> <start id>": the workspace carries that as its comment
+#                                     in Orca, and goes into the ticket's reservation before the
+#                                     wait for its setup
 #   crew.sh watch                    first the rise check (register.sh rises), its time stamped
 #                                     for the status line (lib/rise-check.sh status: red past
 #                                     crew.rise_check.stale_min, default 30), and a desktop
@@ -1402,7 +1405,11 @@ fold_run() {
 cmd_close() {
   [ $# -eq 1 ] || die 'usage: close <KEY>'
   local t pr
-  t=$(cmd_get "$1") || die "no open facts for $1"
+  t=$(cmd_get "$1") || {
+    # A start with no worker, whose workspace is not known, keeps no facts: closing it forgets that one.
+    keyfile "$1" >/dev/null && [ -f "$DIR/starting/$1.making" ] || die "no open facts for $1"
+    rm -f "$DIR/starting/$1.making"; return 0
+  }
   printf '%s' "$t" | jq -e '.retro_at' >/dev/null 2>&1 || printf 'crew: %s closed without a retro (lib/retro.sh, reference/retro.md)\n' "$1" >&2
   # register.sh finish: the closed decision with the facts as they are, then the entry leaves the
   # register (reference/register.md, "Finished entries leave the register"). An hi older than
@@ -1432,7 +1439,7 @@ cmd_close() {
   # would also take a key that extends this one ("A-1" and "A-1.2").
   rm -f "$DIR/watch/$1.json" "$DIR/watch/$1.prompt" "$DIR/watch/$1.tool" "$DIR/watch/$1.waits" \
     "$DIR/watch/$1.linked" "$DIR/watch/$1.board" "$DIR/watch/$1.unread" "$DIR/watch/$1.skipped"
-  rm -rf "$DIR/watch/$1.slept" "$DIR/watch/$1.lost" "$DIR/starting/$1.left"
+  rm -rf "$DIR/watch/$1.slept" "$DIR/watch/$1.lost" "$DIR/starting/$1.left" "$DIR/starting/$1.making"
   idle_ticket "$1" "$t" "$(printf '%s' "$pr" | jq -r '.state? // empty' 2>/dev/null)"
   # Last, so a close cut off anywhere before it can be run again (highness#541).
   reg finish "$1" '{"crew":"closed","state":"closed"}' || exit 1
@@ -2555,7 +2562,7 @@ forge_refuses() {
 
 cmd_workspace() {
   need_jq
-  local repo='' name='' branch='' base='' timeout=540 out path err prn=''
+  local repo='' name='' branch='' base='' timeout=540 path err prn='' key='' id=''
   while [ $# -gt 0 ]; do
     case "$1" in
       --setup-timeout) timeout=${2:-}; shift 2 ;;
@@ -2564,6 +2571,7 @@ cmd_workspace() {
       --branch) branch=${2:-}; shift 2 ;;
       --base) base=${2:-}; shift 2 ;;
       --pr) prn=${2:-}; shift 2 ;;
+      --reserved) key=${2% *} id=${2##* }; shift 2 ;;
       *) die "workspace: unknown argument '$1'" ;;
     esac
   done
@@ -2571,13 +2579,18 @@ cmd_workspace() {
     || die 'usage: workspace --repo SEL --name N --branch B --base REF [--pr N] [--setup-timeout S]'
   case "$timeout" in ''|*[!0-9]*) die "workspace: --setup-timeout takes seconds, not '$timeout'" ;; esac
   case "$prn" in *[!0-9]*) die "workspace: --pr takes a PR number, not '$prn'" ;; esac
+  [ -z "$key" ] || start_making "$key" "$id" "$repo" || die "workspace: could not write $DIR/starting/$key.making; nothing created"
   orca_call worktree create --repo "$repo" --name "$name" --branch "$branch" --base-branch "$base" \
-    ${prn:+--pr "$prn"} --no-parent
+    ${prn:+--pr "$prn"} --no-parent ${key:+--comment "$(start_mark "$key $id")"}
   path=$(printf '%s' "$OC_OUT" | jq -r 'select(.ok == true) | .result.worktree.path // empty' 2>/dev/null) || path=''
   if [ -z "$path" ]; then
     err=$(oc_why)
+    [ -z "$key" ] || ! start_refused || rm -f "$DIR/starting/$key.making"
     die "workspace: orca worktree create failed: ${err:-no path in its answer}"
   fi
+  # Before the wait: whatever dies in it, the next start finds the workspace.
+  [ -z "$key" ] || start_made "$key" "$id" "$path" \
+    || die "workspace: the reservation of $key is gone; its workspace $path was created, no worker started"
   # A wait-for-setup repo: Orca gates only an agent it starts itself, never this plain create.
   ws_wait_setup "$repo" "$path" "$timeout" || {
     printf '%s\n' "$path"
