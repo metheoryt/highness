@@ -12,13 +12,15 @@ reset
 git -C "$T/root" init -q && git -C "$T/root" remote add origin git@github.com:acme/widgets.git
 cat >"$T/bin/gh" <<'EOF'
 #!/bin/sh
-printf '%s\n' "$*" >"$GH_LOG"
-echo '[{"number":7,"title":"Seven","url":"https://github.com/acme/widgets/issues/7","createdAt":"2026-01-01T00:00:00Z"}]'
+printf '%s\n' "$*" >>"$GH_LOG"
+echo '[{"number":6,"title":"A thought","url":"https://github.com/acme/widgets/issues/6","createdAt":"2025-12-01T00:00:00Z","labels":[{"name":"auto"},{"name":"Idea"}]},
+       {"number":7,"title":"Seven","url":"https://github.com/acme/widgets/issues/7","createdAt":"2026-01-01T00:00:00Z"}]'
 EOF
 chmod +x "$T/bin/gh"
 jq -n --arg root "$T/root" '{crew: {autostart: {enabled: true, root: $root}}}' >"$HIGHNESS_CONFIG"
-PATH="$T/bin:$PATH" GH_LOG="$T/ghlog" bash "$C" autostart >/dev/null
+rm -f "$T/ghlog"; PATH="$T/bin:$PATH" GH_LOG="$T/ghlog" bash "$C" autostart >/dev/null
 check 'default candidates: keyed <repo>-<number>' "$(started_keys)" 'widgets-7 '
+check 'default candidates, no tracker set: an idea never starts on its own' "$(started_keys | grep -c widgets-6)" 0
 has 'default candidates: gh asked for the label' "$(cat "$T/ghlog")" '--label auto --state open'
 
 # --- with tracker.kind at the root, the default candidates come from the tracker adapter
@@ -27,13 +29,13 @@ mkdir -p "$T/root/.claude"
 echo '{"tracker": {"kind": "github", "statuses": {"in-progress": "active"}}}' >"$T/root/.claude/highness.json"
 cat >"$T/bin/gh" <<'EOF'
 #!/bin/sh
-printf '%s\n' "$*" >"$GH_LOG"
+printf '%s\n' "$*" >>"$GH_LOG"
 echo '[{"number":8,"title":"Eight","url":"https://github.com/acme/widgets/issues/8","state":"OPEN","labels":[{"name":"auto"}],"createdAt":"2026-01-01T00:00:00Z"},
        {"number":9,"title":"Nine","url":"https://github.com/acme/widgets/issues/9","state":"OPEN","labels":[{"name":"auto"},{"name":"in-progress"}],"createdAt":"2026-01-01T00:00:00Z"}]'
 EOF
 # No take here (its own section below): this fake gh answers the list to every call.
 jq -n --arg root "$T/root" '{crew: {autostart: {enabled: true, root: $root, take: false}}}' >"$HIGHNESS_CONFIG"
-PATH="$T/bin:$PATH" GH_LOG="$T/ghlog" bash "$C" autostart >/dev/null
+rm -f "$T/ghlog"; PATH="$T/bin:$PATH" GH_LOG="$T/ghlog" bash "$C" autostart >/dev/null
 check 'tracker candidates: only the ready ones' "$(started_keys)" 'widgets-8 '
 has 'tracker candidates: the adapter asked for the label' "$(cat "$T/ghlog")" 'issue list -R acme/widgets --label auto --state open'
 

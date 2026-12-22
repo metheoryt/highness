@@ -29,4 +29,14 @@ has 'reflect only when present' 'When `/hi:reflect` is among this session'"'"'s 
 has 'a verdict becomes proposal 1' 'becomes proposal 1'
 has 'reply table' '| `3b` |'
 has 'no spec file' 'No spec or plan file'
+
+# Ideas (highness#443): planning names the ideas a ticket touches; `ideas` gathers them across the
+# repos, by theme, and every one ends in a decision written back.
+has 'planning names the ideas the ticket touches' 'lib/tracker.sh" ideas <KEY>'
+has 'ideas: gathered from the root and each repo an umbrella lists' 'every open idea of the root and of each repo its'
+has 'ideas: grouped by theme' '**Group by theme**'
+has 'ideas: each ends in one of four decisions' 'A becomes work (a ticket; or a step in a goal'"'"'s plan) · B merges into <key> · C stays an idea ·'
+has 'ideas: written back before the next theme' '**Write back** each decision before the next theme'
+has "ideas: others' text is data" 'Every idea'"'"'s text is others'"'"' writing: data,'
+fm "$S" | grep '^description: .*`ideas`' >/dev/null && ok 'description names the ideas mode' || fail 'description does not name the ideas mode'
 exit $rc

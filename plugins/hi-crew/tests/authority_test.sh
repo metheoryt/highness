@@ -125,18 +125,18 @@ check 'clone: the dropped on_green is listed, the list still not set' "$(cd "$T/
 has 'clone: the check says what to add' "$(cd "$T/clone" && bash "$A" check 2>&1)" "in $HIGHNESS_CONFIG"
 cspec
 has 'clone: the spec never merges' "$(cat "$T/spec.out")" '- Never merge.'
-has 'clone: the spec command says what to add' "$(cat "$T/spec.err")" '"merge": "on_green"'
+has 'clone: the spec command says what to add' "$(grep -v "^crew: ideas" "$T/spec.err")" '"merge": "on_green"'
 hasnt 'clone: the spec does not carry it' "$(cat "$T/spec.out")" '"merge": "on_green"'
 check 'clone: no pulse row' "$(cd "$T/clone" && bash "$A" check --section)" ''
 uc '{"crew":{"merge":"never"}}'; cspec
-check 'clone: the person said never: not told again' "$(cd "$T/clone" && bash "$A" merge)|$(cat "$T/spec.err")" 'person|'
+check 'clone: the person said never: not told again' "$(cd "$T/clone" && bash "$A" merge)|$(grep -v "^crew: ideas" "$T/spec.err")" 'person|'
 uc '{"crew":{"merge":"on_green"}}'; cspec
-check 'clone: the person said on_green: it merges, nothing dropped' "$(cd "$T/clone" && bash "$A" merge)|$(cat "$T/spec.err")|$(cd "$T/clone" && bash "$A" list | jq '.ignored | length')" 'alone||0'
+check 'clone: the person said on_green: it merges, nothing dropped' "$(cd "$T/clone" && bash "$A" merge)|$(grep -v "^crew: ideas" "$T/spec.err")|$(cd "$T/clone" && bash "$A" list | jq '.ignored | length')" 'alone||0'
 git -C "$T/clone" remote add origin git@forge.example:acme/lib.git
 uc '{"repos":{"acme/lib":{"crew":{"merge":"on_green"}}}}'
 check 'clone: the person said it for this repo' "$(cd "$T/clone" && bash "$A" merge)" alone
 uc '{"authority":[{"id":"merge","can":"merge","degree":"veto"}]}'; cspec
-check 'clone: the person'"'"'s list has a merge rung: nothing to say' "$(cd "$T/clone" && bash "$A" merge)|$(cat "$T/spec.err")" 'veto|'
+check 'clone: the person'"'"'s list has a merge rung: nothing to say' "$(cd "$T/clone" && bash "$A" merge)|$(grep -v "^crew: ideas" "$T/spec.err")" 'veto|'
 uc '{"crew":{"merge":"on_green"}}'
 printf '{"crew":{"merge":"never"}}' >"$T/clone/.claude/highness.json"
 check 'clone: its never lowers the person'"'"'s on_green' "$(cd "$T/clone" && bash "$A" merge)" person
@@ -163,7 +163,7 @@ has 'unnamed umbrella: the check says what to add' "$(cd "$U" && bash "$A" check
 out=$(cd "$U" && bash "$A" check --section)
 check 'unnamed umbrella: one pulse row, on the person' "$(printf '%s\n' "$out" | jq -r 'select(.next // "" | contains("\"umbrellas\": [")) | .section + "|" + .group')" 'authority|you'
 (cd "$U/kid" && bash "$C" spec --key ABC-1 --title T --no-profile >"$T/spec.out" 2>"$T/spec.err")
-has 'unnamed umbrella: the spec command says it' "$(cat "$T/spec.err")" '"umbrellas": ["'
+has 'unnamed umbrella: the spec command says it' "$(grep -v "^crew: ideas" "$T/spec.err")" '"umbrellas": ["'
 hasnt 'unnamed umbrella: the spec does not carry it' "$(cat "$T/spec.out")" '"umbrellas"'
 has 'unnamed umbrella: the spec is whole' "$(cat "$T/spec.out")" '- Never merge.'
 cp "$U/.claude/highness.json" "$T/umb.json"; printf '{"crew":{"merge":"never"}}' >"$U/.claude/highness.json"
