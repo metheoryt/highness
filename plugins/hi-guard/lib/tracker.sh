@@ -118,11 +118,20 @@ IDEA_LABEL=$(cfg ideas_label 2>/dev/null) || IDEA_LABEL=''
 [ -n "$IDEA_LABEL" ] || IDEA_LABEL=idea
 
 # ideas with no KEY: the root's and, from an umbrella, each listed clone's, oldest-updated first.
-# Each tree is asked on its own (`ideas --one`), so a clone that skips or fails costs only itself.
+# Each tree is asked on its own (`ideas --one`), all at once (an umbrella of 17 clones took 35 s one
+# after another, 2026-12-22), so a clone that skips or fails costs only itself.
 if [ "$VERB" = ideas ] && [ $# -eq 0 ]; then
-  { pwd -P; bash "$HERE/umbrella.sh" repos --paths 2>/dev/null; } | awk 'NF && !seen[$0]++' \
-    | while IFS= read -r d; do bash "$HERE/tracker.sh" --root "$d" ideas --one </dev/null; done \
-    | jq -sc 'unique_by(.url) | sort_by(.updated // "", .key)[]'
+  out=$(mktemp -d "${TMPDIR:-/tmp}/hi-ideas.XXXXXX") || die 5 'no temporary directory'
+  trap 'rm -rf "$out"' EXIT
+  i=0
+  while IFS= read -r d; do
+    i=$((i + 1))
+    bash "$HERE/tracker.sh" --root "$d" ideas --one </dev/null >"$out/$i" &
+  done <<EOF
+$({ pwd -P; bash "$HERE/umbrella.sh" repos --paths 2>/dev/null; } | awk 'NF && !seen[$0]++')
+EOF
+  wait
+  cat "$out"/* 2>/dev/null | jq -sc 'unique_by(.url) | sort_by(.updated // "", .key)[]'
   exit 0
 fi
 [ "$VERB" != ideas ] || [ "${1:-}" != --one ] || shift
