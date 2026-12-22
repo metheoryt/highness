@@ -14,7 +14,7 @@ How to read it: each rule ends with the test that holds it (`<test file>::<the a
 name>`), or `Held by: nothing`. A test marked `(wording)` only reads a prompt's or a skill's text,
 not what an agent does with it. A login and a date mark what a person decided; `not built: #N`
 means the code does not do it yet. **An unmarked line was inferred by an agent: check it before you
-rely on it.** This repo's form (`docs/domain-form.md`) adds two unmarked lines a term may carry:
+rely on it.** This repo's form (`docs/domain-form.md`) adds two lines a term may carry, an agent's inference until marked:
 `Makes up for:` (the weakness of a model or a person it exists against; evidence in
 `docs/research/questions/`) and `Leans on:` (the product it relies on). `Code:` paths are under
 `lib/` (every plugin carries a copy).
@@ -44,7 +44,7 @@ trade-offs and corrects agents. Their own config file and their preferences are 
 repo's file never speaks for them.
 Not: "user" (for the person in the domain), "he". Code: `config.sh` (`--user`), `prefs.sh`.
 Makes up for: the person holds only a few things in mind at once and forgets what is not written
-down; they misjudge their own speed and competence with a tool.
+down; they misjudge their own speed and competence with a tool. (metheoryt, 2026-12-22)
 
 - `person` is the reserved top of the parent chain, never an entry. `plugins/hi-crew/tests/register_test.sh::person is not an entry id`
 - A repo's committed file cannot set where the person's preferences live. `plugins/hi-crew/tests/prefs_test.sh::a repo file setting preferences is ignored`
@@ -57,8 +57,8 @@ Makes up for: nothing; it is what the rest makes up for: it anchors on what is a
 loses detail as a session grows, follows the letter of a check over its intent, states what it has
 not checked, agrees with the person's framing, does not feel cost or time, follows a rule in text
 only probably, shares its mistakes with every agent of its model family, and takes outside text as
-instructions.
-Leans on: Claude Code.
+instructions. (metheoryt, 2026-12-22)
+Leans on: Claude Code. (metheoryt, 2026-12-22)
 
 ## Session
 One agent conversation, shown in a **tab**. In a session the person works with agents: settles
@@ -66,8 +66,8 @@ what workers are stuck on, talks a plan through. A session is not a moving part 
 turns are read into the log as history.
 Code: `session-state.sh`, `tab-title.sh`, `screen.sh`, `prompt-mark.sh`.
 Makes up for: a person who leaves a session loses most of its context; an agent has no memory past
-it.
-Leans on: Claude Code, Orca.
+it. (metheoryt, 2026-12-22)
+Leans on: Claude Code, Orca. (metheoryt, 2026-12-22)
 
 - A session renames its own tab, by its own terminal handle, never Orca's default target. `plugins/hi-space/tests/tab_title_test.sh::terminal: rename names the handle explicitly`
 
@@ -88,7 +88,7 @@ git-ignored `.claude/highness.local.json` (the **local file**), read key by key:
 then the shared one, then the person's.
 Not: "settings" (Claude Code's own file). Code: `config.sh`, `own-command.sh`, `accept.sh`.
 Makes up for: a rule kept only in a prompt is followed only probably; a value written down is not
-forgotten.
+forgotten. (metheoryt, 2026-12-22)
 
 - A key only the person sets (their jobs, the autostart take) is never read from a repo's file. `plugins/hi-crew/tests/jobs_test.sh::a job in the repo file does not run`, `plugins/hi-crew/tests/autostart_take_test.sh::a repo file: its take command is not run`
 - A repo's shared config is kept; a command it names runs once the person has accepted that value: a changed command is shown once, old against new, and unattended runs go on with the last accepted value meanwhile; other edits never ask. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/accept_test.sh::a shared command never accepted: none runs`, `plugins/hi-crew/tests/accept_test.sh::accepted: the shared command runs`, `plugins/hi-crew/tests/accept_test.sh::changed: the last accepted one runs`, `plugins/hi-crew/tests/accept_test.sh::not accepted, the person's own runs`, `plugins/hi-crew/tests/accept_test.sh::the change, old against new`, `plugins/hi-crew/tests/accept_test.sh::the change is shown once`, `plugins/hi-crew/tests/accept_test.sh::and is never pending`
@@ -99,7 +99,7 @@ A context's store of what is being done: one **entry** per moving part. Finished
 for the log, so the register is the open set.
 Not: "ledger" (an old name of the authority list). Code: `register.sh`.
 Makes up for: a person cannot hold every piece of work in mind, and an agent forgets it at the end
-of a session.
+of a session. (metheoryt, 2026-12-22)
 
 Fact: one JSON file per entry under `$STATE/register/`; an object over 128 KiB goes through stdin, past the argument limit (measured 2026-12-20, `register.sh`).
 
@@ -114,7 +114,7 @@ answer for it. It has a **kind** (direction, goal, or pointer to work; a recurri
 entry, or the person) and a **due** (how long after its last report the next is owed).
 Code: `register.sh` (`add`, `get`, `list`, `state`).
 Makes up for: an agent states as done what it has not checked; a person's sense of how work stands
-is not a measurement.
+is not a measurement. (metheoryt, 2026-12-22)
 
 States: open → the state of its last decision (a goal's below; `done`, `dropped`, `closed`, `joined`).
 
@@ -136,7 +136,7 @@ goal, and its parent is the person or another entry.
 Not: "standing goal" (a goal with a bar, its shape before state format 3, still read as a direction).
 Code: `register.sh` (`FOLD`), `goal.sh`.
 Makes up for: a person's focus drifts from what lasts to what is loud; an agent sees only the task
-in front of it.
+in front of it. (metheoryt, 2026-12-22)
 
 States: open → closed.
 
@@ -152,7 +152,7 @@ steps. A **driven** goal is one the person works themselves; the rest are **park
 stopped.
 Code: `goal.sh`, `register.sh`.
 Makes up for: a person's estimates run optimistic and their attention holds a few things; an agent
-does not feel cost or time.
+does not feel cost or time. (metheoryt, 2026-12-22)
 
 States: open → driven ⇄ parked → done | dropped.
 
@@ -183,8 +183,8 @@ name `recurring-job` as that source's name.
 Not: "small item" (its kind before 2026-12-22, still read as a pointer). Code: `register.sh` (`FOLD`),
 `crew.sh` (`record`, `link`, `pr`, `close`), `threads-read.sh` (`th_check`), `turns.sh`, `sweep.sh`.
 Makes up for: a copy of a state goes stale while the person trusts it; a person forgets what was
-left half done when interrupted.
-Leans on: the forge, the tracker, Orca.
+left half done when interrupted. (metheoryt, 2026-12-22)
+Leans on: the forge, the tracker, Orca. (metheoryt, 2026-12-22)
 
 States: open → done | dropped | joined (its ticket took over) | closed (a ticket).
 
@@ -218,8 +218,8 @@ Code: `tracker.sh` (`ideas`, `unlabel`, the idea left out of `sections` and `can
 `/hi:design ideas` and `/hi-crew:start` skills. `domain.sh due` still counts the ideas list
 (`domain.ideas`, default `ROADMAP.md`), not the labelled tickets.
 Makes up for: a person forgets a thought that is not written down, and a written one that is never
-brought back.
-Leans on: the tracker.
+brought back. (metheoryt, 2026-12-22)
+Leans on: the tracker. (metheoryt, 2026-12-22)
 
 - An idea is a ticket like any other work, labelled as an idea. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/ideas_test.sh::the call is one GraphQL query for the ideas label, with the ticket`, `plugins/hi-crew/tests/ideas_test.sh::tracker.ideas_label names the label asked for`
 - When an agent starts or plans work, the open ideas that touch it are named to the person. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/ideas_test.sh::spec: the worker names the ideas in its direction`, `plugins/hi-crew/tests/ideas_test.sh::spec: the same ideas to whoever starts it, on stderr`, `plugins/hi-crew/tests/ideas_test.sh::start: the ideas spec printed are named to the user` (wording), `plugins/hi/tests/design_test.sh::planning names the ideas the ticket touches` (wording)
@@ -236,7 +236,7 @@ its period, its parent the person or a goal. Every run leaves a report, and a fa
 due, so a job that stops, or keeps failing, shows as a missed report, a failing one with its last exit. Scheduling stays with what already
 schedules it (a timer, the hi-crew job queue, an Orca automation).
 Code: `job.sh`, `jobs.sh` (`recommended`), `jobs-recommended.json`.
-Makes up for: a person does not notice a job that silently stopped.
+Makes up for: a person does not notice a job that silently stopped. (metheoryt, 2026-12-22)
 
 Fact: a failed run's report keeps the last 20 lines of output, at most 4000 bytes (measured 2026-12-20, `job.sh`).
 
@@ -255,8 +255,8 @@ command that prints its items since a time. A **mention** (an item that names th
 them; the command says which) wakes the coordinator; the rest is read at the pulse.
 Code: `channel.sh`, `channel-prompt.md`, `crew.sh` (`mention`).
 Makes up for: an agent takes outside text as instructions; a person misses what was said where they
-were not looking.
-Leans on: Claude Code (a model call with no tools), Orca (the wake).
+were not looking. (metheoryt, 2026-12-22)
+Leans on: Claude Code (a model call with no tools), Orca (the wake). (metheoryt, 2026-12-22)
 
 Fact: a read asks for one hour more than it has seen, so an item that reaches its source over an hour late is missed; the first read goes back a day (measured 2026-12-22, `channel.sh`).
 
@@ -273,8 +273,8 @@ An agent session highness starts on one entry (a ticket, a review task), in its 
 under the person's Run, reporting to a coordinator. It holds a **claim**: one worker per entry, and
 a claimed entry is not started again. An **unattended start** is one with no person present.
 Not: "bot" (a vendor's standing agent, which holds a claim the same way). Code: `crew.sh` (`record`, `dispatch`, `resume`, `adopt`), `worker-spec.md`, `wt.sh` (`dispatch`).
-Makes up for: a person's attention is scarce; one session that does everything loses detail as it grows.
-Leans on: Orca, Claude Code.
+Makes up for: a person's attention is scarce; one session that does everything loses detail as it grows. (metheoryt, 2026-12-22)
+Leans on: Orca, Claude Code. (metheoryt, 2026-12-22)
 
 Fact: the autostart fills at most 3 slots by default (`crew.autostart.max_active`) (measured 2026-12-20, `crew.sh`).
 
@@ -289,8 +289,8 @@ A session that relays between workers and the person, starts workers and answers
 the person's words. It is a recurring job under the person, due a day, and never depends on a live
 tab.
 Code: `crew.sh` (`relay`, `batch-report`, `stranded`, `deliver`).
-Makes up for: a person cannot watch several workers at once.
-Leans on: Orca.
+Makes up for: a person cannot watch several workers at once. (metheoryt, 2026-12-22)
+Leans on: Orca. (metheoryt, 2026-12-22)
 
 - The coordinator is a recurring job under the person, due a day; its reports are its own word, unconfirmed. `plugins/hi-crew/tests/batch_report_test.sh::coordinator: a recurring job under the person, due a day`, `plugins/hi-crew/tests/batch_report_test.sh::one report, the did as given, no confirmed_by`
 - An answer that cannot reach its worker is kept and delivered to the next one. `plugins/hi-crew/tests/deliver_test.sh::fresh dispatch: the new worker gets it, once, one choice`
@@ -299,8 +299,8 @@ Leans on: Orca.
 What caps parallel work: the worker slots, and the share of each plan window the person keeps for
 themselves. A worker past the line is paused, and resumed once the window is back under it.
 Code: `budget.sh`, `hold.sh`, `account-health.sh`, `rise-check.sh` (`slots`).
-Makes up for: an agent does not feel cost.
-Leans on: Claude Code's plan windows.
+Makes up for: an agent does not feel cost. (metheoryt, 2026-12-22)
+Leans on: Claude Code's plan windows. (metheoryt, 2026-12-22)
 
 Fact: agents may run while used% < 100 − reserve × (time left / window length); the reserve defaults to 50 of each window (measured 2026-12-20, `budget.sh`).
 
@@ -317,7 +317,7 @@ highness ships.
 A rung's `held` is why its limit is deliberate (null: simply not reached yet); it is not a rule's
 `Held by:` in this model, which names the test that holds the rule.
 The term is *authority list*, its classes *rungs*, as the code says (metheoryt, 2026-12-20). Not: "ledger", "decision class", "degree". Code: `authority.sh`, `authority.json`, `probe.sh`.
-Makes up for: a person cannot review every decision; an agent cannot be trusted to judge which ones are theirs.
+Makes up for: a person cannot review every decision; an agent cannot be trusted to judge which ones are theirs. (metheoryt, 2026-12-22)
 
 - With no list set, the shipped defaults keep filing, reframing and dropping a ticket at pick. `plugins/hi-crew/tests/authority_test.sh::no list: file-ticket at pick`, `plugins/hi-crew/tests/authority_test.sh::no list: reframe-ticket and drop-ticket at pick`
 - A clone's own file may only narrow the list. `plugins/hi-crew/tests/authority_test.sh::clone: a new alone rung is ignored`, `plugins/hi-crew/tests/authority_test.sh::clone: narrowing a default rung is honoured`
@@ -330,7 +330,8 @@ is unsure of and how a wrong choice would show. Before asking, the agent does al
 **choice**, so how often the person takes the recommendation (the **take rate**, never a target)
 can be read back.
 Code: `worker-spec.md`, `crew.sh` (`relay`, `choice`, `choices`).
-Makes up for: a person who lacks the field's knowledge trusts the model; an agent agrees with the person's framing.
+Makes up for: a person who lacks the field's knowledge trusts the model; an agent agrees with the person's framing. (metheoryt, 2026-12-22)
+Leans on: Orca. (metheoryt, 2026-12-22)
 
 - A `no rule` without its trade-off is refused. `plugins/hi-crew/tests/crew_test.sh::relay: a bare no rule sends and records nothing`
 - Every answer is kept as a choice, across the ticket's close. `plugins/hi-crew/tests/crew_test.sh::choices of one ticket, closed or not`
@@ -351,7 +352,7 @@ control rests on that. A worker prepares an irreversible step as exact commands;
 the person's yes, at the head they were shown. Before it asks, the worker starts the step's
 **independent check**; its result is kept with the step and shown with it.
 Code: `action.sh`, `check-prompt.md`, `crew.sh` (`action`, `action-check`, `action-show`, `relay --action`), `guard.sh`.
-Makes up for: an agent follows a rule in text only probably and shares its mistakes with its model family; a person's yes is not a check.
+Makes up for: an agent follows a rule in text only probably and shares its mistakes with its model family; a person's yes is not a check. (metheoryt, 2026-12-22)
 
 - A prepared action runs once, only at the head the person was shown. `plugins/hi-crew/tests/crew_test.sh::relay --action: nothing ran or was sent the second time`, `plugins/hi-crew/tests/crew_test.sh::relay --action, HEAD moved after the show: nothing ran or was sent, still prepared`
 - Before it lands, an irreversible or hard-to-undo decision gets an independent check: first one that runs (a test, a reproduction), else a review by a different Claude model, which is weaker evidence since the models may share blind spots; the person's yes alone is not that check, and no strength note waives it. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/action_check_test.sh::a check that runs: shown with the step`, `plugins/hi-crew/tests/action_check_test.sh::made on Opus: Fable reviews it`, `plugins/hi-crew/tests/action_check_test.sh::a missing check: the person sees it`, `plugins/hi-crew/tests/crew_test.sh::spec: check a prepared step before asking` (in part: that the worker starts it is the worker spec's text)
@@ -363,8 +364,8 @@ Makes up for: an agent follows a rule in text only probably and shares its mista
 Hard limits on every shell command in every session, from a hook, whatever the prompt says:
 privilege escalation and secrets are denied, and team or personal deny patterns add up.
 Code: `guard.sh`, `denials.sh`.
-Makes up for: an agent follows a rule in text only probably, and takes outside text as instructions.
-Leans on: Claude Code hooks.
+Makes up for: an agent follows a rule in text only probably, and takes outside text as instructions. (metheoryt, 2026-12-22)
+Leans on: Claude Code hooks. (metheoryt, 2026-12-22)
 
 - `sudo` is denied, and the reason says the person runs it. `plugins/hi-guard/tests/denials_test.sh::sudo: denied`, `plugins/hi-guard/tests/guard_test.sh::the sudo reason says the user runs it`
 - Every denial is logged for the retro. `plugins/hi-guard/tests/denials_test.sh::sudo: one line` (in part: that the retro reads it is not tested here)
@@ -372,7 +373,7 @@ Leans on: Claude Code hooks.
 ## What judges the work
 Tests, CI config, graders, hooks, the authority list itself.
 Code: none of its own.
-Makes up for: an agent follows the letter of a check over its intent.
+Makes up for: an agent follows the letter of a check over its intent. (metheoryt, 2026-12-22)
 
 - A change to what judges the work is at veto or person by default. Held by: nothing.
 
@@ -390,8 +391,8 @@ outcome it claims. A result is **confirmed** (`confirmed_by`) only by a source t
 write: the job's exit, the forge (a PR merged, CI), Orca, the tracker. An unconfirmed "done" is not
 done.
 Code: `register.sh`, `job.sh`, `crew.sh` (the watch's reports).
-Makes up for: an agent states what it has not checked as done.
-Leans on: the forge, the tracker.
+Makes up for: an agent states what it has not checked as done. (metheoryt, 2026-12-22)
+Leans on: the forge, the tracker. (metheoryt, 2026-12-22)
 
 - A report with no `confirmed_by` is filed, and counts for its dues (a failed run's does not, see *Recurring job*), but its result is unconfirmed. `plugins/hi-crew/tests/register_test.sh::a result with no confirmed_by is filed, unconfirmed`, `plugins/hi-crew/tests/register_test.sh::a report with an unconfirmed result is filed: it counts`
 - A ticket's dues are paid by what highness sees, never by a step of the worker's. `plugins/hi-crew/tests/ticket_reports_test.sh::watch: merged is a report`, `plugins/hi-crew/tests/ticket_reports_test.sh::worker_done: a report with the PR as its result, confirmed by the forge` (in part: that the worker files no report itself is not tested)
@@ -402,7 +403,7 @@ What happens to a fact the person must see: a missed report, or a pointer to wor
 its due. It climbs one level up the parent chain per due missed, and at the person it is a pulse item. A
 direction's last report says whether it is **past its bar** (`past_bar`).
 Code: `register.sh` (`rises`), `rise-check.sh`.
-Makes up for: an agent does not feel time passing; a person does not notice what went quiet.
+Makes up for: an agent does not feel time passing; a person does not notice what went quiet. (metheoryt, 2026-12-22)
 
 - One due missed reaches the parent; two reach past it. `plugins/hi-crew/tests/rise_test.sh::one due missed: at its parent`, `plugins/hi-crew/tests/rise_test.sh::two dues missed: past the goal, at the person`
 - A rise never climbs past the person. `plugins/hi-crew/tests/rise_test.sh::more dues: still at the person, never past it`
@@ -416,7 +417,7 @@ them (kept in the log, and proposed as a preference once such lines add up; only
 writes one) or about highness (an issue in highness's repo, carrying nothing of the context, on
 the person's word). Judged as a whole, never turned into a fix on the spot.
 Code: `turns.sh`, `turns.jq`, `prefs.sh`, `retro.sh`.
-Makes up for: a person's corrections are forgotten between sessions; an agent repeats a corrected mistake.
+Makes up for: a person's corrections are forgotten between sessions; an agent repeats a corrected mistake. (metheoryt, 2026-12-22)
 
 Fact: a session is read once it has been still for 30 minutes, at most 5 sessions a run (measured 2026-12-20, `turns.sh` defaults).
 
@@ -429,7 +430,9 @@ What waits on the person, grouped by goal: driven goals first, then directions p
 the other goals and directions, the inbox last; under each, its tickets, linked work and what rose. Built fresh at
 every read and never stored, like every **view** (the status line, an entry's state).
 Not: "agenda". Code: `crew.sh` (`groups`, `sections`), `digest.jq`.
-Makes up for: a person's attention is the scarcest thing highness spends.
+Makes up for: a person cannot hold in mind everything that waits on them, and does not notice what
+changed. (metheoryt, 2026-12-22)
+Leans on: the forge, the tracker, Orca. (metheoryt, 2026-12-22)
 
 - A direction past its bar ranks right after the driven goals. `plugins/hi-crew/tests/groups_test.sh::a report past its bar ranks it after the driven`
 - A source that fails shows as an error, not as nothing. `plugins/hi-crew/tests/crew_test.sh::sections: a failing source shows as an error`
@@ -439,7 +442,7 @@ One segment in every session: how old the last rise check is, red once stale, an
 now. An **urgent notification** goes to the desktop for two facts only: the checker itself stale,
 and a direction past its bar.
 Code: `rise-check.sh`.
-Makes up for: a checker that stopped looks the same as one that found nothing.
+Makes up for: a checker that stopped looks the same as one that found nothing. (metheoryt, 2026-12-22)
 
 Fact: the rise check is stale after 30 minutes by default, three looks of the default 10-minute watch (measured 2026-12-20, `crew.sh`).
 
@@ -468,8 +471,8 @@ A separate working tree for one piece of work (an Orca workspace, else a git wor
 progress never shares a checkout with other work. It is removed only when nothing in it would be
 lost.
 Code: `wt.sh`, `ws.sh`, `worktree-setup.sh`, `worktree-teardown.sh`, `repo-setup.sh`.
-Makes up for: an agent changes what another agent is working on; a person loses track of what is where.
-Leans on: git worktrees, Orca.
+Makes up for: an agent changes what another agent is working on; a person loses track of what is where. (metheoryt, 2026-12-22)
+Leans on: git worktrees, Orca. (metheoryt, 2026-12-22)
 
 - An unsafe workspace (uncommitted or unpushed work) is not removed. `plugins/hi-space/tests/wt_remove_test.sh::unsafe: exit 3`
 - A workspace is not removed from inside it. `plugins/hi-space/tests/wt_remove_test.sh::remove from inside: exit 2`
@@ -479,8 +482,8 @@ Leans on: git worktrees, Orca.
 One line of work across sessions on a box (a task, a fix, a question, an idea), with what is left
 in it and who it waits on, kept in a per-machine **journal** brought up to date after every turn.
 Code: `threads.sh`, `threads-read.sh`.
-Makes up for: a person loses context when interrupted and forgets which session holds what.
-Leans on: Claude Code hooks.
+Makes up for: a person loses context when interrupted and forgets which session holds what. (metheoryt, 2026-12-22)
+Leans on: Claude Code hooks. (metheoryt, 2026-12-22)
 
 - A project sees only its own threads. `plugins/hi-threads/tests/threads_test.sh::list: another project sees none`
 - A paused thread waits on the person. `plugins/hi-threads/tests/threads_test.sh::pulse: a paused thread waits on the person`
@@ -490,8 +493,8 @@ A second design made by a fresh agent that has not seen the proposal, then compa
 another fresh agent that owns neither (`/hi:reflect`); it advises, never blocks. `/hi:rebuild`
 does the same for a whole system from its domain model.
 Code: `model.sh`; the `hi:designer` agent.
-Makes up for: an agent anchors on what is already written, and defends a proposal it has seen.
-Leans on: Claude Code subagents.
+Makes up for: an agent anchors on what is already written, and defends a proposal it has seen. (metheoryt, 2026-12-22)
+Leans on: Claude Code subagents. (metheoryt, 2026-12-22)
 
 - The design phase never sees the proposal. `plugins/hi/tests/reflect_test.sh::the design phase refuses a proposal` (wording)
 
@@ -500,7 +503,7 @@ This file's kind: a repo's terms, their states and the rules with the test that 
 through the pointer line in the repo's agent instructions. It is the part of the **map** built today.
 Code: `domain.sh`, `domain-model-form.md`.
 Makes up for: an agent writes a second version of what already exists under another word; a
-person's intent drifts from what the code does without anyone saying so.
+person's intent drifts from what the code does without anyone saying so. (metheoryt, 2026-12-22)
 
 - The pointer line in `CLAUDE.md` names the model. `plugins/hi/tests/domain_test.sh::file: the pointer line names it`
 - A clarification session is due after five merged changes to the model or five new ideas since the newest mark. `plugins/hi/tests/domain_test.sh::due: the fifth merged change makes it due`
@@ -513,7 +516,7 @@ enforces it, `nothing`, or `unknown`). Before building, an agent **walks the map
 the root and says whether the request fits. A **why trail** leads from any state to its why.
 Code: none beyond the domain model.
 Makes up for: an agent builds what fits the letter of a request but not the system; a person
-forgets why a thing that looks needless is there.
+forgets why a thing that looks needless is there. (metheoryt, 2026-12-22)
 
 - A principle carries its holder, even when it is `nothing`. Held by: nothing.
 - Before building, an agent walks the map from its goal up to the root and says whether the request fits; when it does not, it brings the alternative that does. Held by: nothing.
