@@ -22,6 +22,16 @@ Claude exits (measured on Orca 1.4.271, highness#110). For a hi-crew worker, the
 `crew.sh resume <KEY>` then gives the moved session a new Dispatch in the same pane; say so in
 the report for each worker moved.
 
+**Another organization.** When the selected account belongs to another organization than a session's,
+or Orca does not name one of the two, moving would copy the session's whole history where that
+organization can read it. So `move` does not:
+
+- A hi-crew worker is stopped, and a new one starts in its workspace, on its branch and PR, told what
+  is pushed, not pushed and not committed. Its chat stays behind, and what only the chat held is
+  lost: say so in the report. It needs no `crew.sh resume` afterwards.
+- For any other session the person decides, one by one (step 2). Never choose for them, and never
+  answer the question Claude Code asks in a pane after a copy.
+
 **Orca's own restart loses workers.** On a switch Orca can restart the sessions itself, but in a
 new pane with a new terminal handle: the chat survives, a hi-crew worker's Dispatch does not
 (orchestration reports it lost and fails it). Its setting "When you switch accounts while Claude
@@ -49,14 +59,30 @@ stayed on the old account), so run step 2 after any switch.
    checks the account first: `dead` or `limited` exits 5 with the reason and selects nothing.
    Say why to the person; `select --force` only on their word, after they heard the reason.
 2. **What would move.** `bash "$L/account.sh" move --dry-run` (add `--only <handle|session>` for
-   some of them): `would-move` rows (handle, session, the relaunch line, any `lost
+   some of them): `would-replace` (a worker), `left` (a worker that already reported) and `ask` rows are the
+   sessions that change organization; `would-move` rows (handle, session, the relaunch line, any `lost
    connectors:`) and `self` for this session. `dialog` rows (step 3) can come first, and make it exit 1: a pane already waits on the
    person, and the rest can still move. It reads every agent pane's screen once, so it takes about
    10 seconds with 30 panes. Show the person the sessions as a short list: the workspace (from `account.sh
    sessions`, its cwd) and whether it is idle. Moving all of them is the default; ask only
-   when they named some.
-3. **Move.** `bash "$L/account.sh" move [--only …] [--wait <seconds>]` (default wait 600). Each
+   when they named some. For each `ask` row, ask the person (up to four sessions in one call) which it
+   is, and what each costs:
+   - **copy**: the chat goes on, and the new organization can read all of it. Pass `--copy <handle>`;
+     Claude Code then asks once more in the pane, and only the person answers there.
+   - **fresh from a summary**: a new session in the same pane starts from a summary the old session's own
+     account writes. The summary is all that crosses; details it leaves out are lost. Pass
+     `--fresh <handle>`.
+   - **leave**: it stays on the old account. Pass nothing.
+   This session can be one of them: when it coordinates workers it keeps its Run with either of the
+   first two.
+3. **Move.** `bash "$L/account.sh" move [--only …] [--copy …]… [--fresh …]… [--wait <seconds>]` (default wait 600). Each
    row:
+   - `replaced`: the worker was stopped and a new one has the ticket, in the same workspace. When the
+     row says Orca did not see it take its brief, look at its pane; never start it again.
+   - `fresh`: a new session runs in that pane and reads the summary file the row names.
+   - `ask`: the person has not decided on it, so nothing was done to it.
+   - `left`: a worker that already reported; nothing to hand over. When its ticket needs more work:
+     `bash "$L/crew.sh" resume <KEY> --replace`.
    - `moved`: running again on the new account. `lost connectors:` names the claude.ai
      connectors the new account does not have. The session has not been told: only the person
      learns it, from your report.
@@ -67,7 +93,8 @@ stayed on the old account), so run step 2 after any switch.
      imports. Nothing was typed into it. Give the person the question and the pane; never answer
      it yourself. These rows also cover panes the move does not touch: a session already on the
      new account, or one that stopped before Claude Code listed it (session `-`). A hi-crew worker
-     among them needs `crew.sh resume <KEY>` once the person has answered. The folder trust and
+     on folder trust or imports needs `crew.sh resume <KEY>` once the person has answered; one on the
+     account question is replaced instead (above). The folder trust and
      the imports answer the person already gave move with each session; what nobody answered is
      asked here.
    - `skipped`: not in an Orca pane with Orca's claude wrapper, or its flags cannot be read back
@@ -80,7 +107,7 @@ stayed on the old account), so run step 2 after any switch.
      right after the report. Its log is the path the row names;
      the row also names the connectors it loses.
 4. **Report.** Say how many moved, which are busy or need a hand, and the lost connectors, session by
-   session; add that the sessions themselves do not know. When the move crossed organizations, add one line: the first turn of each moved session rereads its
+   session; add that the sessions themselves do not know. When a session was copied to another organization, add one line: its first turn rereads its
    chat, so it is slower and costs more (Claude cannot reuse thinking written under another
    organization).
 

@@ -134,7 +134,8 @@ this skill" printed above, two levels up.
    their yes: `/hi-crew:account` selects it and moves the live sessions onto it, each in its own
    pane with its chat. Orca fails a moved worker's Dispatch when its Claude exits (Orca 1.4.271):
    after the move, `bash "$C" resume <KEY>` for each worker it moved gives it a new Dispatch in
-   that same pane and session. Never run `$O account select` here yourself: unless
+   that same pane and session. When the account is of another organization, no worker moves: each is
+   replaced by a new one and needs no `resume`, and the person is asked about every other session. Never run `$O account select` here yourself: unless
    Orca's account-switch setting is "Never restart", Orca then restarts every session in a new
    pane and each worker loses its Dispatch; `/hi-crew:account` checks it first. Then
    `bash "${CLAUDE_PLUGIN_ROOT}/lib/hold.sh" repoint <its config dir>`: the workers the budget
@@ -353,6 +354,8 @@ refused, and the refusal says where it went: answer in that tab, or take it on t
   show what it printed and look at that pane. It refuses when the workspace is gone or the PR is merged or closed:
   say so, and offer `/hi-crew:start` for a fresh attempt or closing the facts. Never Orca's
   `--retry-of` for this: it needs the old Task, whose spec cannot carry the note.
+  A chat is reopened only on an account of the organization it ran under: else, and for a worker
+  started before this was recorded, a new worker starts, and stderr says so.
 - **A worker an Orca restart orphaned** (`orphaned`): offer "resume it?" the same way. On a yes,
   run `bash "$C" resume <KEY>`. It takes up a worker that Orca still counts running too, because
   its workspace has no agent left to act on that Dispatch (its stderr says so). It refuses while

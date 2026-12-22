@@ -149,6 +149,15 @@ not told, so tell it when its task needs one. A move to another organization mak
 first turn slower and dearer, because Claude cannot reuse thinking written under another
 organization.
 
+**To another organization, history is not copied by default.** Moving a session there would put its
+whole chat where that organization can read it. So a worker is not moved: it is stopped, and a new one
+starts in its workspace, on its branch and pull request, told what is pushed, not pushed and not
+committed (`crew.sh resume <KEY> --replace`). If the stop is not certain, nothing starts. For any other
+session you are asked: copy it (`--copy`), start a new one in its pane from a summary written under the
+old account (`--fresh`), or leave it. An organization Orca does not name counts as another.
+`account.sh move --dry-run` shows which sessions that concerns. A lost worker follows the same rule: its
+chat is reopened only on an account of the organization it ran under, else a new worker starts.
+
 **Switch with Orca's restart off.** Orca can restart the sessions itself on a switch, but it does
 so in a new pane with a new terminal handle: the chat survives, and a worker's Dispatch is lost.
 With workers running, set Orca's Settings → Accounts → "When you switch accounts while Claude is
