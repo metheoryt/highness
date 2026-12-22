@@ -64,12 +64,14 @@ echo '  ok   no plugin sends anyone to another plugin'"'"'s command without chec
 # A plugin with an every-turn or every-tool-call hook carries nothing beyond its own direction, so
 # installing it is the only switch for that cost: hi-guard (one check before each Bash call),
 # hi-crew (session state and the budget hold, which its workers need) and hi-threads (a model
-# call after each turn). Every other plugin hooks at most SessionStart and SessionEnd.
+# call after each turn). Every other plugin hooks at most SessionStart and SessionEnd, and
+# FileChanged with a matcher: it runs only when that file is written (the plugins were updated).
 PER_TURN='hi-guard hi-crew hi-threads'
 bad=''
 for p in $LIVE; do
   h="$ROOT/plugins/$p/hooks/hooks.json"; [ -f "$h" ] || continue
-  ev=$(jq -r '.hooks | keys[] | select(. != "SessionStart" and . != "SessionEnd")' "$h" | tr '\n' ' ')
+  ev=$(jq -r '.hooks as $h | $h | keys[] | select(. != "SessionStart" and . != "SessionEnd")
+    | select(. != "FileChanged" or any($h.FileChanged[]; (.matcher // "") | IN("", "*")))' "$h" | tr '\n' ' ')
   case " $PER_TURN " in *" $p "*) ;; *) [ -z "$ev" ] || bad="$bad $p($ev)" ;; esac
 done
 [ -z "$bad" ] || { echo "  FAIL per-turn or per-tool hooks outside $PER_TURN:$bad"; exit 1; }

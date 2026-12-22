@@ -223,6 +223,24 @@ account it belonged to, the next pass runs hi-crew's copy in `~/.claude` or anot
 no copy left, the run's output in Orca's history names the missing script. A watch installed before
 0.1.107 gets this after one `crew.sh watch-install` (`/hi-crew:setup` shows it as `stale`).
 
+### Setup faults
+
+`/hi-crew:pulse` also shows what is wrong with the setup, in plain words, and runs the fix on your yes: a
+watch an older highness installed, a plugin loaded twice, Orca's orchestration turned off. It reads the
+rows `/hi-crew:setup` reads (`lib/setup-check.sh rows`), and each fix is the row's own text in
+`lib/setup-rows.md`. Your no is kept, per machine in the state dir or where the row's setting has its own
+place, and holds until the cause changes; a release alone does not ask again.
+
+If you never open the pulse, a session tells you once (a `SessionStart` hook in `hi`, `hi-space` and
+`hi-crew`), and only of what stops work or a protection; recommendations stay in the pulse. The hook reads
+the last saved result and starts the next check in the background, so the start waits only for a
+file to be read (about 0.05 s), and a fault is told at the start after the one that found it. Headless sessions
+and workers say nothing.
+
+Claude Code may update the plugins up to ten minutes after your first message, and an open session keeps
+the copy it started with. A `FileChanged` hook then shows one line in that tab, and the pulse says it too:
+type `/reload-plugins`, or reopen the tab. Working from links to a checkout, there is nothing to say.
+
 ### Recurring background jobs
 
 Jobs that recur (a nightly memory pass, a weekly digest) share one queue, `lib/jobs.sh`, instead
