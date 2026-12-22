@@ -35,7 +35,7 @@ this skill" printed above, two levels up.
    goals, `inbox`, always last), `tickets`, the keys of the open tickets it holds, and `risen`:
    what rose to the person under that goal (reference/register.md, Rise), one object each —
    `id`, `kind`, `title` when it has one, `why` (`missed`: its report is owed since `owed_at`,
-   `missed` dues over; `undecided`: a pointer to work in the inbox no one decided for `undecided` dues
+   `missed` dues over, and with `last_exit` the job does run and fails, that its last result; `undecided`: a pointer to work in the inbox no one decided for `undecided` dues
    past its due), `level`. Only facts rise; nothing else ranks an item there.
    **`items`** is the work under that goal, each piece once, whoever names it: `lines` are its
    section lines (below), a live source's first, a thread's note last. `key`: an open ticket's,

@@ -115,32 +115,35 @@ assert_eq "plugins: no claude → unknown" unknown "$(row "$out" machine plugins
 # --- every highness plugin is checked: the list is the marketplace's (#60) ------------------
 MKT=$(cd "$HERE/../../.." && pwd -P)/.claude-plugin/marketplace.json
 want=$(jq -r '[.plugins[].name] | sort | join(" ")' "$MKT")
-have=$({ sed -n "s/^PLUGINS='\(.*\)'$/\1/p" "$S"; sed -n "s/^RETIRED='\(.*\)'$/\1/p" "$S"; } | tr ' ' '\n' | grep . | sort | tr '\n' ' ' | sed 's/ $//')
-assert_eq "setup.sh checks every plugin of the marketplace, live or retired" "$want" "$have"
+have=$(sed -n "s/^PLUGINS='\(.*\)'$/\1/p" "$S" | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')
+assert_eq "setup.sh checks every plugin of the marketplace" "$want" "$have"
 out=$(cd "$SANDBOX" && bash "$S" status)
 assert_eq "plugin:hi-threads is checked" off "$(row "$out" machine plugin:hi-threads)"
 assert_eq "plugin:hi-space is checked" off "$(row "$out" machine plugin:hi-space)"
 assert_contains "off: names its install line" "$(detail "$out" machine plugin:hi-space)" "claude plugin install hi-space@highness --scope user"
-assert_eq "a retired plugin not enabled: no row" "" "$(row "$out" machine plugin:hi-review)"
 
-# --- a retired plugin enabled: its uninstall line, project pins from their dir (#457) -----------
-PROJ="$SANDBOX/proj"; mkdir -p "$PROJ" "$CLAUDE_CONFIG_DIR/plugins"
-jq -n --arg pp "$PROJ" '{version: 2, plugins: {"hi-docs@highness": [{scope: "project", projectPath: $pp, version: "0.1.88"}],
-  "hi-review@highness": [{scope: "user", version: "0.1.88"}]}}' >"$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
-out=$(cd "$SANDBOX" && FAKE_PLUGINS="$(plugins hi@highness:user hi-review@highness:user "hi-docs@highness:project:$PROJ")" bash "$S" status)
-assert_eq "retired hi-review: retired" retired "$(row "$out" machine plugin:hi-review)"
-assert_contains "retired hi-review: its user uninstall line" "$(detail "$out" machine plugin:hi-review)" \
-  "CLAUDE_CONFIG_DIR='$CLAUDE_CONFIG_DIR' claude plugin uninstall hi-review@highness --scope user"
-assert_contains "retired hi-docs: uninstalled from its project dir" "$(detail "$out" machine plugin:hi-docs)" \
-  "cd '$PROJ' && CLAUDE_CONFIG_DIR='$CLAUDE_CONFIG_DIR' claude plugin uninstall hi-docs@highness --scope project"
-assert_eq "retired pins: a row for the file" retired "$(row "$out" machine "retired:$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json")"
-assert_contains "retired pins: the project's line" "$(detail "$out" machine "retired:$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json")" \
-  "cd '$PROJ' && CLAUDE_CONFIG_DIR='$CLAUDE_CONFIG_DIR' claude plugin uninstall hi-docs@highness --scope project"
-assert_not_contains "a retired plugin is no gap of another profile" "$out" "off: hi-docs"
-out=$(cd "$SANDBOX" && FAKE_PLUGINS="$(plugins hi-review@skills-dir:user)" bash "$S" status)
-assert_contains "retired, a skills-dir link: remove the link, not uninstall" "$(detail "$out" machine plugin:hi-review)" \
-  "rm '$CLAUDE_CONFIG_DIR/skills/hi-review' (a link"
-rm -f "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+# --- an install of a plugin the marketplace no longer has: Claude Code loads nothing of it (#459) --
+# The shapes are `claude plugin list --json`'s on 2.1.354: an enabled one carries the error, a
+# project pin seen from outside its project reads enabled false with no error.
+PROJ="$SANDBOX/proj"; mkdir -p "$PROJ"
+E='["Plugin hi-old not found in marketplace highness"]'
+L=$(jq -nc --argjson e "$E" --arg pp "$PROJ" --arg gone "$SANDBOX/gone-proj" '[
+  {id: "hi@highness", scope: "user", enabled: true, errors: null},
+  {id: "hi-crew@highness", scope: "project", enabled: false, projectPath: $pp},
+  {id: "hi-old@highness", scope: "user", enabled: true, errors: $e},
+  {id: "hi-old@highness", scope: "project", enabled: false, errors: null, projectPath: $pp},
+  {id: "hi-old@highness", scope: "local", enabled: false, errors: null, projectPath: $gone},
+  {id: "hi-new@highness", scope: "user", enabled: true, errors: null},
+  {id: "other@elsewhere", scope: "user", enabled: true, errors: $e}]')
+out=$(cd "$SANDBOX" && FAKE_PLUGINS="$L" bash "$S" status)
+assert_eq "a plugin gone from the marketplace: gone" gone "$(row "$out" machine "gone:$CLAUDE_CONFIG_DIR")"
+# Not named: a live plugin, one this copy does not know but that loads (a newer release's), another
+# marketplace's, a pin whose project dir is gone.
+assert_eq "gone: exactly the lines that uninstall it, a project pin's from its dir" \
+  "not in the highness marketplace any more, so Claude Code loads nothing of it; uninstall: CLAUDE_CONFIG_DIR='$CLAUDE_CONFIG_DIR' claude plugin uninstall hi-old@highness --scope user; cd '$PROJ' && CLAUDE_CONFIG_DIR='$CLAUDE_CONFIG_DIR' claude plugin uninstall hi-old@highness --scope project" \
+  "$(detail "$out" machine "gone:$CLAUDE_CONFIG_DIR")"
+out=$(cd "$SANDBOX" && FAKE_PLUGINS="$(plugins hi@highness:user)" bash "$S" status)
+assert_not_contains "nothing gone: no row" "$out" "	gone:"
 
 # --- every Claude config dir Orca uses (#60) -------------------------------------------------
 # The worker profile acc-1 (P, above), a second Orca profile home, and one more dir Orca observed.
@@ -149,7 +152,8 @@ P2="$ORCA_D/claude-profiles/acc-2/home"; OBS="$SANDBOX/observed"; mkdir -p "$P2"
 printf '["%s", "%s"]\n' "$OBS" "$P" > "$ORCA_D/claude-observed-config-dirs.json"
 plugins hi@highness:user hi-crew@highness:user hi-guard@highness:user hi-threads@highness:user > "$P/fake-plugins.json"
 # acc-2 lacks hi-guard and hi-threads; the observed dir loads hi twice (a link and the marketplace).
-plugins hi@highness:user hi-crew@highness:user > "$P2/fake-plugins.json"
+# acc-2 also has a plugin the marketplace no longer carries.
+plugins hi@highness:user hi-crew@highness:user | jq -c '. + [{id: "hi-old@highness", scope: "user", enabled: true, errors: ["not found"]}]' > "$P2/fake-plugins.json"
 mkdir -p "$SANDBOX/wc/hi" "$OBS/skills"; ln -s "$SANDBOX/wc/hi" "$OBS/skills/hi"
 jq -c --arg ip "$OBS/skills/hi" '. + [{id: "hi@skills-dir", scope: "user", enabled: true, installPath: $ip}]' \
   "$P/fake-plugins.json" > "$OBS/fake-plugins.json"
@@ -159,7 +163,9 @@ assert_contains "worker profile: names the marketplace source" "$(detail "$out" 
 assert_eq "the worker profile has no profile: row" "" "$(row "$out" machine "profile:$P")"
 assert_eq "a profile missing plugins → gaps" gaps "$(row "$out" machine "profile:$P2")"
 assert_contains "gaps: names the missing plugins" "$(detail "$out" machine "profile:$P2")" "off: hi-guard, hi-threads"
-assert_not_contains "gaps: not a plugin the worker lacks too" "$(detail "$out" machine "profile:$P2")" "hi-docs"
+assert_not_contains "gaps: not a plugin the worker lacks too" "$(detail "$out" machine "profile:$P2")" "hi-space"
+assert_contains "gone: another profile's too" "$(detail "$out" machine "gone:$P2")" "CLAUDE_CONFIG_DIR='$P2' claude plugin uninstall hi-old@highness --scope user"
+assert_eq "gone: no row for a profile without one" "" "$(row "$out" machine "gone:$P")"
 assert_eq "a double load → gaps" gaps "$(row "$out" machine "profile:$OBS")"
 d=$(detail "$out" machine "profile:$OBS")
 assert_contains "double: names the plugin" "$d" "double: hi twice"
@@ -200,7 +206,7 @@ jq -n --arg gone "$SANDBOX/gone-wt" --arg live "$LIVE" --arg l2 "$L2" --arg l3 "
                        {scope: "local", projectPath: $l2, version: "1111111", gitCommitSha: "2222222def"}],
   "hi-guard@highness": [{scope: "user", version: "x", gitCommitSha: "c1"},
                         {scope: "project", projectPath: $l3, version: "x", gitCommitSha: "c1"}],
-  "hi-docs@highness": [{scope: "project", projectPath: $l3, version: "0.0.1"}],
+  "hi-space@highness": [{scope: "project", projectPath: $l3, version: "0.0.1"}],
   "other@elsewhere": [{scope: "user", version: "2"}, {scope: "project", projectPath: $l3, version: "1"}]}}' \
   > "$P/plugins/installed_plugins.json"
 out=$(cd "$SANDBOX" && FAKE_ACCOUNT='"acc-1"' bash "$S" status)
@@ -212,7 +218,7 @@ d=$(printf '%s\n' "$drift" | cut -f4)
 assert_contains "drift: another version, both sides named" "$d" "hi@highness: $LIVE at 0.1.20 (project) vs 0.1.22 (user)"
 assert_contains "drift: same version, another commit" "$d" "hi-crew@highness: $L2 at 1111111 2222222 (local) vs 1111111 1111111 (user)"
 assert_not_contains "drift: same version and commit is none" "$d" "hi-guard@"
-assert_not_contains "drift: a pin with no user install is skipped" "$d" "hi-docs@"
+assert_not_contains "drift: a pin with no user install is skipped" "$d" "hi-space@"
 assert_not_contains "drift: not another marketplace's plugin" "$d" "other@"
 assert_not_contains "drift: not a gone pin" "$d" "gone-wt"
 assert_eq "the gone pin is still stale" stale "$(printf '%s\n' "$out" | awk -F'\t' '$2 ~ /^pins:/ {print $3}')"

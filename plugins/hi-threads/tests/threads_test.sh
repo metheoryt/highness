@@ -278,10 +278,14 @@ check 'relay inbox: no nc — today'"'"'s dispatch' \
 # The live check: the team's commands say what became of the PRs and tickets a thread names.
 CK="$T/ck"; mkdir -p "$CK/proj/.claude" "$CK/other/.claude" "$CK/state"
 git -C "$CK/proj" init -q; git -C "$CK/other" init -q
+# A slow one hangs until the test makes $CK_LOG.gate; the 300 rounds only end a broken run.
 cat >"$CK/fake.sh" <<'EOF'
 #!/bin/sh
 echo "$1" >>"$CK_LOG"
-case "$1" in slow*) sleep 5 ;; esac
+case "$1" in slow*)
+  i=0; while [ ! -e "$CK_LOG.gate" ] && [ -e "$CK_LOG" ] && [ $i -lt 300 ]; do sleep 0.2; i=$((i + 1)); done
+  [ -e "$CK_LOG.gate" ] || touch "$CK_LOG.gave-up" ;;
+esac
 grep "^$1	" "$CK_STATES" | cut -f2
 EOF
 printf 'svc#1\t{"state":"merged"}\nAB-1\t{"state":"Done","resolved":true}\nsvc#2\t{"state":"merged"}\nAB-2\t{"state":"In Review","resolved":false}\nsvc#3\tnot json\nsvc#9\t{"state":"merged"}\n' >"$CK/states"
@@ -331,8 +335,11 @@ check 'check: a fresh result is reused; only the unanswered link is asked again'
 n=$(wc -l <"$CK/log"); ck check --ttl 0 >/dev/null
 check 'check: past its ttl, each link of an open thread is asked again' "$(( $(wc -l <"$CK/log") - n ))" '3'
 jq --argjson now "$now" '.threads += [{id: "S", project: "'"$CK/proj"'", title: "slow", status: "active", waits_on: "person", next: "", open_items: [], pr: "slow#1", ticket: "", updated: "x", updated_epoch: $now}]' "$CL" >"$CL.n" && mv "$CL.n" "$CL"
-s0=$(date +%s); HI_THREADS_CHECK_TIMEOUT=1 ck check --ttl 0 >/dev/null; s1=$(date +%s)
-check 'check: a hung command is cut off, its thread stays open' "$([ $((s1 - s0)) -lt 4 ] && echo fast || echo slow) $(jq -r '.threads[] | select(.id == "S") | .status' "$CL")" 'fast active'
+# Order, not seconds, so a loaded box changes nothing (highness#479): the command still hangs when the
+# check returns. A check that waits for it sits there until the command gives up, and finds that mark.
+HI_THREADS_CHECK_TIMEOUT=1 ck check --ttl 0 >/dev/null
+check 'check: a hung command is cut off, its thread stays open' "$([ -e "$CK/log.gave-up" ] && echo waited || echo cut) $(jq -r '.threads[] | select(.id == "S") | .status' "$CL")" 'cut active'
+touch "$CK/log.gate"
 mkdir "$CK/state/threads/check.lock"
 check 'check: another check runs — gives up at once, prints nothing' "$(ck check --ttl 0)" ''
 rmdir "$CK/state/threads/check.lock"

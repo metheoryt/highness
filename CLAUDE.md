@@ -1,6 +1,6 @@
 # highness
 
-Public Claude Code plugin marketplace of five plugins, each self-sufficient and serving one direction: `hi` (the craft: design rounds and `/hi:reflect`, a blind second design before building; `/hi:rebuild`; `/hi:debug` and `/hi:tdd`, root cause before a fix and the test first; writing, research and the domain model; pull request reviews and briefs), `hi-space` (workspaces), `hi-guard` (Bash guard), `hi-crew` (ticket workers on Orca, with setup, account and meet), `hi-threads` (a journal of work threads across sessions). `hi-docs` and `hi-review` are retired stubs for one release (their skills are in `hi`); the release after, they leave the marketplace.
+Public Claude Code plugin marketplace of five plugins, each self-sufficient and serving one direction: `hi` (the craft: design rounds and `/hi:reflect`, a blind second design before building; `/hi:rebuild`; `/hi:debug` and `/hi:tdd`, root cause before a fix and the test first; writing, research and the domain model; pull request reviews and briefs), `hi-space` (workspaces), `hi-guard` (Bash guard), `hi-crew` (ticket workers on Orca, with setup, account and meet), `hi-threads` (a journal of work threads across sessions).
 
 `docs/domain.md` is the domain model: the terms, their states and the rules with the test that holds each. Read it before a change.
 
@@ -36,6 +36,12 @@ Public Claude Code plugin marketplace of five plugins, each self-sufficient and 
 - Both floors in one run: `bash tests/run.sh --jq <dir>/jq --bash <dir>/bash </dev/null`. `--jq` is
   read only as the first argument: `--bash <dir>/bash --jq <dir>/jq` runs the whole suite under that
   bash with the box's jq, then exits 2 on the usage line, so the jq floor is never checked (2026-12-19).
+  The order is fixed: `-j N`, `--plain`, `--jq`, `--bash`. A `-j` after `--bash` ends the same way,
+  a full run and then exit 2 (2026-12-22).
+- In a script, never pipe into a reader that leaves early (`grep -q`, `grep -m`, `head`, `sed q`, an
+  awk that exits before its `END`): under `pipefail` the writer dies of SIGPIPE and a match reads as a
+  failure. Use `grep … >/dev/null`, `sed -n 1p`, `awk 'NR <= n'`. `tests/conventions_test.sh` fails
+  such a pipe, except in tests and a `while read` loop left by `break`.
 - Run `bash tests/run.sh </dev/null` before landing on `main`. A pull request lands by squash merge
   (`gh pr merge --squash`) once that suite is green: a hi-crew worker merges its own (`crew.merge:
   on_green`). A direct push to `main`, rare, lands by fast-forward. Outside PR #270 landed as a

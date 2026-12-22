@@ -26,7 +26,7 @@ case "$cmd" in
   tab-title)         exec bash "$ROOT/lib/tab-title.sh" set "$@" ;;
   root)              printf '%s\n' "$ROOT" ;;
   version)
-    v=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" 2>/dev/null | head -1)
+    v=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" 2>/dev/null | sed -n 1p)
     [ -n "$v" ] || { echo 'highness: no version in .claude-plugin/plugin.json' >&2; exit 1; }
     printf '%s\n' "$v" ;;
   -h|--help|help|'') usage ;;

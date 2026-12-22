@@ -57,7 +57,7 @@ cmd_file() { # [<dir>]
   fi
   for f in CLAUDE.md AGENTS.md; do
     [ -f "$top/$f" ] || continue
-    v=$(sed -n 's/.*`\([^`]*\)` is the domain model.*/\1/p' "$top/$f" | head -1)
+    v=$(sed -n 's/.*`\([^`]*\)` is the domain model.*/\1/p' "$top/$f" | sed -n 1p)
     [ -n "$v" ] && { printf '%s\t%s\n' "$(resolve "$top" "$v")" pointer; return 0; }
   done
   printf '%s\t%s\n' "$top/docs/domain.md" default
@@ -90,7 +90,7 @@ due_row() { # <top>
     | sort | tail -1)
   if [ -z "$last" ]; then
     marked=no
-    last=$(git -C "$top" log --first-parent --reverse --format=%cd --date=short "$ref" -- "$rel" | head -1)
+    last=$(git -C "$top" log --first-parent --reverse --format=%cd --date=short "$ref" -- "$rel" | sed -n 1p)
   fi
   changes=$(git -C "$top" log --first-parent --format=%H --after="$last 23:59:59" "$ref" -- "$rel" | wc -l | tr -d ' ')
   ideas=$(cd "$top" && bash "$CONFIG" get .domain.ideas 2>/dev/null) || ideas=''

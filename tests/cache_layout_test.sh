@@ -47,7 +47,7 @@ git init -q "$T/repo"; git -C "$T/repo" commit -q --allow-empty -m init
 REPO=$(cd "$T/repo" && pwd -P)
 
 # --- every plugin alone: nothing beside it in its cache
-for p in hi hi-space hi-crew hi-docs hi-guard hi-review hi-threads; do
+for p in hi hi-space hi-crew hi-guard hi-threads; do
   d=$(install "$p" "$T/alone-$p")
   check "$p alone: the whole lib/" "$(cd "$d/lib" && find . -type f | sort | tr '\n' ' ')" "$(cd "$ROOT/lib" && find . -type f | sort | tr '\n' ' ')"
 done

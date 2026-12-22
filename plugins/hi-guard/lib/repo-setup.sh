@@ -66,7 +66,7 @@ _expect() {
 # _ours setup|archive <command>: does the command run highness's worktree-setup / -teardown?
 _ours() {
   local w=setup; [ "$1" = archive ] && w=teardown
-  printf '%s' "$2" | grep -Eq "highness\"?[[:space:]]+worktree-$w([^a-z-]|\$)"
+  printf '%s' "$2" | grep -E "highness\"?[[:space:]]+worktree-$w([^a-z-]|\$)" >/dev/null
 }
 
 # _yaml_scripts <orca.yaml>: `setup<TAB>value` / `archive<TAB>value` for the slots it sets
@@ -116,7 +116,7 @@ row_yaml() {
   if [ ! -f "$f" ]; then _row orca-yaml none "no orca.yaml at $BASE"; return; fi
   tr=untracked; git -C "$BASE" ls-files --error-unmatch -- orca.yaml >/dev/null 2>&1 && tr=committed
   out=$(_yaml_scripts "$f")
-  if printf '%s\n' "$out" | grep -q '^flow'; then
+  if printf '%s\n' "$out" | grep '^flow' >/dev/null; then
     _row orca-yaml other "$tr; scripts: is in flow style ({…}), which this check does not read — use the block form"; return
   fi
   while IFS= read -r slot; do
@@ -213,7 +213,7 @@ rows_orca() {
   while IFS= read -r f; do
     [ -n "$f" ] && [ -f "$f" ] || continue
     out=$(bash "$HERE/orca-status.sh" "$f" "$origin" "$(_expect setup)" "$(_expect archive)" "$BASE")
-    pol=$(printf '%s\n' "$out" | awk -F'\t' '$1 == "policy" { print $2; exit }')
+    pol=$(printf '%s\n' "$out" | awk -F'\t' '$1 == "policy" { if (!f++) print $2 }')
     es=''; ea=''
     while IFS= read -r e; do
       slot=$(printf '%s' "$e" | cut -f1); tok=$(printf '%s' "$e" | cut -f2); val=$(printf '%s' "$e" | cut -f3-)
@@ -258,7 +258,7 @@ row_board() {
     if [ -z "$m" ]; then _row board ok 'every column hi uses'
     else _row board missing "$(printf '%s\n' "$m" | awk 'NR > 1 { printf ", " } { printf "%s", $0 }')"; fi
   else
-    _row board unknown "$(sed -n 's/^board: //p' "$err" | head -1)"
+    _row board unknown "$(sed -n 's/^board: //p' "$err" | sed -n 1p)"
   fi
   [ "$err" = /dev/null ] || rm -f "$err"
 }

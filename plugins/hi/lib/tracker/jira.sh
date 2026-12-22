@@ -90,7 +90,7 @@ jira_open_clauses() {
 
 t_sections() {
   if [ -n "$SPRINT" ]; then
-    printf '%s\n' "$SPRINT" | grep -Eq '^customfield_[0-9]+$' \
+    printf '%s\n' "$SPRINT" | grep -E '^customfield_[0-9]+$' >/dev/null \
       || die 4 "tracker.sprint '$SPRINT' is not a Jira custom field id (customfield_N)"
   fi
   local hf='' hl='' hnames='' me='' rest
@@ -98,7 +98,7 @@ t_sections() {
     hf=$(printf '%s' "$HANDOFF" | jq -r '.field // empty')
     hl=$(printf '%s' "$HANDOFF" | jq -r '.last_assignee // empty')
     if [ -n "$hf" ]; then
-      printf '%s\n' "$hf" | grep -Eq '^customfield_[0-9]+$' \
+      printf '%s\n' "$hf" | grep -E '^customfield_[0-9]+$' >/dev/null \
         || die 4 "tracker.handed_off.field '$hf' is not a Jira custom field id (customfield_N)"
     fi
     hnames=$(handoff_names) || exit $?

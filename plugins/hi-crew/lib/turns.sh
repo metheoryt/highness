@@ -133,7 +133,7 @@ part() {
   local prog dig end=$5
   if [ "$5" = - ] || [ "$2" -ge "$5" ]; then end=-; fi
   if [ "$end" = - ]; then tail -c +"$(($2 + 1))" "$1" >"$W/chunk"
-  else tail -c +"$(($2 + 1))" "$1" | head -c "$(($5 - $2))" >"$W/chunk"; fi
+  else head -c "$5" "$1" | tail -c +"$(($2 + 1))" >"$W/chunk"; fi
   # A last line still being written is left for the next run.
   if [ -s "$W/chunk" ] && [ -n "$(tail -c 1 "$W/chunk")" ]; then sed '$d' "$W/chunk" >"$W/c" && mv "$W/c" "$W/chunk"; fi
   prog=$(cat "$HERE/turns.jq"); dig=$(cat "$HERE/digest.jq")
@@ -223,7 +223,7 @@ keep() {
     # The same end of the same session is the same item: one settled already stays so.
     id="loose-$(printf '%.8s' "$1")-$(printf '%s %s' "$1" "$title" | cksum | cut -d' ' -f1)"
     reg get "$id" >/dev/null && continue
-    [ -z "$(reg log read --entry "$id" --kind decision | head -1)" ] || continue
+    [ -z "$(reg log read --entry "$id" --kind decision | sed -n 1p)" ] || continue
     rec=$(printf '%s' "$rec" | jq -c --arg s "$1" --arg cwd "$2" '{kind: "pointer", title, session: $s, cwd: $cwd, source: "turns"}
       + (if (.refs | length) > 0 then {refs} else {} end)') || return 1
     # The goal may have finished since it was shown.

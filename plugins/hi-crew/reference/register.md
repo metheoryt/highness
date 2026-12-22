@@ -55,7 +55,7 @@ url on a host other than github.com cannot be read; a ticket key can, through `t
 | Field | Rule |
 |---|---|
 | `id` | the file name: letters, digits, `.`, `_`, `-`, no leading dot (a hi-crew ticket key is an id unchanged). Set by `add`; `person` is reserved. |
-| `kind` | `goal`, `pointer`, `recurring-job` or `channel`. Required. A `pointer` is work that lives elsewhere, told apart by what it carries: a `key` (a worker's ticket), `refs` and no `key` (linked work), a `session` and `source: turns` (a loose end). Before state format 2 it was `small-item`: every read gives such an entry, and such `facts` in the log, as `pointer`; the file changes with its next `add`, and the old word is never stored. |
+| `kind` | `goal`, `pointer` or `recurring-job`. Required. A `recurring-job` is a pointer whose source is the job's runs (reference/job.md): the kind is that source's name. A `pointer` is work that lives elsewhere, told apart by what it carries: a `key` (a worker's ticket), `refs` and no `key` (linked work), a `session` and `source: turns` (a loose end). Before state format 2 it was `small-item`: every read gives such an entry, and such `facts` in the log, as `pointer`; the file changes with its next `add`, and the old word is never stored. |
 | `parent` | `person` or another entry's id; never the entry itself or one below it. Required. |
 | `due` | how long after the last report the next one is owed: `<n>h`, `<n>d` or `<n>w`. Default `1d`. A period, not a time, so a report never edits an entry. |
 | `done_criterion`, `appetite` | a goal with an end only: `done_criterion` is what makes it one. |
@@ -105,7 +105,7 @@ them):
 
 | Field | Is |
 |---|---|
-| `reported_at` | the `at` of the latest `report` about the entry, else its `created_at`; never before `created_at`, so an id used again does not inherit the reports of the entry it replaces. The latest by time, not the last line: a migrated record keeps its own older `at`. A report counts whether its result is confirmed or not. |
+| `reported_at` | the `at` of the latest `report` about the entry, else its `created_at`; never before `created_at`, so an id used again does not inherit the reports of the entry it replaces. The latest by time, not the last line: a migrated record keeps its own older `at`. A report counts whether its result is confirmed or not; one of a failed run (a non-zero `exit`, 75 included, or a kill) does not, so a job that keeps failing is missed like one that stopped. |
 | `owed_at` | `reported_at` + `due` (`h` 3600 s, `d` 86400 s, `w` 604800 s). |
 | `missed` | whole dues past `owed_at`: `floor((now − owed_at) / due)`, 0 before it. So it stays 0 until one full due after `owed_at`; a report late by less than a due shows only as `owed_at` behind now. |
 
@@ -126,6 +126,7 @@ nothing is stored, so the watch can run it as often as it likes and stamp the ti
 | `undecided` | for a `pointer` whose parent is still `inbox` only (joined to a goal is decided): whole dues past its `since` + `due`, `since` being its last `decision` with a state, else its `created_at` (never before it). The same arithmetic as `missed`, but a report does not reset it: only a decision does. Else 0. |
 | `level` | the larger of the two; an entry rises when it is 1 or more. |
 | `why` | `missed`, `undecided` or both: the facts that rose. |
+| `last_exit` | only when `missed` and the last run failed: its result (`exit 3`, `killed by TERM`). Absent: no run reported at all. |
 | `at` | the entry `level` levels up its parent chain: `missed` 1 reaches its parent. The chain ends at `person`, and so does a rise: it never climbs past it. A parent gone from the register counts as the end. |
 | `goal` | the goal the pulse shows it under: the entry itself when it is a goal, else the nearest goal above it. |
 | `id`, `kind`, `parent`, `title`, `owed_at` | the entry's, `title` when it has one. |

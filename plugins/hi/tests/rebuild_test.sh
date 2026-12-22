@@ -13,10 +13,10 @@ S="$PLUGIN/skills/rebuild/SKILL.md"
 fm() { awk 'NR==1 { if ($0 != "---") exit; next } /^---$/ { exit } { print }' "$1"; }
 has() { if grep -qF -- "$2" "$S"; then ok "$1"; else fail "$1 (missing: $2)"; fi; }
 
-fm "$S" | grep -q '^name: rebuild$' && ok 'frontmatter name' || fail 'frontmatter name is not rebuild'
+fm "$S" | grep '^name: rebuild$' >/dev/null && ok 'frontmatter name' || fail 'frontmatter name is not rebuild'
 # Shipped out of draft in 0.1.85 (#435): no Draft marker left in the description or the body.
-fm "$S" | grep -q '^description: Draft' && fail 'the description still opens with Draft' || ok 'the description is no longer a draft'
-fm "$S" | grep -q 'run it only when the person asks' && ok 'the description: only when the person asks' || fail 'the description lets the model start it unasked'
+fm "$S" | grep '^description: Draft' >/dev/null && fail 'the description still opens with Draft' || ok 'the description is no longer a draft'
+fm "$S" | grep 'run it only when the person asks' >/dev/null && ok 'the description: only when the person asks' || fail 'the description lets the model start it unasked'
 grep -qF -- '**Draft.**' "$S" && fail 'a draft line is left in the body (**Draft.**)' || ok 'no draft line in the body'
 has 'it costs a lot: only when asked' 'run it only when the person asks'
 

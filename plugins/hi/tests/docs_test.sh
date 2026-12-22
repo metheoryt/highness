@@ -15,7 +15,7 @@ for f in "$PLUGIN"/skills/*/SKILL.md; do
 
   # Frontmatter: first line '---', then name: and description: before the closing '---'.
   fm=$(awk 'NR==1 { if ($0 != "---") exit; next } /^---$/ { exit } { print }' "$f")
-  if printf '%s\n' "$fm" | grep -q '^name: [^ ]' && printf '%s\n' "$fm" | grep -q '^description: [^ ]'; then
+  if printf '%s\n' "$fm" | grep '^name: [^ ]' >/dev/null && printf '%s\n' "$fm" | grep '^description: [^ ]' >/dev/null; then
     ok "$rel frontmatter has name and description"
   else
     fail "$rel frontmatter lacks name or description"

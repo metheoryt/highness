@@ -20,7 +20,7 @@ gh_ask() { # [none] <gh args...>
     *'HTTP 401'*) die 2 "gh's login was rejected by $FHOST: gh auth login -h $FHOST" ;;
   esac
   [ "$rc" -ne 4 ] || die 1 "gh is not logged in to $FHOST: gh auth login -h $FHOST"
-  die 5 "gh $1 $2 failed: $(printf '%s\n' "$GH_ERR" | head -1)"
+  die 5 "gh $1 $2 failed: $(printf '%s\n' "$GH_ERR" | sed -n 1p)"
 }
 
 f_status() {
@@ -178,7 +178,7 @@ search() {
   out=$(gh api graphql -f query="$1" -f q="$2${QUERY:+ $QUERY}" 2>&1) \
     || { printf '%s' "$out" | tail -1; return 1; }
   printf '%s' "$out" | jq -e '.data.search' >/dev/null 2>&1 \
-    || { printf '%s' "$out" | jq -r '[.errors[]?.message] | first // "gh answered without data"' 2>/dev/null | head -1; return 1; }
+    || { printf '%s' "$out" | jq -r '[.errors[]?.message] | first // "gh answered without data"' 2>/dev/null | sed -n 1p; return 1; }
   # A login on its repo's overlay bots list is a Bot account from here on, author or requested.
   printf '%s' "$out" | jq -c --argjson ob "$OVERLAY_BOTS" '
     .data.search.nodes |= ((. // []) | map(

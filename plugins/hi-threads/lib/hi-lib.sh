@@ -32,7 +32,7 @@ HI_STATE_FORMAT=2
 
 # _hl_field <name>: a string field of this plugin's plugin.json, without jq (hooks run this too).
 _hl_field() {
-  sed -n "s/^[[:space:]]*\"$1\":[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$HL_HERE/../.claude-plugin/plugin.json" 2>/dev/null | head -1
+  sed -n "s/^[[:space:]]*\"$1\":[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$HL_HERE/../.claude-plugin/plugin.json" 2>/dev/null | sed -n 1p
 }
 
 # hi_claim <notice> <session id>: whether this caller is the first to speak <notice> in that

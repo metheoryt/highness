@@ -681,11 +681,37 @@ HIGHNESS_CONFIG=$CFG
 printf '{"guard":{"checks":["%s"]}}\n' "$CK/d" > "$TEAM/.claude/highness.json"
 HIGHNESS_CONFIG="$SANDBOX/none.json"
 allows "a repo file's check does not run"              'ls' "$TEAM"
-printf '#!/bin/sh\ncat >/dev/null\nsleep 10\nprintf "D\\tlate\\n"\n' > "$CK/slow"; chmod +x "$CK/slow"
+# Order, not seconds, so a loaded box changes nothing (highness#482): a child of the check holds its
+# output open until the test makes the gate. A hook that waits for the check, or that kills the check
+# and not its child, sits there until the child gives up, and finds that mark. The 300 rounds only end
+# a broken run.
+cat > "$CK/slow" <<'SH'
+#!/bin/sh
+cat >/dev/null
+me=$0
+( i=0; while [ ! -e "$me.gate" ] && [ -e "$me" ] && [ $i -lt 300 ]; do sleep 0.2; i=$((i + 1)); done
+  [ -e "$me.gate" ] || [ ! -e "$me" ] || : > "$me.gave-up" ) &
+wait
+printf 'D\tlate\n'
+SH
+chmod +x "$CK/slow"
+# perl keeps the limit: a stand-in notes the limit it is given (perl -e <code> <limit> <check>) and
+# runs the real one.
+mkdir -p "$CK/perl-bin"
+cat > "$CK/perl-bin/perl" <<SH
+#!/bin/sh
+printf '%s %s\n' "\$3" "\$4" >> "$CK/limits"
+exec "$(command -v perl)" "\$@"
+SH
+chmod +x "$CK/perl-bin/perl"
 checks "$CK/slow"
-t0=$(date +%s); HI_GUARD_CHECK_TIMEOUT=1 run 'ls'; t1=$(date +%s)
+OLDPATH=$PATH; PATH="$CK/perl-bin:$PATH"
+HI_GUARD_CHECK_TIMEOUT=1 run 'ls'
+PATH=$OLDPATH
 assert_eq "a hung check past its limit allows"         "" "$(decision)"
-assert_eq "a hung check is cut off at its limit"       "under 5s" "$([ $((t1 - t0)) -lt 5 ] && echo 'under 5s' || echo "$((t1 - t0))s")"
+assert_eq "a hung check is cut off, its child with it" cut "$([ -e "$CK/slow.gave-up" ] && echo waited || echo cut)"
+assert_eq "... at the limit it was given"              "1 $CK/slow" "$(cat "$CK/limits" 2>/dev/null)"
+: > "$CK/slow.gate"
 HIGHNESS_CONFIG=$CFG
 
 # highness-121: sudo only as a command word. The three reported shapes are data.

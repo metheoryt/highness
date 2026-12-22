@@ -71,8 +71,7 @@ reg add G-2 '{"kind":"goal","parent":"person","bar":"no red CI","budget":"1h/day
 assert_status 'a standing goal' 0 $?
 reg add J-1 '{"kind":"recurring-job","parent":"G-2","due":"1w"}'
 assert_status 'a recurring job under a goal' 0 $?
-reg add C-1 '{"kind":"channel","parent":"person"}'
-assert_status 'a channel under the person' 0 $?
+refused 'a channel is no record of the register' add C-1 '{"kind":"channel","parent":"person"}'
 reg add S-1 '{"kind":"pointer","parent":"G-1"}'
 refused 'a parent below the entry makes a loop' add G-1 '{"parent":"S-1"}'
 reg add S-1 '{"parent":"inbox"}'
@@ -81,7 +80,7 @@ assert_eq 're-parenting is a merge' 'inbox' "$(reg get S-1 | jq -r .parent)"
 echo '--- get and list'
 reg get NONE >/dev/null 2>&1
 assert_status 'get of no entry exits 1' 1 $?
-assert_eq 'list: every entry, one line each, by id' 'C-1 G-1 G-2 J-1 S-1 T-1 inbox' \
+assert_eq 'list: every entry, one line each, by id' 'G-1 G-2 J-1 S-1 T-1 inbox' \
   "$(reg list | jq -r .id | tr '\n' ' ' | sed 's/ $//')"
 assert_eq 'list --kind' 'G-1 G-2 inbox' "$(reg list --kind goal | jq -r .id | tr '\n' ' ' | sed 's/ $//')"
 assert_eq 'list --parent' 'S-1 T-1' "$(reg list --parent inbox | jq -r .id | tr '\n' ' ' | sed 's/ $//')"

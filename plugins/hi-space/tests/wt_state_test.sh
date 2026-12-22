@@ -13,7 +13,7 @@ assert_eq "merged+pushed: pushed yes" yes "$(col "$s" 12)"
 assert_eq "merged+pushed: pr merged#11" 'merged#11' "$(col "$s" 14)"
 assert_eq "merged+pushed: safe" yes "$(col "$s" 17)"
 assert_eq "merged+pushed: no reasons" "" "$(col "$s" 18)"
-assert_eq "merged+pushed: age is a number" yes "$(col "$s" 16 | grep -Eq '^[0-9]+$' && echo yes || echo no)"
+assert_eq "merged+pushed: age is a number" yes "$(col "$s" 16 | grep -E '^[0-9]+$' >/dev/null && echo yes || echo no)"
 
 # 2. squash-merged: the branch is gone from origin, HEAD == the PR's final head → safe
 P=$(mk AB-102 squash); (cd "$P" && git commit -q --allow-empty -m work)

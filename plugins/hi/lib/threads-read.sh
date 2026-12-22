@@ -164,7 +164,7 @@ th_check() {
     [ -f "$f" ] || continue
     key=$(jq -r '[.kind, .project] | @tsv' "$f" 2>/dev/null) || continue
     [ "$all" = 1 ] || [ "${key#*	}" = "$proj" ] || continue
-    printf '%s\n' "$links" | cut -f1,3 | grep -qxF "$key" || rm -f "$f"
+    printf '%s\n' "$links" | cut -f1,3 | grep -xF "$key" >/dev/null || rm -f "$f"
   done
   while IFS= read -r key; do
     [ -n "$key" ] || continue
@@ -458,7 +458,7 @@ _th_inbox() {
   # OpenBSD nc needs -N to close after the line; BSD nc (macOS) has no -N and closes on EOF.
   # `nc -h` exits non-zero, so its words are read apart from its status (pipefail).
   # The flags are its first bracket of letters: `[-46CDdFhklNnrStUuvZz]`.
-  case "$("$nc" -h 2>&1 </dev/null | awk 'match($0, /\[-[0-9A-Za-z]+\]/) { print substr($0, RSTART, RLENGTH); exit }')" in
+  case "$("$nc" -h 2>&1 </dev/null | awk 'match($0, /\[-[0-9A-Za-z]+\]/) { if (!f++) print substr($0, RSTART, RLENGTH) }')" in
     *N*) nflag=-N ;;
   esac
   id=$( (uuidgen || cat /proc/sys/kernel/random/uuid) 2>/dev/null | LC_ALL=C tr '[:upper:]' '[:lower:]')
@@ -518,7 +518,7 @@ th_relay() {
   else
     out=$(bash "$wt" dispatch "$root" --resume "$sid" --brief "$brief" </dev/null) || rc=$?
   fi
-  via=$(printf '%s\n' "$out" | head -1 | cut -f2); handle=$(printf '%s\n' "$out" | head -1 | cut -f3)
+  via=$(printf '%s\n' "$out" | sed -n 1p | cut -f2); handle=$(printf '%s\n' "$out" | sed -n 1p | cut -f3)
   # 0 with `print`: no Orca and no tmux, so dispatch only printed a line — nothing started.
   case "$rc:$via" in
     0:send) printf 'sent\t%s\n' "$handle" ;;

@@ -127,7 +127,7 @@ fresh ctx_live; a=$(bash "$C" action K-1 "$T/slow.sh"); HI_ACTION_WAIT=0 relay >
 until_ok 'runner killed: the script started' test -s "$T/ran"
 kill -9 "$(meta .pid)"; bash "$C" watch
 check 'runner killed, its script alive: not called over' "$(meta .status)" running
-touch "$T/go"; gone() { ! ps -A -ww -o args= | grep -F "/$a.sh" | grep -Fvq grep; }; until_ok 'the script ended' gone
+touch "$T/go"; gone() { ! ps -A -ww -o args= | grep -F "/$a.sh" | grep -Fv grep >/dev/null; }; until_ok 'the script ended' gone
 has 'runner killed: action-show says the outcome is unknown' "$(bash "$C" action-show K-1 "$a")" 'its process is gone: outcome unknown'
 bash "$C" watch
 check 'runner killed: interrupted' "$(meta '"\(.status) \(.delivered)"')" 'interrupted true'

@@ -142,7 +142,7 @@ ctx_scan() {
     case "$r/" in "$dr/"*) ;; *) continue ;; esac
     case "$p" in '') ;; /*|'~'|'~/'*) p=$(expand "$p") ;; *) p="$d/${p%/}" ;; esac
     printf '%s\t%s%s%s%s%s\n' "${#dr}" "$d" "$US" "$p" "$US" "$a"
-  done | LC_ALL=C sort -t "$(printf '\t')" -k1,1nr | head -1 | cut -f2-
+  done | LC_ALL=C sort -t "$(printf '\t')" -k1,1nr | sed -n 1p | cut -f2-
 }
 CTX_DONE='' CTX=''
 ctx() {
@@ -200,7 +200,7 @@ cmd_layers() {
   e=$(every_files)
   [ -n "$e" ] || e=$DEFAULT
   printf '%s\n' "$e" | awk '{ print "every\t" $0 }'
-  c=$(ctx_files | head -1)
+  c=$(ctx_files | sed -n 1p)
   printf 'context\t%s\n' "${c:--}"
   t=$(team_target)
   printf 'team\t%s\t%s\n' "$a" "${t:-none}"
@@ -270,7 +270,7 @@ parse_dw() { # sets FILE LINES UNDER from <file> <lines> [--under <heading>]
   [ -n "$FILE" ] && [ -n "$LINES" ] || die 'usage: diff|write <file> <lines> [--under <heading>]'
   [ -f "$LINES" ] || die "no lines file: $LINES"
   # diff refuses what write refuses, so a person never approves a change that cannot be applied.
-  cmd_targets | grep -qxF "$FILE" || die "$FILE is not one of the preference files (prefs.sh targets)"
+  cmd_targets | grep -xF "$FILE" >/dev/null || die "$FILE is not one of the preference files (prefs.sh targets)"
 }
 
 cmd_diff() {
@@ -387,7 +387,7 @@ cmd_pending() {
     [ "$fmt" != section ] || { jq -nc --arg e "${a#prefs: }" '{section: "preferences to confirm", error: $e}'; return 0; }
     printf '%s\n' "$a" >&2; exit 2
   fi
-  c=$(ctx_files | head -1)
+  c=$(ctx_files | sed -n 1p)
   t=$(team_target)
   seen=$(jq -sc 'map(.id // empty)' "$VERDICTS" 2>/dev/null) || seen='[]'
   [ -n "$seen" ] || seen='[]'

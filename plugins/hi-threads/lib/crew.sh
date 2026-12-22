@@ -586,7 +586,7 @@ oc_said() { printf '%s' "$OC_OUT"; [ -z "$OC_ERR" ] || printf '%s%s' "${OC_OUT:+
 # The same in one line: the answer's error message, else the first line of stderr or the answer.
 oc_why() {
   local m; m=$(first_err "$OC_OUT")
-  [ -n "$m" ] || m=$(printf '%s\n' "${OC_ERR:-$OC_OUT}" | head -1)
+  [ -n "$m" ] || m=$(printf '%s\n' "${OC_ERR:-$OC_OUT}" | sed -n 1p)
   printf '%s' "$m"
 }
 
@@ -616,7 +616,7 @@ unseen_start() {
     starting) printf 'its new Dispatch %s%s is recorded, but the agent was not ready: Orca still holds the brief and hands it over once it is' "$d" "$at" ;;
     *) printf 'its new Dispatch %s%s is recorded, but Orca did not see the worker take the brief' "$d" "$at" ;;
   esac
-  [ -z "$OC_ERR" ] || printf ' (%s)' "$(printf '%s\n' "$OC_ERR" | head -1)"
+  [ -z "$OC_ERR" ] || printf ' (%s)' "$(printf '%s\n' "$OC_ERR" | sed -n 1p)"
   if [ -n "$k" ]; then
     printf '. That pane waits on %s. Only the person can answer it, there; the brief may be lost to it' "$(screen_say "$k")"
   else
@@ -893,7 +893,7 @@ cmd_link() {
       | [.[] | select(refs($full) | any(. == $r))] | (map(select(has("key"))) | if length > 0 then . else null end) // .
       | .[] | [.id, .parent // "inbox", .key // ""] | @tsv end') || exit 2
   [ "$hits" != ambiguous ] || die "link: $ref fits more than one thing on the register; give its url"
-  t=$(printf '%s\n' "$hits" | cut -f3 | grep -v '^$' | head -1)
+  t=$(printf '%s\n' "$hits" | cut -f3 | grep -v '^$' | sed -n 1p)
   if [ -n "$t" ]; then
     [ $# -eq 2 ] || die "link: $ref is the open ticket $t's; its facts change by record"
     cmd_link "$t" "$goal"; return 0
@@ -913,7 +913,7 @@ cmd_link() {
   id=$t; n=1
   while reg get "$id" >/dev/null 2>&1; do n=$((n + 1)); id="$t-$n"; done
   # An id used before starts open again (reference/register.md, Finished entries).
-  if [ -n "$(reg log read --entry "$id" --kind decision | head -1)" ]; then
+  if [ -n "$(reg log read --entry "$id" --kind decision | sed -n 1p)" ]; then
     reg log append "$(jq -nc --arg k "$id" '{kind: "decision", entry: $k, state: "open"}')" || exit 2
   fi
   printf '%s' "$more" | jq -c --arg g "$goal" --arg ref "$ref" \
@@ -981,7 +981,7 @@ facts_write() {
     printf '%s' "$2" | reg add "$1" - || die "record: could not write $1's facts to the register"
     return 0
   fi
-  if [ -n "$(reg log read --entry "$1" --kind decision | jq -c "$CLOSED_FACTS" | head -1)" ]; then
+  if [ -n "$(reg log read --entry "$1" --kind decision | jq -c "$CLOSED_FACTS" | sed -n 1p)" ]; then
     reg log append "$(jq -nc --arg k "$1" '{kind: "decision", crew: "open", entry: $k, state: "open"}')" \
       || die "record: $1 is opened again, but its open decision could not be logged; nothing written"
   fi
@@ -1337,7 +1337,7 @@ cmd_relay() {
   # From here on one session at a time answers this ticket: two would each find it unanswered.
   ans_lock "$key" || die "relay: nothing sent"
   # An action whose run is not settled: this relay again, or another answer to the question it runs on.
-  prev=$(act_pending "$key" | awk -F'\t' -v a="$aid" -v i="$id" '$2 == a || $3 == i { print $2; exit }')
+  prev=$(act_pending "$key" | awk -F'\t' -v a="$aid" -v i="$id" '$2 == a || $3 == i { if (!f++) print $2 }')
   if [ -n "$prev" ]; then relay_action "$key" "$prev"; return; fi
   line=$(ans_of "$key" "$id")
   if [ -n "$line" ]; then prev=$(printf '%s' "$line" | jq -r .at)
@@ -1397,16 +1397,16 @@ cmd_relay() {
 # act_ask <KEY> <action id>: what a yes to that action answers: the ask of the yes it has, else the
 # newest question that names it and has no answer yet, else the action's id. A question from a worker gone since counts: its answer goes to the next one.
 act_ask() {
-  local m id
+  local m id got=''
   id=$(jq -r '.answer.ask // empty' "$(act_meta "$1" "$2")" 2>/dev/null)
   [ -z "$id" ] || { printf '%s\n' "$id"; return 0; }
   m=$(inbox) || m='[]'
   printf '%s' "${m:-[]}" | jq -r --arg a "$2" "$JQ_ANSWER"'. as $m | map(select((.type == "question" or .type == "decision_gate")
       and ((.body // "") + (.payload // "") | contains($a)))) | map(select(. as $q | any($m[]; answers($q)) | not))
     | sort_by(.created_at) | reverse | .[].id' \
-    | while IFS= read -r id; do
-        [ -z "$(ans_of "$1" "$id")$(relayed_last "$1" 'select(.ask == $v) | .at' "$id")" ] || continue
-        printf '%s\n' "$id"; break
+    | while IFS= read -r id; do   # read to the end: a break would kill jq, and the id be printed too
+        [ -z "$got$(ans_of "$1" "$id")$(relayed_last "$1" 'select(.ask == $v) | .at' "$id")" ] || continue
+        printf '%s\n' "$id"; got=1
       done | grep . || printf '%s\n' "$2"
 }
 
@@ -1588,7 +1588,7 @@ cmd_asks() {
   printf '%s\n' "$rows" | while IFS= read -r line; do
     if [ "$(printf '%s' "$line" | cut -f2,6)" = "$(printf 'escalation\tfinished')" ]; then
       d=$(printf '%s' "$line" | cut -f4)
-      [ -n "$d" ] && printf '%s\n' "$open" | grep -qxF -- "$d" && continue
+      [ -n "$d" ] && printf '%s\n' "$open" | grep -xF -- "$d" >/dev/null && continue
       terminal_open "$(printf '%s' "$line" | cut -f7)" && continue
     fi
     printf '%s\n' "$line" | cut -f1-5,8
@@ -1999,7 +1999,7 @@ cmd_reentry() {
   tr=$(printf '%s' "$in" | jq -r '.transcript_path // empty' 2>/dev/null)
   [ -n "$cwd" ] || cwd=$PWD
   real=$(cd "$cwd" 2>/dev/null && pwd -P) || real=$cwd
-  t=$( (cmd_list) 2>/dev/null | ws_facts "$cwd" "$real" | head -1)
+  t=$( (cmd_list) 2>/dev/null | ws_facts "$cwd" "$real" | sed -n 1p)
   if [ -n "$t" ]; then msg=$(reentry_worker "$t" '' 2>/dev/null)
   elif t=$(reentry_closed "$cwd" "$real" "$tr" 2>/dev/null) && [ -n "$t" ]; then msg=$(reentry_worker "$t" closed 2>/dev/null)
   else msg=$(reentry_coordinator 2>/dev/null)
@@ -2008,7 +2008,7 @@ cmd_reentry() {
   # Past 10,000 characters Claude Code puts a preview in the context instead: cut before that, on a
   # line, in bytes (never fewer than the characters).
   printf '%s\n' "$msg" | LC_ALL=C awk -v max="${HI_REENTRY_MAX:-9000}" '
-    { n += length($0) + 1; if (n > max) { print "(Cut here: the rest is in the file named at the top.)"; exit } print }' \
+    { n += length($0) + 1; if (n > max) { if (!cut++) print "(Cut here: the rest is in the file named at the top.)"; next } print }' \
     | jq -Rsc '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: sub("\n+$"; "")}}' 2>/dev/null
   return 0
 }
@@ -2192,12 +2192,12 @@ ws_runner_typed() { # <workspace path> <runner>
   for h in $(orca_terminal "$(orca_cmd)" list --worktree "path:$1" \
     | jq -r '.result.terminals[]?.handle // empty' 2>/dev/null); do
     orca_terminal "$(orca_cmd)" read --terminal "$h" \
-      | jq -r '.result.terminal.tail[]? // empty' 2>/dev/null | grep -Fq "$2" && return 0
+      | jq -r '.result.terminal.tail[]? // empty' 2>/dev/null | grep -F "$2" >/dev/null && return 0
   done
   return 1
 }
 
-ws_runner_running() { ps -A -o args= 2>/dev/null | grep -F "$1" | grep -Fvq 'grep -F'; }
+ws_runner_running() { ps -A -o args= 2>/dev/null | grep -F "$1" | grep -Fv 'grep -F' >/dev/null; }
 
 # Wait until the workspace's Orca setup is done, when its repo's policy is wait-for-setup and Orca
 # wrote a runner (none: setup is off for it). Orca reports nothing for a plain create, so: done is
@@ -2942,7 +2942,7 @@ cmd_watch() {
     [ -z "$m" ] || seen=$(reg log read --entry "$key" --kind report | jq -r '.message // empty' 2>/dev/null)
     [ -z "$m" ] || printf '%s\n' "$m" | while IFS= read -r m; do
         mid=$(printf '%s' "$m" | jq -r '.id')
-        printf '%s\n' "$seen" | grep -qxF -- "$mid" && continue
+        printf '%s\n' "$seen" | grep -xF -- "$mid" >/dev/null && continue
         st=''; [ -z "$pr" ] || st=$(wait_state "$t" "$pr" </dev/null) || st=''
         ticket_report "$key" "$(printf '%s' "$m" | jq -c --arg pr "$pr" --arg st "$st" '
           {crew: "worker_done", message: .id, dispatch: .dispatch, did: (.subject // ""),
@@ -3115,7 +3115,7 @@ slept_continue() {
   if [ -n "$pane" ] && orca_terminal "$(orca_cmd)" show --terminal "$pane" | jq -e '(.result.terminal.agentWait // null) != null' >/dev/null 2>&1; then
     pane_unblocked "$pane" || return 0
   fi
-  ! bash "$HERE/hold.sh" held | cut -f1 | grep -qxF -e "$ws" -e "$real" || return 0
+  ! bash "$HERE/hold.sh" held | cut -f1 | grep -xF -e "$ws" -e "$real" >/dev/null || return 0
   m=$(inbox) || return 0
   printf '%s' "$m" | jq -e --arg d "$d" "$JQ_ANSWER"'
     . as $m | [$m[] | select(.thread_id != null and .thread_id != .id and (orca_release | not)) | .thread_id] as $answered
@@ -3310,8 +3310,8 @@ stable_self() {
 # The crew.sh a watch precheck runs: `bash "<path>" watch`, or the unquoted `bash <path> watch`.
 precheck_self() { # <precheck command>
   local s
-  s=$(printf '%s\n' "$1" | sed -n 's/.*bash "\([^"]*\)" watch.*/\1/p' | head -1)
-  [ -n "$s" ] || s=$(printf '%s\n' "$1" | sed -n 's/.*bash \([^ "'"'"']*\) watch.*/\1/p' | head -1)
+  s=$(printf '%s\n' "$1" | sed -n 's/.*bash "\([^"]*\)" watch.*/\1/p' | sed -n 1p)
+  [ -n "$s" ] || s=$(printf '%s\n' "$1" | sed -n 's/.*bash \([^ "'"'"']*\) watch.*/\1/p' | sed -n 1p)
   [ -n "$s" ] && printf '%s\n' "$s"
 }
 
@@ -3350,7 +3350,7 @@ cmd_watch_install() {
 }
 
 # One line of an Orca error, for a status row's detail.
-first_err() { printf '%s' "$1" | jq -r '.error.message // .error // empty' 2>/dev/null | head -1; }
+first_err() { printf '%s' "$1" | jq -r '.error.message // .error // empty' 2>/dev/null | sed -n 1p; }
 
 cmd_setup_status() {
   need_jq
@@ -3466,7 +3466,7 @@ as_log() { # <kind> <key> <detail>
 # removes it. `crew.sh held` reads it.
 as_hold() { # <reason>
   local since
-  since=$(cut -f1 "$AS_DIR/held" 2>/dev/null | head -1)
+  since=$(cut -f1 "$AS_DIR/held" 2>/dev/null | sed -n 1p)
   case "$since" in (''|*[!0-9]*) since=${HI_NOW:-$(date +%s)} ;; esac
   printf '%s\t%s\n' "$since" "$1" >"$AS_DIR/held.$$" && mv "$AS_DIR/held.$$" "$AS_DIR/held"
 }
@@ -3536,7 +3536,7 @@ as_busy() {
       st=$(jq -r '.state // empty' "$DIR/watch/$key.json" 2>/dev/null) || st=''
       case "$st" in (merged|closed) continue ;; esac
     fi
-    if [ -n "$d" ] && printf '%s\n' "$done" | grep -qxF "$d"; then
+    if [ -n "$d" ] && printf '%s\n' "$done" | grep -xF "$d" >/dev/null; then
       continue
     fi
     printf '%s\n' "$key"
@@ -3618,7 +3618,7 @@ as_account() {
   local list profiles h p s d best='' bt=0 t
   list=$("$(orca_cmd)" account list --agent claude --json 2>/dev/null) || list=''
   h=$(printf '%s' "$list" | jq -r '(.result.claude // .result // {}) as $c
-    | ($c.accounts // [])[] | select(.id == $c.activeAccountId) | .home // empty' 2>/dev/null | head -1) || h=''
+    | ($c.accounts // [])[] | select(.id == $c.activeAccountId) | .home // empty' 2>/dev/null | sed -n 1p) || h=''
   [ -n "$h" ] && [ -d "$h" ] && { printf '%s\n' "${h%/}"; return; }
   profiles=$(as_profiles "$list" | awk 'NF && !seen[$0]++' | while IFS= read -r p; do [ -d "$p" ] && printf '%s\n' "$p"; done)
   while IFS= read -r p; do
@@ -3752,7 +3752,7 @@ as_start() { # <candidate json> <root> <run> <handle> <dry>
   case $? in
     0) ;;
     1) named='' ;;
-    *) as_log failed "$key" "$(printf '%s\n' "$named" | sed 's/^crew: //' | head -1)"; return 1 ;;
+    *) as_log failed "$key" "$(printf '%s\n' "$named" | sed 's/^crew: //' | sed -n 1p)"; return 1 ;;
   esac
   # Folder trust (highness#197): a worker in an untrusted repo sits on the dialog until Orca
   # fails its Dispatch. No person is here to say yes, so the ticket waits, its one try kept,
@@ -3782,8 +3782,8 @@ as_start() { # <candidate json> <root> <run> <handle> <dry>
       --setup-timeout "${HI_CREW_AUTOSTART_SETUP_TIMEOUT:-120}" 2>"$setup_err")
     case $? in
       0) : >"$setup_err" ;;
-      3) wpath=$(printf '%s\n' "$wpath" | head -1) ;;
-      *) as_log failed "$key" "$(sed 's/^crew: //' "$setup_err" | head -1); not retried (rm $AS_DIR/tried/$key to retry)"
+      3) wpath=$(printf '%s\n' "$wpath" | sed -n 1p) ;;
+      *) as_log failed "$key" "$(sed 's/^crew: //' "$setup_err" | sed -n 1p); not retried (rm $AS_DIR/tried/$key to retry)"
         rm -f "$setup_err"; return 1 ;;
     esac
     place=(--worktree "path:$wpath" --keep-open)
@@ -3796,7 +3796,7 @@ as_start() { # <candidate json> <root> <run> <handle> <dry>
     "$label" "${url:+ ($url)}" >"$bf"
   [ -z "$setup_err" ] || { cat "$setup_err" >>"$bf"; rm -f "$setup_err"; }
   err=$( (cd "$root" && bash "$HERE/crew.sh" spec --key "$key" --title "$title" --brief-file "$bf" --root "$root") 2>&1 >"$sf") \
-    || { rm -f "$bf" "$sf"; as_log failed "$key" "could not build the spec${err:+: $(printf '%s\n' "$err" | sed 's/^crew: //' | head -1)}"; return 1; }
+    || { rm -f "$bf" "$sf"; as_log failed "$key" "could not build the spec${err:+: $(printf '%s\n' "$err" | sed 's/^crew: //' | sed -n 1p)}"; return 1; }
   worker_start "$root" --spec-file "$sf" --task-title "$key: $title" \
     "${place[@]}" --agent "$agent" \
     ${model:+--model "$model"} --run "$run" --from "$handle" --timeout-ms 90000
@@ -3968,7 +3968,7 @@ cmd_take() {
     [ "$rc" -eq 0 ] || err="crew.autostart.take exited $rc${cur:+: $(printf '%s\n' "$cur" | tail -1)}"
   fi
   if [ -z "$err" ]; then
-    how=$(printf '%s\n' "$how" | head -1)
+    how=$(printf '%s\n' "$how" | sed -n 1p)
     cmd_record "$key" "$(jq -cn --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg h "$how" '{taken: $t, taken_by: $h}')"
     printf 'crew: took %s (%s)\n' "$key" "$how"
     return 0
@@ -4132,9 +4132,9 @@ proc_alive() { if [ -n "${HI_PROC:-}" ]; then [ -d "$HI_PROC/$1" ]; else kill -0
 proc_env() { # <pid> <NAME>
   local p=${HI_PROC:-/proc}
   if [ -r "$p/$1/environ" ]; then
-    tr '\0' '\n' <"$p/$1/environ" 2>/dev/null | sed -n "s/^$2=//p" | head -1
+    tr '\0' '\n' <"$p/$1/environ" 2>/dev/null | sed -n "s/^$2=//p" | sed -n 1p
   elif [ -z "${HI_PROC:-}" ]; then
-    ps -E -ww -o command= -p "$1" 2>/dev/null | tr ' ' '\n' | sed -n "s/^$2=//p" | head -1
+    ps -E -ww -o command= -p "$1" 2>/dev/null | tr ' ' '\n' | sed -n "s/^$2=//p" | sed -n 1p
   fi
 }
 
@@ -4227,7 +4227,7 @@ resume_in_pane() {
   # both transcripts carry the Dispatch. The one in its pane, else the one written to last.
   sid=$(live_sessions | awk -F'\t' -v h="${pane:--}" -v all="$sids" '
     BEGIN { n = split(all, a, " "); for (i = 1; i <= n; i++) want[a[i]] = 1 }
-    h != "-" && $3 == h && ($2 in want) { print $2; exit }')
+    h != "-" && $3 == h && ($2 in want) { if (!f++) print $2 }')
   [ -n "$sid" ] || sid=${sids%% *}
   pid='' cd=''
   while IFS="$TAB" read -r row s h dir; do
@@ -4580,7 +4580,7 @@ cmd_adopt() {
         3) ;;
         *) cat "$setup_err" >&2; rm -f "$setup_err"; die "adopt: could not create a workspace on $branch" ;;
       esac
-      ws=$(printf '%s\n' "$wout" | head -1)
+      ws=$(printf '%s\n' "$wout" | sed -n 1p)
       # Orca suffixes a branch name taken by a local branch: switch to the PR's own branch.
       cur=$(git -C "$ws" branch --show-current 2>/dev/null) || cur=''
       if [ "$cur" != "$branch" ]; then

@@ -59,6 +59,28 @@ reg add S-2 '{"kind":"pointer","parent":"G","created_at":"2026-03-01T00:00:00Z"}
 reg log append '{"kind":"report","entry":"S-2","at":"2026-03-03T23:00:00Z"}'
 assert_eq 'joined to a goal: decided, no undecided rise' 'none' "$(rise 2026-03-04T00:00:00Z S-2)"
 
+echo '--- a job whose runs fail: a failed run does not settle the due'
+# last <now> <id>: the last failed run's result, as the rise gives it.
+last() { HIGHNESS_NOW=$1 reg rises | jq -r --arg id "$2" 'select(.id == $id) | .last_exit // "-"'; }
+reg add J '{"kind":"recurring-job","parent":"person","due":"1d","created_at":"2026-03-01T00:00:00Z"}'
+reg log append '{"kind":"report","entry":"J","at":"2026-03-01T00:00:00Z","result":"exit 0","confirmed_by":"exit","exit":0}'
+reg log append '{"kind":"report","entry":"J","at":"2026-03-02T00:00:00Z","result":"exit 1","confirmed_by":"exit","exit":1}'
+assert_eq 'one failed run: not risen yet' 'none' "$(rise 2026-03-02T23:00:00Z J)"
+reg log append '{"kind":"report","entry":"J","at":"2026-03-02T23:30:00Z","result":"exit 3","confirmed_by":"exit","exit":3}'
+assert_eq 'it kept failing for a due: it rises' '1 person null missed' "$(rise 2026-03-03T00:00:00Z J)"
+assert_eq 'with its last exit as the reason' 'exit 3' "$(last 2026-03-03T00:00:00Z J)"
+reg log append '{"kind":"report","entry":"J","at":"2026-03-03T00:00:00Z","result":"killed by TERM","confirmed_by":"exit","signal":"TERM"}'
+assert_eq 'a killed run does not settle it' '1 person null missed' "$(rise 2026-03-03T01:00:00Z J)"
+assert_eq 'and the kill is the reason' 'killed by TERM' "$(last 2026-03-03T01:00:00Z J)"
+reg log append '{"kind":"report","entry":"J","at":"2026-03-03T02:00:00Z","skipped":"not done: tries again at the next tick","result":"exit 75","confirmed_by":"exit","exit":75}'
+assert_eq 'a run put off (exit 75) does not settle it' 'exit 75' "$(last 2026-03-03T03:00:00Z J)"
+reg log append '{"kind":"report","entry":"J","at":"2026-03-03T04:00:00Z","result":"exit 0","confirmed_by":"exit","exit":0,"signal":"TERM"}'
+assert_eq 'a run that ended well settles it, a signal noted or not' 'none' "$(rise 2026-03-03T05:00:00Z J)"
+assert_eq 'a job that went quiet names no exit' '-' "$(last 2026-03-05T04:00:00Z J)"
+reg add J2 '{"kind":"recurring-job","parent":"person","due":"1d","created_at":"2026-03-05T00:00:00Z"}'
+reg log append '{"kind":"report","entry":"J2","at":"2026-03-04T00:00:00Z","result":"exit 9","exit":9}'
+assert_eq 'a failure before the entry was made is not its reason' '-' "$(last 2026-03-07T00:00:00Z J2)"
+
 echo '--- the edges'
 reg add X-1 '{"kind":"pointer","parent":"inbox","created_at":"not a time"}'
 assert_eq 'times that do not parse: no rise' 'none' "$(rise 2026-03-09T00:00:00Z X-1)"

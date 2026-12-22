@@ -103,7 +103,7 @@ cmd_done() {
 
 cmd_drop() {
   [ $# -eq 2 ] && [ -n "$2" ] || die 'usage: drop <id> <reason>'
-  [ "$1" != inbox ] || die 'drop inbox: the inbox is where small items land; it is never dropped'
+  [ "$1" != inbox ] || die 'drop inbox: the inbox is where pointers to work land; it is never dropped'
   local e to=dropped
   e=$(goal_entry "$1") || exit $?
   require_live "$1" "$(state_of "$1")"
