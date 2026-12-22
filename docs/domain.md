@@ -129,8 +129,8 @@ Fact: a due is a period in hours, days or weeks, never minutes; default a day (m
 ## Direction
 The long-lived level of work: a node of the map (see *Map*). New ones open; an old one closes only
 when it is no longer relevant. While its work is ongoing it carries a **bar** (the level it is held
-to) and a **budget** (what it may spend): `<n>/<period>`, at most n unattended starts under it in any
-rolling period, the period written like a due (`3/1d`; metheoryt, 2026-12-22). Goals sit under it
+to) and a **budget** (what it may spend): `<n>/<period>`, at most n unattended starts of tickets linked
+directly to it in any rolling period, the period written like a due (`3/1d`; metheoryt, 2026-12-22). Goals sit under it
 (metheoryt, 2026-12-20). Until the map is built, a direction is opened by the person's word, like a
 goal, and its parent is the person or another entry.
 Not: "standing goal" (a goal with a bar, its shape before state format 3, still read as a direction).
@@ -142,7 +142,7 @@ States: open → closed.
 
 - Ongoing work is held by a direction with a bar and a budget; there is no standing goal. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/direction_kind_test.sh::every standing goal is a direction, the inbox among them`, `plugins/hi-crew/tests/register_test.sh::a direction with no bar`, `plugins/hi-crew/tests/direction_kind_test.sh::the old shape given is stored as a direction` (in part: the budget is optional)
 - A goal with a bar written before reads as a direction, the same at every read, and reading writes nothing. `plugins/hi-crew/tests/direction_kind_test.sh::everything but the kind is as it was`, `plugins/hi-crew/tests/direction_kind_test.sh::a second read gives the same`, `plugins/hi-crew/tests/direction_kind_test.sh::reading writes to no entry and not to the log`, `plugins/hi-crew/tests/direction_kind_test.sh::a standing goal written after the format was raised is a direction too`
-- A direction's budget is at most n unattended starts under it in a rolling period; with none set, or one not in that form, nothing limits them. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/autostart_test.sh::a ticket under the inbox starts only within its budget`, `plugins/hi-crew/tests/autostart_test.sh::the period rolls on: the next one starts`, `plugins/hi-crew/tests/autostart_test.sh::another direction's budget is its own`, `plugins/hi-crew/tests/autostart_test.sh::no budget: no limit, as before`, `plugins/hi-crew/tests/autostart_test.sh::a budget not in the form: the dry run says it sets no limit`
+- A direction's budget is at most n unattended starts of tickets linked directly to it in a rolling period; with none set, nothing limits them. (metheoryt, 2026-12-22) A budget not in that form limits nothing either, and the dry run says so. `plugins/hi-crew/tests/autostart_test.sh::a ticket under the inbox starts only within its budget`, `plugins/hi-crew/tests/autostart_test.sh::the period rolls on: the next one starts`, `plugins/hi-crew/tests/autostart_test.sh::another direction's budget is its own`, `plugins/hi-crew/tests/autostart_test.sh::no budget: no limit, as before`, `plugins/hi-crew/tests/autostart_test.sh::a budget not in the form: the dry run says it sets no limit`
 - A direction is never driven and never done; dropping it closes it. `plugins/hi-crew/tests/goal_test.sh::drive a direction`, `plugins/hi-crew/tests/goal_test.sh::a direction is never done`, `plugins/hi-crew/tests/goal_test.sh::drop closes a direction`
 
 ## Goal

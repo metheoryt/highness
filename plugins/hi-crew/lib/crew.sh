@@ -3485,13 +3485,14 @@ cmd_setup_status() {
 #                                coordinator: the pass holds before any ticket is tried
 #   (usage)                      nothing starts while lib/budget.sh holds the account: the
 #                                person's reserve of each plan window, crew.budget.* (budget.sh)
-#   (a direction's budget)       a ticket under a direction whose `budget` is "<n>/<period>"
-#                                (a period as a due: 12h, 1d, 2w) starts only while fewer than n
-#                                tickets under it started in the last period (autostart/starts,
-#                                one line per start: epoch, key, the goal or direction it served).
-#                                Over it, the ticket is skipped like one under a parked goal: no
-#                                try spent, no slot taken. No budget, or one not in that form, sets
-#                                no limit (docs/domain.md, Direction; metheoryt, 2026-12-22)
+#   (a direction's budget)       a ticket linked directly to a direction whose `budget` is
+#                                "<n>/<period>" (a period as a due: 12h, 1d, 2w) starts only while
+#                                fewer than n such tickets started in the last period
+#                                (autostart/starts, one line per start: epoch, key, the goal or
+#                                direction it served). Over it, the ticket is skipped like one under
+#                                a parked goal: no try spent, no slot taken (docs/domain.md,
+#                                Direction). No budget sets no limit (metheoryt, 2026-12-22); nor
+#                                does one not in that form, which the dry run names
 #
 # A slot is busy while an open ticket's worker is working: its PR is not merged or closed, and
 # its current dispatch has sent no worker_done. A worker that reported and waits on people
@@ -3573,10 +3574,11 @@ as_budget_of() {
   if [ -n "$m" ]; then printf '%s %s\n' "$n" $((num * m)); else printf -- '- %s\n' "$b"; fi
 }
 
-# as_budget_why <goal> <goals started this pass, one per line>: nothing when the goal or direction
-# has room in its budget, else why not. Only a budget of "<n>/<period>" limits (as_budget_of): n
-# unattended starts under it in the last period, counted from autostart/starts plus this pass's
-# own (a dry run counts its would-starts, so it shows what a real pass would skip). The reason
+# as_budget_why <goal> <a dry run's would-starts, one goal per line>: nothing when the goal or
+# direction has room in its budget, else why not. Only a budget of "<n>/<period>" limits
+# (as_budget_of): n unattended starts of tickets linked directly to it in the last period, counted
+# from autostart/starts (a real start is appended there at once) plus a dry run's would-starts, so
+# the dry run shows what a real pass would skip. The reason
 # names no count, so as_unloaded logs it once, not on every pass.
 as_budget_why() {
   local nb n secs now used
@@ -4154,7 +4156,8 @@ cmd_autostart() {
     [ -z "$dry" ] || as_note_budget "$goal"
     why=$(as_budget_why "$goal" "$passed")
     if [ -n "$why" ]; then as_unloaded "$key" "$why" over-budget; continue; fi
-    as_start "$c" "$root" "$run" "$handle" "$dry" "$goal" && { n=$((n + 1)); passed="$passed$NL$goal"; }
+    # A real start is in autostart/starts already; a dry run's would-start is counted here.
+    as_start "$c" "$root" "$run" "$handle" "$dry" "$goal" && { n=$((n + 1)); [ -z "$dry" ] || passed="$passed$NL$goal"; }
   done <<EOF
 $cands
 EOF

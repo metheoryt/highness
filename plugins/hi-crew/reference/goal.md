@@ -1,7 +1,7 @@
 # goal — the life of a goal or a direction on the register
 
 Two levels of work: a **direction** is long-lived, held to a `bar` (the level it is held to) with a `budget`
-(what it may spend: `<n>/<period>`, at most n unattended starts under it in a rolling period, reference/register.md), and closes only when it is no longer relevant; the inbox is one. A **goal** always has an
+(what it may spend: `<n>/<period>`, at most n unattended starts of tickets linked directly to it in a rolling period, reference/register.md), and closes only when it is no longer relevant; the inbox is one. A **goal** always has an
 end: a `done_criterion`, an `appetite` and a `plan`. Until highness#448 a direction was a goal with a `bar`, a
 standing goal; such an entry is read as a direction (reference/register.md, `kind`).
 
