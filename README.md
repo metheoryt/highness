@@ -219,7 +219,7 @@ within an hour of a resume.
 
 Orca reopens the coordinator's tab with its chat, and a hook gives that session its Run back in the new
 terminal; its workers then come back as above. If its last turn was cut off, or you had typed a message it
-never read, it is woken with that and goes on. Otherwise it stays idle and spends nothing.
+never read, it is woken with that and goes on; a step that needs your yes it asks you again. Otherwise it stays idle and spends nothing.
 
 If the session does not come back within half an hour, the watch tells another open coordinator which Run it
 was and what is left. That Run is taken only on your word (`crew.sh run --take <run>`).

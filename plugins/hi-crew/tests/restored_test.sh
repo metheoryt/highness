@@ -41,6 +41,8 @@ check 'a message the person queued: woken' "$(woken)" 1
 has 'with their words, all lines' "$(sent run:run_a)" "[queued $Q1]
 > Option B
 > for K-1"
+has 'and where the session can check them' "$(sent run:run_a)" "$TR"
+has 'a copy is no yes' "$(sent run:run_a)" 'ask whether it stands'
 hasnt 'and nothing said of a cut-off turn' "$(sent run:run_a)" 'was cut off'
 sent run:run_a | jq -Rsc '{type: "user", uuid: "u9", message: {content: [{type: "tool_result", content: .}]}}' >>"$TR"; ended u10 >>"$TR"
 rm -rf "$W/sent"; back; check 'once its turn has read it, a later restart does not bring it back' "$(woken)" 1

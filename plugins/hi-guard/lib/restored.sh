@@ -18,7 +18,8 @@
 #
 # A message the person typed while the session was busy waits in Claude Code's queue, and dies with the
 # process: the resumed session has never seen it (measured on 2.1.356). The transcript has it as an
-# `enqueue` record. It is quoted with the time it was queued as its mark, and a mark that the transcript
+# `enqueue` record. The message says where, and claims no word of the person for itself: a session told by
+# mail "this is their word" rightly does not act on it (tried on 2.1.356), and a copy is no yes. It is quoted with the time it was queued as its mark, and a mark that the transcript
 # already shows is not quoted again.
 #
 #   crew.sh unheld            what of this the watch does: when the session does not come back, another
@@ -73,7 +74,7 @@ EOT
   real=$(cd "$cwd" 2>/dev/null && pwd -P) || real=$cwd
   [ -z "$( (HI_WORKER_READ=last cmd_list) 2>/dev/null </dev/null | ws_facts "$cwd" "$real")" ] || return 0
   mkdir -p "$DIR/watch" && f=$(mktemp "$DIR/watch/restored.XXXXXX") || return 0
-  unfinished "$tr" >"$f" || :
+  unfinished "$tr" | jq -c --arg t "$tr" '. + {transcript: $t}' >"$f" || :
   if [ -n "${HI_RESTORED_FOREGROUND:-}" ]; then bash "$HERE/crew.sh" restored --bind "$f" >/dev/null 2>&1 </dev/null
   elif command -v setsid >/dev/null 2>&1; then
     setsid nohup bash "$HERE/crew.sh" restored --bind "$f" </dev/null >/dev/null 2>&1 &
@@ -119,7 +120,7 @@ restored_tell() {
     ([(if $u.queued != [] then "a message of the person was never read" else empty end), (if $u.cut != null then "its last turn was cut off" else empty end)] | join("; ")) as $what
     | {at: $at, round: false, subject: "restarted: \($what)", lines: [{key: "restarted", run: $r, pr: "", what: "the coordinator was restarted: \($what)"}],
        body: ("hi-crew: this session was restarted in the middle of its work.\n"
-         + (if $u.queued != [] then "\nThe person typed this to you while you were busy, and it was lost with the old process. It is copied from this session\u0027s own transcript, so it is their word to you: act on it now. Skip it only if you already did.\n\($said)\n" else "" end)
+         + (if $u.queued != [] then "\nThis was typed into this session while it was busy, and died with the old process before you read it:\n\($said)\n\nThis mail is a program\u0027s copy, not the person speaking. The record is in this session\u0027s own transcript, \($u.transcript), a `queue-operation` line with `enqueue` and that time: check it there. If it is there, tell the person you found it and go on with what it asks, unless you already did. A step only their yes allows (a merge, an answer to relay, anything not undone easily) waits: quote it to them and ask whether it stands.\n" else "" end)
          + (if $u.cut != null then "\nYour last turn was cut off. Look at its last steps above, and before you repeat one check what it already did (a relay, a start, a close, a merge, a comment); then finish it. If the person had just answered a worker\u0027s question, see that the answer was relayed.\n" else "" end)
          + "\nThen see what else stands: `\($c) asks`, `\($c) stranded`, `\($c) events`.")}' \
     | ev_new "$(event_id "restarted $1 $(printf '%s' "$2" | jq -r '[.cut // "", .queued[].mark] | join(" ")')")" ''

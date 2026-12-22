@@ -409,7 +409,8 @@ so no retro.
   not come back. Tell the user which tickets it has and what is left; the simplest is to open that session again.
   Never take it unasked: `run --take` here would leave this session's own Run with none.
 - **"restarted: …"** (this session came back after a crash, `crew.sh restored`): do what the message says, in
-  its order. The person's words it quotes come from this session's own transcript.
+  its order. A message it quotes is a copy: check it in this session's own transcript, as it says, and ask the
+  person again before a step only their yes allows.
 - **Any other escalation** (stopped without `worker_done`: a tab closed by hand, a start that failed, a usage
   limit with the session still open): tell the user; steer with
   `$O orchestration send --to dispatch:<id>` only on their say. Orca's "Worker stopped without

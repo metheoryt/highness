@@ -38,6 +38,7 @@ if [ "$2" = worker-show ]; then
   exit 0
 fi
 if [ "$2" = run-current ]; then printf '{"ok":true,"result":{"runId":"run_w1"}}\n'; exit 0; fi
+[ "$2" = run-show ] && { echo '{"ok":false}'; exit 1; }   # a read: who holds the Run is not told
 if [ "$2" = inbox ]; then
   if [ -n "${FAKE_INBOX:-}" ]; then cat "$FAKE_INBOX"; else echo '{"ok":true,"result":{"messages":[]}}'; fi
   exit 0
