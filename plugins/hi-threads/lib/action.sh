@@ -476,7 +476,7 @@ act_tell() { # <KEY> <id>
   local m; m=$(act_meta "$1" "$2")
   deliver "$1"
   event "$1" "$(jq -r '.answer.run // ""' "$m" | grep . || cmd_get --any "$1" 2>/dev/null | jq -r '.run // empty')" \
-    "$(jq -r .workspace "$m")" "$(act_said "$m")"
+    "$(jq -r .workspace "$m")" "$(act_said "$m")" '' "action $2"
 }
 
 # The watch's part: settle what neither relay nor the runner did. It never runs an action.

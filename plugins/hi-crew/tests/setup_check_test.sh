@@ -66,6 +66,9 @@ advice person crew.agent unset
 fine person crew.agent set|default
 fine person crew.effort unset
 breaks person crew.effort wrong
+breaks person crew.model wrong
+breaks person crew.small wrong
+fine person crew.small set
 advice person preferences missing
 breaks person tracker rejected|config
 advice person tracker no-token

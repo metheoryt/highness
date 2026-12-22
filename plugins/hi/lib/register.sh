@@ -3,7 +3,8 @@
 # and writer of both; the schema is reference/register.md.
 #
 #   register.sh add <id> <json>            create the entry, or merge these fields into it
-#   register.sh get <id>                   the entry as JSON; exit 1 when there is none
+#   register.sh get <id>                   the entry as JSON; exit 1 when there is none, 2 when it
+#                                          is there and does not read
 #   register.sh list [--kind K] [--parent P]   every entry, one JSON line each, by id, with its dues
 #   register.sh finish <id> <json>         a finished entry leaves the register: its finishing
 #                                          decision (<json>: state and more) with the entry as
@@ -173,6 +174,7 @@ cmd_add() {
   [ -z "$bad" ] || die "add $id: $bad"
   t=$(now)
   if [ -f "$f" ]; then
+    cmd_get "$id" >/dev/null
     merged=$(printf '%s' "$2" | jq -c --slurpfile e "$f" --arg now "$t" "$FOLD"'$e[0] + . + {updated_at: $now} | fold') || die "add: could not read $f"
   else
     merged=$(printf '%s' "$2" | jq -c --arg id "$id" --arg now "$t" "$FOLD"'{id: $id, due: "1d", created_at: $now} + . + {updated_at: $now} | fold')
@@ -186,7 +188,9 @@ cmd_get() {
   check_id "$1"
   local f; f=$(entry_file "$1")
   [ -f "$f" ] || return 1
-  jq -c "$FOLD fold" "$f"
+  # An entry that is there and does not read (damaged, empty) is not a missing one (highness#548).
+  local e; e=$(jq -c "$FOLD"'fold | objects' "$f" 2>/dev/null) && [ -n "$e" ] || die "get $1: cannot read $f"
+  printf '%s\n' "$e"
 }
 
 cmd_list() {

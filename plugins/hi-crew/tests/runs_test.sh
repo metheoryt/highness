@@ -59,6 +59,7 @@ case "$sub" in
     n=$(wc -l <"$FAKE_T/acted" | tr -d ' '); mkdir -p "$FAKE_T/ws/w$n"
     printf '{"ok":true,"result":{"dispatchId":"ctx_n%s","taskId":"task_n%s","runId":"%s","state":"ready","workspace":"r::%s/ws/w%s"}}\n' "$n" "$n" "$r" "$FAKE_T" "$n" ;;
   "orchestration worker-show") echo '{"ok":true,"result":{"state":"running","stage":"running"}}' ;;
+  "orchestration task-list") echo '{"ok":true,"result":{"tasks":[]}}' ;;
   "orchestration inbox") cat "$FAKE_T/inbox.json" ;;
   "terminal show") [ -f "$l/$term" ] && { printf '{"ok":true,"result":{"terminal":{"handle":"%s","title":"%s","connected":true}}}\n' "$term" "$(cat "$l/$term")"; exit 0; }
     case "$term" in *_stale) fail terminal_handle_stale ;; esac

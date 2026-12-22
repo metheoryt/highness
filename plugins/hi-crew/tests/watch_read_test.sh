@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# highness#203: a state read can fail for days. Tell the coordinator once, not on a single miss.
+# highness#203: a state read can fail for days. Tell the coordinator once, not on a single miss. There
+# is no Orca here, so the event stays owed: woken is empty.
 set -uo pipefail
 C="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/crew.sh"
 command -v jq >/dev/null || { echo '  skip: no jq'; exit 0; }
@@ -26,7 +27,7 @@ mv "$T/answer" "$T/good"
 watch; watch
 check 'a successful read reset the count' ''
 watch; watch
-check 'a persistent failure wakes the coordinator only once' "$(printf 'W-1\thttps://forge/pr/1\tcannot read the PR state since TIME\tcoordinator')"
+check 'a persistent failure wakes the coordinator only once' "$(printf 'W-1\thttps://forge/pr/1\tcannot read the PR state since TIME\t')"
 bash "$C" events --ack
 mv "$T/good" "$T/answer"
 watch; watch
@@ -37,9 +38,9 @@ record 2
 watch
 check 'a replacement PR has its own count' ''
 watch; watch
-check 'malformed state also triggers one alert' "$(printf 'W-1\thttps://forge/pr/2\tcannot read the PR state since TIME\tcoordinator')"
+check 'malformed state also triggers one alert' "$(printf 'W-1\thttps://forge/pr/2\tcannot read the PR state since TIME\t')"
 bash "$C" events --ack
 bash "$C" close W-1 2>/dev/null
 record 2
 watch; watch; watch
-check 'reopening the ticket starts fresh' "$(printf 'W-1\thttps://forge/pr/2\tcannot read the PR state since TIME\tcoordinator')"
+check 'reopening the ticket starts fresh' "$(printf 'W-1\thttps://forge/pr/2\tcannot read the PR state since TIME\t')"
