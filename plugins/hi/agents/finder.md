@@ -40,8 +40,11 @@ Run the scripts from `CWD`.
    Nothing printed: there is none.
 2. **This repo**: its agent instructions, docs, domain model and code.
 3. **The tracker and pull requests**, open and closed:
-   `bash "$PLUGIN/lib/tracker.sh" search --not <each SKIP ticket and pull request> <two or three words>`.
-   All the words must match, so run it a few times with different ones. When the tracker is not
+   `bash "$PLUGIN/lib/tracker.sh" search --not <each SKIP ticket and pull request> <words> --or <other words> --or …`,
+   with SKIP `AB-7` and `#12`: `search --not AB-7 --not '#12' late fee --or overdue`. Write
+   the `--not` flags out in the command, never through a variable. Every word of a
+   part must match, so give one or two words a part, up to six parts in one call: they are asked at
+   once. One or two calls are enough. When the tracker is not
    GitHub Issues and the origin is on github.com, search the pull requests with
    `tracker.sh --github <owner/repo> search …` too. On another forge, or when it exits with an error,
    use a connected tool or the forge's own command line if the session has one.
@@ -50,7 +53,8 @@ Run the scripts from `CWD`.
    `<path> <owner/repo> <host>` per line. Search each by its path: they are usually
    git-ignored, so a search from the umbrella's root skips them without saying so.
 
-Go wide first, then open only what looks like a match, and check that it really does the job: the
+Someone waits for you: send independent lookups together, and keep to the places above, never the
+rest of the machine. Go wide first, then open only what looks like a match, and check that it really does the job: the
 file read, the pull request's state, the skill's description. A name that fits is not a finding.
 Stop when new words bring nothing new; a thing that plainly meets the whole need ends the search.
 

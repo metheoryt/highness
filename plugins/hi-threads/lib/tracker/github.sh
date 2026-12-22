@@ -160,7 +160,7 @@ t_search() { # <words>
   printf '%s\n' "$out" | jq -c --arg r "$RNAME" '.items[]
     | {key: "\($r)-\(.number)", kind: (if .pull_request then "pr" else "issue" end), title,
        status: (if .pull_request.merged_at then "merged" elif .draft then "draft" else .state end),
-       url: .html_url, updated: .updated_at, excerpt: ((.body // "") | gsub("\\s+"; " ") | .[:300])}'
+       url: .html_url, updated: .updated_at, excerpt: ((.body // "") | gsub("\\s+"; " ") | .[:160])}'
 }
 
 t_read() {

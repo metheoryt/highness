@@ -593,6 +593,19 @@ check "github search: pull requests too, with their state" "$(run search 'late f
 has "github search: this repo only" "$(cat "$FAKE/gh")" 'q=repo:acme/widgets late fees'
 check "github search: --not by key, number and URL" \
   "$(run search --not widgets-3 --not '#8' --not https://github.com/acme/widgets/pull/9 late | found)" 'widgets-33:issue:open '
+check "github search: several keys after one --not are all left out" \
+  "$(run search --not widgets-3 8 '#9' late | found)" 'widgets-33:issue:open '
+rm -f "$FAKE/gh"
+out=$(run search '--not widgets-3 --not 8' late 2>/dev/null); check "search: options glued into one word → exit 3, nothing shown" "$?|$out" '3|'
+out=$(run search late --not 3 2>/dev/null); check "search: --not after the words → exit 3, nothing shown" "$?|$out" '3|'
+check "search: a refused call asks nothing" "$([ -e "$FAKE/gh" ] && echo asked || echo none)" none
+check "github search --or: each part asked, a ticket printed once" "$(run search --not 3 late fees --or overdue | found)" \
+  'widgets-8:pr:merged widgets-9:pr:draft widgets-33:issue:open '
+check "github search --or: one query a part" "$(grep -o 'q=repo.* -f' "$FAKE/gh" | sort | tr '\n' ' ')" \
+  'q=repo:acme/widgets late fees -f q=repo:acme/widgets overdue -f '
+mv "$FAKE/gh-search.json" "$FAKE/gh-search.keep"
+run search late >/dev/null 2>&1; check "github search: gh fails → exit 5, never an empty answer" "$?" 5
+mv "$FAKE/gh-search.keep" "$FAKE/gh-search.json"
 rm -f "$FAKE/gh"; run search 'repo:evil/x is:open' >/dev/null
 has "github search: query syntax in the words is dropped" "$(cat "$FAKE/gh")" 'q=repo:acme/widgets repo evil x is open'
 team '{}'

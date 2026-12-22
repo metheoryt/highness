@@ -697,8 +697,8 @@ the team's file (or an overlay); the credential never does:
 The verbs: `status`, `sections` (the person's open tickets, as `pulse.sections` lines),
 `candidates [LABEL]` (ready tickets with the label, for autostart), `read <KEY>` (the ticket as
 JSON, with its role, issue type, description and comments), `move <KEY> <role>`, `comment <KEY>` (the body
-on stdin), and `search [--not <KEY>]... <words>` (tickets in any status that hold all the words, at most
-30; on GitHub pull requests too; `--not` keeps one out of the output). `--github <owner/repo>` before
+on stdin), and `search [--not <KEY>...] <words> [--or <words>]...` (tickets in any status that hold all the
+words of a part, at most 15 a part; on GitHub pull requests too; `--not` keeps tickets out of the output). `--github <owner/repo>` before
 `comment`, `read`, `move`, `unlabel` or `search` runs it on that GitHub repo, whatever tracker is
 configured.
 

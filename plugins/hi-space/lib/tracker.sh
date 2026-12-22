@@ -40,16 +40,18 @@
 #                                              instructions. A tracker that is not GitHub Issues
 #                                              (or no tracker and an origin off github.com): one
 #                                              "skipped" line on stderr, nothing out, exit 0.
-#   tracker.sh [--root DIR] search [--not KEY]... <words>
+#   tracker.sh [--root DIR] search [--not KEY...] <words> [--or <words>]...
 #                                              tickets whose text holds the words, any status, at
-#                                              most 30, one JSON line each: key, kind (issue, pr),
-#                                              title, status, url, updated, excerpt. On GitHub the
-#                                              pull requests too, merged ones included. Words only:
-#                                              query syntax in them is dropped. --not leaves a ticket
-#                                              or pull request out of the output (a key, a number or
-#                                              its URL), so a reader who must not see it never does
-#                                              (hi:finder). No kind set and an origin on github.com:
-#                                              that repo's issues, as for ideas
+#                                              most 15 per --or part, one JSON line each: key, kind
+#                                              (issue, pr), title, status, url, updated, excerpt.
+#                                              On GitHub the pull requests too, merged ones
+#                                              included. The parts are asked at once, a ticket is
+#                                              printed once. Words only: query syntax is dropped.
+#                                              --not leaves tickets and pull requests out of the
+#                                              output (a key, a number or a URL; every one that
+#                                              follows it, until the first word), so a reader who
+#                                              must not see one never does (hi:finder). No kind set
+#                                              and an origin on github.com: that repo's issues
 #   tracker.sh [--root DIR] unlabel <KEY> <LABEL>
 #                                              take a label off a GitHub issue (an idea that
 #                                              becomes work loses its idea label)
@@ -112,7 +114,7 @@ CONFIG="$HERE/config.sh"
 ROLES='todo active in_review waiting testing done bounced'
 
 die() { printf 'tracker: %s\n' "$2" >&2; exit "$1"; }
-usage() { die 3 'usage: tracker.sh [--root DIR] status | sections | candidates [LABEL] | read KEY | move KEY ROLE | ideas [KEY] | search [--not KEY]... WORDS | unlabel KEY LABEL | [--github OWNER/REPO] comment|read|move|unlabel KEY ... | search ...'; }
+usage() { die 3 'usage: tracker.sh [--root DIR] status | sections | candidates [LABEL] | read KEY | move KEY ROLE | ideas [KEY] | search [--not KEY...] WORDS [--or WORDS]... | unlabel KEY LABEL | [--github OWNER/REPO] comment|read|move|unlabel KEY ... | search ...'; }
 command -v jq >/dev/null 2>&1 || die 3 'jq is required'
 
 GITHUB=''
@@ -287,19 +289,50 @@ case "$VERB" in
   ideas) [ $# -le 1 ] || usage; t_ideas "${1:-}" ;;
   search)
     NOT='[]'
+    skip() { NOT=$(printf '%s' "$NOT" | jq -c --arg k "$1" '. + [$k]'); }
     while [ "${1:-}" = --not ]; do
       [ -n "${2:-}" ] || usage
-      NOT=$(printf '%s' "$NOT" | jq -c --arg k "$2" '. + [$k]'); shift 2
+      skip "$2"; shift 2
+      # `--not A B C words`: the keys after the first are meant as keys. Read as words they would
+      # show the very tickets to leave out (a trial run did, highness#535).
+      while printf '%s\n' "${1:-}" | grep -E '^(#?[0-9]+|[A-Za-z][A-Za-z0-9_.-]*-[0-9]+|https?://.*)$' >/dev/null; do
+        skip "$1"; shift
+      done
     done
-    # Letters and digits only: a name:value, a quote or a minus would be query syntax.
-    words=$(printf '%s' "$*" | jq -Rrs 'gsub("[^\\p{L}\\p{N}]+"; " ") | gsub("^ +| +$"; "")')
-    [ -n "$words" ] || usage
-    found=$(t_search "$words") || exit $?
-    printf '%s\n' "$found" | jq -c --argjson not "$NOT" --arg kind "$KIND" '
-      def id: ascii_downcase | sub("[?#].*$"; "") as $u | (if $u == "" then . else $u end)
-        | sub("/+$"; "") | sub("^.*/"; "") | if $kind == "github" then sub("^.*[^0-9]"; "") else . end;
-      ($not | map(id)) as $skip | select((.key | id) as $k | $skip | index([$k]) | not)' \
-      | awk 'NR <= 30' ;;
+    # An option anywhere else is one the shell glued or misplaced (`$N` holding "--not A --not B" is
+    # one word in zsh). Searched as words it would show the tickets to leave out: refuse.
+    for w in "$@"; do
+      case "$w" in --or) ;; --*) die 3 "search: '$w' is not an option here: write each --not KEY out, before the words" ;; esac
+    done
+    # One line per --or part. Letters and digits only: a name:value, a quote or a minus would be
+    # query syntax.
+    parts=$(printf '%s\n' "$@" | jq -Rrs 'split("\n--or\n")[]
+      | gsub("[^\\p{L}\\p{N}]+"; " ") | gsub("^ +| +$"; "") | select(. != "")')
+    [ -n "$parts" ] || usage
+    out=$(mktemp -d "${TMPDIR:-/tmp}/hi-search.XXXXXX") || die 5 'no temporary directory'
+    trap 'rm -rf "$out"' EXIT
+    i=100
+    while IFS= read -r words; do
+      i=$((i + 1))
+      { (t_search "$words") >"$out/$i" 2>"$out/$i.err" </dev/null; echo "$?" >"$out/$i.rc"; } &
+    done <<EOF
+$parts
+EOF
+    wait
+    # A part that failed is a place not searched: its reason is said, and the exit is its code.
+    rc=0
+    for f in "$out"/*.rc; do
+      r=$(cat "$f"); [ "$r" = 0 ] && continue
+      rc=$r; cat "${f%.rc}.err" >&2
+    done
+    for f in "$out"/*.rc; do
+      jq -c --argjson not "$NOT" --arg kind "$KIND" '
+        def id: ascii_downcase | sub("[?#].*$"; "") as $u | (if $u == "" then . else $u end)
+          | sub("/+$"; "") | sub("^.*/"; "") | if $kind == "github" then sub("^.*[^0-9]"; "") else . end;
+        ($not | map(id)) as $skip | select((.key | id) as $k | $skip | index([$k]) | not)' "${f%.rc}" \
+        | awk 'NR <= 15'
+    done | awk '!seen[$0]++'
+    exit "$rc" ;;
   unlabel) [ $# -eq 2 ] || usage
     [ "$KIND" = github ] || die 3 "unlabel: only GitHub Issues carry labels this way (the tracker is $KIND)"
     t_unlabel "$1" "$2" ;;
