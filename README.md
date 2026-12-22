@@ -323,9 +323,9 @@ an umbrella it covers every clone, less those with a sweep of their own.
 | done, or made pointless | the loose end leaves for the log; the ticket is commented and closed. Only with evidence |
 | real work, or a fault | filed as a ticket. A first-run ticket stays open until a run after the fix goes well |
 | an open ticket covers it | the loose end leaves for that ticket |
-| only you can settle it | it stays on the register, with what you have to do |
+| only you can settle it | it stays on the register, with what you have to do; when an open ticket carries it, it leaves once that ticket closes |
 | not happened yet | it stays for the next pass |
-| it cannot tell | it stays; at a later pass, once 7 days old (`--days`), it goes to the log |
+| it cannot tell | it stays; when the next pass cannot tell either and it is 7 days old (`--days`), it goes to the log |
 
 `sweep.sh left` lists what went to the log and why, and `sweep.sh back <id>` returns one, its 7 days
 starting again. `highness sweep run --dry-run` in a project says what a pass would do and changes nothing.
@@ -333,7 +333,7 @@ starting again. `highness sweep run --dry-run` in a project says what a pass wou
 The model only judges: it can read files in the project and highness's state and run one lookup command,
 and Claude Code refuses it the rest. Texts by people with no rights in a repo are not shown to it. The
 script checks each verdict and does every write. Evidence is a line copied from what a lookup returned in
-that same pass, found again in the run's record; for a ticket, one for each unticked box. In a public
+that same pass, found again in the run's record; for a ticket, one for each unticked box, or, with no boxes, for each numbered step or bullet. In a public
 repo it files nothing and writes no evidence unless the job's command says `--public`, and never a text that
 names a private repo of the project; token-shaped strings, home paths and the machine's name are taken out. Tickets on
 Jira or YouTrack are neither read nor filed: that work stays on the register.
