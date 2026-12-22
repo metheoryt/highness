@@ -77,6 +77,13 @@ t_candidates() {
   yt_search "$q" | yt_norm | jq -c 'select(.role == "todo") | {key, title, url, created}'
 }
 
+t_search() { # <words>
+  tracker_auth
+  local found
+  found=$(yt_search "$(yt_projects) $1 sort by: updated desc") || exit $?
+  printf '%s' "$found" | yt_norm | jq -c '{key, kind: "issue", title, status, url, updated, excerpt: ""}'
+}
+
 t_read() {
   yt_key "$1"; tracker_auth
   http GET "api/issues/$1" '' -G --data-urlencode "fields=$ISSUE_FIELDS,description,comments(text,created,author(login,fullName))"
