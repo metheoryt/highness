@@ -85,7 +85,7 @@ assert_eq 'a failure before the entry was made is not its reason' '-' "$(last 20
 echo '--- what a risen job carries: its last success and the failed run'
 # job <now> <id> <jq>: the rise's own fields.
 job() { HIGHNESS_NOW=$1 reg rises | jq -r --arg id "$2" "select(.id == \$id) | $3"; }
-run() { reg log append "$(jq -cn --arg e "$1" --arg at "$2" --argjson x "$3" --argjson more "${4:-{\}}" \
+run() { reg log append "$(jq -cn --arg e "$1" --arg at "$2" --argjson x "$3" --argjson more "${4:-null}" \
   '{kind: "report", entry: $e, at: $at, result: "exit \($x)", confirmed_by: "exit", exit: $x} + $more')"; }
 rj() { reg add "$1" "{\"kind\":\"recurring-job\",\"parent\":\"person\",\"due\":\"1d\",\"created_at\":\"2026-04-01T00:00:00Z\"}"; }
 rj K; run K 2026-03-30T00:00:00Z 0

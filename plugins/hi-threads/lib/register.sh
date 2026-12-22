@@ -358,7 +358,7 @@ cmd_rises() {
     runs=$(jq -cs "$DUES"'reduce (.[] | select(.kind == "report" and (.entry | type) == "string")
       | (if failed then (if .exit == 75 then "off" else "bad" end) elif .exit == 0 then "ok" else empty end) as $w
       | {w: $w, e: .entry, t: (.at | if type == "string" then epoch else null end),
-         run: {r: (.result // "exit \(.exit)"), out: (.stdout_tail | strings) // null, err: (.stderr_tail | strings) // null}} | select(.t != null)) as $r
+         run: {r: (.result // "exit \(.exit)"), out: ((.stdout_tail | strings) // null), err: ((.stderr_tail | strings) // null)}} | select(.t != null)) as $r
       ({}; if (.[$r.e][$r.w].t // $r.t) > $r.t or ($r.w == "bad" and (.[$r.e].ok.t // $r.t) > $r.t) then .
         elif $r.w != "ok" then .[$r.e][$r.w] = {t: $r.t} + $r.run
         else .[$r.e].ok = {t: $r.t} | if (.[$r.e].bad.t // $r.t) <= $r.t then del(.[$r.e].bad) else . end end)' "$LOG") || die "rises: could not read $LOG"
