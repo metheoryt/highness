@@ -380,7 +380,9 @@
 #   crew.sh autostart [--dry-run]     start ready tickets that carry the opt-in label into free
 #                                     slots, under a coordinator's Run (the watch runs it last; off
 #                                     unless crew.autostart.enabled, see "autostart" below).
-#                                     --dry-run writes nothing: the slots, then would-start lines.
+#                                     --dry-run writes no config or autostart state: the slots,
+#                                     then would-start lines, a note where a real pass would copy
+#                                     folder trust.
 #                                     Only a ticket whose goal is open or driven, or whose
 #                                     direction is open (the inbox when linked to none), starts;
 #                                     another is a not-live line
@@ -404,7 +406,7 @@
 #                                     account, else the profile home claude-profiles/selected-host
 #                                     names, else crew.budget.config_dir, else the profile home with
 #                                     the freshest highness-usage.json (see as_account)
-#   crew.sh trust <repo> [--grant] [--config-dir D]
+#   crew.sh trust <repo> [--grant | --dry-run] [--config-dir D]
 #                                     before worker-start: is the repo's main checkout trusted in
 #                                     the Claude config the worker will run under (D, default
 #                                     `crew.sh account`)? A new workspace Orca creates is trusted
@@ -414,7 +416,8 @@
 #                                     (path:, id:, name:). Prints `wt.sh trust` row
 #                                     (trusted|copied|untrusted|granted, main checkout, config
 #                                     file). Exit 1 untrusted: ask the person once; only on their
-#                                     own yes run it again with --grant. Exit 3: it cannot tell
+#                                     own yes run it again with --grant. --dry-run writes nothing
+#                                     (`would-copy` where it would copy). Exit 3: it cannot tell
 #                                     (no wt.sh, an unknown repo) — said, and the start goes on
 #   crew.sh worker-flags [--key KEY] [--model M] [--effort L] [--repo SEL] [--root R]
 #                                     before worker-start: the flags that say which agent it runs, on
@@ -4312,16 +4315,17 @@ repo_dir() { # <repo>
 # trust: see the header. The check itself is `wt.sh trust`, which owns the Claude config
 # layout and its lock.
 cmd_trust() {
-  local repo='' d='' dset='' grant='' dir out rc
+  local repo='' d='' dset='' grant='' dry='' dir out rc
   while [ $# -gt 0 ]; do
     case "$1" in
       --grant) grant=--grant; shift ;;
+      --dry-run) dry=--dry-run; shift ;;
       --config-dir) d=${2:-}; dset=1; shift 2 ;;
       -*) die "trust: unknown argument '$1'" ;;
       *) [ -z "$repo" ] || die "trust: one repo, not '$1'"; repo=$1; shift ;;
     esac
   done
-  [ -n "$repo" ] || die 'usage: trust <repo> [--grant] [--config-dir D]'
+  [ -n "$repo" ] || die 'usage: trust <repo> [--grant | --dry-run] [--config-dir D]'
   need_jq
   [ -f "$WT_SH" ] || { warn "trust: wt.sh not found at $WT_SH — folder trust not checked"; exit 3; }
   dir=$(repo_dir "$repo") || dir=''
@@ -4331,7 +4335,7 @@ cmd_trust() {
     # Claude Code with no CLAUDE_CONFIG_DIR keeps its config in ~/.claude.json, not in ~/.claude.
     [ -n "${CLAUDE_CONFIG_DIR:-}" ] || [ "${d%/}" != "$HOME/.claude" ] || d=''
   fi
-  out=$(bash "$WT_SH" --repo "$dir" trust --config-dir "$d" $grant); rc=$?
+  out=$(bash "$WT_SH" --repo "$dir" trust --config-dir "$d" $grant $dry); rc=$?
   # wt.sh prints its row only with an answer; a failure (no config file, a held lock, a failed
   # write) it says itself on stderr.
   [ -n "$out" ] || { warn "trust: folder trust of $dir not $([ -n "$grant" ] && echo recorded || echo checked)"; exit 3; }
@@ -4438,15 +4442,19 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
       else as_failed "$key" "$why" && mkdir -p "$AS_DIR/failed" && printf '%s\n' "$why" >"$AS_DIR/failed/$key"; fi
       return 1 ;;
   esac
-  rm -f "$branch_err" "$AS_DIR/failed/$key"
+  rm -f "$branch_err"
+  [ -n "$5" ] || rm -f "$AS_DIR/failed/$key"
   # Folder trust (highness#197): a worker in an untrusted repo sits on the dialog until Orca
   # fails its Dispatch. No person is here to say yes, so the ticket waits, its one try kept, and
   # `held` asks for the yes (highness#553).
-  bash "$HERE/crew.sh" trust "$repo" >/dev/null 2>&1
+  out=$(bash "$HERE/crew.sh" trust "$repo" ${5:+--dry-run} 2>/dev/null)
   if [ $? = 1 ]; then
     as_unloaded "$key" "$repo: its main checkout is not trusted in the workers' Claude config; on the person's yes: crew.sh trust $repo --grant" untrusted
     return 1
   fi
+  case "$out" in
+    would-copy*) as_log note "$key" "a real pass would copy the folder trust of $repo into the workers' Claude config" ;;
+  esac
   # A Claude worker that does not load hi-crew cannot be paused at the budget line (highness#347):
   # not started, its one try kept. Cannot tell counts as no, like a usage nobody can read.
   worker_config "$root"
@@ -4756,6 +4764,9 @@ cmd_autostart() {
   AS_NOTED=''
   [ "${1:-}" = --dry-run ] && dry=1
   AS_DRY=$dry
+  # The usage check writes the workers' config too: the kept windows, and the headless turn it
+  # runs when the endpoint gives no figures (highness#575).
+  [ -z "$dry" ] || export HI_BUDGET_REFRESH=0 HI_BUDGET_KEEP=0
   # Run from a tab, it speaks as the watch does, in no terminal: from inside one Orca answers for
   # that terminal alone, so the holder looked gone and a start under it was refused (highness#555).
   unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID
@@ -4793,6 +4804,7 @@ cmd_autostart() {
   else
     as_log skip - "$why; nothing started"
     [ -n "$dry" ] || return 0
+    case "$why" in 'usage unknown'*) as_log note - 'a real pass would first run one turn to read the usage' ;; esac
   fi
   # A wrong crew.model or crew.effort fails every start: the pass holds before any ticket spends its one try.
   worker_config "$root"
