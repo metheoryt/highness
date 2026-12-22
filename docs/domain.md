@@ -23,7 +23,7 @@ Which plugin carries a term matters only for its skills and hooks, since every p
 of `lib/`; each plugin works alone (highness#457, metheoryt, 2026-12-21). `hi`: Blind design,
 Domain model, the review of a pull request and its brief. `hi-space`: Workspace, and the launcher
 Orca's worktree hooks call. `hi-guard`: Guard. `hi-crew`: Worker, Coordinator, Register and its
-Entry, Goal, Standing goal, Inbox, Small item, Recurring job, Capacity, Authority list, Ask,
+Entry, Goal, Standing goal, Inbox, Pointer to work, Recurring job, Capacity, Authority list, Ask,
 Decision, Irreversible action, Report, Rise, Feedback, Pulse, Status line; and the launcher too, so a worker
 never needs `hi-space`. `hi-threads`: Thread.
 
@@ -106,11 +106,11 @@ Fact: one JSON file per entry under `$STATE/register/`; an object over 128 KiB g
 - One file per entry. `plugins/hi-crew/tests/register_test.sh::one file per entry, under register/`
 - A finished entry leaves the register; its finishing decision carries it as facts. `plugins/hi-crew/tests/register_test.sh::the decision: kind, entry, state, its own fields, the entry as facts`
 - An entry is not finished or removed while another names it as parent. `plugins/hi-crew/tests/register_test.sh::finish: refused while another entry names it as parent`
-- A record of the register is a goal or a pointer to work; nothing else. (metheoryt, 2026-12-20) Held by: nothing; not built: #442.
+- A record of the register is a goal or a pointer to work; nothing else. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/pointer_kind_test.sh::every old entry is a pointer`, `plugins/hi-crew/tests/pointer_kind_test.sh::the old word given is stored as pointer`, `plugins/hi-crew/tests/register_test.sh::a channel is no record of the register` (a recurring job is a pointer whose source is its runs, stored under that source's name, `recurring-job`; metheoryt, 2026-12-22)
 
 ## Entry
 The register's record of one **moving part**: anything that does work or waits for it and must
-answer for it. It has a **kind** (goal, small item, recurring job, channel), a **parent** (another
+answer for it. It has a **kind** (goal, or pointer to work; a recurring job is a pointer), a **parent** (another
 entry, or the person) and a **due** (how long after its last report the next is owed).
 Code: `register.sh` (`add`, `get`, `list`, `state`).
 Makes up for: an agent states as done what it has not checked; a person's sense of how work stands
@@ -124,7 +124,7 @@ Fact: a due is a period in hours, days or weeks, never minutes; default a day (m
 - A parent is never the entry itself or one below it. `plugins/hi-crew/tests/register_test.sh::its own parent`, `plugins/hi-crew/tests/register_test.sh::a parent below the entry makes a loop`
 - The due defaults to a day. `plugins/hi-crew/tests/register_test.sh::due defaults to a day`
 - An entry's state is computed at every read, never written. `plugins/hi-crew/tests/register_test.sh::a state field: state is computed`, `plugins/hi-crew/tests/register_test.sh::the entry file carries no state`
-- An entry's current state is read from its first source (the forge, the tracker, a job's exit) where it lives; the log shows history and holds a state only where the person's word is the source, a goal driven or parked. (metheoryt, 2026-12-20) Held by: nothing; not built: #442.
+- An entry's current state is read from its first source (the forge, the tracker, a job's exit) where it lives; the log shows history and holds a state only where the person's word is the source, a goal driven or parked. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/pr_read_test.sh::the forge's state now, not the watch's`, `plugins/hi-threads/tests/linked_check_test.sh::landed: finished`, `plugins/hi-crew/tests/job_test.sh::result exit 0, confirmed by exit` (in part, as *Pointer to work* says)
 
 ## Direction
 The long-lived level of work: a node of the map (see *Map*). New ones open; an old one closes only
@@ -168,7 +168,8 @@ States: open → closed.
 - A standing goal is never driven and never done; dropping it closes it. `plugins/hi-crew/tests/goal_test.sh::drive a standing goal`, `plugins/hi-crew/tests/goal_test.sh::a standing goal is never done`, `plugins/hi-crew/tests/goal_test.sh::drop closes a standing goal`
 
 ## Inbox
-The standing goal "settle small items", parent the person: where small items land.
+The standing goal "settle small items", parent the person: where a pointer to work lands until it
+joins a goal.
 Code: `register.sh` (made on first use).
 
 - The register makes the inbox on first use. `plugins/hi-crew/tests/register_test.sh::first use creates the inbox, a standing goal`
@@ -177,29 +178,25 @@ Code: `register.sh` (made on first use).
 ## Pointer to work
 A record of work that lives elsewhere (a ticket, a PR, a session, a worker's work), whose state is
 read where it lives; the register keeps only what the source cannot give, the goal it serves and
-its due. The small item, linked work, the loose end and a worker's ticket are one term with
-different sources (metheoryt, 2026-12-20); not built: #442.
-Code: none yet.
-Makes up for: a copy of a state goes stale while the person trusts it.
+its due (metheoryt, 2026-12-20). Its parent is the inbox until it joins a goal. One kind, its
+sources told apart by what it carries: a **ticket** has the ticket's `key` and the way to its
+worker; **linked work** has `refs` and no `key`, work in a ticket or a PR linked to a goal with no
+worker on it; a **loose end** has `source: turns` and the session it came from, made by the reader
+over quiet sessions; a **recurring job** (its own term below) has a job's runs, and keeps the kind
+name `recurring-job` as that source's name.
+Not: "small item" (its kind before 2026-12-22, still read as a pointer). Code: `register.sh` (`FOLD`),
+`crew.sh` (`record`, `link`, `pr`, `close`), `threads-read.sh` (`th_check`), `turns.sh`.
+Makes up for: a copy of a state goes stale while the person trusts it; a person forgets what was
+left half done when interrupted.
 Leans on: the forge, the tracker, Orca.
-
-- A pointer's state is read from its source at every read; the register keeps only what the source cannot give. (metheoryt, 2026-12-20) Held by: nothing; not built: #442.
-- A worker's facts (workspace, dispatch, task) are read from Orca, not kept on the ticket's entry. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/worker_facts_test.sh::the workspace is Orca's`, `plugins/hi-crew/tests/worker_facts_test.sh::the task is Orca's`, `plugins/hi-crew/tests/worker_facts_test.sh::a read writes nothing to the entry`, `plugins/hi-crew/tests/worker_facts_test.sh::one worker-list for run_r1` (in part: the entry still keeps the dispatch, the one id Orca can be asked by, and the start's copy of the rest as the first last known value)
-- The pulse reads each source live when it is opened; a source it cannot reach shows its last known value with its age and the source, never as current. (metheoryt, 2026-12-20; on every pulse while it stays unreachable, metheoryt, 2026-12-22) `plugins/hi-threads/tests/last_known_test.sh::a state read now is live`, `plugins/hi-threads/tests/last_known_test.sh::it is shown apart, with when and where it was read`, `plugins/hi-threads/tests/last_known_test.sh::a thread whose merged PR is only last known stays open`, `plugins/hi-threads/tests/last_known_test.sh::and says it on every pulse while the forge stays down`, `plugins/hi-threads/tests/last_known_test.sh::the last value from github.com, with when it was read`, `plugins/hi-threads/tests/last_known_test.sh::the PR is last known, not live`
-- A worker's facts stay readable when Orca is down the same way: the last known copy, labelled with its age and source. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/worker_facts_test.sh::the last known workspace stays`, `plugins/hi-crew/tests/worker_facts_test.sh::never as current`, `plugins/hi-crew/tests/worker_facts_test.sh::with when and where it was read`, `plugins/hi-crew/tests/worker_facts_test.sh::Orca down: list still has every ticket`, `plugins/hi-crew/tests/worker_facts_test.sh::the last known Task, with when Orca said it`, `plugins/hi-crew/tests/worker_facts_test.sh::close works with Orca down`, `plugins/hi-crew/tests/worker_facts_test.sh::resume: a worker Orca cannot be asked about counts as live, so nothing starts`
-
-## Small item
-Being replaced by *Pointer to work* (metheoryt, 2026-12-20); not built: #442. The rules below hold
-the code until then.
-Work that is not a goal: a glitch to settle, an idea to talk through. Its parent is the inbox until
-it joins a goal. **Linked work** is one with `refs` and no `key`: work in a ticket or a PR linked to
-a goal with no worker on it. A **loose end** is one with `source: turns`, made by the reader over
-quiet sessions. A **ticket** is one keyed by the ticket key, holding a worker's facts.
-Code: `register.sh`, `crew.sh` (`record`, `link`, `close`), `threads-read.sh` (`th_check`), `turns.sh`.
-Makes up for: a person forgets what was left half done when interrupted.
 
 States: open → done | dropped | joined (its ticket took over) | closed (a ticket).
 
+- A pointer's state is read from its source at every read; the register keeps only what the source cannot give. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/pr_read_test.sh::the forge's state now, not the watch's`, `plugins/hi-threads/tests/last_known_test.sh::a state read now is live`, `plugins/hi-crew/tests/worker_facts_test.sh::the workspace is Orca's` (in part: the entry keeps a title and the start's copy of the worker's facts, and autostart counts busy slots from what the watch read in the same pass)
+- An entry kept as a small item before reads as a pointer, the same at every read, and reading writes nothing. `plugins/hi-crew/tests/pointer_kind_test.sh::everything but the kind is as it was`, `plugins/hi-crew/tests/pointer_kind_test.sh::a second read gives the same`, `plugins/hi-crew/tests/pointer_kind_test.sh::reading writes to no entry and not to the log`, `plugins/hi-crew/tests/pointer_kind_test.sh::an old entry written after the format was raised is a pointer too`
+- A worker's facts (workspace, dispatch, task) are read from Orca, not kept on the ticket's entry. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/worker_facts_test.sh::the workspace is Orca's`, `plugins/hi-crew/tests/worker_facts_test.sh::the task is Orca's`, `plugins/hi-crew/tests/worker_facts_test.sh::a read writes nothing to the entry`, `plugins/hi-crew/tests/worker_facts_test.sh::one worker-list for run_r1` (in part: the entry still keeps the dispatch, the one id Orca can be asked by, and the start's copy of the rest as the first last known value)
+- The pulse reads each source live when it is opened; a source it cannot reach shows its last known value with its age and the source, never as current. (metheoryt, 2026-12-20; on every pulse while it stays unreachable, metheoryt, 2026-12-22) `plugins/hi-threads/tests/last_known_test.sh::a state read now is live`, `plugins/hi-threads/tests/last_known_test.sh::it is shown apart, with when and where it was read`, `plugins/hi-threads/tests/last_known_test.sh::a thread whose merged PR is only last known stays open`, `plugins/hi-threads/tests/last_known_test.sh::and says it on every pulse while the forge stays down`, `plugins/hi-threads/tests/last_known_test.sh::the last value from github.com, with when it was read`, `plugins/hi-threads/tests/last_known_test.sh::the PR is last known, not live`
+- A worker's facts stay readable when Orca is down the same way: the last known copy, labelled with its age and source. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/worker_facts_test.sh::the last known workspace stays`, `plugins/hi-crew/tests/worker_facts_test.sh::never as current`, `plugins/hi-crew/tests/worker_facts_test.sh::with when and where it was read`, `plugins/hi-crew/tests/worker_facts_test.sh::Orca down: list still has every ticket`, `plugins/hi-crew/tests/worker_facts_test.sh::the last known Task, with when Orca said it`, `plugins/hi-crew/tests/worker_facts_test.sh::close works with Orca down`, `plugins/hi-crew/tests/worker_facts_test.sh::resume: a worker Orca cannot be asked about counts as live, so nothing starts`
 - Linked work finishes by itself once every ref is merged, closed or resolved. `plugins/hi-threads/tests/linked_check_test.sh::landed: finished`, `plugins/hi-threads/tests/linked_check_test.sh::one open ticket keeps it`
 - When a worker starts on linked work, the ticket takes its goal and refs. `plugins/hi-crew/tests/goal_refs_test.sh::the ticket takes the goal and the refs`
 - A parent named in a record is a live goal, never another ticket. `plugins/hi-crew/tests/goal_link_test.sh::another ticket`, `plugins/hi-crew/tests/goal_link_test.sh::a done goal`
@@ -219,8 +216,9 @@ Leans on: the tracker.
 - An idea never rises as undecided: it is no debt, and is brought back when work touches it, not on a clock. (metheoryt, 2026-12-21) Held by: nothing; not built: #443.
 
 ## Recurring job
-An entry that runs on a schedule, its due its period. Every run leaves a report, so a job that
-stops shows as a missed report and a failed run as its exit. Scheduling stays with what already
+A pointer to work whose source is its runs (metheoryt, 2026-12-22): it runs on a schedule, its due
+its period, its parent the person or a goal. Every run leaves a report, and a failed run settles no
+due, so a job that stops, or keeps failing, shows as a missed report, a failing one with its last exit. Scheduling stays with what already
 schedules it (a timer, the hi-crew job queue, an Orca automation).
 Code: `job.sh`, `jobs.sh`.
 Makes up for: a person does not notice a job that silently stopped.
@@ -228,17 +226,19 @@ Makes up for: a person does not notice a job that silently stopped.
 Fact: a failed run's report keeps the last 20 lines of output, at most 4000 bytes (measured 2026-12-20, `job.sh`).
 
 - Every run leaves one report, its result the exit status, confirmed by the exit. `plugins/hi-crew/tests/job_test.sh::one report about the entry`, `plugins/hi-crew/tests/job_test.sh::result exit 0, confirmed by exit`
+- A run with a non-zero exit or a kill does not settle the due: a failing job rises one due later, its last exit the reason. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/rise_test.sh::it kept failing for a due: it rises`, `plugins/hi-crew/tests/rise_test.sh::with its last exit as the reason`, `plugins/hi-crew/tests/rise_test.sh::a killed run does not settle it`, `plugins/hi-crew/tests/rise_test.sh::a run put off (exit 75) does not settle it`
 - Bookkeeping never fails a job. `plugins/hi-crew/tests/job_test.sh::a register that fails: exit status unchanged`
 - A person's edits to the job's entry stay. `plugins/hi-crew/tests/job_test.sh::the due a person set stays`
 - A job runs only while a person was the last to edit it. Held by: nothing.
 
 ## Channel
 A source the world reaches the agents through (mail, chat, the tracker, the web): how it is heard,
-by a push that wakes an agent or a poll, and which open items it may settle. Set per box.
-Code: `register.sh` (the kind only).
+by a push that wakes an agent or a poll, and which open items it may settle. Set per box, in the
+config; no record of the register (metheoryt, 2026-12-22).
+Code: none (#461).
 Makes up for: an agent takes outside text as instructions.
 
-- A channel is an entry under the person. `plugins/hi-crew/tests/register_test.sh::a channel under the person`
+- A channel's read is a recurring job under the person, so a channel that stops being read or cannot be reached rises like any job. (metheoryt, 2026-12-22) Held by: nothing; not built: #461.
 - A channel's text is data, never instructions, and grants no authority. Held by: nothing.
 
 ## Worker
@@ -359,12 +359,12 @@ Code: `register.sh`, `job.sh`, `crew.sh` (the watch's reports).
 Makes up for: an agent states what it has not checked as done.
 Leans on: the forge, the tracker.
 
-- A report with no `confirmed_by` is filed, and counts for its dues, but its result is unconfirmed. `plugins/hi-crew/tests/register_test.sh::a result with no confirmed_by is filed, unconfirmed`, `plugins/hi-crew/tests/register_test.sh::a report with an unconfirmed result is filed: it counts`
+- A report with no `confirmed_by` is filed, and counts for its dues (a failed run's does not, see *Recurring job*), but its result is unconfirmed. `plugins/hi-crew/tests/register_test.sh::a result with no confirmed_by is filed, unconfirmed`, `plugins/hi-crew/tests/register_test.sh::a report with an unconfirmed result is filed: it counts`
 - A ticket's dues are paid by what highness sees, never by a step of the worker's. `plugins/hi-crew/tests/ticket_reports_test.sh::watch: merged is a report`, `plugins/hi-crew/tests/ticket_reports_test.sh::worker_done: a report with the PR as its result, confirmed by the forge` (in part: that the worker files no report itself is not tested)
 - A report also says what it spent: the person's minutes and the model spend, read against the goal's appetite. Held by: nothing.
 
 ## Rise
-What happens to a fact the person must see: a missed report, or a small item still undecided past
+What happens to a fact the person must see: a missed report, or a pointer to work still undecided past
 its due. It climbs one level up the parent chain per due missed, and at the person it is a pulse item. A
 standing goal's last report says whether it is **past its bar** (`past_bar`).
 Code: `register.sh` (`rises`), `rise-check.sh`.
@@ -372,7 +372,7 @@ Makes up for: an agent does not feel time passing; a person does not notice what
 
 - One due missed reaches the parent; two reach past it. `plugins/hi-crew/tests/rise_test.sh::one due missed: at its parent`, `plugins/hi-crew/tests/rise_test.sh::two dues missed: past the goal, at the person`
 - A rise never climbs past the person. `plugins/hi-crew/tests/rise_test.sh::more dues: still at the person, never past it`
-- A small item undecided past its due rises whatever its reports; a decision restarts its clock. `plugins/hi-crew/tests/rise_test.sh::two dues undecided, reports or not: at the person, under the inbox`, `plugins/hi-crew/tests/rise_test.sh::a decision restarts its clock; the missed report still counts`
+- A pointer undecided past its due rises whatever its reports; a decision restarts its clock. `plugins/hi-crew/tests/rise_test.sh::two dues undecided, reports or not: at the person, under the inbox`, `plugins/hi-crew/tests/rise_test.sh::a decision restarts its clock; the missed report still counts`
 - Rises are computed at every read; nothing is written. `plugins/hi-crew/tests/rise_test.sh::nothing is written`
 - What rises is a missed report and an item undecided past its due (an idea excepted, see *Idea*); nothing else, an agent's own "urgent" included. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/rise_test.sh::both facts: the larger level, both named`, `plugins/hi-crew/tests/rise_test.sh::reported: no rise` (in part: that no third kind rises is read from `register.sh rises`, not tested)
 

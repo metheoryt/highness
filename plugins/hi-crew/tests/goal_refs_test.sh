@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Work with no worker under a goal: crew.sh link <ref> <goal> keeps a small item holding the ref
+# Work with no worker under a goal: crew.sh link <ref> <goal> keeps a pointer holding the ref
 # (a PR or issue url, a ticket key, owner/repo#n), and crew.sh groups - joins the pulse's section
 # lines to what holds their ref: each thing once, under its goal, the live source's line before a
 # thread's note. Two things that only might be the same stay apart.
@@ -28,7 +28,7 @@ refused() { # <label> <want in stderr> <link args…>
   check "$label: exit 2" "$rc" 2
   case "$(cat "$T/err")" in *"$want"*) ok "$label: says why" ;; *) no "$label: says why: $(cat "$T/err")" ;; esac
 }
-entries() { bash "$R" list --kind small-item | jq -r 'select(has("key") | not) | "\(.parent):\(.refs | join(","))"' | sort | tr '\n' ' '; }
+entries() { bash "$R" list --kind pointer | jq -r 'select(has("key") | not) | "\(.parent):\(.refs | join(","))"' | sort | tr '\n' ' '; }
 # items <lines file>: "goal[title+title …|…]" for every goal that has items, an item's lines in order.
 items() {
   bash "$C" groups - <"$1" | jq -r 'select(.items | length > 0)
@@ -39,12 +39,12 @@ F=https://git.example/acme
 echo '--- link: an entry that holds the ref, not a worker ticket'
 fresh
 link "$F/api/pulls/12" ship '{"title":"Add login","session":"s1","cwd":"/w"}' || no "link: $(cat "$T/err")"
-e=$(bash "$R" list --kind small-item)
+e=$(bash "$R" list --kind pointer)
 check 'the entry' "$(printf '%s' "$e" | jq -c '[.parent, .refs, .title, .session, .cwd, has("key")]')" "[\"ship\",[\"$F/api/pulls/12\"],\"Add login\",\"s1\",\"/w\",false]"
 check 'no worker ticket' "$(bash "$C" list)" ''
 link "$F/api/pulls/12/files" docs
 check 'linking it again moves the one entry' "$(entries)" "docs:$F/api/pulls/12 "
-check 'the move keeps the title' "$(bash "$R" list --kind small-item | jq -r .title)" 'Add login'
+check 'the move keeps the title' "$(bash "$R" list --kind pointer | jq -r .title)" 'Add login'
 link "$F/api/pulls/12" inbox
 check 'inbox unlinks' "$(entries)" "inbox:$F/api/pulls/12 "
 link AB-3 ship; link 'acme/web#7' ship
@@ -165,6 +165,6 @@ echo '--- nobody owes a report on linked work; an item left in the inbox still r
 fresh
 link AB-3 ship; link AB-4 ship; link AB-4 inbox
 later=$(jq -nr --argjson s "$(($(date -u +%s) + 5 * 86400))" '$s | todate')
-check 'risen' "$(HIGHNESS_NOW=$later bash "$R" rises | jq -r 'select(.kind == "small-item") | "\(.id) \(.why | join(","))"')" 'ref-ab-4 undecided'
+check 'risen' "$(HIGHNESS_NOW=$later bash "$R" rises | jq -r 'select(.kind == "pointer") | "\(.id) \(.why | join(","))"')" 'ref-ab-4 undecided'
 
 exit $fail

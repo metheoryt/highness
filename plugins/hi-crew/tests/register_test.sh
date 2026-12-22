@@ -27,16 +27,16 @@ reg get inbox >/dev/null
 assert_eq 'a later use keeps the inbox as it is' "$first" "$(reg get inbox | jq -r .created_at)"
 
 echo '--- add creates, then merges'
-reg add T-1 '{"kind":"small-item","parent":"inbox","title":"First","pr":"https://forge/pr/1"}'
+reg add T-1 '{"kind":"pointer","parent":"inbox","title":"First","pr":"https://forge/pr/1"}'
 assert_status 'add creates' 0 $?
 e=$(reg get T-1)
-assert_eq 'id, kind, parent, unknown fields kept' 'T-1 small-item inbox First https://forge/pr/1' \
+assert_eq 'id, kind, parent, unknown fields kept' 'T-1 pointer inbox First https://forge/pr/1' \
   "$(printf '%s' "$e" | jq -r '[.id, .kind, .parent, .title, .pr] | join(" ")')"
 assert_eq 'due defaults to a day' '1d' "$(printf '%s' "$e" | jq -r .due)"
 assert_eq 'created_at and updated_at are UTC times' 'true true' \
   "$(printf '%s' "$e" | jq -r '[(.created_at, .updated_at) | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$")] | map(tostring) | join(" ")')"
 reg add T-1 '{"workspace":"/w/t1","due":"12h"}'
-assert_eq 'merge keeps the old fields and adds the new' 'First /w/t1 12h small-item' \
+assert_eq 'merge keeps the old fields and adds the new' 'First /w/t1 12h pointer' \
   "$(reg get T-1 | jq -r '[.title, .workspace, .due, .kind] | join(" ")')"
 assert_eq 'merge keeps created_at' "$(printf '%s' "$e" | jq -r .created_at)" "$(reg get T-1 | jq -r .created_at)"
 assert_eq 'the file is pretty JSON nobody else writes' 'T-1' "$(jq -r .id "$T/state/register/T-1.json")"
@@ -45,24 +45,24 @@ assert_eq 'no tmp file left behind' '' "$(ls "$T/state/register" | grep tmp)"
 echo '--- add refuses what the schema forbids'
 refused 'kind is required on create' add T-2 '{"parent":"inbox"}'
 refused 'an unknown kind' add T-2 '{"kind":"epic","parent":"inbox"}'
-refused 'parent is required on create' add T-2 '{"kind":"small-item"}'
-refused 'a parent that is no entry' add T-2 '{"kind":"small-item","parent":"nope"}'
-refused 'its own parent' add T-2 '{"kind":"small-item","parent":"T-2"}'
+refused 'parent is required on create' add T-2 '{"kind":"pointer"}'
+refused 'a parent that is no entry' add T-2 '{"kind":"pointer","parent":"nope"}'
+refused 'its own parent' add T-2 '{"kind":"pointer","parent":"T-2"}'
 refused 'a state field: state is computed' add T-1 '{"state":"done"}'
 refused 'an id that differs from the argument' add T-1 '{"id":"T-9"}'
 refused 'a due that is not a period' add T-1 '{"due":"tomorrow"}'
 refused 'a non-object' add T-2 '[1]'
 refused 'not JSON' add T-2 '{'
-refused 'a bad id' add '../evil' '{"kind":"small-item","parent":"inbox"}'
-refused 'a dot-leading id' add '.x' '{"kind":"small-item","parent":"inbox"}'
+refused 'a bad id' add '../evil' '{"kind":"pointer","parent":"inbox"}'
+refused 'a dot-leading id' add '.x' '{"kind":"pointer","parent":"inbox"}'
 refused 'person is not an entry id' add person '{"kind":"goal","bar":"x","parent":"person"}'
 refused 'a goal with neither a done criterion nor a bar' add G-0 '{"kind":"goal","parent":"person"}'
 refused 'a goal with both a done criterion and a bar' add G-0 '{"kind":"goal","done_criterion":"x","bar":"y","parent":"person"}'
 refused 'a standing goal with an appetite' add G-0 '{"kind":"goal","bar":"x","appetite":"2w","parent":"person"}'
 refused 'a goal with an end with a budget' add G-0 '{"kind":"goal","done_criterion":"x","budget":"1h","parent":"person"}'
-refused 'goal limits on a small item' add T-1 '{"plan":"x"}'
+refused 'goal limits on a pointer' add T-1 '{"plan":"x"}'
 assert_eq 'a refused add writes nothing' 'inbox.json T-1.json' "$(ls "$T/state/register" | tr '\n' ' ' | sed 's/ $//')"
-assert_eq 'a refused merge leaves the entry as it was' 'small-item 12h' "$(reg get T-1 | jq -r '.kind + " " + .due')"
+assert_eq 'a refused merge leaves the entry as it was' 'pointer 12h' "$(reg get T-1 | jq -r '.kind + " " + .due')"
 
 echo '--- goals and parent chains'
 reg add G-1 '{"kind":"goal","parent":"person","title":"ship it","done_criterion":"merged","appetite":"2w","plan":"1. x"}'
@@ -71,9 +71,8 @@ reg add G-2 '{"kind":"goal","parent":"person","bar":"no red CI","budget":"1h/day
 assert_status 'a standing goal' 0 $?
 reg add J-1 '{"kind":"recurring-job","parent":"G-2","due":"1w"}'
 assert_status 'a recurring job under a goal' 0 $?
-reg add C-1 '{"kind":"channel","parent":"person"}'
-assert_status 'a channel under the person' 0 $?
-reg add S-1 '{"kind":"small-item","parent":"G-1"}'
+refused 'a channel is no record of the register' add C-1 '{"kind":"channel","parent":"person"}'
+reg add S-1 '{"kind":"pointer","parent":"G-1"}'
 refused 'a parent below the entry makes a loop' add G-1 '{"parent":"S-1"}'
 reg add S-1 '{"parent":"inbox"}'
 assert_eq 're-parenting is a merge' 'inbox' "$(reg get S-1 | jq -r .parent)"
@@ -81,7 +80,7 @@ assert_eq 're-parenting is a merge' 'inbox' "$(reg get S-1 | jq -r .parent)"
 echo '--- get and list'
 reg get NONE >/dev/null 2>&1
 assert_status 'get of no entry exits 1' 1 $?
-assert_eq 'list: every entry, one line each, by id' 'C-1 G-1 G-2 J-1 S-1 T-1 inbox' \
+assert_eq 'list: every entry, one line each, by id' 'G-1 G-2 J-1 S-1 T-1 inbox' \
   "$(reg list | jq -r .id | tr '\n' ' ' | sed 's/ $//')"
 assert_eq 'list --kind' 'G-1 G-2 inbox' "$(reg list --kind goal | jq -r .id | tr '\n' ' ' | sed 's/ $//')"
 assert_eq 'list --parent' 'S-1 T-1' "$(reg list --parent inbox | jq -r .id | tr '\n' ' ' | sed 's/ $//')"
@@ -127,23 +126,23 @@ reg state NONE >/dev/null 2>&1
 assert_status 'state of no entry exits 1' 1 $?
 
 echo '--- remove: a finished entry leaves the register'
-printf '%s' '{"kind":"small-item","parent":"inbox","pr":"https://forge/pr/9","title":"old"}' | reg add R-1 -
+printf '%s' '{"kind":"pointer","parent":"inbox","pr":"https://forge/pr/9","title":"old"}' | reg add R-1 -
 assert_eq 'add - reads the fields from stdin' 'old' "$(reg get R-1 | jq -r .title)"
-reg add R-2 '{"kind":"small-item","parent":"R-1"}'
+reg add R-2 '{"kind":"pointer","parent":"R-1"}'
 refused 'remove: refused while another entry names it as parent' remove R-1
 assert_eq 'a refused remove keeps the entry' 'old' "$(reg get R-1 | jq -r .title)"
 reg remove R-2; assert_status 'remove a leaf' 0 $?
 reg remove R-1; assert_status 'then its parent' 0 $?
 reg get R-1 >/dev/null 2>&1; assert_status 'removed: get finds none' 1 $?
 reg remove R-1 2>/dev/null; assert_status 'remove of none exits 1' 1 $?
-reg add R-1 '{"kind":"small-item","parent":"inbox","title":"new"}'
+reg add R-1 '{"kind":"pointer","parent":"inbox","title":"new"}'
 assert_eq 'an id used again starts with only its new fields' 'new null' "$(reg get R-1 | jq -r '[.title, .pr] | map(tostring) | join(" ")')"
 printf '%s' '{"kind":"report","entry":"R-1","big":true}' | reg log append -
 assert_eq 'log append - reads the record from stdin' 'true' "$(reg log read --entry R-1 | jq -r .big)"
 
 echo '--- finish: the finishing decision with the facts, then the entry leaves'
-reg add F-1 '{"kind":"small-item","parent":"inbox","title":"fix it","pr":"https://forge/pr/1"}'
-reg add F-2 '{"kind":"small-item","parent":"F-1"}'
+reg add F-1 '{"kind":"pointer","parent":"inbox","title":"fix it","pr":"https://forge/pr/1"}'
+reg add F-2 '{"kind":"pointer","parent":"F-1"}'
 n=$(reg log read | wc -l)
 refused 'finish: refused while another entry names it as parent' finish F-1 '{"state":"done"}'
 refused 'finish: a decision with no state' finish F-2 '{"result":"x"}'
@@ -167,7 +166,7 @@ assert_eq 'its facts whole' '200000' "$(reg log read --entry F-3 | tail -1 | jq 
 
 echo '--- dues: reported_at, owed_at, missed, computed at read'
 dues() { HIGHNESS_NOW=$1 reg state "$2" | jq -r '[.reported_at, .owed_at, .missed] | map(tostring) | join(" ")'; }
-reg add D-1 '{"kind":"small-item","parent":"inbox","created_at":"2026-03-01T00:00:00Z"}'
+reg add D-1 '{"kind":"pointer","parent":"inbox","created_at":"2026-03-01T00:00:00Z"}'
 assert_eq 'no report: reported at creation, owed a due later, none missed before it' \
   '2026-03-01T00:00:00Z 2026-03-02T00:00:00Z 0' "$(dues 2026-03-01T12:00:00Z D-1)"
 assert_eq 'at owed_at: none missed' '0' "$(dues 2026-03-02T00:00:00Z D-1 | cut -d' ' -f3)"
@@ -185,24 +184,24 @@ assert_eq 'the latest report counts, not the last line; other entries and decisi
 reg log append '{"kind":"report","entry":"D-1","at":"2026-03-07T00:00:00Z","result":"half done"}'
 assert_eq 'a report with an unconfirmed result is filed: it counts' '2026-03-07T00:00:00Z' \
   "$(dues 2026-03-07T01:00:00Z D-1 | cut -d' ' -f1)"
-reg add D-h '{"kind":"small-item","parent":"inbox","due":"6h","created_at":"2026-03-01T00:00:00Z"}'
+reg add D-h '{"kind":"pointer","parent":"inbox","due":"6h","created_at":"2026-03-01T00:00:00Z"}'
 assert_eq 'due in hours' '2026-03-01T06:00:00Z 2' "$(dues 2026-03-01T19:00:00Z D-h | cut -d' ' -f2,3)"
-reg add D-d '{"kind":"small-item","parent":"inbox","due":"3d","created_at":"2026-03-01T00:00:00Z"}'
+reg add D-d '{"kind":"pointer","parent":"inbox","due":"3d","created_at":"2026-03-01T00:00:00Z"}'
 assert_eq 'due in days' '2026-03-04T00:00:00Z 1' "$(dues 2026-03-09T00:00:00Z D-d | cut -d' ' -f2,3)"
-reg add D-w '{"kind":"small-item","parent":"inbox","due":"2w","created_at":"2026-03-01T00:00:00Z"}'
+reg add D-w '{"kind":"pointer","parent":"inbox","due":"2w","created_at":"2026-03-01T00:00:00Z"}'
 assert_eq 'due in weeks' '2026-03-15T00:00:00Z 3' "$(dues 2026-04-26T00:00:00Z D-w | cut -d' ' -f2,3)"
 reg log append '{"kind":"report","entry":"D-r","at":"2026-03-10T00:00:00Z"}'
-reg add D-r '{"kind":"small-item","parent":"inbox","created_at":"2026-03-20T00:00:00Z"}'
+reg add D-r '{"kind":"pointer","parent":"inbox","created_at":"2026-03-20T00:00:00Z"}'
 assert_eq 'a reused id: a report from before its creation does not count' '2026-03-20T00:00:00Z' \
   "$(dues 2026-03-20T01:00:00Z D-r | cut -d' ' -f1)"
-reg add D-x '{"kind":"small-item","parent":"inbox","created_at":"not a time"}'
+reg add D-x '{"kind":"pointer","parent":"inbox","created_at":"not a time"}'
 assert_eq 'an entry whose time does not parse: null dues' 'null null null' "$(dues 2026-03-20T01:00:00Z D-x)"
 assert_eq 'and the others still list' '2026-03-07T00:00:00Z' \
   "$(HIGHNESS_NOW=2026-03-07T01:00:00Z reg list | jq -r 'select(.id == "D-1") | .reported_at')"
 assert_eq 'list: every entry carries its dues' 'true' \
   "$(reg list | jq -s 'all(has("reported_at") and has("owed_at") and has("missed"))')"
 assert_eq 'list and state agree' "$(HIGHNESS_NOW=2026-03-09T00:00:00Z reg state D-d | jq -c '{reported_at, owed_at, missed}')" \
-  "$(HIGHNESS_NOW=2026-03-09T00:00:00Z reg list --kind small-item | jq -c 'select(.id == "D-d") | {reported_at, owed_at, missed}')"
+  "$(HIGHNESS_NOW=2026-03-09T00:00:00Z reg list --kind pointer | jq -c 'select(.id == "D-d") | {reported_at, owed_at, missed}')"
 assert_eq 'get is the stored entry: no dues' 'false' "$(reg get D-1 | jq 'has("reported_at") or has("owed_at") or has("missed")')"
 refused 'add refuses reported_at: it is computed' add D-1 '{"reported_at":"2026-03-01T00:00:00Z"}'
 refused 'add refuses owed_at' add D-1 '{"owed_at":"2026-03-01T00:00:00Z"}'

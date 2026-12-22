@@ -45,7 +45,7 @@ refused() { # <label> <want in stderr> <cmd…>
   check "$label: exit 2" "$rc" 2
   case "$(cat "$T/err")" in *"$want"*) ok "$label: says why" ;; *) no "$label: says why: $(cat "$T/err")" ;; esac
 }
-refused 'another ticket' 'A-1 is a small-item, not a goal' bash "$C" record B-2 '{"parent":"A-1"}'
+refused 'another ticket' 'A-1 is a pointer, not a goal' bash "$C" record B-2 '{"parent":"A-1"}'
 refused 'a missing id' 'no goal nope' bash "$C" record B-2 '{"parent":"nope"}'
 # A finished goal is refused by its state now, and as missing once finished goals leave the register
 # (#281): both name the goal.

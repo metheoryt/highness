@@ -35,7 +35,7 @@ this skill" printed above, two levels up.
    goals, `inbox`, always last), `tickets`, the keys of the open tickets it holds, and `risen`:
    what rose to the person under that goal (reference/register.md, Rise), one object each —
    `id`, `kind`, `title` when it has one, `why` (`missed`: its report is owed since `owed_at`,
-   `missed` dues over; `undecided`: a small item in the inbox no one decided for `undecided` dues
+   `missed` dues over, and with `last_exit` the job does run and fails, that its last result; `undecided`: a pointer to work in the inbox no one decided for `undecided` dues
    past its due), `level`. Only facts rise; nothing else ranks an item there.
    **`items`** is the work under that goal, each piece once, whoever names it: `lines` are its
    section lines (below), a live source's first, a thread's note last. `key`: an open ticket's,
@@ -187,8 +187,10 @@ this skill" printed above, two levels up.
    `unknown` when its session has no hook line). Then `$O orchestration worker-list --run <run>
    --json` for each Run of step 2 — which are working, idle, finished — for the `unknown` ones
    and for finished.
-6. **Each ticket's PR** (`pr` in the facts; when missing, find it by the `branch` on the forge, and record it): read its state with the team's forge tool (the `crew.process` text
-   says which): open, draft or ready, merged or closed; review rounds; CI; and comments from people
+6. **Each ticket's PR** (`pr` in the facts; when missing, find it by the `branch` on the forge, and record it): `bash "$C" pr <KEY>` gives its state as the forge has it now
+   (`read.current` true) or, when the forge does not answer, as it was last read: say that one with
+   its age and source (`read.at`, `read.source`), never as current; nothing and exit 1 is a PR
+   never read. The rest comes from the team's forge tool (the `crew.process` text says which): open, draft or ready, merged or closed; review rounds; CI; and comments from people
    since the worker's last report. A comment is a person's when it is not the review bot's and does
    not start with the workers' marker (`crew.marker`, default `(agent)`): workers post under the
    person's own account, so the author login alone does not tell.
@@ -220,7 +222,7 @@ Inside each goal, one short list, most urgent first, each item with its next ste
 
 0. **Risen** — first in its goal, before everything else: each entry in the group's `risen`, in
    words from its facts ("AB-12 <title>: undecided in the inbox for 9 dues past its due;
-   no report for 9 dues") and the next step that settles it: a decision on a small item (link it
+   no report for 9 dues") and the next step that settles it: a decision on a pointer in the inbox (link it
    to a goal, close or drop it), a report or a decision on the rest (resume a worker that went
    quiet, park or drop a goal). A risen ticket shows once, here, with its worker's and PR's items
    under it. A goal with something risen shows even when nothing else waits under it.

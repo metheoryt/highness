@@ -33,9 +33,9 @@ check 'the originals moved aside, whole' \
   "$(find "$S/pre-register" -type f | sed 's|.*/pre-register/[^/]*/||' | LC_ALL=C sort | tr '\n' ' ')" \
   'A-1.json R-3.json choices.jsonl closed/A-1.20260102T000000Z.json closed/A-1.20260202T000000Z.json closed/B-2.20260106T120000Z.json '
 check "hi-crew's own files stay" "$(cat "$S/specs/A-1.md")" spec
-check 'open facts: a small item in the inbox, its own created_at' \
-  "$(bash "$C" get A-1 | jq -r '[.kind, .parent, .title, .created_at, (.pr // "-")] | join(" ")')" 'small-item inbox third 2026-03-01T00:00:00Z -'
-check "a worker's own kind is worker_kind" "$(bash "$C" get R-3 | jq -r '.kind + " " + .worker_kind')" 'small-item review'
+check 'open facts: a pointer in the inbox, its own created_at' \
+  "$(bash "$C" get A-1 | jq -r '[.kind, .parent, .title, .created_at, (.pr // "-")] | join(" ")')" 'pointer inbox third 2026-03-01T00:00:00Z -'
+check "a worker's own kind is worker_kind" "$(bash "$C" get R-3 | jq -r '.kind + " " + .worker_kind')" 'pointer review'
 check 'a closed ticket is not open' "$(bash "$C" get B-2 >/dev/null 2>&1 && echo open || echo closed)" closed
 check 'a closed ticket has no entry: the register holds the open ones and the inbox' \
   "$(LC_ALL=C ls "$T/state/register" | tr '\n' ' ')" 'A-1.json R-3.json inbox.json '

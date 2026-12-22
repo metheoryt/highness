@@ -41,7 +41,7 @@ PRS=https://git.example.com/team/api/pulls
 # facts <KEY> <workspace> [<pr>]: the ticket's entry, as hi-crew records it
 facts() {
   bash "$LIB/register.sh" add "$1" "$(jq -cn --arg k "$1" --arg w "$2" --arg p "${3:-}" --arg r "$U" \
-    '{kind: "small-item", parent: "inbox", due: "1d", key: $k, workspace: $w, root: $r} + (if $p != "" then {pr: $p} else {} end)')" >/dev/null
+    '{kind: "pointer", parent: "inbox", due: "1d", key: $k, workspace: $w, root: $r} + (if $p != "" then {pr: $p} else {} end)')" >/dev/null
 }
 
 # The umbrella U (github.com/acme/umb) lists one clone, api (git.example.com/team/api).

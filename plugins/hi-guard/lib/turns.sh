@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # turns.sh: a reader over quiet sessions. It keeps what would otherwise be lost when one goes
 # still: the person's corrections of the agents, in their own words (`feedback` records in the
-# log), and loose ends (small items in the register, under the live goal they serve or the inbox).
+# log), and loose ends (pointers in the register, under the live goal they serve or the inbox).
 # Both are written through register.sh (hi-crew's reference/register.md).
 #
 #   turns.sh run                 one run: read the sessions that are due, at most turns.max_sessions
@@ -224,7 +224,7 @@ keep() {
     id="loose-$(printf '%.8s' "$1")-$(printf '%s %s' "$1" "$title" | cksum | cut -d' ' -f1)"
     reg get "$id" >/dev/null && continue
     [ -z "$(reg log read --entry "$id" --kind decision | sed -n 1p)" ] || continue
-    rec=$(printf '%s' "$rec" | jq -c --arg s "$1" --arg cwd "$2" '{kind: "small-item", title, session: $s, cwd: $cwd, source: "turns"}
+    rec=$(printf '%s' "$rec" | jq -c --arg s "$1" --arg cwd "$2" '{kind: "pointer", title, session: $s, cwd: $cwd, source: "turns"}
       + (if (.refs | length) > 0 then {refs} else {} end)') || return 1
     # The goal may have finished since it was shown.
     printf '%s' "$rec" | jq -c --arg g "$goal" '.parent = $g' | reg add "$id" - 2>/dev/null \
@@ -252,7 +252,7 @@ read_session() {
   fi
   cwd=$(jq -rn 'last(inputs | .cwd | select(. != "")) // ""' "$W/rows")
   bash "$HERE/goal.sh" list >"$W/g" && jq -c 'select(.id != "inbox") | {id, title, for: (.done_criterion // .bar)}' "$W/g" >"$W/goals" \
-    && reg list --kind small-item >"$W/o" && jq -c 'select(.title) | {title, goal: .parent}' "$W/o" >"$W/open" \
+    && reg list --kind pointer >"$W/o" && jq -c 'select(.title) | {title, goal: .parent}' "$W/o" >"$W/open" \
     || { echo 'could not read the register' >"$W/err"; return 1; }
   { printf 'GOALS:\n'; cat "$W/goals"; printf '\nOPEN:\n'; cat "$W/open"; printf '\nSESSION: %s in %s\n\nACTIVITY:\n' "$s" "$cwd"
     jq -r 'if .i then "[USER #\(.i)] \(.d[0])" else .d[] end' "$W/rows"; } >"$W/in"
