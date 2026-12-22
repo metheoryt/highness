@@ -106,7 +106,7 @@ Fact: one JSON file per entry under `$STATE/register/`; an object over 128 KiB g
 - One file per entry. `plugins/hi-crew/tests/register_test.sh::one file per entry, under register/`
 - A finished entry leaves the register; its finishing decision carries it as facts. `plugins/hi-crew/tests/register_test.sh::the decision: kind, entry, state, its own fields, the entry as facts`
 - An entry is not finished or removed while another names it as parent. `plugins/hi-crew/tests/register_test.sh::finish: refused while another entry names it as parent`
-- A record of the register is a direction, a goal or a pointer to work; nothing else. (metheoryt, 2026-12-20; the direction added by the two levels of work, metheoryt, 2026-12-22, #448) `plugins/hi-crew/tests/pointer_kind_test.sh::every old entry is a pointer`, `plugins/hi-crew/tests/pointer_kind_test.sh::the old word given is stored as pointer`, `plugins/hi-crew/tests/register_test.sh::a channel is no record of the register` (a recurring job is a pointer whose source is its runs, stored under that source's name, `recurring-job`; metheoryt, 2026-12-22)
+- A record of the register is a direction, a goal or a pointer to work; nothing else. (metheoryt, 2026-12-20; the direction added by the two levels of work, metheoryt, 2026-12-20, #448) `plugins/hi-crew/tests/pointer_kind_test.sh::every old entry is a pointer`, `plugins/hi-crew/tests/pointer_kind_test.sh::the old word given is stored as pointer`, `plugins/hi-crew/tests/register_test.sh::a channel is no record of the register` (a recurring job is a pointer whose source is its runs, stored under that source's name, `recurring-job`; metheoryt, 2026-12-22)
 
 ## Entry
 The register's record of one **moving part**: anything that does work or waits for it and must
@@ -131,9 +131,8 @@ The long-lived level of work: a node of the map (see *Map*). New ones open; an o
 when it is no longer relevant. While its work is ongoing it carries a **bar** (the level it is held
 to) and a **budget** (what it may spend): `<n>/<period>`, at most n unattended starts under it in any
 rolling period, the period written like a due (`3/1d`; metheoryt, 2026-12-22). Goals sit under it
-(metheoryt, 2026-12-20). The map is not
-built, so a direction is opened by the person's word, like a goal, and its parent is the person or
-another entry (metheoryt, 2026-12-22).
+(metheoryt, 2026-12-20). Until the map is built, a direction is opened by the person's word, like a
+goal, and its parent is the person or another entry.
 Not: "standing goal" (a goal with a bar, its shape before state format 3, still read as a direction).
 Code: `register.sh` (`FOLD`), `goal.sh`.
 Makes up for: a person's focus drifts from what lasts to what is loud; an agent sees only the task
