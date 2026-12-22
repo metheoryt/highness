@@ -124,4 +124,22 @@ has 'unseen start: started, not failed' "$out" 'started	AB-1'
 has 'unseen start: recorded' "$(bash "$C" get AB-1 | jq -r .dispatch)" ctx_new
 has 'unseen start: the coordinator is told' "$(cat "$T/starts.send")" 'did not see the worker take the brief'
 
+# --- effort (highness#490): crew.effort goes on each start; a wrong one holds the pass, no try spent.
+effort() { jq --arg e "$1" '.crew.effort = $e | .crew.model = "opus"' "$HIGHNESS_CONFIG" >"$T/c.new" && mv "$T/c.new" "$HIGHNESS_CONFIG"; }
+reset; cfg '{}'
+bash "$C" autostart >/dev/null
+hasnt 'no crew.effort: no flag' "$(cat "$T/starts")" '--effort'
+reset; cfg '{}'; effort low
+bash "$C" autostart >/dev/null
+has 'crew.effort: on the start' "$(head -1 "$T/starts")" '--agent claude --model opus --effort low'
+check 'crew.effort: in the facts' "$(bash "$C" get AB-1 | jq -r .effort)" low
+reset; cfg '{}'; effort lwo
+out=$(bash "$C" autostart)
+has 'a wrong crew.effort: the pass is held' "$out" "skip	-	effort 'lwo' is not one claude takes"
+check 'a wrong crew.effort: nothing started, no try spent' "$(starts) $(ls "$S/autostart/tried" 2>/dev/null | wc -l | tr -d ' ')" '0 0'
+has 'a wrong crew.effort: held says it' "$(HI_NOW=$(($(date +%s) + 7200)) bash "$C" held)" "effort 'lwo'"
+effort low
+bash "$C" autostart >/dev/null
+check 'a wrong crew.effort: once fixed, the tickets start' "$(started_keys)" 'AB-1 AB-2 '
+
 exit $fail

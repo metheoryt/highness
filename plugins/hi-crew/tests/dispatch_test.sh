@@ -157,4 +157,50 @@ out=$(cd "$T/root" && FAKE_FAIL=1 FAKE_WARN=1 bash "$C" dispatch review-o-r-10 -
 has 'a failed start: the error from the answer' "$out" 'no such terminal'
 has 'a failed start: and what Orca said on stderr' "$out" 'warning: the runtime is busy'
 
+# --- effort (highness#490): a task worker runs at crew.effort; its ways are worker_flags'.
+hasnt 'no crew.effort: no flag' "$(cat "$T/starts")" '--effort'
+jq '.crew.effort = "low"' "$T/user.json" >"$T/user.new" && mv "$T/user.new" "$T/user.json"
+rm -f "$T/starts"; mkdir -p "$T/ws4"
+(cd "$T/root" && bash "$C" dispatch review-o-r-11 --kind review --title t --workspace "$T/ws4" --task-file "$T/task.md" >/dev/null 2>&1)
+has 'crew.effort: passed beside the model' "$(cat "$T/starts")" '--model opus --effort low'
+check 'crew.effort: in the facts' "$(bash "$C" get review-o-r-11 | jq -r .effort)" low
+jq '.crew.effort = "lwo"' "$T/user.json" >"$T/user.new" && mv "$T/user.new" "$T/user.json"
+rm -f "$T/starts"; mkdir -p "$T/ws5"
+out=$(cd "$T/root" && bash "$C" dispatch review-o-r-12 --kind review --title t --workspace "$T/ws5" --task-file "$T/task.md" 2>&1); rc=$?
+check 'a wrong crew.effort: refused' "$rc" 2
+has 'a wrong crew.effort: says the levels' "$out" "effort 'lwo' is not one claude takes (low, medium, high, xhigh, max)"
+check 'a wrong crew.effort: nothing started, no facts' "$(cat "$T/starts" 2>/dev/null)$(bash "$C" get review-o-r-12)" ''
+
+# --- worker-flags: what the start skill puts on its own worker-start
+wf() { (cd "$T/root" && HI_ACCOUNT="$T/acct" bash "$C" worker-flags --root "$T/root" "$@" 2>&1); }
+conf() { printf '%s\n' "$1" >"$T/user.json"; }
+mkdir -p "$T/acct" "$T/repo/.claude"
+conf '{}'
+check 'worker-flags: nothing chosen' "$(wf)" "--agent 'claude'"
+conf '{"crew":{"agent":"codex","model":"m[1m]"}}'
+check 'worker-flags: agent and model as configured, quoted' "$(wf)" "--agent 'codex' --model 'm[1m]'"
+conf '{"crew":{"model":"opus","effort":"high"}}'
+check 'worker-flags: crew.effort' "$(wf)" "--agent 'claude' --model 'opus' --effort 'high'"
+check 'worker-flags: the ticket'"'"'s effort wins' "$(wf --effort low)" "--agent 'claude' --model 'opus' --effort 'low'"
+out=$(wf --effort minimal); rc=$?
+check 'worker-flags: a level claude lacks, exit 2' "$rc" 2
+has 'worker-flags: a level claude lacks is said' "$out" "effort 'minimal' is not one claude takes"
+# Orca refuses --effort without --model: the model the worker would run on anyway goes with it.
+conf '{"crew":{"model":null}}'
+check 'effort, no model: the default alias' "$(wf --effort low)" "--agent 'claude' --model 'default' --effort 'low'"
+echo '{"model":"sonnet"}' >"$T/acct/settings.json"
+check 'effort, no model: the account'"'"'s own model' "$(wf --effort low --repo "$T/repo")" "--agent 'claude' --model 'sonnet' --effort 'low'"
+echo '{"model":"haiku"}' >"$T/repo/.claude/settings.json"
+check 'effort, no model: the repo'"'"'s own model first' "$(wf --effort low --repo "$T/repo")" "--agent 'claude' --model 'haiku' --effort 'low'"
+check 'no effort: no model is added' "$(wf --repo "$T/repo")" "--agent 'claude'"
+conf '{"crew":{"agent":"codex"}}'
+out=$(wf --effort low); check 'another agent with no model: refused' "$?" 2
+has 'another agent with no model: says what to set' "$out" 'set crew.model'
+conf '{"crew":{"agent":"opencode","model":"p/m"}}'
+check 'another agent: its own levels pass' "$(wf --effort none)" "--agent 'opencode' --model 'p/m' --effort 'none'"
+wf --effort bogus >/dev/null; check 'another agent: an unknown word refused' "$?" 2
+conf '{"crew":{"agent":"zcode","model":"m"}}'
+out=$(wf --effort low); check 'an agent Orca passes no effort: refused' "$?" 2
+has 'an agent Orca passes no effort: said' "$out" 'Orca passes no effort to zcode'
+
 exit $fail

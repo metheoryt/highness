@@ -29,7 +29,7 @@
 #            a worker loads it in any repo: ok, or gaps naming the dirs that do not),
 #            session-state (that hi-crew registers the session-state hooks),
 #            orchestration, orca-skill, watch (these three from `crew.sh setup-status`), board
-#   person   config, crew.agent, crew.model, preferences, tracker (from crew.sh; tracker only when
+#   person   config, crew.agent, crew.model, crew.effort, preferences, tracker (from crew.sh; tracker only when
 #            one is configured), session.language (set, default when null, unset), umbrella (only
 #            when one is in use: ok, or a row per one the person's file does not name), overlay
 #   repo     orca-project, then every row of `repo-setup.sh status` except launcher and board,
