@@ -63,7 +63,8 @@
 #   projects      project keys the queries keep to (jira, youtrack); default every project
 #   repo          owner/repo (github); default the root's origin
 #   statuses      {"<status or label name>": "<role>"}, roles: todo active in_review waiting
-#                 testing done bounced. GitHub reads role labels. Unmapped statuses fall back:
+#                 testing done bounced. GitHub reads role labels
+#                 ("in-progress" is active when none is mapped to it). Unmapped statuses fall back:
 #                 Jira by status category, YouTrack resolved or not, GitHub closed or not
 #   types         {"<issue type>": "<branch prefix>"}: what crew.branch's {{TYPE}} becomes for a
 #                 ticket of that type, matched ignoring case (`crew.sh branch`)
@@ -201,6 +202,9 @@ bad=$(printf '%s' "$STATUSES" | jq -r --arg r "$ROLES" '
   else [ .[] | select(type != "string" or (. as $v | ($r | split(" ") | index($v)) == null)) ]
        | if length > 0 then "tracker.statuses has a role that is not one of: \($r)" else empty end end')
 [ -z "$bad" ] || die 4 "$bad"
+# GitHub Issues with no label mapped to active: the label for work in progress is "in-progress", the
+# one crew.sh close takes off.
+[ "$KIND" != github ] || STATUSES=$(printf '%s' "$STATUSES" | jq -c 'if any(.[]; . == "active") then . else {"in-progress": "active"} + . end')
 printf '%s' "$PROJECTS" | jq -e 'type == "array"' >/dev/null 2>&1 || die 4 'tracker.projects is not a list'
 
 # One role, checked against the list.

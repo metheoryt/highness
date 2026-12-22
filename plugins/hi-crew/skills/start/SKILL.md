@@ -95,8 +95,8 @@ Below, `$O` stands for that executable.
    not a second attempt: `bash "$C" resume <KEY>` continues it in its own pane and chat when they
    are still there, else in its own workspace. A ticket that already has an open PR, driven by a
    session outside hi-crew: hand it over (below) instead.
-   **Someone else's?** `bash "$C" take --check <KEY>`. Exit 2: the tracker has it in progress
-   under someone else; show the line it printed and do not start it (step 8 would refuse the
+   **Someone else's?** `bash "$C" take --check <KEY>`. Exit 2: the tracker (or, with none, its
+   GitHub issue) has it in progress under someone else; show the line it printed and do not start it (step 8 would refuse the
    take and stop the worker). The user's own ticket in progress is fine: step 8 locks it.
    **Then the budget, once for the whole request** (all the tickets that passed step 1; a resume
    is no new start and is not counted):
@@ -220,7 +220,10 @@ Below, `$O` stands for that executable.
    active and comments it with a lock naming the workspace and dispatch (the spec already told
    the worker it is taken, so never skip this step then). With the default take, the user's own
    ticket already in progress is taken too; a team's own take command decides that itself.
-   Exit 1: no take configured, and the
+   With neither, a ticket in GitHub Issues gets the same comment and its label for work in progress
+   (`in-progress` by default); its worker does the rest of the team's take step. Show the user an
+   `its lock:` line it prints: the label or the comment could not be written.
+   Exit 1: nothing was taken (no take configured and no GitHub issue locked), and the
    worker takes it per the team process. Exit 2: the take failed, the worker was stopped (its
    facts closed once the stop is confirmed) and the ticket left as it was: tell the user why it
    printed, and start again only once the cause is fixed.
