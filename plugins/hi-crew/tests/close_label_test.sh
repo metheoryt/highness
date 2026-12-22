@@ -42,7 +42,8 @@ setup() { # <root config> [<PR state>]
   echo '["in-progress","needs-decision","bug"]' >"$T/labels"; echo '[]' >"$T/comments"
 }
 rec() { # <KEY> [<more facts>]
-  bash "$C" record "$1" "$(jq -nc --arg r "$T/root" --argjson x "${2:-{\}}" \
+  local x=${2:-}; [ -n "$x" ] || x='{}'
+  bash "$C" record "$1" "$(jq -nc --arg r "$T/root" --argjson x "$x" \
     '{repo: "team/proj", root: $r, dispatch: "ctx_a", workspace: "/w/ws-a", pr: "https://github.com/team/proj/pull/9"} + $x')"
 }
 labels() { jq -r 'join(" ")' "$T/labels"; }
