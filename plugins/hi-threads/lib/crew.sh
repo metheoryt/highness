@@ -892,7 +892,7 @@ cmd_record() {
   bad=$(record_refuses "$1" "$2")
   [ -z "$bad" ] || die "record: $bad; $1's facts are unchanged"
   fold_old
-  facts_put "$1" "$2"
+  facts_put "$1" "$(orgs_carried "$1" "$2")"
   # A dispatch recorded is a worker the ticket has now: it gets the answers the one before it
   # missed (answers.sh). Their trouble is said, and never fails the record.
   if [ -z "${DELIVERING:-}" ] && printf '%s' "$2" | jq -e 'has("dispatch")' >/dev/null; then deliver "$1" >&2 || :; fi

@@ -586,7 +586,7 @@ route() {
   ! same_org "$3" "$4" || { echo move; return; }
   w=$(bash "$CREW_SH" worker-at "$1" "$2" "$5" 2>/dev/null </dev/null); rc=$?
   case $rc in
-    0) case "$w" in *"${TAB}done") echo "left:${w%%"$TAB"*}" ;; *) echo "replace:${w%%"$TAB"*}" ;; esac ;;
+    0) case "$w" in *"${TAB}done${TAB}"*) echo "left:${w%%"$TAB"*}" ;; *) echo "replace:${w%%"$TAB"*}" ;; esac ;;
     1) if chosen "$copy" "$1" "$2"; then echo move
        elif chosen "$fresh" "$1" "$2"; then echo fresh
        else echo ask; fi ;;
@@ -787,12 +787,14 @@ cmd_move() {
   # out (on the selected account already) or never seen (no session listed yet).
   waits=$(waiting_panes "$(printf '%s\n' "$rows" | cut -f1)$NL${ORCA_TERMINAL_HANDLE:-}")
   [ -z "$only" ] || waits=$(printf '%s\n' "$waits" | only_named 1 2)
-  # A worker on the account question: its chat is not to be copied, so there is nothing to answer.
+  # A worker at work on the account question, its chat of another organization: that is not to be
+  # copied, so there is nothing to answer.
   while IFS="$TAB" read -r h sid k; do
     [ -n "$h" ] || continue
     key=''
     case "$k" in account|copy)
-      if key=$(bash "$CREW_SH" worker-at "$h" "$sid" 2>/dev/null </dev/null); then key=${key%%"$TAB"*}; else key=''; fi ;;
+      key=$(bash "$CREW_SH" worker-at "$h" "$sid" 2>/dev/null </dev/null) || key=''
+      case "$key" in *"${TAB}done${TAB}"*|*"${TAB}same") key='' ;; *) key=${key%%"$TAB"*} ;; esac ;;
     esac
     if [ -n "$key" ]; then replace_one "$key" "$h" "$sid" '' '' 0 "$dry" "$k" || rc=1
     else dialog_row "$h" "$sid" "$k"; rc=1; fi

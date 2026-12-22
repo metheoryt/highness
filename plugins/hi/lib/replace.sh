@@ -15,7 +15,8 @@
 #                       not confirm it, or something still runs in the workspace) starts nothing.
 #                       Cut off or failed after the stop: `crew.sh resume <KEY>` starts the new one
 #   crew.sh worker-at <handle> <session> [<cwd>]    the ticket whose worker that session is: <KEY>TAB
-#                       live|done|lost (dispatch_end). Exit 1: no worker's. 2: it cannot be told
+#                       live|done|lost (dispatch_end)TAB same|other: whether its chat is of the selected
+#                       account's organization. Exit 1: no worker's. 2: it cannot be told
 
 # selected_org: whose a chat started now is: the organization of the account Orca has selected, or,
 # when Orca names none, that account itself, "dir:<its config dir>" (one account is one organization).
@@ -33,13 +34,29 @@ selected_org() {
   printf '%s\n' "$o"
 }
 
+# orgs_carried <KEY> <facts to record>: those facts, and when they name a Dispatch with no organization
+# of its own, the one it has: a follow-up round goes on in the chat of the Dispatch before it, a start
+# not finished has its own. Nothing is added when that is not recorded.
+orgs_carried() {
+  local t
+  t=$(start_raw "$1") || t='{}'
+  printf '%s' "$2" | jq -c --slurpfile t <(printf '%s' "$t") '. as $p | $t[0] as $n | ($n.orgs // {}) as $w
+    | if ($p.dispatch // "") == "" or ($p | has("orgs")) or ($w | has($p.dispatch)) then .
+      else (if $n.starting then ($n.starting.org // "") else $w[$n.dispatch // ""] end) as $o
+        | if $o == null then . else .orgs = ($w + {($p.dispatch): $o}) end
+      end'
+}
+
 # chats_open <facts> <dispatch>…: those Dispatches, newest first as given, whose chat may be reopened on
 # the selected account. It stops at the first that may not: a chat older than that one is not the work.
+# A Dispatch the facts do not name is a follow-up round not recorded yet, in the recorded one's chat.
 chats_open() {
   local f=$1; shift
-  printf '%s' "$f" | jq -r --arg o "$(selected_org)" --args '(.orgs // {}) as $w
-    | label $out | $ARGS.positional[] | select(. != "")
-    | if $o != "" and $w[.] == $o then . else break $out end' "$@"
+  printf '%s' "$f" | jq -r --arg o "$(selected_org)" --args '. as $f | (.orgs // {}) as $w
+    | label $out | $ARGS.positional[] | select(. != "") | . as $d
+    | (if ($w | has($d)) or $d == $f.dispatch or (($f.resumed // []) | index([$d])) then $w[$d]
+       else $w[$f.dispatch // ""] end) as $its
+    | if $o != "" and $its == $o then . else break $out end' "$@"
 }
 
 # chat_here <workspace> <dispatch>…: that worker's session runs on the selected account already (moved
@@ -88,7 +105,7 @@ cmd_worker_at() {
       else continue; fi
     fi
     key=$(printf '%s' "$t" | jq -r .key)
-    printf '%s\t%s\n' "$key" "$(dispatch_end "$d")"
+    printf '%s\t%s\t%s\n' "$key" "$(dispatch_end "$d")" "$([ -n "$(chats_open "$t" "$d")" ] && echo same || echo other)"
     return 0
   done <<EOT
 $all

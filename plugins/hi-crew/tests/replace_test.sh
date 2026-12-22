@@ -46,7 +46,7 @@ case "$1 $2" in
   "orchestration worker-show") d=$(opt --dispatch "$@")
     [ -f "$T/d/$d" ] || { echo '{"ok":false,"error":{"code":"dispatch_not_found"}}'; exit 1; }
     printf '{"ok":true,"result":%s}\n' "$(show "$d")" ;;
-  "orchestration worker-list") printf '{"ok":true,"result":{"workers":[%s]}}\n' "$(for f in $(ls -r "$T/d"); do case "$f" in ctx_new*) show "$f" ;; esac; done | paste -sd, - | sed 's/$/,/; s/^,$//')$(show ctx_old)" ;;
+  "orchestration worker-list") printf '{"ok":true,"result":{"workers":[%s]}}\n' "$(for f in $(ls -r "$T/d"); do case "$f" in (ctx_new*|ctx_fu) show "$f" ;; esac; done | paste -sd, - | sed 's/$/,/; s/^,$//')$(show ctx_old)" ;;
   "orchestration worker-stop") d=$(opt --dispatch "$@"); read -r s g h <"$T/d/$d"
     [ "${FAKE_KILL:-}" != stop ] || die9
     [ "${FAKE_STOP:-}" != unknown ] || { echo '{"ok":false,"error":{"code":"stop_unknown","message":"stop_unknown"}}'; exit 1; }
@@ -191,14 +191,25 @@ fresh; accounts '' ''; lost; again; check 'not known now: another one' "$(starts
 fresh "$(jq -nc --arg d "dir:$T/new" '{orgs: {ctx_old: $d}}')"; accounts '' ''; lost; again
 check 'Orca names no organization, the same account: its own chat' "$(reopened)" 1
 
+echo '== a follow-up round is the same chat, so the same organization'
+round() { echo '{"type":"user","message":{"content":"x --dispatch-id ctx_fu"}}' >>"$(ls "$T"/old/projects/*/sid1.jsonl)"; echo "failed process_exited term_w" >"$T/d/ctx_fu"; echo "succeeded settled term_w" >"$T/d/ctx_old"; gone; }
+fresh; accounts org-a org-a; bash "$C" record AB-1 '{"dispatch":"ctx_fu"}'
+check 'recorded with it' "$(fact '.orgs | tojson')" '{"ctx_old":"org-a","ctx_fu":"org-a"}'
+round; again; check 'lost, the same organization: its own chat' "$(reopened)" 1
+fresh; bash "$C" record AB-1 '{"dispatch":"ctx_fu"}'; round; again; check 'lost, another organization: a new worker' "$(starts) $(reopened)" '1 0'
+fresh; accounts org-a org-a; round; again; check 'a round no one recorded: its own chat' "$(reopened)" 1
+fresh; round; again; check 'a round no one recorded, another organization: a new worker' "$(starts) $(reopened)" '1 0'
+fresh '{"orgs":null}'; bash "$C" record AB-1 '{"dispatch":"ctx_fu"}'; check 'not known before: not known now' "$(fact '.orgs | tojson')" null
+
 echo '== worker-at'
 at() { bash "$C" worker-at "$@" 2>/dev/null | tr '\t\n' '  '; echo "${PIPESTATUS[0]}"; }
 fresh
-check 'by its pane' "$(at term_w sidX)" 'AB-1 live 0'
-check 'by its chat, in another pane' "$(at term_z sid1 "$WS")" 'AB-1 live 0'
+check 'by its pane' "$(at term_w sidX)" 'AB-1 live other 0'
+check 'by its chat, in another pane' "$(at term_z sid1 "$WS")" 'AB-1 live other 0'
+accounts org-a org-a; check 'its chat is of the selected organization' "$(at term_w sid1)" 'AB-1 live same 0'; accounts org-a org-b
 check 'a session of the person in its workspace is no worker' "$(at term_me mine "$WS")" 1
 check 'nor one elsewhere' "$(at term_me mine /elsewhere)" 1
-echo 'succeeded settled term_w' >"$T/d/ctx_old"; check 'one that reported' "$(at term_w sid1)" 'AB-1 done 0'
+echo 'succeeded settled term_w' >"$T/d/ctx_old"; check 'one that reported' "$(at term_w sid1)" 'AB-1 done other 0'
 
 echo '== the whole way: account.sh move'
 A="$HERE/../lib/account.sh"

@@ -115,24 +115,29 @@ assert_contains 'dry-run' "$out" 'would-fresh	term_me	s-me'
 assert_eq 'dry-run: no summary asked for' '' "$(grep '^summary' "$LOG")"
 
 echo '== workers'
-clean; session 11 s-w term_w; printf 'AB-1\tlive\n' >"$SANDBOX/worker.term_w"; move --copy term_w --wait 0
+clean; session 11 s-w term_w; printf 'AB-1\tlive\tother\n' >"$SANDBOX/worker.term_w"; move --copy term_w --wait 0
 assert_eq 'replaced, first, even when told to copy' 'replaced	term_w
 ask	term_me' "$(printf '%s\n' "$out" | cut -f1,2)"
 assert_eq 'through crew.sh, once' 'crew resume AB-1 --replace' "$(grep '^crew' "$LOG")"
 assert_eq 'nothing typed into it' '' "$(typed)"
-clean; printf 'AB-1\tlive\n' >"$SANDBOX/worker.term_me"; FAKE_RC=2 FAKE_WHY='whether it stopped is not certain' move --wait 0
+clean; printf 'AB-1\tlive\tother\n' >"$SANDBOX/worker.term_me"; FAKE_RC=2 FAKE_WHY='whether it stopped is not certain' move --wait 0
 assert_contains 'refused: the reason in the row' "$out" 'failed	term_me	s-me	the worker of AB-1: nothing started: whether it stopped is not certain'
-clean; printf 'AB-1\tdone\n' >"$SANDBOX/worker.term_me"; move --wait 0
+clean; printf 'AB-1\tdone\tother\n' >"$SANDBOX/worker.term_me"; move --wait 0
 assert_contains 'one that reported is left' "$out" 'left	term_me	s-me	the worker of AB-1, which has reported'
 assert_eq 'left: nothing started' "0 " "$rc $(grep '^crew' "$LOG")"
 clean; echo 2 >"$SANDBOX/worker.term_me"; move --copy term_me --wait 0
 assert_contains 'cannot be told: nothing done, not even the copy' "$out" 'failed	term_me	s-me	another organization, and whether it is a hi-crew worker cannot be told'
 assert_eq 'cannot be told: nothing typed' '' "$(typed)"
-clean; accounts org-a org-a; printf 'AB-1\tlive\n' >"$SANDBOX/worker.term_me"; move --wait 0
+clean; accounts org-a org-a; printf 'AB-1\tlive\tother\n' >"$SANDBOX/worker.term_me"; move --wait 0
 assert_contains 'one organization: a worker moves as before' "$out" 'moved	term_me'
 clean; rm -f "$A"/sessions/*.json; printf 'This session belongs to another account\nenter to confirm · esc to exit\n' >"$SANDBOX/scr.term_q"
-printf 'AB-1\tlive\n' >"$SANDBOX/worker.term_q"; move --wait 0
+printf 'AB-1\tlive\tother\n' >"$SANDBOX/worker.term_q"; move --wait 0
 assert_contains 'on the account question already: replaced, not left to be answered' "$out" 'replaced	term_q'
+: >"$LOG"; printf 'AB-1\tlive\tsame\n' >"$SANDBOX/worker.term_q"; move --wait 0
+assert_contains 'the same, its chat of the selected organization: the person answers, as before' "$out" 'dialog	term_q'
+assert_eq 'and it is not replaced' '' "$(grep '^crew' "$LOG")"
+: >"$LOG"; printf 'AB-1\tdone\tother\n' >"$SANDBOX/worker.term_q"; move --wait 0
+assert_eq 'one that reported: not replaced either' '' "$(grep '^crew' "$LOG")"
 rm "$SANDBOX/worker.term_q"; move --wait 0
 assert_contains 'the same for a session of the person: theirs to answer' "$out" 'dialog	term_q'
 
@@ -144,6 +149,6 @@ clean; HI_ACCOUNT_SELF=10 move --fresh term_me --wait 0; for _ in 1 2 3 4 5; do 
 assert_contains 'the choice goes along with the detached run' "$(grep '^detached' "$LOG")" '--only term_me --wait 0 --fresh term_me'
 clean; HI_ACCOUNT_SELF=10 move --copy s-me --wait 0; for _ in 1 2 3 4 5; do grep -q '^detached' "$LOG" && break; sleep 1; done
 assert_contains 'and so does a copy' "$(grep '^detached' "$LOG")" '--only term_me --wait 0 --copy term_me'
-clean; printf 'AB-1\tlive\n' >"$SANDBOX/worker.term_me"; HI_ACCOUNT_SELF=10 move --wait 0
+clean; printf 'AB-1\tlive\tother\n' >"$SANDBOX/worker.term_me"; HI_ACCOUNT_SELF=10 move --wait 0
 assert_contains 'a worker does not replace itself' "$out" 'failed	term_me	s-me	this session is the worker of AB-1'
 assert_summary

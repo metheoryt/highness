@@ -200,7 +200,7 @@ start_note() {
       --arg w "$ws" --arg b "$branch" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
     ($t[0].starting.prev // "") as $prev
     | {dispatch: .result.dispatchId, task: .result.taskId}
-      + (if ($t[0].starting.org // "") != "" then {orgs: (($t[0].orgs // {}) + {(.result.dispatchId): $t[0].starting.org})} else {} end)
+      + {orgs: (($t[0].orgs // {}) + {(.result.dispatchId): ($t[0].starting.org // "")})}
       + (if $w != "" then {workspace: $w, branch: $b} else {} end)
       + (if $prev != "" then {resumed_at: $now, resumed: (($t[0].resumed // []) + [$prev] | unique)} else {} end)
       + $m[0]')")
