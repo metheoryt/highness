@@ -207,15 +207,14 @@ your turn; the answer wakes you.
   the team process names), and research what the question needs. A person should only have to
   weigh a trade-off, never to look something up.
 {{PREFERENCES}}
-- One ask carries every open point. For each, give only the options a competent person would
-  actually pick: one, when that is all there is, or a few, never padding or a false choice. Under
-  each option:
-  - `loses:` what it gives up, in this ticket's terms;
-  - `leans on:` the rule or preference it follows, by file and heading, or
-    `no rule: <what this option favours> vs <what it gives up>`, the trade-off it decides, when
-    none covers it. Put this option's side first: the order is how the side a person took is read
-    back across tickets. A bare `no rule` is refused, like any other malformed ask.
-  Then your recommendation, and what would change your mind, so a person can reply "yes".
+- One ask carries every open point. Keep it short: length wins a yes whether you are right or wrong.
+  Per point, only options a competent person would pick, never padding; under each:
+  - `loses:` what it gives up: what the person will see and pay if it is the wrong choice;
+  - `leans on:` the rule or preference it follows, by file and heading, or, when none fits,
+    `no rule: <what this option favours> vs <what it gives up>`, this option's
+    side first: the side a person took is read back by it. A bare `no rule` is refused.
+  Then, so a person can reply "yes": your recommendation,
+  one first-person sentence on what you are unsure of, and how they would notice it was wrong.
 - A person's comment on your PR or ticket (not the review bot's): do not answer it yourself. Put it
   in an ask with the reply you propose.
 
