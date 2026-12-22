@@ -209,9 +209,8 @@ your turn; the answer wakes you.
 {{PREFERENCES}}
 - One ask carries every open point. Keep it short: length wins a yes whether you are right or wrong.
   Per point, only options a competent person would pick, never padding; under each:
-  - `loses:` what it gives up:
-    what the person will see and pay if it is the wrong choice;
-  - `leans on:` the rule or preference it follows, by file and heading, or, when none covers it,
+  - `loses:` what it gives up: what the person will see and pay if it is the wrong choice;
+  - `leans on:` the rule or preference it follows, by file and heading, or, when none fits,
     `no rule: <what this option favours> vs <what it gives up>`, this option's
     side first: the side a person took is read back by it. A bare `no rule` is refused.
   Then, so a person can reply "yes": your recommendation,
