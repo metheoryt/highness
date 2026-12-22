@@ -90,7 +90,8 @@ t_read() {
   printf '%s' "$issue" | yt_norm | jq -c --slurpfile raw <(printf '%s' "$issue") --argjson me "$me" '$raw[0] as $raw |
     def ms2iso: if type == "number" then (. / 1000 | floor | todate) else . end;
     ([$raw.customFields[]? | select(.name == "Assignee") | .value | select(. != null)][0] // null) as $a |
-    . + {assignee: ($a.fullName // $a.login // null),
+    . + {type: ([$raw.customFields[]? | select(.name == "Type") | .value | objects | .name][0] // null),
+         assignee: ($a.fullName // $a.login // null),
          mine: (if $a == null then false elif $me == null then null else ($a.login == $me) end),
          description: ($raw.description // ""),
          comments: [($raw.comments // [])[]

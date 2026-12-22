@@ -164,8 +164,12 @@ t_read() {
       if [ "$(printf '%s' "$raw" | jq -r '(.assignees // []) | length > 0')" = true ]; then
         me=$(gh api user --jq .login 2>/dev/null) && [ -n "$me" ] && me=$(jq -cn --arg m "$me" '$m') || me='null'
       fi
-      printf '%s' "$raw" | gh_norm | jq -c --slurpfile raw <(printf '%s' "$raw") --argjson me "$me" '$raw[0] as $raw |
-        . + {assignee: ([$raw.assignees[]?.login] | join(", ") | if . == "" then null else . end),
+      # type: the issue type (an organisation's), asked of REST since an older gh's --json has no
+      # field for it; null when the issue has none or gh does not say.
+      type=$(gh api "repos/$REPO/issues/$n" --jq '.type.name // empty' 2>/dev/null) || type=''
+      printf '%s' "$raw" | gh_norm | jq -c --slurpfile raw <(printf '%s' "$raw") --argjson me "$me" --arg type "$type" '$raw[0] as $raw |
+        . + {type: (if $type == "" then null else $type end),
+             assignee: ([$raw.assignees[]?.login] | join(", ") | if . == "" then null else . end),
              mine: (if ($raw.assignees // []) == [] then false elif $me == null then null
                     else ([$raw.assignees[]?.login] | index($me) != null) end),
              description: ($raw.body // ""),

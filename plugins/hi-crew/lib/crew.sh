@@ -241,9 +241,15 @@
 #                                     when crew.branch is unset (Orca then names the branch from
 #                                     worker-start --name, as before). Placeholders: {{KEY}}, {{SLUG}}
 #                                     (S, else the title: lowercase ASCII words joined by "-", at
-#                                     most 5 words and 40 characters, "work" when none), {{TYPE}} (X,
+#                                     most 5 words and 40 characters, "work" when none), {{TYPE}} (the
+#                                     tracker's issue type through tracker.types, below; else X,
 #                                     default feat), {{OWNER}} (crew.owner, the person's own name in
-#                                     branches, from their file). A placeholder with no value, an
+#                                     branches, from their file). With tracker.types (a map, tracker
+#                                     issue type to branch prefix, names matched ignoring case) and
+#                                     tracker.kind set at R, KEY is read from the tracker (tracker.sh
+#                                     read): a type the map names beats X; one it does not name is
+#                                     exit 2; no type uses X; a failed read uses X and says so on
+#                                     stderr. Without the map the tracker is not asked. A placeholder with no value, an
 #                                     unknown one, or a result git refuses as a branch name: exit 2.
 #                                     With --repo (a repo selector, as `workspace` takes), also exit
 #                                     2 when that repo is on GitHub and a ruleset the person cannot
@@ -2204,6 +2210,31 @@ slugify() {
   printf '%s\n' "${s:-work}"
 }
 
+# branch_type <root> <KEY> <given>: what {{TYPE}} stands for when tracker.types maps the tracker's
+# issue types (see `crew.sh branch`); else <given>. Exit 2 (die) on a bad map or an unmapped type.
+branch_type() {
+  local map out err type prefix
+  map=$(cd "$1" && bash "$CONFIG" get '.tracker.types | select(. != null) | tojson') || map=''
+  if [ -z "$map" ] || ! (cd "$1" && bash "$CONFIG" get '.tracker.kind' >/dev/null 2>&1); then
+    printf '%s\n' "$3"; return 0
+  fi
+  printf '%s' "$map" | jq -e 'type == "object" and all(.[]; type == "string" and . != "")' >/dev/null 2>&1 ||
+    die 'branch: tracker.types is not an object of issue type to branch prefix'
+  err=$(mktemp "${TMPDIR:-/tmp}/hi-crew-type.XXXXXX") || die 'branch: no temporary file'
+  if ! out=$(bash "$HERE/tracker.sh" --root "$1" read "$2" 2>"$err" </dev/null); then
+    printf "crew: branch: the tracker's read of %s failed (%s): {{TYPE}} is not from the tracker\n" \
+      "$2" "$(sed -n 's/^tracker: //;/./p' "$err" | awk 'END { print }')" >&2
+    rm -f "$err"; printf '%s\n' "$3"; return 0
+  fi
+  rm -f "$err"
+  type=$(printf '%s' "$out" | jq -r '.type // empty' 2>/dev/null) || type=''
+  [ -n "$type" ] || { printf '%s\n' "$3"; return 0; }
+  prefix=$(printf '%s' "$map" | jq -r --arg t "$type" '
+    .[$t] // ([to_entries[] | select((.key | ascii_downcase) == ($t | ascii_downcase)) | .value][0]) // empty')
+  [ -n "$prefix" ] || die "branch: the tracker says $2 is a '$type', which tracker.types does not name: add it with its branch prefix"
+  printf '%s\n' "$prefix"
+}
+
 cmd_branch() {
   local key='' title='' type='' slug='' root='' repo='' tpl owner='' name dir why
   while [ $# -gt 0 ]; do
@@ -2227,6 +2258,7 @@ cmd_branch() {
     *'{{OWNER}}'*) owner=$(cd "$root" && bash "$CONFIG" get '.crew.owner') || owner=''
       [ -n "$owner" ] || die "branch: crew.branch '$tpl' uses {{OWNER}}: set crew.owner (your name in branches) in your own highness config" ;;
   esac
+  case "$tpl" in *'{{TYPE}}'*) type=$(branch_type "$root" "$key" "$type") || exit 2 ;; esac
   slug=$(slugify "${slug:-$title}")
   name=$(KEY=$key SLUG=$slug TYPE=${type:-feat} OWNER=$owner awk '
     function rep(s, ph, val,   out, i) {
@@ -3636,7 +3668,8 @@ cmd_setup_status() {
 #                                it is the `root` of each started ticket's facts. Required
 #   crew.autostart.candidates    a command printing one JSON object per ready ticket that carries
 #                                the label: {"key", "title", "url", "repo"?, "created"?, "type"?}
-#                                ("type" fills crew.branch's {{TYPE}}); {{LABEL}} and {{ROOT}} become the shell-quoted label and root, {{TRACKER}}
+#                                ("type" fills crew.branch's {{TYPE}}, unless tracker.types maps the
+#                                tracker's own issue type); {{LABEL}} and {{ROOT}} become the shell-quoted label and root, {{TRACKER}}
 #                                the tracker adapter. Unset: with tracker.kind set at the root,
 #                                the adapter's ready tickets (role todo) with the label; else the
 #                                root's GitHub issues with the label, keyed <repo name>-<number>
@@ -4004,7 +4037,7 @@ as_usage() {
 
 as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves>]
   local c=$1 root=$2 run=$3 handle=$4 key title url repo base label sf bf out ws path branch err dir=''
-  local named='' wpath='' place setup_err='' why AGENT MODEL EFFORT WFLAGS WHY
+  local named='' wpath='' place setup_err='' branch_err why AGENT MODEL EFFORT WFLAGS WHY
   key=$(printf '%s' "$c" | jq -r .key); title=$(printf '%s' "$c" | jq -r '.title // .key')
   url=$(printf '%s' "$c" | jq -r '.url // ""')
   repo=$(printf '%s' "$c" | jq -r '.repo // empty'); [ -n "$repo" ] || repo=$(as_get repo) || repo=$root
@@ -4012,13 +4045,15 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
   base=$(as_get base) || base=origin/main
   label=$(as_get label) || label=auto
   # The team's branch template (crew.branch), when it has one: exit 1 is unset, 2 an error.
+  branch_err=$(mktemp "${TMPDIR:-/tmp}/hi-crew-branch.XXXXXX") || return 1
   named=$(bash "$HERE/crew.sh" branch --key "$key" --title "$title" --root "$root" --repo "$repo" \
-    --type "$(printf '%s' "$c" | jq -r '.type // empty')" 2>&1)
+    --type "$(printf '%s' "$c" | jq -r '.type // empty')" 2>"$branch_err")
   case $? in
-    0) ;;
+    0) why=$(sed -n 's/^crew: //;1p' "$branch_err"); [ -z "$why" ] || as_log note "$key" "$why" ;;
     1) named='' ;;
-    *) as_log failed "$key" "$(printf '%s\n' "$named" | sed 's/^crew: //' | sed -n 1p)"; return 1 ;;
+    *) as_log failed "$key" "$(sed 's/^crew: //' "$branch_err" | sed -n 1p)"; rm -f "$branch_err"; return 1 ;;
   esac
+  rm -f "$branch_err"
   # Folder trust (highness#197): a worker in an untrusted repo sits on the dialog until Orca
   # fails its Dispatch. No person is here to say yes, so the ticket waits, its one try kept,
   # and the log says so once per ticket until the repo is trusted.

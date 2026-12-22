@@ -13,7 +13,10 @@
 #   tracker.sh [--root DIR] read <KEY>         one ticket: key, title, status, role, url, labels,
 #                                              assignee, mine (the assignee is the credential's own user:
 #                                              true, false, or null when the tracker does not say
-#                                              who that is), description, comments [{author, created, body}]
+#                                              who that is), type (the issue type as the tracker names
+#                                              it: Jira's, YouTrack's Type field, a GitHub issue type;
+#                                              null when none), description, comments [{author,
+#                                              created, body}]
 #   tracker.sh [--root DIR] move <KEY> <role>  move the ticket to a status of that role
 #   tracker.sh [--root DIR] comment <KEY>      comment the ticket with stdin
 #   tracker.sh [--root DIR] ideas [<KEY>]      open ideas (tickets labelled tracker.ideas_label,
@@ -62,6 +65,8 @@
 #   statuses      {"<status or label name>": "<role>"}, roles: todo active in_review waiting
 #                 testing done bounced. GitHub reads role labels. Unmapped statuses fall back:
 #                 Jira by status category, YouTrack resolved or not, GitHub closed or not
+#   types         {"<issue type>": "<branch prefix>"}: what crew.branch's {{TYPE}} becomes for a
+#                 ticket of that type, matched ignoring case (`crew.sh branch`)
 #   transitions   {"<role>": "<name>"}: Jira, the transition to take; YouTrack, the command
 #                 to apply. Default: the first transition (or state) that lands in that role
 #   fields        {"<role>": {...}}: fields a move to that role sets (Jira: the transition's

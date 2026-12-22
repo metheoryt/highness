@@ -48,7 +48,7 @@ Below, `$O` stands for that executable.
   | `crew.agent` | Orca agent id for workers | `claude` |
   | `crew.model` | provider model id for workers | say so to the user once; Orca then uses the agent's own default, which differs per person |
   | `crew.effort` | the effort workers run at: `low`, `medium`, `high`, `xhigh` or `max` for `claude`. Orca passes one only beside a model: with no `crew.model`, a `claude` worker is started on the model it would have run on anyway (the repo's Claude settings, local before shared, else the account's, else the `default` alias); another agent needs `crew.model` set. Another agent's levels depend on its model and Orca checks them at the start; an agent Orca passes no effort to (`zcode`) is refused. A wrong value starts nothing, and holds autostart. The ticket's own effort (step 6) wins; a resumed worker keeps the one it started with | the agent's own default |
-  | `crew.branch` | the worker's branch name, for a team whose forge accepts only its own scheme: `{{KEY}}`, `{{SLUG}}` (a short slug of the title), `{{TYPE}}` (`feat`, `fix`, … from the ticket; default `feat`), `{{OWNER}}` (`crew.owner`). Example: `{{TYPE}}/{{OWNER}}/{{KEY}}-{{SLUG}}` | Orca names the branch from `--name` |
+  | `crew.branch` | the worker's branch name, for a team whose forge accepts only its own scheme: `{{KEY}}`, `{{SLUG}}` (a short slug of the title), `{{TYPE}}` (the tracker's issue type through `tracker.types`, a map such as `{"Task": "task", "Bug": "bug"}` in the team file; without the map or a type, `--type`; default `feat`), `{{OWNER}}` (`crew.owner`). Example: `{{TYPE}}/{{OWNER}}/{{KEY}}-{{SLUG}}` | Orca names the branch from `--name` |
   | `crew.owner` | the person's own name in branch names, for `{{OWNER}}`; set it in the person's own file, not the team's | a template with `{{OWNER}}` refuses to start |
   | `crew.marker` | the prefix workers put on everything they post under the person's account | `(agent)` |
   | `crew.pr_state` | a command that prints one PR's state as JSON, for the watch (below; the fields are in `lib/crew.sh`'s header); `{{PR}}`, `{{ROOT}}`, `{{MARKER}}`, `{{BOTS}}`, `{{FINDING_PATTERNS}}`, `{{BOT_IGNORE_PATTERNS}}`, `{{BOT_SUMMONS}}` become the shell-quoted PR url, the coordinator root, the marker, the JSON array of logins that are not people, the JSON arrays of `crew.finding_patterns` and `crew.bot_ignore_patterns`, and the bot summons patterns (the defaults and `crew.bot_summons`). A team's own command must apply the last three and print `findings`, `bot_comments`, `approvals` and `rerequested`, or those events never fire. It runs outside any terminal, so it finds its own credentials | `gh` for a github.com PR; on a Forgejo named under `forges`, only the PR's state, draft and head; any other host goes unwatched |
@@ -170,6 +170,9 @@ Below, `$O` stands for that executable.
    the line, which says what would, and create nothing.
    Then the team's branch name:
    `bash "$C" branch --key <KEY> --title '<title>' --repo id:<repo-id> [--type <feat|fix|…, from the ticket>] [--slug '<short slug>']`.
+   With `tracker.types` set, the tracker's issue type wins over `--type`, which is then only the
+   fallback for a ticket with no type. A stderr line that the tracker's read failed means the name
+   came from `--type`: show it to the person.
    - It prints nothing (exit 1): no `crew.branch`, so Orca names the branch:
      ```bash
      $O orchestration worker-start --spec-file <spec-file> --task-title '<KEY>: <title>' \
@@ -190,7 +193,8 @@ Below, `$O` stands for that executable.
      the spec file (it tells the worker to wait for the setup), then start.
    - Exit 2 (a placeholder with no value, a bad template, or a name the repo's GitHub ruleset
      refuses to create): show the error and stop. For a refused name the fix is the team's
-     `crew.branch` (or the ticket's `--type`), set to a name the patterns it quotes accept.
+     `crew.branch` (or its `tracker.types`, or the ticket's `--type`), set to a name the patterns it
+     quotes accept. An issue type `tracker.types` does not name is exit 2 too: the team adds it there.
 
    If worker-start fails, do not rerun it: read `failedStage` and load
    `$O skills get orchestration --reference references/recovery-and-cleanup.md`.

@@ -146,7 +146,7 @@ t_candidates() {
 
 t_read() {
   jira_key "$1"; tracker_auth
-  http GET "rest/api/2/issue/$1?fields=summary,status,labels,assignee,description,comment,created,updated"; check
+  http GET "rest/api/2/issue/$1?fields=summary,status,labels,assignee,description,comment,created,updated,issuetype"; check
   local issue=$RESP me='null'
   # mine: the assignee is the credential's own account, by id (display names repeat); null when
   # /myself does not answer.
@@ -156,7 +156,8 @@ t_read() {
   fi
   printf '%s' "$issue" | jq -c '{key, fields}' | jira_norm | jq -c --slurpfile raw <(printf '%s' "$issue") --argjson me "$me" '$raw[0] as $raw |
     ($raw.fields.assignee // null) as $a |
-    . + {assignee: ($a.displayName // null),
+    . + {type: ($raw.fields.issuetype.name // null),
+         assignee: ($a.displayName // null),
          mine: (if $a == null then false elif $me == null then null
                 else ([$a.accountId, $a.key, $a.name] | map(select(type == "string" and . != "")) | any(. as $id | $me | index($id) != null)) end),
          description: ($raw.fields.description // ""),

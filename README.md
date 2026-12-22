@@ -630,6 +630,7 @@ the team's file (or an overlay); the credential never does:
     "statuses": {"To Do": "todo", "In Progress": "active", "In Review": "in_review",
                  "Blocked": "waiting", "QA": "testing", "Done": "done", "Reopened": "bounced"},
     "transitions": {"in_review": "Send to review"},
+    "types": {"Task": "task", "Bug": "bug", "Story": "story"},
     "fields": {"done": {"resolution": {"name": "Done"}}}
   },
   "pulse": {"sections": [{"name": "tickets", "command": "{{TRACKER}} sections"}]},
@@ -654,6 +655,10 @@ the team's file (or an overlay); the credential never does:
   Jira, where more than one such transition is refused (exit 5, naming them) until
   `transitions.<role>` picks one. `fields`
   gives the fields a move to a role must set, so a transition with required fields goes through.
+- `types` maps the tracker's issue types to the branch prefix that `crew.branch`'s `{{TYPE}}`
+  becomes, names matched ignoring case. With it, the tracker's type wins over a coordinator's guess,
+  which is used only for a ticket with no type (or a failed read). A type it does not name stops the
+  start, so list every type the team files.
 - `state_field` (YouTrack, default `State`); `query`: a clause in the tracker's own query language
   that narrows the person's tickets and the candidates (a sprint, a component).
 - `sprint` splits the person's `todo` tickets into the sprint's (group `sprint`) and the backlog
@@ -674,7 +679,7 @@ the team's file (or an overlay); the credential never does:
 
 The verbs: `status`, `sections` (the person's open tickets, as `pulse.sections` lines),
 `candidates [LABEL]` (ready tickets with the label, for autostart), `read <KEY>` (the ticket as
-JSON, with its role, description and comments), `move <KEY> <role>`, and `comment <KEY>` (the body
+JSON, with its role, issue type, description and comments), `move <KEY> <role>`, and `comment <KEY>` (the body
 on stdin). `--github <owner/repo>` before `comment`, `read`, `move` or `unlabel` runs it on that
 GitHub repo's issue, whatever tracker is configured.
 
