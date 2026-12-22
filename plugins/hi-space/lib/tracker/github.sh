@@ -58,19 +58,95 @@ t_sections() {
   if [ -z "$SPRINT" ]; then
     gh_json issue list -R "$REPO" --assignee @me --state open --limit 200 ${QUERY:+--search "$QUERY"} \
         --json number,title,url,labels,state,updatedAt,createdAt \
-      | gh_norm | jq -c --argjson statuses "$STATUSES" "$JQ_DEFS"' select(.role != "done") | section'
+      | gh_norm | not_idea | jq -c --argjson statuses "$STATUSES" "$JQ_DEFS"' select(.role != "done") | section'
     return
   fi
   gh_json issue list -R "$REPO" --assignee @me --state open --limit 200 ${QUERY:+--search "$QUERY"} \
       --json number,title,url,labels,state,updatedAt,createdAt,milestone \
-    | gh_norm | jq -c --argjson statuses "$STATUSES" --arg ms "$SPRINT" "$JQ_DEFS"'
+    | gh_norm | not_idea | jq -c --argjson statuses "$STATUSES" --arg ms "$SPRINT" "$JQ_DEFS"'
       select(.role != "done") | . + {sprint: (.milestone != null and ($ms == "*" or .milestone == $ms))} | section'
 }
 
 t_candidates() {
   gh_json issue list -R "$REPO" --label "$1" --state open --limit 100 ${QUERY:+--search "$QUERY"} \
       --json number,title,url,labels,state,createdAt \
-    | gh_norm | jq -c 'select(.role == "todo") | {key, title, url, created}'
+    | gh_norm | not_idea | jq -c 'select(.role == "todo") | {key, title, url, created}'
+}
+
+# Normalized tickets without the ideas: an idea never rises as due work nor starts on its own.
+not_idea() {
+  jq -c --arg l "$IDEA_LABEL" 'select([.labels[]? | ascii_downcase] | index($l | ascii_downcase) | not)'
+}
+
+t_unlabel() { # <KEY> <label>
+  local n
+  n=$(gh_num "$1") || exit 3
+  gh_json issue edit "$n" -R "$REPO" --remove-label "$2" >/dev/null
+  printf '%s: label %s taken off\n' "$1" "$2"
+}
+
+# One GraphQL query, paged by gh: the open ideas, newest first, and with a key the ticket too.
+IDEAS_GQL='query($owner: String!, $name: String!, $label: String!, $endCursor: String%s) {
+  repository(owner: $owner, name: $name) {%s
+    issues(labels: [$label], states: OPEN, first: 100, after: $endCursor,
+           orderBy: {field: UPDATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes { number title body url updatedAt }
+    }
+  }
+}'
+
+# ideas [KEY]: see tracker.sh. Words are lower-cased, split on what is not a letter or a digit,
+# kept from four letters, a plural's s dropped, common words and the idea label itself left out.
+t_ideas() { # [<KEY>]
+  local key=$1 n='' q out
+  if [ -n "$key" ]; then
+    n=$(gh_num "$key") || exit 3
+    # shellcheck disable=SC2059
+    q=$(printf "$IDEAS_GQL" ', $number: Int!' '
+    issue(number: $number) { number title body url }')
+    out=$(gh_json api graphql --paginate -f query="$q" -F owner="${REPO%%/*}" -F name="$RNAME" \
+      -f label="$IDEA_LABEL" -F number="$n") || exit 5
+  else
+    # shellcheck disable=SC2059
+    q=$(printf "$IDEAS_GQL" '' '')
+    out=$(gh_json api graphql --paginate -f query="$q" -F owner="${REPO%%/*}" -F name="$RNAME" \
+      -f label="$IDEA_LABEL") || exit 5
+  fi
+  printf '%s\n' "$out" | jq -sc --arg r "$RNAME" --arg repo "$REPO" --arg l "$IDEA_LABEL" '
+    def stop: ["with","from","that","this","these","those","when","what","which","while","where",
+      "there","their","they","them","then","than","into","onto","only","each","every","have","does",
+      "done","after","before","about","over","also","make","made","will","would","should","could",
+      "some","other","more","less","just","like","used","uses","need","needs","must","been","being",
+      "were","your","ours","here","still","again","once","both","such","very","much","many","most",
+      ($l | ascii_downcase)] | map({key: ., value: true}) | from_entries;
+    def words: stop as $s | ascii_downcase | [splits("[^\\p{L}\\p{N}]+")]
+      | map(select(length >= 4) | if length > 4 and endswith("s") then .[:-1] else . end
+            | select($s[.] == null)) | unique;
+    def names($num): test("(^|[^A-Za-z0-9_./-])#\($num)([^0-9]|$)")
+      or test("github\\.com/\($repo)/issues/\($num)([^0-9]|$)"; "i");
+    [.[].data.repository] as $pages
+    | ([$pages[].issues.nodes[]] | unique_by(.number)) as $ideas
+    | ($pages[0].issue // null) as $t
+    | if $t == null then
+        $ideas[] | {repo: $repo, key: "\($r)-\(.number)", title, url, updated: .updatedAt,
+                    excerpt: ((.body // "") | gsub("\\s+"; " ") | .[:300])}
+      else
+        ($t.title | words) as $tw
+        | ("\($t.title)\n\($t.body // "")") as $ttext
+        | [ $ideas[] | select(.number != $t.number)
+            | ("\(.title)\n\(.body // "")") as $itext
+            | .number as $in
+            | ($itext | names($t.number)) as $to
+            | ($ttext | names($in)) as $from
+            | ($itext | words) as $iw
+            | [$tw[] | select(. as $w | $iw | index([$w]))] as $shared
+            | select($to or $from or ($shared | length) >= 2)
+            | {key: "\($r)-\(.number)", title, url, updated: .updatedAt,
+               why: (if $to or $from then "links" else "words: \($shared | join(", "))" end),
+               rank: [(if $to or $from then 1 else 0 end), ($shared | length), .updatedAt]} ]
+        | sort_by(.rank) | reverse | .[:3][] | del(.rank)
+      end'
 }
 
 t_read() {

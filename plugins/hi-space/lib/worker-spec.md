@@ -81,6 +81,7 @@ the team process below moves them at merge.
   what you assume) where the team process says plans go, or else in the draft pull request's
   description, and start without waiting. It lets a person stop a wrong direction while that is
   still cheap.
+{{IDEAS}}
 - When your skills include `/hi:reflect`, run it on that direction before your first
   commit: the ticket's need as the problem, your direction as the proposal. It only advises: a
   `simplify` or `replace` verdict goes to the person as an ask (see Asking), and you keep working
