@@ -85,9 +85,9 @@ Below, `$O` stands for that executable.
   worker already running is paused at its next tool call until the account is back under the
   line (`lib/hold.sh`; `bash lib/hold.sh held` lists the paused ones). A repo whose main checkout
   is not trusted (step 3 below) is never trusted by the watch: its tickets wait, their one try
-  kept, and the log says so once per ticket. So do the tickets of a repo where the workers'
-  account does not load hi-crew (`bash "$C" loads <repo>`): without its hooks the budget could
-  not pause a worker there. The pulse names them until `/hi-crew:setup` has enabled it.
+  kept. So do the tickets of a repo where the workers' account does not load hi-crew
+  (`bash "$C" loads <repo>`): without its hooks the budget could not pause a worker there. The
+  pulse names both, with what to do, until the repo is trusted or `/hi-crew:setup` has enabled it.
 
 ## Start a ticket
 

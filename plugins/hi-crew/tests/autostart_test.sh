@@ -151,6 +151,24 @@ reset; cfg '{}'
 echo term_2 >"$S/handles/run_bbb222"
 FAKE_BOUND='term_2 run_ccc333' bash "$C" autostart >/dev/null
 check 'a terminal bound to another Run is not that Run'"'"'s coordinator' "$(starts)" 0
+# highness#555: asked from another tab, Orca refuses to answer for the holder's terminal. The pass
+# speaks as the watch does, in no terminal, so dry and real passes see the same coordinator.
+reset; cfg '{}'
+out=$(ORCA_TERMINAL_HANDLE=term_other bash "$C" autostart --dry-run)
+has 'another tab, dry run: what the watch would do' "$out" 'would-start	AB-1'
+hasnt 'another tab, dry run: no false alarm' "$out" 'no coordinator'
+ORCA_TERMINAL_HANDLE=term_other bash "$C" autostart >/dev/null
+check 'another tab, a real pass: the tickets start under the holder' "$(started_keys)" 'AB-1 AB-2 '
+reset; cfg '{}'
+out=$(FAKE_BOUND='' ORCA_TERMINAL_HANDLE=term_other bash "$C" autostart --dry-run)
+has 'another tab, the holder gone: still reported' "$out" 'no coordinator to start under (Orca has no live coordinator bound'
+for deaf in mute runtime_unavailable; do
+  reset; cfg '{}'
+  out=$(FAKE_DEAF=$deaf bash "$C" autostart)
+  has "Orca does not say ($deaf): cannot tell" "$out" 'skip	-	cannot tell who holds the Run'
+  hasnt "Orca does not say ($deaf): no advice to take the Run" "$out" '--take'
+  check "Orca does not say ($deaf): nothing starts, no try spent" "$(starts) $(ls "$S/autostart/tried" 2>/dev/null | wc -l | tr -d ' ')" '0 0'
+done
 reset; cfg '{"candidates": "echo NEED_TOKEN: set the token >&2; exit 1"}'
 has 'candidates fail: the skip line keeps their last stderr line' "$(bash "$C" autostart)" \
   'the candidates command failed in '"$T/root"': NEED_TOKEN: set the token'

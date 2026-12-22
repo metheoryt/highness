@@ -420,8 +420,9 @@
 #   crew.sh held                     "autostart held <N> h: <reason>" while every pass has stopped
 #                                     short of starting for over an hour (the budget, no coordinator,
 #                                     no root); "autostart skips <keys>: <why>" for tickets
-#                                     whose worker would not load hi-crew; nothing otherwise. The
-#                                     pulse shows both
+#                                     it does not start (the worker would not load hi-crew, the repo
+#                                     is not trusted, the goal is not live, the budget is spent);
+#                                     nothing otherwise. The pulse shows both
 #   crew.sh usage-save                read Claude Code's statusline JSON on stdin and keep its
 #                                     rate_limits in <config dir>/highness-usage.json for `usage`
 #                                     (call it from your statusline command)
@@ -4042,8 +4043,8 @@ as_hold() { # <reason>
 }
 as_unhold() { [ -n "${AS_DRY:-}" ] || rm -f "$AS_DIR/held"; }
 
-# The tickets the last pass skipped because their worker would not load hi-crew, key<TAB>why per
-# line. Each pass that reads the candidates rewrites it, so a ticket fixed, started or unlabelled
+# The tickets the last pass skipped, their worker not to be started as things stand (it would not
+# load hi-crew, its repo is not trusted, its model cannot be told), key<TAB>why per line. Each pass that reads the candidates rewrites it, so a ticket fixed, started or unlabelled
 # leaves it. A ticket is logged when it enters the file, not every pass.
 # A ticket whose goal is not live (as_goal_why) is kept here the same way, its log kind not-live.
 as_unloaded() { # <key> <why> [<log kind>, default unloaded]
@@ -4188,20 +4189,27 @@ as_candidates() { # <root> <label>
 # whose stored terminal Orca still has bound to that Run (`orchestration run-current --from`).
 # A stored handle alone proves nothing: a coordinator that exited leaves its file behind, and
 # worker-start from it fails every start of the pass, each one spending its ticket's single try
-# (highness#210). None bound: the reason on stdout, exit 1, and the pass holds.
+# (highness#210). None bound: the reason on stdout, exit 1, and the pass holds. Exit 2, its own
+# reason: none bound that Orca told of, but it did not say for one (no answer, or an error other
+# than the terminal being gone), so nobody may be advised to take a Run a live session may hold.
 as_coordinator() {
-  local runs=${1:-} r h got
+  local runs=${1:-} r h ans got deaf=''
   [ -n "$runs" ] || runs=$(as_get run) || runs=$(ls -t "$DIR/handles" 2>/dev/null)
   [ -n "$runs" ] || { echo 'no Run has a coordinator terminal here'; return 1; }
   while IFS= read -r r; do
     h=$(cat "$DIR/handles/$r" 2>/dev/null) || h=''
     [ -n "$r" ] && [ -n "$h" ] || continue
-    got=$("$(orca_cmd)" orchestration run-current --from "$h" --json </dev/null 2>/dev/null \
-      | jq -r '.result.runId // empty' 2>/dev/null) || got=''
+    # No `||`: under pipefail it would fire on every error answer (Orca exits 1 with it).
+    ans=$("$(orca_cmd)" orchestration run-current --from "$h" --json </dev/null 2>/dev/null)
+    got=$(printf '%s' "$ans" | jq -r 'if .ok == true then .result.runId // "-"
+      elif (.error.code? // "") | test("^(stable_pane_required|terminal_(handle_stale|not_found|gone))$") then "-"
+      else "?" + (.error.code? // "no error code") end' 2>/dev/null)
     [ "$got" = "$r" ] && { printf '%s\t%s\n' "$r" "$h"; return 0; }
+    case "$got" in ('') deaf='no answer' ;; (\?*) deaf=${got#?} ;; esac
   done <<EOF
 $runs
 EOF
+  [ -z "$deaf" ] || { echo "cannot tell who holds the Run (Orca: $deaf)"; return 2; }
   echo "Orca has no live coordinator bound to $(printf '%s\n' "$runs" | awk 'NF' | wc -l | tr -d ' ') Run(s) known here"
   return 1
 }
@@ -4408,16 +4416,13 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
   esac
   rm -f "$branch_err" "$AS_DIR/failed/$key"
   # Folder trust (highness#197): a worker in an untrusted repo sits on the dialog until Orca
-  # fails its Dispatch. No person is here to say yes, so the ticket waits, its one try kept,
-  # and the log says so once per ticket until the repo is trusted.
+  # fails its Dispatch. No person is here to say yes, so the ticket waits, its one try kept, and
+  # `held` asks for the yes (highness#553).
   bash "$HERE/crew.sh" trust "$repo" >/dev/null 2>&1
   if [ $? = 1 ]; then
-    [ -n "$5" ] || [ ! -f "$AS_DIR/untrusted/$key" ] || return 1
-    as_log untrusted "$key" "$repo: its main checkout is not trusted in the workers' Claude config — not started; on the person's yes: crew.sh trust $repo --grant"
-    [ -n "$5" ] || { mkdir -p "$AS_DIR/untrusted" && : >"$AS_DIR/untrusted/$key"; }
+    as_unloaded "$key" "$repo: its main checkout is not trusted in the workers' Claude config; on the person's yes: crew.sh trust $repo --grant" untrusted
     return 1
   fi
-  rm -f "$AS_DIR/untrusted/$key"
   # A Claude worker that does not load hi-crew cannot be paused at the budget line (highness#347):
   # not started, its one try kept. Cannot tell counts as no, like a usage nobody can read.
   worker_config "$root"
@@ -4727,6 +4732,9 @@ cmd_autostart() {
   AS_NOTED=''
   [ "${1:-}" = --dry-run ] && dry=1
   AS_DRY=$dry
+  # Run from a tab, it speaks as the watch does, in no terminal: from inside one Orca answers for
+  # that terminal alone, so the holder looked gone and a start under it was refused (highness#555).
+  unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID
   if [ "$(as_get enabled)" != true ]; then
     [ -n "$dry" ] || { as_unhold; rm -f "$AS_DIR/unloaded"; return 0; }
     echo 'crew: autostart is off (crew.autostart.enabled is not true); showing what it would do' >&2
@@ -4741,14 +4749,19 @@ cmd_autostart() {
   free=$(( ${max%.*} - nbusy ))
   [ -z "$dry" ] || printf 'slots\t%s free of %s\tbusy: %s\n' "$free" "${max%.*}" "$(printf '%s' "$busy" | paste -sd, -)"
   [ "$free" -gt 0 ] || { as_unhold; return 0; }
-  if rh=$(as_coordinator); then
+  rh=$(as_coordinator); rc=$?
+  if [ $rc -eq 0 ]; then
     run=${rh%%"$TAB"*}; handle=${rh#*"$TAB"}
   else
     run=''; handle=''
-    why=$(as_pool)
-    [ -n "$why" ] && why="take $why in the session that should hold it: crew.sh run --take $why" \
-      || why='open a session and take or start a Run there, with /hi-crew:pulse or /hi-crew:start'
-    as_log skip - "no coordinator to start under ($rh): $why"
+    if [ $rc -eq 2 ]; then
+      as_log skip - "$rh; nothing started"
+    else
+      why=$(as_pool)
+      [ -n "$why" ] && why="take $why in the session that should hold it: crew.sh run --take $why" \
+        || why='open a session and take or start a Run there, with /hi-crew:pulse or /hi-crew:start'
+      as_log skip - "no coordinator to start under ($rh): $why"
+    fi
     [ -n "$dry" ] || return 0
   fi
   if why=$(as_usage); then
