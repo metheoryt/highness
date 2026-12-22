@@ -78,7 +78,8 @@ U
        wt.sh remove-if-safe <path> | remove-if-landed <path> | remove <path> | sweep
                 (remove* take a workspace's path, or its folder or name when that names one;
                     a broken one, its `.git` gone: remove clears git's record and keeps the
-                    folder; the others refuse it)
+                    folder; the other remove verbs, create, dispatch (exit 1) and land
+                    (exit 3) refuse it; find warns on stderr)
        wt.sh review-head --pr N --base-ref B | waiting
        wt.sh trust [--config-dir D] [--grant]   (is the main checkout trusted in D's Claude config,
                     so a new workspace's session opens on no folder-trust dialog? exit 1: no —
@@ -88,7 +89,7 @@ U
        wt.sh board <path> <column>   (Orca board column: board.sh lists them; prints one row)
        wt.sh board -                 (path<TAB>column lines on stdin; one row each, one listing)
 exit: 0 ok · 1 not found or failed · 2 usage, not in a git work tree, or create in an umbrella
-      · 3 refused (remove-if-safe; dispatch: a session is mid-turn there; land: land.via is pr, a dirty main checkout, a review tree, no test command) · 4 removed, but the directory survived
+      · 3 refused (remove-if-safe; dispatch: a session is mid-turn there; land: land.via is pr, a dirty main checkout, a broken or review tree, no test command) · 4 removed, but the directory survived
       · 5 dispatch: the brief was typed into a live session, but no turn start was seen
       · 6 dispatch: the new session shows a dialog (folder trust, a permission) nobody answers
 U
@@ -293,6 +294,32 @@ _git_rows() {
 # sits in another repo's tree it would answer for that repo (highness#523).
 _broken() { [ -d "$1" ] && [ ! -e "$1/.git" ]; }
 
+# _broken_text <path>: what is wrong with a broken workspace and the two ways out, in one sentence.
+_broken_text() {
+  local q; q=$(_q "$1")
+  printf '%s\n' "broken: its .git file is gone, so what is in it cannot be checked. \`git worktree repair $q\` in the main checkout brings it back; \`wt.sh remove $q\` clears git's record and leaves the folder"
+}
+
+# _refuse_broken <verb> <path>: exit 0, with the reason said, when the workspace is broken. A verb
+# that works in a workspace asks this right after it finds the row, before any git runs there: in a
+# folder inside another repo that git would read and change the other repo (highness#531).
+_refuse_broken() {
+  _broken "$2" || return 1
+  say "$1: $2 is $(_broken_text "$2")"
+}
+
+# _broken_above <dir>: the broken workspace <dir> stands in, or exit 1. Git run there climbs past
+# it to the checkout around it, if any. A checkout nearer to <dir> is the one it stands in.
+_broken_above() {
+  local d rows
+  d=$(hi_path "$1"); rows=$(_git_rows | cut -f1)
+  while [ -n "$d" ] && [ ! -e "$d/.git" ]; do
+    printf '%s\n' "$rows" | grep -Fx -- "$d" >/dev/null && { printf '%s\n' "$d"; return 0; }
+    case "$d" in */*) d=${d%/*} ;; *) return 1 ;; esac
+  done
+  return 1
+}
+
 # _prune_missing: drop the records of worktrees whose directory is gone, and only those.
 # `git worktree prune` also drops every broken record, a detached HEAD with it. A locked record
 # stays: `remove --force` refuses it, as prune skips it.
@@ -471,6 +498,16 @@ _find() {
     END { if (!done && first != "") print first }')
   [ -n "$hit" ] || return 1
   printf '%s\n' "$hit"
+}
+
+# find still answers with a broken workspace, so it can be located, and says so.
+cmd_find() {
+  local row rc
+  row=$(_find "$@"); rc=$?
+  [ "$rc" -eq 0 ] || return "$rc"
+  printf '%s\n' "$row"
+  _refuse_broken find "$(_col "$row" 1)"
+  return 0
 }
 
 cmd_list() {
@@ -774,6 +811,7 @@ cmd_create() {
     work)   hit=$(_find --work "$key" 2>/dev/null) || hit='' ;;
   esac
   if [ -n "$hit" ]; then
+    _refuse_broken create "$(_col "$hit" 1)" && return 1
     if [ "$kind" = work ] && [ "$(_col "$hit" 3)" != "$branch" ]; then
       say "create: $(_col "$hit" 1) is the workspace for $key, but it is on [$(_col "$hit" 3)], not $branch — refusing to hand it back"
       return 1
@@ -1452,6 +1490,7 @@ cmd_dispatch() {
     row=$(printf '%s\t%s\t\t\tmain\t\t%s\t\t\t' "$MAIN" "$sel" "$REPO")
   else
     row=$(_find --path "$path") || { say "dispatch: $path is not a workspace of this repo"; return 1; }
+    _refuse_broken dispatch "$(_col "$row" 1)" && return 1   # not 3: that reads as busy, try later
   fi
   wt=$(_col "$row" 1); sel=$(_col "$row" 2); kind=$(_col "$row" 5); key=$(_col "$row" 6)
   [ -n "$name" ] || name=$(_col "$row" 7)
@@ -1957,7 +1996,7 @@ EOF
 _reason_text() {
   case "$1" in
     cwd)         echo 'this session is inside it' ;;
-    broken)      echo "broken: its .git file is gone, so what is in it cannot be checked. \`git worktree repair $(_q "$(_col "$2" 1)")\` in the main checkout brings it back; \`remove\` clears git's record and leaves the folder" ;;
+    broken)      _broken_text "$(_col "$2" 1)" ;;
     pr-open)     echo "PR #$(_col "$3" 4 | sed 's/^open#//') is open" ;;
     pr-unknown)  echo 'cannot read the PR state from its forge (no access, a host missing from `forges` in the highness config, or no such PR)' ;;
     no-pr)       echo 'no PR, and no commit of its own in origin/HEAD yet (a fresh workspace, or work not landed)' ;;
@@ -2242,7 +2281,7 @@ _tracked_dirty() { [ -n "$(git -C "$1" status --porcelain --untracked-files=no 2
 # `land.via: pr` (any source, an umbrella's file too: it only restricts) says the trunk is changed
 # only through pull requests: refused before anything runs, --test or not.
 # Stdout: path<TAB>branch<TAB>sha. Exit 1: a conflict (the merge is aborted), failing tests, the
-# loop ran out, or git failed. Exit 3 refused: land.via, a review workspace or a detached HEAD, no
+# loop ran out, or git failed. Exit 3 refused: land.via, a broken workspace, a review workspace or a detached HEAD, no
 # test command, a dirty workspace, or a main checkout that is dirty or not on <trunk>.
 cmd_land() {
   local p='' tcmd='' row b kind t tb sha was out via cr n=0 max=${HI_WT_LAND_TRIES:-5}
@@ -2255,9 +2294,11 @@ cmd_land() {
   done
   case "$max" in ''|*[!0-9]*|0) say 'HI_WT_LAND_TRIES must be a positive number'; return 2 ;; esac
   if [ -z "$p" ]; then
+    out=$(_broken_above "$(pwd -P)") && { _refuse_broken land "$out"; return 3; }
     p=$(git rev-parse --show-toplevel 2>/dev/null) || p=''
     # --repo <main checkout> with no path, from inside a workspace of that repo: that workspace.
     if [ -n "$REPO_FLAG" ] && [ "$(hi_path "$p")" = "$MAIN" ]; then
+      out=$(_broken_above "$CALLER_PWD") && { _refuse_broken land "$out"; return 3; }
       out=$(cd "$CALLER_PWD" && git rev-parse --show-toplevel 2>/dev/null) &&
         _find --path "$out" >/dev/null 2>&1 && p=$out
     fi
@@ -2266,6 +2307,7 @@ cmd_land() {
   row=$(_find --path "$p" 2>/dev/null) || {
     say "land: $p is not a workspace of this repo (the main checkout is where it lands, not what)"; return 3; }
   p=$(_col "$row" 1); b=$(_col "$row" 3); kind=$(_col "$row" 5)
+  _refuse_broken land "$p" && return 3
   if [ "$kind" = review ]; then
     say "land: $p is a review workspace (a detached PR head): nothing of its own to land"; return 3
   fi
@@ -2486,7 +2528,7 @@ case "$verb $*" in remove*|sweep*|'list --state') _facts_load ;; esac
 case "$verb" in
   rec) cmd_rec "$@" ;;
   list) cmd_list "$@" ;;
-  find) _find "$@" ;;
+  find) cmd_find "$@" ;;
   create) cmd_create "$@" ;;
   dispatch) cmd_dispatch "$@" ;;
   land) cmd_land "$@" ;;
