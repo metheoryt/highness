@@ -101,7 +101,7 @@ check 'worker_done: with no PR, a report with no result' \
   'Could not finish|-|-|failed'
 bash "$C" watch
 check 'worker_done: reported once, across passes' \
-  "$(bash "$R" log read --kind report | jq -r 'select(.crew == "worker_done") | .message' | tr '\n' ' ')" 'msg_d4 msg_d5 '
+  "$(bash "$R" log read --kind report | jq -r 'select(.crew == "worker_done") | .message' | sort | tr '\n' ' ')" 'msg_d4 msg_d5 '
 
 # --- the dues: the worker_done paid them, at its own time
 check 'dues: reported_at is the worker_done'"'"'s time, nothing missed' \

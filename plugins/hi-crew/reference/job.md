@@ -54,7 +54,7 @@ the first sign, and the pulse sees it once a full due has been missed.
   its log's tail on failure and `--due` from the job's `every` (weeks, days, else hours rounded up). Exit 75
   is filed as skipped. The entry's id is the job's name.
 - **hi-crew's watch** (`crew.sh watch`): from its exit trap, as `hi-crew-watch`, due `1h`. A look that finds
-  another watch holding the lock files nothing.
+  another watch holding the lock files nothing. `skipped` names the tickets whose look did not finish in its time.
 - **A channel's poll** (`channel.sh run`, started by the watch): through `run`, as `channel-<name>`, due the
   channel's `due` (`1h`). It prints no message, so a failed run's tail holds none (reference/channel.md).
 - **hi-crew's coordinator** (`crew.sh batch-report <did> [<skipped>]`): once per batch it handles, as

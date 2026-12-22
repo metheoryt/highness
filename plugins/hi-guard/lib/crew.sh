@@ -326,6 +326,11 @@
 #                                     (lib/jobs.sh tick; nothing when crew.jobs is unset), then
 #                                     stamps the busy worker slots, their max and the jobs
 #                                     running for the status line's ⚙️ 2/3+1 (rise-check.sh slots).
+#                                     Up to HI_WATCH_AT_ONCE tickets (default 5) are looked at at a
+#                                     time, each for at most HI_WATCH_LIMIT seconds (default 60; all of
+#                                     them for HI_WATCH_TOTAL, default 240): one
+#                                     whose look hangs is skipped, named on stderr and in the look's
+#                                     report, and at its third skip in a row the coordinator hears it.
 #                                     Each look ends with its report to the register, as the
 #                                     recurring job `hi-crew-watch` (hi-crew/reference/job.md).
 #                                     Run by the Orca automation below, from its precheck, which then
@@ -892,7 +897,7 @@ past_bar() {
   done
 }
 
-# watch_report <exit> <started epoch>: the watch is a recurring job (hi-crew/reference/job.md): each look
+# watch_report <exit> <started epoch> [<tickets it skipped>]: the watch is a recurring job (hi-crew/reference/job.md): each look
 # files one report about its entry `hi-crew-watch` through job.sh, beside register.sh, adding
 # the entry when absent (due an hour: the register's due has no minutes, the default look is every
 # 10). Run from the watch's exit trap; no hi plugin or a report that fails changes nothing.
@@ -902,7 +907,7 @@ watch_report() {
   js="$(dirname "$r")/job.sh"
   [ -f "$js" ] || return 0
   started=$(jq -rn --argjson t "$2" '$t | todate' 2>/dev/null) || started=''
-  bash "$js" report hi-crew-watch --exit "$1" --started "$started" --due 1h >/dev/null 2>&1
+  bash "$js" report hi-crew-watch --exit "$1" --started "$started" --due 1h ${3:+--skipped "$3"} >/dev/null 2>&1
   return 0
 }
 
@@ -1364,7 +1369,7 @@ cmd_close() {
   # again under the same key starts from a first look. Named one by one: a glob on "<KEY>.*"
   # would also take a key that extends this one ("A-1" and "A-1.2").
   rm -f "$DIR/watch/$1.json" "$DIR/watch/$1.prompt" "$DIR/watch/$1.tool" "$DIR/watch/$1.waits" \
-    "$DIR/watch/$1.linked" "$DIR/watch/$1.board" "$DIR/watch/$1.unread"
+    "$DIR/watch/$1.linked" "$DIR/watch/$1.board" "$DIR/watch/$1.unread" "$DIR/watch/$1.skipped"
   rm -rf "$DIR/watch/$1.slept"
   idle_ticket "$1" "$t" "$(printf '%s' "$pr" | jq -r '.state? // empty' 2>/dev/null)"
   return 0
@@ -3229,32 +3234,274 @@ pr_unread() { # <key> <run> <pr> <pr_state's exit code>
   fi
 }
 
+# watch_ticket <facts json>: one look at one ticket, run by watch_tickets under a time limit. It may be
+# killed anywhere: an event is owed before it is sent (lib/events.sh) and noted after, and the
+# snapshot of the PR is replaced whole, so the next look sees again what this one did not finish.
+# Exit 0: it looked. Several run at once: a temporary file's name carries the ticket's key.
+# In cmd_watch's variables: w, msgs.
+watch_ticket() {
+  local t=$1 key pr run now snap what hit since tool kind tk hs ap to fp ip wp ws dlg told age bq held prc
+  local m d mid st seen
+  key=$(printf '%s' "$t" | jq -r .key); pr=$(printf '%s' "$t" | jq -r '.pr // empty')
+  run=$(printf '%s' "$t" | jq -r '.run // empty')
+  tk=$(printf '%s' "$t" | jq -r '.worker_kind // "ticket"')
+  # A dialog is told when it opens, and again every HI_PROMPT_STUCK minutes while it stays open:
+  # the worker waits on a person until its own hooks say the dialog is gone, whatever Orca's
+  # approval mail said ("Worker approval closed" came while the dialog was still on the screen,
+  # highness#212). The note keeps the dialog's `since` and when it was last told.
+  if hit=$(on_prompt "$t"); then
+    since=$(printf '%s' "$hit" | cut -f1); tool=$(printf '%s' "$hit" | cut -f2); kind=$(printf '%s' "$hit" | cut -f3)
+    dlg="$(case "$kind" in (input) echo 'waits on an MCP input dialog' ;; (question) echo 'waits on a question form' ;;
+             (*) echo 'waits on a permission dialog' ;; esac)${tool:+ for $tool}"
+    now=$(date +%s)
+    if [ "$(head -1 "$w/$key.prompt" 2>/dev/null)" != "$since" ]; then
+      event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r "$WS_PATH")}" "$dlg" '' "dialog $since" \
+        && printf '%s\n%s\n' "$since" "$now" >"$w/$key.prompt"
+    else
+      told=$(sed -n 2p "$w/$key.prompt" 2>/dev/null); case "$told" in (''|*[!0-9]*) told=0 ;; esac
+      # One about this dialog still due: the look tries it again by itself, and "still" says no more.
+      if [ $(( now - told )) -ge $(( ${HI_PROMPT_STUCK:-30} * 60 )) ] \
+         && [ ! -e "$w/due/$(event_id "$key${NL}dialog $since").json" ] \
+         && [ ! -e "$w/due/$(sed -n 3p "$w/$key.prompt" 2>/dev/null).json" ]; then
+        age=$(jq -rn --arg s "$since" '$s | sub("\\.[0-9]+"; "") | sub("Z?$"; "Z") | fromdateiso8601? // empty' 2>/dev/null)
+        event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r "$WS_PATH")}" \
+          "still $dlg${age:+ after $(( (now - age) / 60 )) min}: no one has answered it; a person answers it in its terminal" \
+          '' "dialog $since $told" \
+          && printf '%s\n%s\n%s\n' "$since" "$now" "$(event_id "$key${NL}dialog $since $told")" >"$w/$key.prompt"
+      fi
+    fi
+  fi
+  # A tool call open too long: told once per call. Stillness never says "hung"; age does.
+  if hs=$(hook_state "$t") && [ "$(printf '%s' "$hs" | cut -f1)" = working ]; then
+    tool=$(printf '%s' "$hs" | cut -f6); since=$(printf '%s' "$hs" | cut -f7)
+    if [ -n "$tool" ] && [ -n "$since" ] && [ $(( $(date +%s) - since )) -ge $(( ${HI_TOOL_STUCK:-30} * 60 )) ] \
+       && [ "$(cat "$w/$key.tool" 2>/dev/null)" != "$since" ]; then
+      event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r "$WS_PATH")}" \
+        "has had one $tool call open for $(( ($(date +%s) - since) / 60 )) min — a hung command?" \
+        '' "tool $since" && printf '%s\n' "$since" >"$w/$key.tool"
+    fi
+  fi
+  # A turn the computer's sleep cut off: the worker is told to continue, once.
+  slept_continue "$t" </dev/null
+  # The worker's worker_done to its recorded Dispatch, each once (the log is the record: a report
+  # names its message): a report at the message's own time, task workers' included. Its result
+  # is the PR, confirmed by the forge when the PR's state reads now; with no PR, or none
+  # readable, it has no result.
+  d=$(printf '%s' "$t" | jq -r '.dispatch // empty')
+  m=''; [ -z "$d" ] || m=$(printf '%s' "$msgs" | jq -c --arg d "$d" '.[] | select(.type == "worker_done" and .dispatch == $d and (.id // "") != "")' 2>/dev/null)
+  [ -z "$m" ] || seen=$(reg log read --entry "$key" --kind report | jq -r '.message // empty' 2>/dev/null)
+  [ -z "$m" ] || printf '%s\n' "$m" | while IFS= read -r m; do
+      mid=$(printf '%s' "$m" | jq -r '.id')
+      printf '%s\n' "$seen" | grep -xF -- "$mid" >/dev/null && continue
+      st=''; [ -z "$pr" ] || st=$(wait_state "$t" "$pr" </dev/null) || st=''
+      ticket_report "$key" "$(printf '%s' "$m" | jq -c --arg pr "$pr" --arg st "$st" '
+        {crew: "worker_done", message: .id, dispatch: .dispatch, did: (.subject // ""),
+         outcome: ((.payload // "{}" | fromjson? // {}) .outcome // "")}
+        + (if (.created_at | type) == "string" and .created_at != "" then {at: .created_at} else {} end)
+        + (if $st != "" then {result: $pr, pr_state: $st, confirmed_by: "forge"} else {} end)')"
+    done
+  # What the worker asks, each question once, in the log at the time it was asked: until it is
+  # answered it is only in Orca's inbox, whose last 500 messages are read. A Dispatch `resume`
+  # replaced asked for the same ticket. A report: the worker showed it is at work and stopped to ask.
+  m=$(printf '%s' "$msgs" | jq -c --slurpfile t <(printf '%s' "$t") '
+    ([$t[0].dispatch] + ($t[0].resumed // []) | map(strings | select(. != ""))) as $d
+    | [.[] | select((.type == "question" or .type == "decision_gate") and (.id // "") != "" and (.dispatch as $x | $d | index($x)))]
+    | sort_by(.created_at) | .[]' 2>/dev/null) || m=''
+  [ -z "$m" ] || seen=$(reg log read --entry "$key" --kind report | jq -r '.message // empty' 2>/dev/null)
+  [ -z "$m" ] || printf '%s\n' "$m" | while IFS= read -r m; do
+      mid=$(printf '%s' "$m" | jq -r '.id')
+      printf '%s\n' "$seen" | grep -xF -- "$mid" >/dev/null && continue
+      ticket_report "$key" "$(printf '%s' "$m" | jq -c '
+        (.payload // "{}" | fromjson? // {}) as $p | ([.body, $p.question, .subject] | map(strings | select(. != "")) | .[0] // "") as $q
+        | {crew: "ask", message: .id, dispatch: .dispatch, did: "the worker asked: \($q | split("\n")[0] // "")", question: $q}
+        + (if (($p.options // []) | length) > 0 then {options: $p.options} else {} end)
+        + (if (.created_at | type) == "string" and .created_at != "" then {at: .created_at} else {} end)')"
+    done
+  # A task worker (crew.sh dispatch: a review) owns no PR and has no ticket: nothing below is its.
+  [ "$tk" = ticket ] || return 0
+  # The PRs the ticket waits on (`waits_on`, a list of PR urls): each one that merges or closes is
+  # told once, to the worker as a round, else the coordinator. Before the ticket's own PR, which
+  # a ticket waiting on another may not have yet.
+  printf '%s' "$t" | jq -r '.waits_on // [] | if type == "array" then .[] else . end | strings | select(. != "")' \
+    | while IFS= read -r wp; do
+      grep -qxF "$wp" "$w/$key.waits" 2>/dev/null && continue
+      ws=$(wait_state "$t" "$wp" </dev/null) || continue
+      case "$ws" in merged|closed) ;; *) continue ;; esac
+      # created_at: a ticket opened again under its key hears of it again.
+      event "$key" "$run" "$wp" "a PR it waits on was $ws" "$t" "waits $wp $ws $(printf '%s' "$t" | jq -r '.created_at // ""')" \
+        && printf '%s\n' "$wp" >>"$w/$key.waits"
+    done
+  # No PR recorded yet (the worker records it at its draft-PR step): look it up by the branch,
+  # and record what is found, so the digest and later passes read it from the facts.
+  if [ -z "$pr" ]; then
+    # No PR yet: the board can still follow the tracker (a ticket done without one).
+    pr=$(find_pr "$t") || { ws_sync "$t" '{}' </dev/null; return 0; }
+    (cmd_record "$key" "$(jq -cn --arg pr "$pr" '{pr: $pr}')") || return 0
+    t=$(printf '%s' "$t" | jq -c --arg pr "$pr" '.pr = $pr')
+  fi
+  now=$(pr_state "$t"); prc=$?
+  if [ $prc -ne 0 ] || ! printf '%s' "$now" | jq -e 'type == "object"' >/dev/null 2>&1; then
+    # The team's own command may exit 3 too: only forge_state's means there is no reader.
+    [ -z "$(team_command "$(facts_root "$t")" "$(facts_named "$t")" pr_state 2>/dev/null)" ] || prc=1
+    pr_unread "$key" "$run" "$pr" "$prc"
+    return 0
+  fi
+  rm -f "$w/$key.unread"
+  # The Orca workspace follows the PR: linked, and in its board column (done once merged), in
+  # this same pass: once the pulse closes the ticket the watch never looks at it again.
+  ws_sync "$t" "$now" </dev/null
+  fp=$(patterns_json "$(facts_root "$t")"); [ -n "$fp" ] || fp='[]'
+  ip=$(patterns_json "$(facts_root "$t")" bot_ignore_patterns); [ -n "$ip" ] || ip='[]'
+  snap="$w/$key.json"
+  # The review bots' findings and comments go out once per push, when the bots are done: they
+  # are held until the bot counts and the head have stood still for crew.bot_quiet minutes
+  # (default 15: two still passes of a 10-minute watch, so a bot posting one finding every 10
+  # minutes is never taken as done). The note keeps the counts last sent, what was last seen
+  # (bots_seen) and when that last moved (bots_at); a push moves it too. Everything else is
+  # compared on every pass, never held.
+  bq=$(cd "$(facts_root "$t")" && bash "$CONFIG" get '.crew.bot_quiet' 2>/dev/null) || bq=''
+  case "$bq" in (''|*[!0-9]*) bq=15 ;; esac
+  held=$(jq -c --slurpfile b <(printf '%s' "$now") --argjson fp "$fp" --argjson ip "$ip" \
+        --argjson t "${HI_NOW:-$(date +%s)}" --argjson q "$((bq * 60))" '
+      $b[0] as $b
+      # A note from before v2 counted people another way (approval texts in, inline comments
+      # out): its people count is taken from now, so the switch neither fires nor swallows a
+      # comment. A changed crew.finding_patterns recounts the findings already there: taken
+      # from now too. So does a changed crew.bot_ignore_patterns with the bots comments.
+      | (if .v == 2 then . else . + ($b | {people, people_at} | with_entries(select(.value != null))) end)
+      | (if (.fp // []) == $fp then . else . + ($b | {findings} | with_entries(select(.value != null))) end)
+      | (if (.ip // []) == $ip then . else . + ($b | {bot_comments} | with_entries(select(.value != null))) end)
+      | . as $a
+      | ($b | {head, findings, bot_comments}) as $seen
+      # A note from before the hold has no bots_seen: its clock starts now.
+      | (if $a.bots_seen == $seen then ($a.bots_at // $t) else $t end) as $at
+      # Still moving: the counts sent stay (lowered to a count that fell), so nothing fires.
+      | (if $t - $at >= $q then $b
+         else reduce ("findings", "bot_comments") as $k ($b;
+           if ($a | has($k)) and ($b | has($k)) then .[$k] = ([$a[$k], $b[$k]] | min) else . end) end) as $out
+      | {before: $a, after: $out, note: ($out + {v: 2, fp: $fp, ip: $ip, bots_seen: $seen, bots_at: $at})}' \
+      "${snap}" 2>/dev/null) || held=''
+  if [ -f "$snap" ] && [ -n "$held" ]; then
+    # An approval is the worker's when it merges its own PR (the authority list's merge rung at
+    # alone or veto; with no list, crew.merge on_green), else a person's. An invalid list or
+    # crew.merge reads as a person's: the watch never dies on it.
+    ap=coordinator
+    case "$(bash "$HERE/authority.sh" --root "$(facts_root "$t")" merge 2>/dev/null)" in alone|veto) ap=worker ;; esac
+    # What was seen is this note and the change: a look cut off before the new note sees the same.
+    # An event that could not be kept leaves the note as it is, so the next look sees it again.
+    m=$(event_id "$(cat "$snap")")
+    changes "$(printf '%s' "$held" | jq -c .before)" "$(printf '%s' "$held" | jq -c .after)" "$ap" \
+      | while IFS="$(printf '\t')" read -r to what; do
+      [ "$to" = worker ] && to=$t || to=''
+      event "$key" "$run" "$pr" "$what" "$to" "pr $m $what" || exit 1
+    done || return 0
+    forge_reports "$(printf '%s' "$held" | jq -c .before)" "$now" "$pr" | while IFS= read -r m; do
+      ticket_report "$key" "$m"
+    done
+    printf '%s' "$held" | jq -c --arg pr "$pr" --argjson t "${HI_NOW:-$(date +%s)}" '.note + {pr: $pr, read_at: $t}' >"$snap.new" && mv "$snap.new" "$snap"
+  else
+    [ -f "$snap" ] || forge_reports null "$now" "$pr" | while IFS= read -r m; do ticket_report "$key" "$m"; done
+    printf '%s' "$now" | jq -c --arg pr "$pr" --argjson fp "$fp" --argjson ip "$ip" --argjson t "${HI_NOW:-$(date +%s)}" \
+      '. + {pr: $pr, read_at: $t, v: 2, fp: $fp, ip: $ip, bots_seen: {head, findings, bot_comments}, bots_at: $t}' >"$snap.new" && mv "$snap.new" "$snap"
+  fi
+}
+
+# watch_tickets: every open ticket looked at (watch_ticket), HI_WATCH_AT_ONCE (default 5) at a time,
+# each for at most HI_WATCH_LIMIT seconds (default 60; a whole look took 18 s at the median and
+# 172 s at most, highness#542), so a hung forge costs its ticket's look and nothing else. A few at a
+# time, not one by one: with a forge down, every ticket hangs, and the automation ends the look at
+# 600 s. For the same reason all of them share HI_WATCH_TOTAL seconds (default 240): past 20 tickets
+# each has less than its limit. One skipped is named on stderr and in the look's report
+# ($w/lock/skipped), and from its third look in a row the coordinator hears it, once (the note
+# $w/<KEY>.skipped: since when, how many, told).
+# In cmd_watch's variables: w, limit.
+watch_tickets() {
+  local all t key n once=${HI_WATCH_AT_ONCE:-5} each
+  # Reading the facts asks Orca about the workers: hung, what it last said of them serves.
+  all=$(timed "$limit" cmd_list </dev/null) || all=$(cmd_list --last </dev/null)
+  [ -n "$all" ] || return 0
+  n=$(printf '%s\n' "$all" | wc -l | tr -d ' ')
+  each=$((${HI_WATCH_TOTAL:-240} / ((n + once - 1) / once)))
+  [ "$each" -ge 1 ] || each=1
+  [ "$each" -le "$limit" ] || each=$limit
+  n=0
+  while IFS= read -r t; do
+    key=$(printf '%s' "$t" | jq -r .key)
+    { if timed "$each" watch_ticket "$t" </dev/null; then rm -f "$w/$key.skipped"
+      elif [ "$(cat "$w/lock/pid" 2>/dev/null)" = "$$" ]; then printf '%s\n' "$key" >>"$w/lock/skipped"; fi; } &
+    n=$((n + 1)); [ $((n % once)) -ne 0 ] || wait
+  done <<EOT
+$all
+EOT
+  wait
+  [ -f "$w/lock/skipped" ] || return 0
+  while IFS= read -r key; do
+    warn "watch: $key: skipped, its look did not finish (limit $each s); tried again at the next look"
+    # At once: with Orca down each of these waits to the limit too.
+    watch_skipped "$key" "$(printf '%s\n' "$all" | jq -c --arg k "$key" 'select(.key == $k)')" </dev/null &
+  done <"$w/lock/skipped"
+  wait
+}
+
+# watch_skipped <KEY> <facts json>: count a skipped look, and tell the coordinator at the third in a row.
+watch_skipped() {
+  local note="$w/$1.skipped" since n told
+  since=$(sed -n 1p "$note" 2>/dev/null); [ -n "$since" ] || since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  n=$(sed -n 2p "$note" 2>/dev/null); case "$n" in ''|*[!0-9]*) n=0 ;; esac
+  told=$(sed -n 3p "$note" 2>/dev/null)
+  printf '%s\n%s\n%s\n' "$since" $((n + 1)) "$told" >"$note"
+  [ "$n" -ge 2 ] && [ -z "$told" ] || return 0
+  timed "$limit" event "$1" "$(printf '%s' "$2" | jq -r '.run // empty')" "$(printf '%s' "$2" | jq -r ".pr // ($WS_PATH)")" \
+    "the watch could not finish looking at it since $since: the forge, the tracker or Orca does not answer about it" \
+    '' "skipped $since" && printf '%s\n%s\ntold\n' "$since" $((n + 1)) >"$note"
+}
+
+# watch_lock <lock dir>: one look at a time. The lock names its process, so a dead look's is taken over
+# at once. Kept for 30 minutes: one with no pid (an older copy of highness, which writes none, may be
+# at work), and one whose pid lives (it may be another process's by now). Exit 1: another look runs.
+watch_lock() {
+  local p
+  if ! mkdir "$1" 2>/dev/null; then
+    p=$(cat "$1/pid" 2>/dev/null) || p=''
+    { [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; } || [ -n "$(find "$1" -maxdepth 0 -mmin +30 2>/dev/null)" ] || return 1
+    rm -rf "$1"; mkdir "$1" 2>/dev/null || return 1
+  fi
+  printf '%s\n' "$$" >"$1/pid"
+}
+
+# watch_exit <exit> <started epoch>: the look ends, whatever ended it: its lock goes, unless another
+# look took it over, and its report is filed, with the tickets it skipped.
+watch_exit() {
+  local lock="$DIR/watch/lock" skipped=''
+  if [ "$(cat "$lock/pid" 2>/dev/null)" = "$$" ]; then
+    [ ! -f "$lock/skipped" ] || skipped=$(sort "$lock/skipped" | tr '\n' ' ')
+    rm -rf "$lock"
+  fi
+  watch_report "$1" "$2" "${skipped% }"
+}
+
 cmd_watch() {
   need_jq
   HI_NO_BIND=1   # it acts for no session: it never takes a Run from the one that coordinates it
   export HI_NO_BIND
-  local w="$DIR/watch" lock="$DIR/watch/lock" t key pr run now snap what hit since tool kind tk hs ap to fp ip wp ws dlg told age bq held prc
-  local msgs d m mid st seen
+  local w="$DIR/watch" limit=${HI_WATCH_LIMIT:-60} m msgs
   mkdir -p "$w"
-  if ! mkdir "$lock" 2>/dev/null; then
-    [ -n "$(find "$lock" -maxdepth 0 -mmin +30 2>/dev/null)" ] || return 0  # another watch runs
-    rm -rf "$lock"; mkdir "$lock" || return 0
-  fi
-  # On the way out, whatever ends the look: the lock goes, and the look's exit is its report.
-  trap "rc=\$?; rmdir '$lock' 2>/dev/null; watch_report \"\$rc\" $(date -u +%s)" EXIT
+  watch_lock "$w/lock" || return 0
+  trap "watch_exit \$? $(date -u +%s)" EXIT
   # First, so no ticket's trouble below can keep it from running: the rise check and its stamp.
   rise_check
   # The approved actions whose runner and relay both died: their outcome is told, nothing is run.
   act_sweep >/dev/null 2>&1 </dev/null || :
   # A start the last pass was cut off in, then every event no one was woken with yet, tried again.
   as_cut
-  ev_sweep </dev/null
+  # Orca hung: cut off at the limit, as each ticket below is; what is owed stays owed.
+  timed "$limit" ev_sweep </dev/null || :
   # The channels (lib/channel.sh): a poll of each, detached, so a hung chat never holds the look, on
   # the account autostart uses. With none set, one config read per umbrella.
   [ -z "$(bash "$HERE/channel.sh" list 2>/dev/null </dev/null)" ] \
     || bash "$HERE/channel.sh" tick "${HI_ACCOUNT:-$(as_account)}" >/dev/null 2>&1 </dev/null || :
   # The open tickets' Runs' messages, read once per pass: the workers' worker_done below.
-  msgs=$(inbox 2>/dev/null) && printf '%s' "$msgs" | jq -e 'type == "array"' >/dev/null 2>&1 || msgs='[]'
+  msgs=$(timed "$limit" inbox 2>/dev/null) && printf '%s' "$msgs" | jq -e 'type == "array"' >/dev/null 2>&1 || msgs='[]'
   # The first message from a worker that the coordinator has not reported on: it owes a report. One
   # sent to a Dispatch (a helper's, to its worker) is not the coordinator's.
   m=$(reg state coordinator 2>/dev/null </dev/null | jq -r '.reported_at // empty' 2>/dev/null)
@@ -3264,170 +3511,7 @@ cmd_watch() {
          | select((.created_at | type) == "string" and .created_at > $r)] | sort_by(.created_at) | .[0] // empty
     | [.created_at, "\(.type): \(.subject // "")"] | @tsv' 2>/dev/null)
   [ -z "$m" ] || batch_seen "${m#*"$(printf '\t')"}" "${m%%"$(printf '\t')"*}"
-  cmd_list | while IFS= read -r t; do
-    key=$(printf '%s' "$t" | jq -r .key); pr=$(printf '%s' "$t" | jq -r '.pr // empty')
-    run=$(printf '%s' "$t" | jq -r '.run // empty')
-    tk=$(printf '%s' "$t" | jq -r '.worker_kind // "ticket"')
-    # A dialog is told when it opens, and again every HI_PROMPT_STUCK minutes while it stays open:
-    # the worker waits on a person until its own hooks say the dialog is gone, whatever Orca's
-    # approval mail said ("Worker approval closed" came while the dialog was still on the screen,
-    # highness#212). The note keeps the dialog's `since` and when it was last told.
-    if hit=$(on_prompt "$t"); then
-      since=$(printf '%s' "$hit" | cut -f1); tool=$(printf '%s' "$hit" | cut -f2); kind=$(printf '%s' "$hit" | cut -f3)
-      dlg="$(case "$kind" in (input) echo 'waits on an MCP input dialog' ;; (question) echo 'waits on a question form' ;;
-               (*) echo 'waits on a permission dialog' ;; esac)${tool:+ for $tool}"
-      now=$(date +%s)
-      if [ "$(head -1 "$w/$key.prompt" 2>/dev/null)" != "$since" ]; then
-        event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r "$WS_PATH")}" "$dlg" '' "dialog $since" \
-          && printf '%s\n%s\n' "$since" "$now" >"$w/$key.prompt"
-      else
-        told=$(sed -n 2p "$w/$key.prompt" 2>/dev/null); case "$told" in (''|*[!0-9]*) told=0 ;; esac
-        # One about this dialog still due: the look tries it again by itself, and "still" says no more.
-        if [ $(( now - told )) -ge $(( ${HI_PROMPT_STUCK:-30} * 60 )) ] \
-           && [ ! -e "$w/due/$(event_id "$key${NL}dialog $since").json" ] \
-           && [ ! -e "$w/due/$(sed -n 3p "$w/$key.prompt" 2>/dev/null).json" ]; then
-          age=$(jq -rn --arg s "$since" '$s | sub("\\.[0-9]+"; "") | sub("Z?$"; "Z") | fromdateiso8601? // empty' 2>/dev/null)
-          event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r "$WS_PATH")}" \
-            "still $dlg${age:+ after $(( (now - age) / 60 )) min}: no one has answered it; a person answers it in its terminal" \
-            '' "dialog $since $told" \
-            && printf '%s\n%s\n%s\n' "$since" "$now" "$(event_id "$key${NL}dialog $since $told")" >"$w/$key.prompt"
-        fi
-      fi
-    fi
-    # A tool call open too long: told once per call. Stillness never says "hung"; age does.
-    if hs=$(hook_state "$t") && [ "$(printf '%s' "$hs" | cut -f1)" = working ]; then
-      tool=$(printf '%s' "$hs" | cut -f6); since=$(printf '%s' "$hs" | cut -f7)
-      if [ -n "$tool" ] && [ -n "$since" ] && [ $(( $(date +%s) - since )) -ge $(( ${HI_TOOL_STUCK:-30} * 60 )) ] \
-         && [ "$(cat "$w/$key.tool" 2>/dev/null)" != "$since" ]; then
-        event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r "$WS_PATH")}" \
-          "has had one $tool call open for $(( ($(date +%s) - since) / 60 )) min — a hung command?" \
-          '' "tool $since" && printf '%s\n' "$since" >"$w/$key.tool"
-      fi
-    fi
-    # A turn the computer's sleep cut off: the worker is told to continue, once.
-    slept_continue "$t" </dev/null
-    # The worker's worker_done to its recorded Dispatch, each once (the log is the record: a report
-    # names its message): a report at the message's own time, task workers' included. Its result
-    # is the PR, confirmed by the forge when the PR's state reads now; with no PR, or none
-    # readable, it has no result.
-    d=$(printf '%s' "$t" | jq -r '.dispatch // empty')
-    m=''; [ -z "$d" ] || m=$(printf '%s' "$msgs" | jq -c --arg d "$d" '.[] | select(.type == "worker_done" and .dispatch == $d and (.id // "") != "")' 2>/dev/null)
-    [ -z "$m" ] || seen=$(reg log read --entry "$key" --kind report | jq -r '.message // empty' 2>/dev/null)
-    [ -z "$m" ] || printf '%s\n' "$m" | while IFS= read -r m; do
-        mid=$(printf '%s' "$m" | jq -r '.id')
-        printf '%s\n' "$seen" | grep -xF -- "$mid" >/dev/null && continue
-        st=''; [ -z "$pr" ] || st=$(wait_state "$t" "$pr" </dev/null) || st=''
-        ticket_report "$key" "$(printf '%s' "$m" | jq -c --arg pr "$pr" --arg st "$st" '
-          {crew: "worker_done", message: .id, dispatch: .dispatch, did: (.subject // ""),
-           outcome: ((.payload // "{}" | fromjson? // {}) .outcome // "")}
-          + (if (.created_at | type) == "string" and .created_at != "" then {at: .created_at} else {} end)
-          + (if $st != "" then {result: $pr, pr_state: $st, confirmed_by: "forge"} else {} end)')"
-      done
-    # What the worker asks, each question once, in the log at the time it was asked: until it is
-    # answered it is only in Orca's inbox, whose last 500 messages are read. A Dispatch `resume`
-    # replaced asked for the same ticket. A report: the worker showed it is at work and stopped to ask.
-    m=$(printf '%s' "$msgs" | jq -c --slurpfile t <(printf '%s' "$t") '
-      ([$t[0].dispatch] + ($t[0].resumed // []) | map(strings | select(. != ""))) as $d
-      | [.[] | select((.type == "question" or .type == "decision_gate") and (.id // "") != "" and (.dispatch as $x | $d | index($x)))]
-      | sort_by(.created_at) | .[]' 2>/dev/null) || m=''
-    [ -z "$m" ] || seen=$(reg log read --entry "$key" --kind report | jq -r '.message // empty' 2>/dev/null)
-    [ -z "$m" ] || printf '%s\n' "$m" | while IFS= read -r m; do
-        mid=$(printf '%s' "$m" | jq -r '.id')
-        printf '%s\n' "$seen" | grep -xF -- "$mid" >/dev/null && continue
-        ticket_report "$key" "$(printf '%s' "$m" | jq -c '
-          (.payload // "{}" | fromjson? // {}) as $p | ([.body, $p.question, .subject] | map(strings | select(. != "")) | .[0] // "") as $q
-          | {crew: "ask", message: .id, dispatch: .dispatch, did: "the worker asked: \($q | split("\n")[0] // "")", question: $q}
-          + (if (($p.options // []) | length) > 0 then {options: $p.options} else {} end)
-          + (if (.created_at | type) == "string" and .created_at != "" then {at: .created_at} else {} end)')"
-      done
-    # A task worker (crew.sh dispatch: a review) owns no PR and has no ticket: nothing below is its.
-    [ "$tk" = ticket ] || continue
-    # The PRs the ticket waits on (`waits_on`, a list of PR urls): each one that merges or closes is
-    # told once, to the worker as a round, else the coordinator. Before the ticket's own PR, which
-    # a ticket waiting on another may not have yet.
-    printf '%s' "$t" | jq -r '.waits_on // [] | if type == "array" then .[] else . end | strings | select(. != "")' \
-      | while IFS= read -r wp; do
-        grep -qxF "$wp" "$w/$key.waits" 2>/dev/null && continue
-        ws=$(wait_state "$t" "$wp" </dev/null) || continue
-        case "$ws" in merged|closed) ;; *) continue ;; esac
-        # created_at: a ticket opened again under its key hears of it again.
-        event "$key" "$run" "$wp" "a PR it waits on was $ws" "$t" "waits $wp $ws $(printf '%s' "$t" | jq -r '.created_at // ""')" \
-          && printf '%s\n' "$wp" >>"$w/$key.waits"
-      done
-    # No PR recorded yet (the worker records it at its draft-PR step): look it up by the branch,
-    # and record what is found, so the digest and later passes read it from the facts.
-    if [ -z "$pr" ]; then
-      # No PR yet: the board can still follow the tracker (a ticket done without one).
-      pr=$(find_pr "$t") || { ws_sync "$t" '{}' </dev/null; continue; }
-      (cmd_record "$key" "$(jq -cn --arg pr "$pr" '{pr: $pr}')") || continue
-      t=$(printf '%s' "$t" | jq -c --arg pr "$pr" '.pr = $pr')
-    fi
-    now=$(pr_state "$t"); prc=$?
-    if [ $prc -ne 0 ] || ! printf '%s' "$now" | jq -e 'type == "object"' >/dev/null 2>&1; then
-      # The team's own command may exit 3 too: only forge_state's means there is no reader.
-      [ -z "$(team_command "$(facts_root "$t")" "$(facts_named "$t")" pr_state 2>/dev/null)" ] || prc=1
-      pr_unread "$key" "$run" "$pr" "$prc"
-      continue
-    fi
-    rm -f "$w/$key.unread"
-    # The Orca workspace follows the PR: linked, and in its board column (done once merged), in
-    # this same pass: once the pulse closes the ticket the watch never looks at it again.
-    ws_sync "$t" "$now" </dev/null
-    fp=$(patterns_json "$(facts_root "$t")"); [ -n "$fp" ] || fp='[]'
-    ip=$(patterns_json "$(facts_root "$t")" bot_ignore_patterns); [ -n "$ip" ] || ip='[]'
-    snap="$w/$key.json"
-    # The review bots' findings and comments go out once per push, when the bots are done: they
-    # are held until the bot counts and the head have stood still for crew.bot_quiet minutes
-    # (default 15: two still passes of a 10-minute watch, so a bot posting one finding every 10
-    # minutes is never taken as done). The note keeps the counts last sent, what was last seen
-    # (bots_seen) and when that last moved (bots_at); a push moves it too. Everything else is
-    # compared on every pass, never held.
-    bq=$(cd "$(facts_root "$t")" && bash "$CONFIG" get '.crew.bot_quiet' 2>/dev/null) || bq=''
-    case "$bq" in (''|*[!0-9]*) bq=15 ;; esac
-    held=$(jq -c --slurpfile b <(printf '%s' "$now") --argjson fp "$fp" --argjson ip "$ip" \
-          --argjson t "${HI_NOW:-$(date +%s)}" --argjson q "$((bq * 60))" '
-        $b[0] as $b
-        # A note from before v2 counted people another way (approval texts in, inline comments
-        # out): its people count is taken from now, so the switch neither fires nor swallows a
-        # comment. A changed crew.finding_patterns recounts the findings already there: taken
-        # from now too. So does a changed crew.bot_ignore_patterns with the bots comments.
-        | (if .v == 2 then . else . + ($b | {people, people_at} | with_entries(select(.value != null))) end)
-        | (if (.fp // []) == $fp then . else . + ($b | {findings} | with_entries(select(.value != null))) end)
-        | (if (.ip // []) == $ip then . else . + ($b | {bot_comments} | with_entries(select(.value != null))) end)
-        | . as $a
-        | ($b | {head, findings, bot_comments}) as $seen
-        # A note from before the hold has no bots_seen: its clock starts now.
-        | (if $a.bots_seen == $seen then ($a.bots_at // $t) else $t end) as $at
-        # Still moving: the counts sent stay (lowered to a count that fell), so nothing fires.
-        | (if $t - $at >= $q then $b
-           else reduce ("findings", "bot_comments") as $k ($b;
-             if ($a | has($k)) and ($b | has($k)) then .[$k] = ([$a[$k], $b[$k]] | min) else . end) end) as $out
-        | {before: $a, after: $out, note: ($out + {v: 2, fp: $fp, ip: $ip, bots_seen: $seen, bots_at: $at})}' \
-        "${snap}" 2>/dev/null) || held=''
-    if [ -f "$snap" ] && [ -n "$held" ]; then
-      # An approval is the worker's when it merges its own PR (the authority list's merge rung at
-      # alone or veto; with no list, crew.merge on_green), else a person's. An invalid list or
-      # crew.merge reads as a person's: the watch never dies on it.
-      ap=coordinator
-      case "$(bash "$HERE/authority.sh" --root "$(facts_root "$t")" merge 2>/dev/null)" in alone|veto) ap=worker ;; esac
-      # What was seen is this note and the change: a look cut off before the new note sees the same.
-      # An event that could not be kept leaves the note as it is, so the next look sees it again.
-      m=$(event_id "$(cat "$snap")")
-      changes "$(printf '%s' "$held" | jq -c .before)" "$(printf '%s' "$held" | jq -c .after)" "$ap" \
-        | while IFS="$(printf '\t')" read -r to what; do
-        [ "$to" = worker ] && to=$t || to=''
-        event "$key" "$run" "$pr" "$what" "$to" "pr $m $what" || exit 1
-      done || continue
-      forge_reports "$(printf '%s' "$held" | jq -c .before)" "$now" "$pr" | while IFS= read -r m; do
-        ticket_report "$key" "$m"
-      done
-      printf '%s' "$held" | jq -c --arg pr "$pr" --argjson t "${HI_NOW:-$(date +%s)}" '.note + {pr: $pr, read_at: $t}' >"$snap"
-    else
-      [ -f "$snap" ] || forge_reports null "$now" "$pr" | while IFS= read -r m; do ticket_report "$key" "$m"; done
-      printf '%s' "$now" | jq -c --arg pr "$pr" --argjson fp "$fp" --argjson ip "$ip" --argjson t "${HI_NOW:-$(date +%s)}" \
-        '. + {pr: $pr, read_at: $t, v: 2, fp: $fp, ip: $ip, bots_seen: {head, findings, bot_comments}, bots_at: $t}' >"$snap"
-    fi
-  done
+  watch_tickets
   # The budget hold (lib/hold.sh): pause the autostarted workers of an account over the person's
   # reserve, resume them when it is back. Before the slot count, which returns early exactly when
   # every slot holds a running worker. Only with autostart on, or while a worker is held.
