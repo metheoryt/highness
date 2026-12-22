@@ -15,7 +15,7 @@ A name set in both is the person's own.
 |---|---|
 | `command` | required. Run with `sh -c`, from the home directory (an umbrella's: from the umbrella). `{{SINCE}}` becomes a UTC time, `2026-03-02T00:00:00Z` |
 | `reads` | how much of it a model reads: `mentions` (default) or `all`. For something in between, let the command leave messages out |
-| `due` | how long without a poll that worked before it is owed (`1h`): one due later it rises, as any recurring job (reference/job.md) |
+| `due` | how long without a poll that worked before it is owed (`1h`): one due later it rises, a failed poll at once, as any recurring job (reference/job.md) |
 | `stale` | how old the newest message may be before the pulse says the source may have stopped (`1d`) |
 | `model` | the model that reads (`sonnet`) |
 

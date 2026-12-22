@@ -65,15 +65,15 @@ last() { HIGHNESS_NOW=$1 reg rises | jq -r --arg id "$2" 'select(.id == $id) | .
 reg add J '{"kind":"recurring-job","parent":"person","due":"1d","created_at":"2026-03-01T00:00:00Z"}'
 reg log append '{"kind":"report","entry":"J","at":"2026-03-01T00:00:00Z","result":"exit 0","confirmed_by":"exit","exit":0}'
 reg log append '{"kind":"report","entry":"J","at":"2026-03-02T00:00:00Z","result":"exit 1","confirmed_by":"exit","exit":1}'
-assert_eq 'one failed run: not risen yet' 'none' "$(rise 2026-03-02T23:00:00Z J)"
+assert_eq 'one failed run: at the person at once' '1 person null failed' "$(rise 2026-03-02T00:00:01Z J)"
 reg log append '{"kind":"report","entry":"J","at":"2026-03-02T23:30:00Z","result":"exit 3","confirmed_by":"exit","exit":3}'
-assert_eq 'it kept failing for a due: it rises' '1 person null missed' "$(rise 2026-03-03T00:00:00Z J)"
+assert_eq 'it kept failing for a due: missed too' '1 person null missed,failed' "$(rise 2026-03-03T00:00:00Z J)"
 assert_eq 'with its last exit as the reason' 'exit 3' "$(last 2026-03-03T00:00:00Z J)"
 reg log append '{"kind":"report","entry":"J","at":"2026-03-03T00:00:00Z","result":"killed by TERM","confirmed_by":"exit","signal":"TERM"}'
-assert_eq 'a killed run does not settle it' '1 person null missed' "$(rise 2026-03-03T01:00:00Z J)"
+assert_eq 'a killed run does not settle it' '1 person null missed,failed' "$(rise 2026-03-03T01:00:00Z J)"
 assert_eq 'and the kill is the reason' 'killed by TERM' "$(last 2026-03-03T01:00:00Z J)"
 reg log append '{"kind":"report","entry":"J","at":"2026-03-03T02:00:00Z","skipped":"not done: tries again at the next tick","result":"exit 75","confirmed_by":"exit","exit":75}'
-assert_eq 'a run put off (exit 75) does not settle it' '1 person null missed' "$(rise 2026-03-03T03:00:00Z J)"
+assert_eq 'a run put off (exit 75) does not settle it' '1 person null missed,failed' "$(rise 2026-03-03T03:00:00Z J)"
 assert_eq 'nor does it hide the failure before it' 'killed by TERM' "$(last 2026-03-03T03:00:00Z J)"
 reg log append '{"kind":"report","entry":"J","at":"2026-03-03T04:00:00Z","result":"exit 0","confirmed_by":"exit","exit":0,"signal":"TERM"}'
 assert_eq 'a run that ended well settles it, a signal noted or not' 'none' "$(rise 2026-03-03T05:00:00Z J)"
@@ -105,12 +105,27 @@ assert_eq 'a success clears it' 'none' "$(rise 2026-04-07T04:00:00Z K)"
 assert_eq 'then it stops: the last success, and no old failure' '2026-04-07T03:00:00Z false false' \
   "$(job 2026-04-09T04:00:00Z K '"\(.last_ok) \(has("last_exit")) \(has("stdout_tail"))"')"
 rj K2; run K2 2026-04-02T00:00:00Z 75
+assert_eq 'a run put off is no failure: nothing at once' 'none' "$(rise 2026-04-02T01:00:00Z K2)"
 assert_eq 'only ever put off: that is the reason' 'exit 75' "$(last 2026-04-04T00:00:00Z K2)"
 rj K3; run K3 2026-04-02T00:00:00Z 4
 assert_eq 'a failure that kept no output has no tail' 'exit 4 false false' \
   "$(job 2026-04-04T00:00:00Z K3 '"\(.last_exit) \(has("stdout_tail")) \(has("stderr_tail"))"')"
 rj K4; reg log append '{"kind":"report","entry":"K4","at":"2026-04-02T00:00:00Z","did":"handled"}'
 assert_eq 'a job whose reports carry no exit: never called unsuccessful' 'false' "$(job 2026-04-05T00:00:00Z K4 'has("last_ok")')"
+reg add P '{"kind":"direction","parent":"person","bar":"x","created_at":"2026-04-01T00:00:00Z"}'
+reg add Q '{"kind":"goal","parent":"P","done_criterion":"x","created_at":"2026-04-01T00:00:00Z"}'
+reg add K5 '{"kind":"recurring-job","parent":"Q","due":"1w","created_at":"2026-04-01T00:00:00Z"}'
+run K5 2026-04-02T00:00:00Z 1
+assert_eq 'a failed job deep under a goal: at the person at once, under its goal' '1 person Q failed' "$(rise 2026-04-02T00:00:01Z K5)"
+reg log append '{"kind":"report","entry":"K5","at":"2026-04-02T01:00:00Z","did":"ran"}'
+assert_eq 'a report with no exit does not clear it' '1 person Q failed' "$(rise 2026-04-02T02:00:00Z K5)"
+run K5 2026-04-02T03:00:00Z 1; run K5 2026-04-02T03:00:00Z 0
+assert_eq 'a success in the same second clears it' 'none' "$(rise 2026-04-02T03:00:01Z K5)"
+run K5 2026-04-02T04:00:00Z 0; run K5 2026-04-02T04:00:00Z 1
+assert_eq 'a failure after a success in the same second shows' '1 person Q failed' "$(rise 2026-04-02T04:00:01Z K5)"
+reg add T-9 '{"kind":"pointer","key":"T-9","parent":"Q","created_at":"2026-04-02T00:00:00Z"}'
+run T-9 2026-04-02T01:00:00Z 1
+assert_eq 'only a job: a ticket does not rise by a failed report' 'none' "$(rise 2026-04-02T02:00:00Z T-9)"
 big=$(awk 'BEGIN { for (i = 0; i < 4000; i++) printf "x" }')
 for i in $(awk 'BEGIN { for (i = 1; i <= 45; i++) print i }'); do
   rj "B$i"; run "B$i" 2026-04-02T00:00:00Z 1 "{\"stdout_tail\":\"$big\"}"

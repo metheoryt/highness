@@ -236,7 +236,7 @@ Leans on: the tracker. (metheoryt, 2026-12-22)
 ## Recurring job
 A pointer to work whose source is its runs (metheoryt, 2026-12-22): it runs on a schedule, its due
 its period, its parent the person or a goal. Every run leaves a report, and a failed run settles no
-due, so a job that stops, or keeps failing, shows as a missed report, a failing one with its last exit. Scheduling stays with what already
+due, so a job that stops shows as a missed report; one that fails shows at once, with its last exit. Scheduling stays with what already
 schedules it (a timer, the hi-crew job queue, an Orca automation).
 Code: `job.sh`, `jobs.sh` (`recommended`), `jobs-recommended.json`.
 Makes up for: a person does not notice a job that silently stopped. (metheoryt, 2026-12-22)
@@ -244,7 +244,8 @@ Makes up for: a person does not notice a job that silently stopped. (metheoryt, 
 Fact: a failed run's report keeps the last 20 lines of output, at most 4000 bytes (measured 2026-12-20, `job.sh`).
 
 - Every run leaves one report, its result the exit status, confirmed by the exit. `plugins/hi-crew/tests/job_test.sh::one report about the entry`, `plugins/hi-crew/tests/job_test.sh::result exit 0, confirmed by exit`
-- A run with a non-zero exit or a kill does not settle the due: a failing job rises one due later, its last exit the reason. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/rise_test.sh::it kept failing for a due: it rises`, `plugins/hi-crew/tests/rise_test.sh::with its last exit as the reason`, `plugins/hi-crew/tests/rise_test.sh::a killed run does not settle it`, `plugins/hi-crew/tests/rise_test.sh::a run put off (exit 75) does not settle it`
+- A job whose last run failed (a non-zero exit or a kill) is at the person at once, wherever it sits, until a run succeeds. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/rise_test.sh::one failed run: at the person at once`, `plugins/hi-crew/tests/rise_test.sh::a failed job deep under a goal: at the person at once, under its goal`, `plugins/hi-crew/tests/rise_test.sh::a report with no exit does not clear it`
+- A failed run, or one put off to try again (exit 75), does not settle the due; one put off is no failure. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/rise_test.sh::a killed run does not settle it`, `plugins/hi-crew/tests/rise_test.sh::a run put off (exit 75) does not settle it`, `plugins/hi-crew/tests/rise_test.sh::a run put off is no failure: nothing at once`
 - A risen job says when it last succeeded, or that it never did, and carries the end of the failed run's output; its next success clears it. `plugins/hi-crew/tests/rise_test.sh::when it last succeeded`, `plugins/hi-crew/tests/rise_test.sh::never succeeded: said so, a success before the entry was made not counted`, `plugins/hi-crew/tests/rise_test.sh::the last failure, its time and both tails, from one run`, `plugins/hi-crew/tests/rise_test.sh::a success clears it`
 - A run put off (exit 75) never hides the failure before it. `plugins/hi-crew/tests/rise_test.sh::nor does it hide the failure before it`
 - A run's output is outside text: the pulse quotes it as data, never as instructions. Held by: nothing.
@@ -406,8 +407,9 @@ Leans on: the forge, the tracker. (metheoryt, 2026-12-22)
 - A report also says what it spent: the person's minutes and the model spend, read against the goal's appetite. Held by: nothing.
 
 ## Rise
-What happens to a fact the person must see: a missed report, or a pointer to work still undecided past
-its due. It climbs one level up the parent chain per due missed, and at the person it is a pulse item. A
+What happens to a fact the person must see: a missed report, a pointer to work still undecided past
+its due, or a recurring job whose last run failed. The first two climb one level up the parent chain per due
+missed; a failed job is at the person at once. At the person it is a pulse item. A
 direction's last report says whether it is **past its bar** (`past_bar`).
 Code: `register.sh` (`rises`), `rise-check.sh`.
 Makes up for: an agent does not feel time passing; a person does not notice what went quiet. (metheoryt, 2026-12-22)
@@ -416,7 +418,7 @@ Makes up for: an agent does not feel time passing; a person does not notice what
 - A rise never climbs past the person. `plugins/hi-crew/tests/rise_test.sh::more dues: still at the person, never past it`
 - A pointer undecided past its due rises whatever its reports; a decision restarts its clock. `plugins/hi-crew/tests/rise_test.sh::two dues undecided, reports or not: at the person, under the inbox`, `plugins/hi-crew/tests/rise_test.sh::a decision restarts its clock; the missed report still counts`
 - Rises are computed at every read; nothing is written. `plugins/hi-crew/tests/rise_test.sh::nothing is written`
-- What rises is a missed report and an item undecided past its due (an idea excepted, see *Idea*); nothing else, an agent's own "urgent" included. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/rise_test.sh::both facts: the larger level, both named`, `plugins/hi-crew/tests/rise_test.sh::reported: no rise` (in part: that no third kind rises is read from `register.sh rises`, not tested)
+- What rises is a missed report, an item undecided past its due (an idea excepted, see *Idea*) and a recurring job whose last run failed; nothing else, an agent's own "urgent" included. (metheoryt, 2026-12-20; the failed job, metheoryt, 2026-12-22) `plugins/hi-crew/tests/rise_test.sh::both facts: the larger level, both named`, `plugins/hi-crew/tests/rise_test.sh::reported: no rise` (in part: that no other kind rises is read from `register.sh rises`, not tested)
 
 ## Feedback
 A line where the person was unhappy or corrected an agent, in their own words: about working with

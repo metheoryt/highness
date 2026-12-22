@@ -332,9 +332,11 @@ cmd_state() {
 }
 
 # rises [--at ID]: what has risen (reference/register.md, Rise), one JSON line per entry, by id.
-# Two facts rise: a missed report (`missed`, the dues view) and a pointer still in the inbox,
+# Three facts rise. A recurring job whose last run failed (`failed`; exit 75, put off, is none) is at
+# the person at once, wherever it sits, until a run succeeds. The others climb: a missed report
+# (`missed`, the dues view) and a pointer still in the inbox,
 # undecided, past its due (`undecided`: whole dues past its state's since + due, the same
-# arithmetic). It climbs one level up its parent chain per due missed, the larger of the two, and
+# arithmetic). Each climbs one level up its parent chain per due missed, the larger of the two, and
 # stops at the person. Computed at every read from the entries and the log; nothing is written,
 # so the watch can run it as often as it likes and stamp the time of its own check.
 cmd_rises() {
@@ -351,13 +353,15 @@ cmd_rises() {
     dec=$(jq -cs 'reduce (.[] | select(.kind == "decision" and (.entry | type) == "string" and has("state")
       and (.at | type) == "string")) as $d ({}; .[$d.entry] = $d.at)' "$LOG") || die "rises: could not read $LOG"
     # The runs per entry: {id: {ok: {t}, bad: {t, r, out, err}, off: the same}}: when it
-    # succeeded, its last real failure, and its last run put off (exit 75), each with its result and
+    # succeeded, its last real failure since then, and its last run put off (exit 75), each with its result and
     # the end of its output. A put-off run is kept apart: it must not hide the failure before it.
     runs=$(jq -cs "$DUES"'reduce (.[] | select(.kind == "report" and (.entry | type) == "string")
       | (if failed then (if .exit == 75 then "off" else "bad" end) elif .exit == 0 then "ok" else empty end) as $w
       | {w: $w, e: .entry, t: (.at | if type == "string" then epoch else null end),
          run: {r: (.result // "exit \(.exit)"), out: (.stdout_tail | strings) // null, err: (.stderr_tail | strings) // null}} | select(.t != null)) as $r
-      ({}; if (.[$r.e][$r.w].t // $r.t) <= $r.t then .[$r.e][$r.w] = {t: $r.t} + (if $r.w == "ok" then {} else $r.run end) else . end)' "$LOG") || die "rises: could not read $LOG"
+      ({}; if (.[$r.e][$r.w].t // $r.t) > $r.t or ($r.w == "bad" and (.[$r.e].ok.t // $r.t) > $r.t) then .
+        elif $r.w != "ok" then .[$r.e][$r.w] = {t: $r.t} + $r.run
+        else .[$r.e].ok = {t: $r.t} | if (.[$r.e].bad.t // $r.t) <= $r.t then del(.[$r.e].bad) else . end end)' "$LOG") || die "rises: could not read $LOG"
   fi
   set -- "$REG"/*.json
   [ -f "$1" ] || return 0
@@ -385,22 +389,24 @@ cmd_rises() {
     # No ticket `key`, but the refs or the session it came from (linked work, a loose end): no worker
     # holds it, so nobody owes its report.
     | (if .kind == "pointer" and (has("key") | not) and (((.refs // []) | length) > 0 or has("session")) then 0 else ($d.missed // 0) end) as $mi
-    | ([$mi, $u] | max) as $level
+    | ($runs[0][.id] // {}) as $x
+    | (.created_at | if type == "string" then epoch else null end) as $c
+    | (.kind == "recurring-job" and $x.bad != null and ($c == null or $x.bad.t >= $c)) as $failed
+    | ([$mi, $u, (if $failed then 1 else 0 end)] | max) as $level
     | select($level >= 1)
-    | climb(.id; $level) as $to
+    | (if $failed then "person" else climb(.id; $level) end) as $to
     | select($at == "" or $to == $at)
     | {id, kind, parent} + (if has("title") then {title} else {} end)
-      + {why: ([if $mi >= 1 then "missed" else empty end, if $u >= 1 then "undecided" else empty end]),
+      + {why: ([if $mi >= 1 then "missed" else empty end, if $u >= 1 then "undecided" else empty end,
+              if $failed then "failed" else empty end]),
          missed: $mi, undecided: $u, level: $level, at: $to, goal: goal_of(.id), owed_at: $d.owed_at}
     # A job: when it last succeeded since its entry was made, null for never; no field when no run
-    # told its exit. Then why it is missed though it runs: its last failure since the last report
-    # that settled, else its last run put off, with the end of that run'"'"'s output (outside text).
-    | ($runs[0][.id] // {}) as $x
+    # told its exit. Then its last failure since that success, or, missed
+    # though it runs, its last run put off since the last report that settled, with the end of that run'"'"'s output (outside text).
     | . + (if $e.kind != "recurring-job" then {} else
-          ($e.created_at | if type == "string" then epoch else null end) as $c
-          | ([$x[] | .t | select($c == null or . >= $c)] | length) as $told
+          ([$x[] | .t | select($c == null or . >= $c)] | length) as $told
           | if $told == 0 then {} else {last_ok: ($x.ok.t // null | if . != null and ($c == null or . >= $c) then todate else null end)} end end)
-        + (first(($x.bad, $x.off) | select(. != null and $mi >= 1 and .t >= ($d.reported_at | epoch))) // null
+        + ((if $failed then $x.bad else first(($x.bad, $x.off) | select(. != null and $mi >= 1 and .t >= ($d.reported_at | epoch))) // null end)
            | if . == null then {} else {last_exit: .r, failed_at: (.t | todate)}
                + (if .out then {stdout_tail: .out} else {} end) + (if .err then {stderr_tail: .err} else {} end) end)' "$@"
 }
