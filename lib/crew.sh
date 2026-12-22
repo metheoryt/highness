@@ -5202,8 +5202,9 @@ cmd_resume() {
       merged) d=$(worker_dispatch "$facts") || d=''
         lost_reported "$facts" "$d"
         case $? in
+          1) ;;
           0) die "resume: $key's PR is $state ($pr) and its worker reported: nothing to resume" ;;
-          2) die "resume: $key's PR is $state ($pr), and whether its worker reported cannot be read; nothing started" ;;
+          *) die "resume: $key's PR is $state ($pr), and whether its worker reported cannot be read; nothing started" ;;
         esac ;;
       '') printf 'crew: resume: could not read the state of %s; resuming anyway\n' "$pr" >&2 ;;
     esac
