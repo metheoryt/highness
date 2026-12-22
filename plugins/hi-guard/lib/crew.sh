@@ -24,11 +24,13 @@
 #                                     gone}: not current, they are the last known copy. --last asks
 #                                     Orca nothing (a hook)
 #   crew.sh list [--last]             one JSON object per line, every open ticket, read as get does
-#   crew.sh goals                     the goals a ticket can serve (open, driven or parked; the
-#                                     inbox always), one JSON object per line: goal.sh list
+#   crew.sh goals                     the goals and directions a ticket can serve (a goal open,
+#                                     driven or parked, a direction open; the inbox always), one
+#                                     JSON object per line: goal.sh list
 #   crew.sh groups                    the pulse's groups, one JSON object per line in the order
-#                                     shown: `group` driven, past-bar (a standing goal whose last
-#                                     report says past_bar), goals (the other live goals), then
+#                                     shown: `group` driven, past-bar (a direction whose last
+#                                     report says past_bar), goals (the other live goals and
+#                                     directions), then
 #                                     inbox last; with the goal's fields, state, since and `tickets`
 #                                     (the open tickets it holds; one whose goal is gone: inbox)
 #                                     and `risen` (what rose to the person under it: hi's
@@ -262,7 +264,7 @@
 #   crew.sh watch                    first the rise check (register.sh rises), its time stamped
 #                                     for the status line (lib/rise-check.sh status: red past
 #                                     crew.rise_check.stale_min, default 30), and a desktop
-#                                     notification, once per occurrence, for a standing goal
+#                                     notification, once per occurrence, for a direction
 #                                     whose last report says past_bar. Then
 #                                     start a poll of each channel (lib/channel.sh tick: a mention
 #                                     wakes the coordinator), then
@@ -316,8 +318,9 @@
 #                                     slots, under a coordinator's Run (the watch runs it last; off
 #                                     unless crew.autostart.enabled, see "autostart" below).
 #                                     --dry-run writes nothing: the slots, then would-start lines.
-#                                     Only a ticket whose goal is open or driven, or the inbox
-#                                     (linked to none), starts; another is a not-live line
+#                                     Only a ticket whose goal is open or driven, or whose
+#                                     direction is open (the inbox when linked to none), starts;
+#                                     another is a not-live line
 #   crew.sh take <KEY> [--exclusive]  take the ticket (its lock) for the worker just started and
 #                                     recorded: crew.autostart.take, else with a tracker the move
 #                                     to active plus a lock comment naming workspace and dispatch.
@@ -660,14 +663,15 @@ cmd_record() {
   if [ -z "${DELIVERING:-}" ] && printf '%s' "$2" | jq -e 'has("dispatch")' >/dev/null; then deliver "$1" >&2 || :; fi
 }
 
-# live_goal <id>: nothing when <id> is a goal a ticket can serve (an entry of kind goal, open, driven
-# or parked: reference/goal.md), else why not. register.sh checks only that a parent exists; a ticket
-# under another ticket, or under a goal already done, would sit where no one looks.
+# live_goal <id>: nothing when <id> is a goal or a direction a ticket can serve (a goal open, driven
+# or parked, a direction open: reference/goal.md), else why not. register.sh checks only that a
+# parent exists; a ticket under another ticket, or under a goal already done, would sit where no one
+# looks.
 live_goal() {
   local e k s
   e=$(reg get "$1" 2>/dev/null) || { printf 'no goal %s in the register (crew.sh goals lists them)' "$1"; return 0; }
   k=$(printf '%s' "$e" | jq -r .kind)
-  [ "$k" = goal ] || { printf '%s is a %s, not a goal' "$1" "$k"; return 0; }
+  case "$k" in goal|direction) ;; *) printf '%s is a %s, not a goal or a direction' "$1" "$k"; return 0 ;; esac
   s=$(reg state "$1" | jq -r .state)
   case "$s" in
     open|driven|parked) ;;
@@ -688,11 +692,11 @@ cmd_goals() {
   bash "$g" list | jq -c 'select(.state == "open" or .state == "driven" or .state == "parked")'
 }
 
-# past_bar <live goals, one JSON line each>: the standing goals past their bar, id<TAB>title, one
-# line each: a goal with a `bar` (the inbox aside) whose last `report` in the log says past_bar.
+# past_bar <live goals, one JSON line each>: the directions past their bar, id<TAB>title, one line
+# each: a direction (the inbox aside) whose last `report` in the log says past_bar.
 past_bar() {
   local id g
-  for id in $(printf '%s\n' "$1" | jq -r 'select(has("bar") and .id != "inbox") | .id'); do
+  for id in $(printf '%s\n' "$1" | jq -r 'select(.kind == "direction" and .id != "inbox") | .id'); do
     g=$(reg log read --entry "$id" --kind report | tail -1)
     if [ -n "$g" ] && printf '%s' "$g" | jq -e '.past_bar == true' >/dev/null 2>&1; then
       printf '%s\t%s\n' "$id" "$(printf '%s\n' "$1" | jq -r --arg id "$id" 'select(.id == $id) | (.title // .bar // "") | gsub("[\t\n]"; " ")')"
@@ -740,7 +744,7 @@ slots_stamp() {
 # read time; the pulse shows it), then its time stamped for the status line (lib/rise-check.sh;
 # stale after crew.rise_check.stale_min minutes, default 30: three looks of the default 10-minute
 # watch). A rise check that fails stamps nothing, so the status line turns red as for a dead watch.
-# Then a standing goal past its bar is told once, as a desktop notification, per occurrence: told
+# Then a direction past its bar is told once, as a desktop notification, per occurrence: told
 # when its last report goes past, told again only after a report within its bar
 # (watch/past-bar.told holds the ids told).
 rise_check() {
@@ -753,20 +757,20 @@ rise_check() {
     [ -n "$id" ] || continue
     grep -qxF -- "$id" "$told" 2>/dev/null && continue
     printf '%s\n' "$id" >>"$told"
-    bash "$HERE/rise-check.sh" notify 'highness: a standing goal is past its bar' \
+    bash "$HERE/rise-check.sh" notify 'highness: a direction is past its bar' \
       "$id${title:+: $title}" >/dev/null 2>&1 </dev/null || :
   done
-  # Every goal past its bar is told by now, so the told list is exactly them: a goal back within
+  # Every direction past its bar is told by now, so the told list is exactly them: one back within
   # its bar (or gone) leaves it and is told again the next time it goes past.
   printf '%s\n' "$past" | cut -f1 | grep -v '^$' >"$told"
 }
 
 # groups: the pulse's goal groups in the order the pulse shows them (hi-crew:pulse, Show), one
 # JSON line each: the live goal (goals above) plus `group` and `tickets`, the keys of the open
-# tickets under it. Order: the driven goals; a standing goal past its bar; the other live goals
-# (open, parked, a standing goal within its bar); the inbox last. By id inside a group. "Past its
-# bar" is a fact a report brings: the goal's last `report` in the log says `past_bar: true`.
-# Nothing measures a bar yet, so until something files such reports no goal ranks there. A ticket
+# tickets under it. Order: the driven goals; a direction past its bar; the other live goals and
+# directions (open, parked, a direction within its bar); the inbox last. By id inside a group. "Past
+# its bar" is a fact a report brings: the direction's last `report` in the log says `past_bar: true`.
+# Nothing measures a bar yet, so until something files such reports none ranks there. A ticket
 # whose parent is no live goal (finished, or gone from the register) falls under the inbox.
 # `risen`: the entries that rose to the person (register.sh rises, hi-crew/reference/register.md Rise)
 # whose goal is this one; one whose goal is not live, under the inbox, as tickets are.
@@ -3481,6 +3485,13 @@ cmd_setup_status() {
 #                                coordinator: the pass holds before any ticket is tried
 #   (usage)                      nothing starts while lib/budget.sh holds the account: the
 #                                person's reserve of each plan window, crew.budget.* (budget.sh)
+#   (a direction's budget)       a ticket under a direction whose `budget` is "<n>/<period>"
+#                                (a period as a due: 12h, 1d, 2w) starts only while fewer than n
+#                                tickets under it started in the last period (autostart/starts,
+#                                one line per start: epoch, key, the goal or direction it served).
+#                                Over it, the ticket is skipped like one under a parked goal: no
+#                                try spent, no slot taken. No budget, or one not in that form, sets
+#                                no limit (docs/domain.md, Direction; metheoryt, 2026-12-22)
 #
 # A slot is busy while an open ticket's worker is working: its PR is not merged or closed, and
 # its current dispatch has sent no worker_done. A worker that reported and waits on people
@@ -3534,18 +3545,59 @@ as_goal_of() {
 }
 
 # as_goal_why <goal>: nothing when an unattended start may serve it, else why not. Only an open or
-# driven goal, the inbox among them (docs/domain.md, Worker); a parked one is still one a ticket can
-# be linked to (live_goal), but nothing starts on it while no person is there.
+# driven goal, or an open direction, the inbox among them (docs/domain.md, Worker); a parked goal is
+# still one a ticket can be linked to (live_goal), but nothing starts on it while no person is there.
 as_goal_why() {
-  local e s
+  local e k s
   e=$(reg get "$1" 2>/dev/null) || { printf 'it serves %s, which is not on the register' "$1"; return 0; }
-  [ "$(printf '%s' "$e" | jq -r .kind)" = goal ] || { printf 'it serves %s, which is not a goal' "$1"; return 0; }
+  k=$(printf '%s' "$e" | jq -r .kind)
+  case "$k" in goal|direction) ;; *) printf 'it serves %s, which is not a goal or a direction' "$1"; return 0 ;; esac
   s=$(reg state "$1" | jq -r .state)
   case "$s" in
     open|driven) ;;
-    *) printf 'it serves goal %s, which is %s: an unattended start is only on an open or driven goal, or under the inbox' "$1" "$s" ;;
+    *) printf 'it serves %s %s, which is %s: an unattended start is only on an open or driven goal, or under an open direction such as the inbox' "$k" "$1" "$s" ;;
   esac
   return 0
+}
+
+# as_budget_of <goal>: its budget as starts it may make and the period in seconds, "<n> <secs>";
+# "- <budget>" for a budget not in the form "<n>/<period>"; nothing when it has none.
+as_budget_of() {
+  local b n p num m=''
+  b=$(reg get "$1" 2>/dev/null | jq -r '.budget // empty | if type == "string" then . else tojson end') || b=''
+  [ -n "$b" ] || return 0
+  n=${b%%/*}; p=${b#*/}; num=${p%?}
+  case "$p" in (*h) m=3600 ;; (*d) m=86400 ;; (*w) m=604800 ;; esac
+  case "$n" in (''|0*|*[!0-9]*) m='' ;; esac
+  case "$num" in (''|0*|*[!0-9]*) m='' ;; esac
+  if [ -n "$m" ]; then printf '%s %s\n' "$n" $((num * m)); else printf -- '- %s\n' "$b"; fi
+}
+
+# as_budget_why <goal> <goals started this pass, one per line>: nothing when the goal or direction
+# has room in its budget, else why not. Only a budget of "<n>/<period>" limits (as_budget_of): n
+# unattended starts under it in the last period, counted from autostart/starts plus this pass's
+# own (a dry run counts its would-starts, so it shows what a real pass would skip). The reason
+# names no count, so as_unloaded logs it once, not on every pass.
+as_budget_why() {
+  local nb n secs now used
+  nb=$(as_budget_of "$1")
+  n=${nb%% *}; secs=${nb#* }
+  case "$n" in (''|-) return 0 ;; esac
+  now=${HI_NOW:-$(date +%s)}
+  used=$( { awk -F'\t' -v g="$1" -v since=$((now - secs)) '$3 == g && $1 + 0 > since' "$AS_DIR/starts" 2>/dev/null
+            printf '%s\n' "$2" | awk -v g="$1" '$0 == g'; } | wc -l | tr -d ' ')
+  [ "$used" -lt "$n" ] || printf 'it serves %s, whose budget of %s unattended starts is spent' "$1" "$(reg get "$1" | jq -r .budget)"
+  return 0
+}
+
+# as_note_budget <goal>: in a dry run, a budget autostart cannot read, said once per pass.
+as_note_budget() {
+  local nb
+  case "$NL${AS_NOTED:-}$NL" in (*"$NL$1$NL"*) return 0 ;; esac
+  AS_NOTED="${AS_NOTED:-}$NL$1"
+  nb=$(as_budget_of "$1")
+  [ "${nb%% *}" = - ] || return 0
+  printf 'budget\t%s\t%s is not <n>/<period> (such as 3/1d): no limit on its starts\n' "$1" "${nb#- }"
 }
 
 # held: "autostart held <N> h: <reason>" once a hold has lasted over an hour, and at once
@@ -3779,7 +3831,7 @@ as_usage() {
   bash "$HERE/budget.sh" check "$acc"
 }
 
-as_start() { # <candidate json> <root> <run> <handle> <dry>
+as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves>]
   local c=$1 root=$2 run=$3 handle=$4 key title url repo base agent model label sf bf out ws path branch err
   local named='' wpath='' place setup_err='' why
   key=$(printf '%s' "$c" | jq -r .key); title=$(printf '%s' "$c" | jq -r '.title // .key')
@@ -3867,6 +3919,8 @@ as_start() { # <candidate json> <root> <run> <handle> <dry>
   esac
   event "$key" "$run" "${url:-$path}" "started by autostart in $path${unseen:+; $unseen}"
   as_log started "$key" "$path"
+  # What a direction's budget counts (as_budget_why): the start, with the goal it served then.
+  [ -z "${6:-}" ] || printf '%s\t%s\t%s\n' "${HI_NOW:-$(date +%s)}" "$key" "$6" >>"$AS_DIR/starts"
 }
 
 # ---- take: the coordinator takes the ticket (its lock) as its worker starts (highness#40) ----
@@ -4035,7 +4089,8 @@ take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
 
 cmd_autostart() {
   need_jq
-  local dry='' root label max run handle rh busy nbusy free cands c key why errf linked goal n=0
+  local dry='' root label max run handle rh busy nbusy free cands c key why errf linked goal n=0 passed=''
+  AS_NOTED=''
   [ "${1:-}" = --dry-run ] && dry=1
   AS_DRY=$dry
   if [ "$(as_get enabled)" != true ]; then
@@ -4095,7 +4150,11 @@ cmd_autostart() {
     goal=$(as_goal_of "$c" "$linked") || goal=''
     why=$(as_goal_why "${goal:-?}")
     if [ -n "$why" ]; then as_unloaded "$key" "$why" not-live; continue; fi
-    as_start "$c" "$root" "$run" "$handle" "$dry" && n=$((n + 1))
+    # Its direction's budget spent: skipped the same way, so it starts once the period rolls on.
+    [ -z "$dry" ] || as_note_budget "$goal"
+    why=$(as_budget_why "$goal" "$passed")
+    if [ -n "$why" ]; then as_unloaded "$key" "$why" over-budget; continue; fi
+    as_start "$c" "$root" "$run" "$handle" "$dry" "$goal" && { n=$((n + 1)); passed="$passed$NL$goal"; }
   done <<EOF
 $cands
 EOF

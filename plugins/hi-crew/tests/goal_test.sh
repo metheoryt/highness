@@ -44,13 +44,14 @@ assert_eq 'opened: state open' 'open' "$(state G-1)"
 assert_eq 'opening is a decision in the log' 'decision G-1 open' \
   "$(reg log read --entry G-1 | jq -r '[.kind, .entry, .state] | join(" ")')"
 assert_eq 'the state is never written to the entry' 'false' "$(reg get G-1 | jq 'has("state")')"
-goal open S-1 '{"bar":"replies within a day","budget":"1h a day","parent":"inbox"}'
-assert_status 'open a standing goal under another goal' 0 $?
-assert_eq 'standing: bar, budget, parent' 'replies within a day 1h a day inbox open' \
+goal open S-1 '{"kind":"direction","bar":"replies within a day","budget":"1h a day","parent":"inbox"}'
+assert_status 'open a direction under another direction' 0 $?
+assert_eq 'a direction: bar, budget, parent' 'replies within a day 1h a day inbox open' \
   "$(reg get S-1 | jq -r '[.bar, .budget, .parent] | join(" ")') $(state S-1)"
 refused 'open an id that exists' open G-1 '{"done_criterion":"x"}'
-refused 'open a goal with neither criterion nor bar' open G-0 '{"title":"x"}'
-refused 'open a goal with both' open G-0 '{"done_criterion":"x","bar":"y"}'
+refused 'a goal always has an end: open with no done criterion' open G-0 '{"title":"x"}'
+refused 'open a goal with a bar' open G-0 '{"done_criterion":"x","bar":"y"}'
+refused 'open a direction with no bar' open G-0 '{"kind":"direction","title":"x"}'
 refused 'open with another kind' open G-0 '{"kind":"pointer","done_criterion":"x"}'
 refused 'open with a state field' open G-0 '{"done_criterion":"x","state":"done"}'
 refused 'open with no json' open G-0
@@ -70,8 +71,8 @@ assert_eq 'each transition is one decision, in order' 'open driven parked driven
   "$(reg log read --entry G-1 | jq -r .state | tr '\n' ' ' | sed 's/ $//')"
 goal open G-2 '{"done_criterion":"y"}'; goal park G-2
 assert_eq 'an open goal parks without being driven' 'parked' "$(state G-2)"
-refused 'drive a standing goal' drive S-1
-refused 'park a standing goal' park S-1
+refused 'drive a direction' drive S-1
+refused 'park a direction' park S-1
 refused 'drive the inbox' drive inbox
 err=$(goal drive NOPE 2>&1); rc=$?
 assert_status 'drive a goal that is not there: exit 1' 1 "$rc"
@@ -114,7 +115,7 @@ gone 'done is final: no drive' 'G-1: it is done since' drive G-1
 gone 'done is final: no park' 'left the register' park G-1
 gone 'done is final: no second done' 'it is done' done G-1 'again'
 gone 'done is final: no drop' 'it is done' drop G-1 'changed my mind'
-refused 'a standing goal is never done' done S-1 'it held'
+refused 'a direction is never done' done S-1 'it held'
 goal open G-7 '{"done_criterion":"t"}'
 goal done G-7 'shipped'
 assert_eq 'an open goal can be done straight away' 'done' "$(finished G-7)"
@@ -136,13 +137,13 @@ assert_eq 'a dropped goal leaves the register, its facts in the log' '1 y' \
   "$(reg get G-2 >/dev/null 2>&1; echo $?) $(reg log read --entry G-2 | tail -1 | jq -r .facts.done_criterion)"
 gone 'dropped is final' 'it is dropped since' drive G-2
 goal drop S-1 'no longer my duty'
-assert_eq 'drop closes a standing goal' 'closed' "$(finished S-1)"
-assert_eq 'a closed goal leaves the register, its bar in the log' '1 replies within a day' \
+assert_eq 'drop closes a direction' 'closed' "$(finished S-1)"
+assert_eq 'a closed direction leaves the register, its bar in the log' '1 replies within a day' \
   "$(reg get S-1 >/dev/null 2>&1; echo $?) $(reg log read --entry S-1 | tail -1 | jq -r .facts.bar)"
 gone 'closed is final' 'it is closed since' drop S-1 'again'
 gone 'a goal that never was' 'no goal NOPE' drop NOPE 'x'
 assert_not_contains 'says nothing of a state it never had' "$(goal drop NOPE x 2>&1)" 'since'
-refused 'the inbox is never dropped' drop inbox 'tidy'
+refused 'the inbox is never closed' drop inbox 'tidy'
 refused 'drop a pointer' drop I-1 'x'
 
 echo '--- list'

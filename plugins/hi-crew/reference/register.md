@@ -28,13 +28,13 @@ computed at every read and never stored.
 
 `-` in place of `<json>` reads it from stdin, for an object too big to be an argument (128 KiB).
 
-Every command first makes sure the **inbox** exists: the standing goal `inbox`, bar "settle small items",
+Every command first makes sure the **inbox** exists: the direction `inbox`, bar "settle small items",
 parent `person`. A refused call writes nothing and says why on stderr.
 
 ## Finished entries leave the register
 
 The register holds what is still moving; the log is the history. One rule for every kind: when an entry
-is finished (a goal done, dropped or closed, a ticket closed, other work done or dropped), the command
+is finished (a goal done or dropped, a direction closed, a ticket closed, other work done or dropped), the command
 that finishes it calls `finish <id> <json>`, `<json>` being the decision's own fields (`state` and, say, a
 `result` or `reason`). `finish` checks everything first (the entry exists, no entry names it as parent,
 the record is valid), so a refused finish writes nothing; then it appends `{kind: "decision", entry: <id>,
@@ -55,11 +55,11 @@ url on a host other than github.com cannot be read; a ticket key can, through `t
 | Field | Rule |
 |---|---|
 | `id` | the file name: letters, digits, `.`, `_`, `-`, no leading dot (a hi-crew ticket key is an id unchanged). Set by `add`; `person` is reserved. |
-| `kind` | `goal`, `pointer` or `recurring-job`. Required. A `recurring-job` is a pointer whose source is the job's runs (reference/job.md): the kind is that source's name. A `pointer` is work that lives elsewhere, told apart by what it carries: a `key` (a worker's ticket), `refs` and no `key` (linked work), a `session` and `source: turns` (a loose end). Before state format 2 it was `small-item`: every read gives such an entry, and such `facts` in the log, as `pointer`; the file changes with its next `add`, and the old word is never stored. |
+| `kind` | `direction`, `goal`, `pointer` or `recurring-job`. Required. A `direction` is long-lived work held to a `bar`; a `goal` always has an end. Before state format 3 a direction was a `goal` with a `bar` and no `done_criterion` (a standing goal): every read gives such an entry, and such `facts` in the log, as `direction`, and a write stores it so. A `recurring-job` is a pointer whose source is the job's runs (reference/job.md): the kind is that source's name. A `pointer` is work that lives elsewhere, told apart by what it carries: a `key` (a worker's ticket), `refs` and no `key` (linked work), a `session` and `source: turns` (a loose end). Before state format 2 it was `small-item`: every read gives such an entry, and such `facts` in the log, as `pointer`; the file changes with its next `add`, and the old word is never stored. |
 | `parent` | `person` or another entry's id; never the entry itself or one below it. Required. |
 | `due` | how long after the last report the next one is owed: `<n>h`, `<n>d` or `<n>w`. Default `1d`. A period, not a time, so a report never edits an entry. |
-| `done_criterion`, `appetite` | a goal with an end only: `done_criterion` is what makes it one. |
-| `bar`, `budget` | a standing goal only: `bar` is what makes it one. A goal carries exactly one of `done_criterion` and `bar`. |
+| `done_criterion`, `appetite` | a goal only, which must carry `done_criterion`: a goal always has an end. |
+| `bar`, `budget` | a direction only, which must carry `bar`: the level it is held to. `budget` (what it may spend) is optional: `<n>/<period>` (`3/1d`, the period as in `due`) lets hi-crew's autostart start at most n tickets under it in any such rolling period; with none, or any other text, nothing limits them. |
 | `plan` | goals only: the path of steps and the decisions taken on it, rewritten in place. |
 | `refs` | on a `pointer`: what the work is called where it lives, a list of PR or issue urls, ticket or epic keys (`AB-3`), `owner/repo#12`. Kept as given; hi-crew's `crew.sh` compares them (its `REFS`). An entry with `refs` and no `key` is work linked to a goal with no worker (`crew.sh link`), with a `title` and, when known, the `session` and `cwd` it came from: never a status or a next step, which are read live. When a worker starts on that work, its ticket takes the goal and the refs, and the entry leaves with the state `joined`. |
 | `created_at`, `updated_at` | UTC times, set by `add`. |
@@ -79,7 +79,7 @@ url on a host other than github.com cannot be read; a ticket key can, through `t
 | `did`, `skipped` | text, on a `report` only: what the moving part did, and what it skipped. |
 | `result` | text: the outcome a report claims (a `decision` may carry one too, as `finish` does). |
 | `confirmed_by` | a lowercase word, on a `report` with a `result` only: the source the agent cannot write that confirmed it — `exit` (a job's exit status), `forge` (the PR merged, CI on a protected branch), `orca`, `tracker` (the ticket's state), more as they come. A report without it is filed, and counts for its dues, but its result is **unconfirmed**: an unconfirmed "done" is not done. |
-| `past_bar` | a boolean, on a `report` about a standing goal: whether it is past its bar. The last report decides; hi-crew's pulse ranks a goal past its bar right after the driven ones. Nothing measures a bar yet, so nothing writes it. |
+| `past_bar` | a boolean, on a `report` about a direction: whether it is past its bar. The last report decides; hi-crew's pulse ranks a direction past its bar right after the driven ones. Nothing measures a bar yet, so nothing writes it. |
 | anything else | kept as given. |
 
 A `feedback` record is the person's own words correcting the agents: `text`, `tag` (`working-with-him`: how
@@ -128,7 +128,7 @@ nothing is stored, so the watch can run it as often as it likes and stamp the ti
 | `why` | `missed`, `undecided` or both: the facts that rose. |
 | `last_exit` | only when `missed` and the last run failed: its result (`exit 3`, `killed by TERM`). Absent: no run reported at all. |
 | `at` | the entry `level` levels up its parent chain: `missed` 1 reaches its parent. The chain ends at `person`, and so does a rise: it never climbs past it. A parent gone from the register counts as the end. |
-| `goal` | the goal the pulse shows it under: the entry itself when it is a goal, else the nearest goal above it. |
+| `goal` | the goal or direction the pulse shows it under: the entry itself when it is one, else the nearest one above it. |
 | `id`, `kind`, `parent`, `title`, `owed_at` | the entry's, `title` when it has one. |
 
 So a pointer in the inbox reaches the person at level 2, a goal under the person at level 1, a ticket under a

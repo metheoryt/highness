@@ -30,9 +30,9 @@ this skill" printed above, two levels up.
    step 6 for them, and read their asks and reports as the file their `guide` names says.
    **The goals, and every section line under them**: `bash "$C" sections | bash "$C" groups -`,
    once (it asks the forge and the tracker: give it a few minutes' timeout) — the pulse's groups
-   in the order shown, one JSON object per line: the live goal (`id`, `done_criterion` or `bar`, `state`), its `group` (`driven`,
-   `past-bar`: a standing goal whose last report says it is past its bar, `goals`: the other live
-   goals, `inbox`, always last), `tickets`, the keys of the open tickets it holds, and `risen`:
+   in the order shown, one JSON object per line: the live goal or direction (`id`, `kind`, a goal's `done_criterion` or a direction's `bar`, `state`), its `group` (`driven`,
+   `past-bar`: a direction whose last report says it is past its bar, `goals`: the other live
+   goals and directions, `inbox` (a direction), always last), `tickets`, the keys of the open tickets it holds, and `risen`:
    what rose to the person under that goal (reference/register.md, Rise), one object each —
    `id`, `kind`, `title` when it has one, `why` (`missed`: its report is owed since `owed_at`,
    `missed` dues over, and with `last_exit` the job does run and fails, that its last result; `undecided`: a pointer to work in the inbox no one decided for `undecided` dues
@@ -205,8 +205,8 @@ this skill" printed above, two levels up.
 
 ## 2. Show
 
-**Grouped by goal**, in `groups` order: a heading per goal (its id, then its done criterion or
-bar, and its state when it is not `open`), and under it the list below, holding only that goal's
+**Grouped by goal**, in `groups` order: a heading per goal or direction (its id, then a goal's done
+criterion or a direction's bar, and its state when it is not `open`), and under it the list below, holding only that goal's
 items. A worker's asks, dialogs, reports and events, and its PR, belong to the goal whose `tickets`
 has its key; a section line to the goal whose `items` holds it, and all the lines of one item show
 as one, in the words of its first line. The driven goals come first, the inbox last: it holds
@@ -216,8 +216,8 @@ their word: `bash "${CLAUDE_PLUGIN_ROOT}/lib/register.sh" finish <entry> '{"stat
 (or `"dropped"`). One with no `refs` and an id starting `loose-` is a loose end a past session left
 (`lib/turns.sh`): its `title` is the line, and `register.sh get <entry>` gives the `session` and
 `cwd` to resume; it moves under a goal with `register.sh add <entry> '{"parent":"<goal>"}'`.
-A held autostart's line comes before the groups: it holds every goal's work. A driven goal, or
-one past its bar, shows even with nothing under it ("nothing waiting"); other goals with nothing
+A held autostart's line comes before the groups: it holds every goal's work. A driven goal, or a
+direction past its bar, shows even with nothing under it ("nothing waiting"); other goals with nothing
 under them are one closing line ("and 2 more goals with nothing waiting: …"). The inbox always
 has its heading, even when it is the only goal.
 

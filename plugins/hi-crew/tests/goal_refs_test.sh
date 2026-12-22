@@ -19,7 +19,7 @@ command -v jq >/dev/null || { echo '  skip: no jq'; exit 0; }
 fresh() {
   rm -rf "$HIGHNESS_STATE"
   bash "$G" open ship '{"done_criterion":"it ships","appetite":"2w"}' --drive
-  bash "$G" open docs '{"bar":"current","budget":"1h/w"}'
+  bash "$G" open docs '{"kind":"direction","bar":"current","budget":"1h/w"}'
 }
 link() { bash "$C" link "$@" 2>"$T/err"; }
 refused() { # <label> <want in stderr> <link args…>

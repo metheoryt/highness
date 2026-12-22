@@ -17,13 +17,15 @@
 # Register: one file per entry, $STATE/register/<id>.json. Log: $STATE/log.jsonl, append-only.
 # $STATE is ${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}, hi-crew's root too.
 # An entry's state is never written: `add` refuses a `state` field, and `state` reads it from the
-# entry's decisions in the log. Every first use creates the inbox, the standing goal `inbox`
+# entry's decisions in the log. Every first use creates the inbox, the direction `inbox`
 # ("settle small items") whose parent is the person.
 #
-# An entry is a goal, or a pointer to work that lives elsewhere. Before format 2 (hi-lib.sh) a
-# pointer was a `small-item`: that word is read as `pointer` wherever an entry or a finished one's
-# facts are read, and never written (FOLD). A `recurring-job` is a pointer too, whose source is the
-# job's runs: that kind is the source's name.
+# An entry is a direction, a goal, or a pointer to work that lives elsewhere. A direction is
+# long-lived: a bar it is held to and a budget, and no end; a goal always has an end, its done
+# criterion. Before format 3 (hi-lib.sh) a direction was a `goal` with a `bar` (a standing goal), and
+# before format 2 a pointer was a `small-item`: each old shape is read as the new one wherever an
+# entry or a finished one's facts are read, and never written (FOLD). A `recurring-job` is a pointer
+# too, whose source is the job's runs: that kind is the source's name.
 #
 # Exit: 0 done, 1 not found (get, state, remove, finish), 2 refused (bad usage, a field the schema
 # forbids, or a state dir written by a newer highness: hi-lib.sh's hi_state_format).
@@ -45,7 +47,12 @@ now() { if [ -n "${HIGHNESS_NOW:-}" ]; then printf '%s\n' "$HIGHNESS_NOW"; else 
 
 # FOLD: an entry as this format has it. Applied at every read, so it asks no lock and no FORMAT, an
 # entry an older copy writes late is folded too, and folding twice changes nothing.
-FOLD='def fold: if type == "object" and .kind == "small-item" then .kind = "pointer" else . end;'
+# Format 2: a `small-item` is a `pointer`. Format 3: a `goal` with a `bar` and no `done_criterion`
+# (a standing goal) is a `direction`; one with both stays a goal, refused by ENTRY_RULES on write.
+FOLD='def fold: if type != "object" then .
+    elif .kind == "small-item" then .kind = "pointer"
+    elif .kind == "goal" and has("bar") and (has("done_criterion") | not) then .kind = "direction"
+    else . end;'
 
 # The dues view: jq defs shared by `state` and `list`. A time that does not parse gives null, for
 # that entry or record only. `dues($last; $now)` reads an entry and adds reported_at (the later of
@@ -88,9 +95,9 @@ entry_file() { printf '%s/%s.json\n' "$REG" "$1"; }
 
 # The schema an entry must meet once merged, as one line of reasons (empty when it holds).
 ENTRY_RULES='
-  def kinds: ["goal", "pointer", "recurring-job"];
-  def limits_end: ["done_criterion", "appetite"];
-  def limits_standing: ["bar", "budget"];
+  def kinds: ["direction", "goal", "pointer", "recurring-job"];
+  def limits_end: ["done_criterion", "appetite", "plan"];
+  def limits_held: ["bar", "budget"];
   [ (if (.kind | type) != "string" or ([kinds[] as $k | $k == .kind] | any | not)
        then "kind must be one of \(kinds | join(", "))" else empty end),
     (if (.parent | type) != "string" or .parent == ""
@@ -98,13 +105,15 @@ ENTRY_RULES='
     (if (.due | type) != "string" or (.due | test("^[1-9][0-9]*[hdw]$") | not)
        then "due must be a period such as 1d, 12h or 2w" else empty end),
     (if .kind == "goal" then
-       # A goal with an end carries its done criterion, a standing goal its bar: exactly one.
-       (if has("done_criterion") == has("bar")
-          then "a goal carries exactly one of done_criterion (a goal with an end) or bar (a standing goal)"
-        elif has("bar") then (limits_end[] as $f | select(has($f)) | "a standing goal has no \($f)")
-        else (limits_standing[] as $f | select(has($f)) | "a goal with an end has no \($f)") end)
-     else ((["plan"] + limits_end + limits_standing)[] as $f | select(has($f))
-       | "only a goal has \($f)") end)
+       # A goal always has an end: its done criterion. A bar belongs to a direction.
+       (if has("done_criterion") | not then "a goal carries a done_criterion: a goal always has an end (ongoing work is a direction, with a bar)"
+        else (limits_held[] as $f | select(has($f)) | "a goal has no \($f): only a direction has one") end)
+     elif .kind == "direction" then
+       # A direction is held to its bar, with no end.
+       (if has("bar") | not then "a direction carries a bar: the level it is held to"
+        else (limits_end[] as $f | select(has($f)) | "a direction has no \($f): it has no end") end)
+     else ((limits_end + limits_held)[] as $f | select(has($f))
+       | "only a goal or a direction has \($f)") end)
   ] | join("; ")'
 
 # write_entry <id> <json>: the whole entry, checked, written atomically (tmp + mv).
@@ -123,7 +132,7 @@ write_entry() {
 ensure_inbox() {
   local f; f=$(entry_file inbox)
   [ -f "$f" ] && return 0
-  write_entry inbox "$(jq -cn --arg now "$(now)" '{id: "inbox", kind: "goal",
+  write_entry inbox "$(jq -cn --arg now "$(now)" '{id: "inbox", kind: "direction",
     bar: "settle small items", parent: "person", due: "1d", created_at: $now, updated_at: $now}')"
 }
 
@@ -246,7 +255,7 @@ cmd_finish() {
 }
 
 # A record's state is a word; it rides only on a decision about an entry (a goal opened, driven,
-# parked, done or dropped is his word).
+# parked, done or dropped, a direction opened or closed, is his word).
 LOG_RULES='
   def kinds: ["report", "decision", "feedback"];
   if type != "object" then "a record must be a JSON object"
@@ -350,9 +359,10 @@ cmd_rises() {
     | def climb($id; $n): if $n <= 0 or $id == "person" then $id
         else ($E[$id].parent // "person") as $p
           | (if ($E[$p] | type) == "object" then climb($p; $n - 1) else "person" end) end;
-    # goal_of($id): the goal the entry is shown under: itself when a goal, else the nearest above.
+    # goal_of($id): the goal or direction the entry is shown under: itself when one, else the
+    # nearest above.
     def goal_of($id): if $id == "person" or ($E[$id] | type) != "object" then null
-        elif $E[$id].kind == "goal" then $id else goal_of($E[$id].parent // "person") end;
+        elif $E[$id].kind == "goal" or $E[$id].kind == "direction" then $id else goal_of($E[$id].parent // "person") end;
     .[]
     | . as $e
     | dues($m[.id]; $now) as $d

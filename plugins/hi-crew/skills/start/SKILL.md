@@ -109,9 +109,9 @@ Below, `$O` stands for that executable.
 2. **Read the ticket** with the team's tracker tool (the process text names it) or what the session
    has: its title, and a brief of three to six lines (what, why, constraints, links). Do not paste
    the whole ticket: the worker reads it itself.
-   **Then the goal it serves**, the entry's `parent`: `bash "$C" goals` lists the goals a ticket
-   can serve (open, driven or parked), each with its `done_criterion` or `bar` and its `plan`; the
-   inbox is always there. Propose one from the ticket: what it says, its links, its epic or parent
+   **Then the goal it serves**, the entry's `parent`: `bash "$C" goals` lists the goals and directions a ticket
+   can serve (a goal open, driven or parked, a direction open), a goal with its `done_criterion` and
+   `plan`, a direction with its `bar`; the inbox, a direction, is always there. Propose one from the ticket: what it says, its links, its epic or parent
    issue, what the user said when they asked for the start. Only the inbox, or no goal the ticket
    serves: the inbox, no question. One goal clearly fits: take it, and name it in step 9. Two or
    more could: ask the user, with those goals and the inbox as the options and your pick first,
