@@ -73,8 +73,8 @@ this skill" printed above, two levels up.
    question, what was picked over what) and `next` (the layers this context offers).
    Section `domain model`: a repo whose domain model is due a clarification session with its
    owner (`lib/domain.sh due`, in the root's repo and every clone an umbrella lists): since the
-   newest person's mark in the model, five merged changes touched it or its ideas list gained five
-   items. `next` names the command, `/hi:domain-model clarify` (hi's, when it is enabled), the repo and both counts;
+   newest person's mark in the model, five merged changes touched it or five new ideas came (idea
+   tickets, or items of its ideas list). `next` names the command, `/hi:domain-model clarify` (hi's, when it is enabled), the repo and what was counted;
    offer it as a session with the person, never start it on your own. The counts are shown so the
    threshold can be measured before anyone tunes it.
    **Retro questions to read out**: `bash "${CLAUDE_PLUGIN_ROOT}/lib/retro.sh" due` — one line per

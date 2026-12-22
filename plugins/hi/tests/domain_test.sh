@@ -98,6 +98,70 @@ mkdir -p "$B/.claude"; echo '{"domain": {"ideas": "docs/ideas.md"}}' >"$B/.claud
 check 'due: domain.ideas names another list (absent here: no growth)' "$(cd "$B" && bash "$D" due | cut -f5,6)" "0	no"
 rm -rf "$B/.claude"
 
+# --- idea tickets (highness#498): opened since the mark day, read from GitHub Issues by a fake gh
+mkdir -p "$T/bin" "$T/gh"
+cat >"$T/bin/gh" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"$FAKE/calls"
+for a in "$@"; do case "$a" in name=*) name=${a#name=} ;; esac; done
+[ ! -f "$FAKE/$name.sleep" ] || sleep 30
+[ -f "$FAKE/$name.json" ] || { echo 'HTTP 502' >&2; exit 1; }
+jq -c '{data: {repository: {issues: {pageInfo: {hasNextPage: false, endCursor: null}, nodes: .}}}}' "$FAKE/$name.json"
+EOF
+chmod +x "$T/bin/gh"
+export FAKE="$T/gh" PATH="$T/bin:$PATH"
+ideas() { # <repo name> <created day>... → that repo's open idea tickets, opened at noon UTC
+  local r=$1; shift
+  printf '%s\n' "$@" | jq -Rn --arg r "$r" '[inputs | select(. != "")] | to_entries | map({number: (.key + 1), title: "Idea",
+    body: "", url: "https://github.com/acme/\($r)/issues/\(.key + 1)", updatedAt: "2026-06-01T00:00:00Z", createdAt: "\(.value)T12:00:00Z"})' >"$FAKE/$r.json"
+}
+export TZ=UTC
+new_clone g; G=$(cd "$T/g" && pwd -P)
+printf '# Domain model\n\nA tool. (bob, 2026-02-01)\n' >"$G/docs/domain.md"; commit_on "$G" 2026-02-01 model; push "$G"
+git -C "$G" remote set-url origin https://github.com/acme/g.git
+ideas g 2026-01-20 2026-02-01 2026-02-02 2026-02-03 2026-02-04 2026-02-05
+check 'due: idea tickets opened after the mark day count, four: not due' "$(cd "$G" && bash "$D" due | cut -f5,6)" "4	no"
+ideas g 2026-01-20 2026-02-01 2026-02-02 2026-02-03 2026-02-04 2026-02-05 2026-02-06
+rm -f "$FAKE/calls"
+check 'due: five idea tickets since the mark is due' "$(cd "$G" && bash "$D" due | cut -f5,6)" "5	yes"
+check 'due: one forge query' "$(grep -c '^api graphql' "$FAKE/calls")" 1
+s=$(cd "$G" && bash "$D" due --section | jq -r .next)
+has 'due: the line counts the idea tickets' "$s" '5 new idea tickets'
+case "$s" in *ROADMAP*) no "due: no ideas file, not named: [$s]" ;; *) ok 'due: no ideas file, not named' ;; esac
+# A repo with the file too: both count.
+ideas g 2026-02-02 2026-02-03 2026-02-04
+printf -- '- a\n- b\n' >"$G/ROADMAP.md"; commit_on "$G" 2026-02-05 ideas
+git -C "$G" update-ref refs/remotes/origin/main HEAD
+check 'due: the ideas file and the tickets add up' "$(cd "$G" && bash "$D" due | cut -f5,6)" "5	yes"
+has 'due: the line gives both counts' "$(cd "$G" && bash "$D" due --section | jq -r .next)" '3 new idea tickets, ROADMAP.md gained 2 items'
+# A list that shrank hides no ticket.
+printf '# Domain model\n\nA tool. (bob, 2026-02-05)\n' >"$G/docs/domain.md"; commit_on "$G" 2026-02-05 session
+git -C "$G" rm -q ROADMAP.md; commit_on "$G" 2026-02-06 'the list goes'
+git -C "$G" update-ref refs/remotes/origin/main HEAD
+ideas g 2026-02-06 2026-02-07 2026-02-08 2026-02-09 2026-02-10
+check 'due: a list that shrank hides no ticket' "$(cd "$G" && bash "$D" due | cut -f5,6)" "5	yes"
+# A forge that fails, or hangs: no tickets counted, the row stays, the reason on stderr.
+rm "$FAKE/g.json"
+out=$(cd "$G" && bash "$D" due 2>"$T/err"); rc=$?
+check 'due: a forge that fails: exit 0, the row without tickets' "$rc|$(printf '%s' "$out" | cut -f5,6)" "0|0	no"
+has 'due: a forge that fails is said, with its reason' "$(cat "$T/err")" 'idea tickets not counted: tracker: gh api graphql failed: HTTP 502'
+for d in 06 07 08 09 10; do echo "- r$d" >>"$G/docs/domain.md"; commit_on "$G" "2026-02-$d" "m$d"; done
+git -C "$G" update-ref refs/remotes/origin/main HEAD
+has 'due: the pulse line says the tickets were not counted' "$(cd "$G" && bash "$D" due --section 2>/dev/null | jq -r .next)" \
+  '5 merged changes to docs/domain.md, idea tickets not counted (no answer from the forge)'
+touch "$FAKE/g.sleep"; t0=$(date +%s)
+out=$(cd "$G" && HI_IDEAS_TIMEOUT=1 bash "$D" due 2>"$T/err"); rc=$?
+check 'due: a forge that hangs: the row stays' "$rc|$(printf '%s' "$out" | cut -f4,5,6)" "0|5	0	yes"
+[ $(($(date +%s) - t0)) -lt 15 ] && ok 'due: a forge that hangs is left' || no 'due: waited for a hung forge'
+has 'due: a forge that hangs is said' "$(cat "$T/err")" 'no answer in 1 s'
+rm "$FAKE/g.sleep"
+# Another tracker holds no idea tickets: no query, nothing said.
+mkdir -p "$G/.claude"; echo '{"tracker": {"kind": "jira", "base_url": "https://example.atlassian.net"}}' >"$G/.claude/highness.json"
+rm -f "$FAKE/calls"
+out=$(cd "$G" && bash "$D" due 2>"$T/err" | cut -f5)
+check 'due: a tracker that is not GitHub: no query, nothing said' "$out|$(cat "$FAKE/calls" 2>/dev/null)|$(cat "$T/err")" '0||'
+rm -rf "$G/.claude"
+
 # --- no mark yet: counted from the model's first commit on the trunk
 new_clone c; C=$(cd "$T/c" && pwd -P)
 printf '# Domain model\n\nA tool.\n' >"$C/docs/domain.md"; commit_on "$C" 2026-03-01 model

@@ -22,17 +22,22 @@
 #                               - changes: first-parent commits on the trunk after that day that
 #                                 touched the model, one per merged pull request (a squash or a
 #                                 merge commit); the session's own same-day changes do not count;
-#                               - items: list items the ideas list (`domain.ideas`, a path in the
-#                                 repo; default ROADMAP.md) gained since the end of that day;
+#                               - items: new ideas since the end of that day: the open idea tickets
+#                                 opened after it (GitHub Issues, one query: tracker.sh ideas) plus
+#                                 the list items the ideas list gained, for a repo that keeps one
+#                                 (`domain.ideas`, a path in the repo; default ROADMAP.md; a list
+#                                 that shrank counts 0). A forge that fails, or gives no answer in
+#                                 HI_IDEAS_TIMEOUT seconds (20), counts no tickets, said on stderr;
 #                               - due: `yes` when changes or items reach 5.
 #                               --section: one pulse section line (crew.sh sections) per due repo,
 #                               nothing for the rest.
 # A repo's own form may mark a decision another way: the count then runs from the model's first
 # commit, as for a model with no mark, and the line says no mark was found.
-# bash 3.2 floor; jq for --section only.
+# bash 3.2 floor; jq for --section and the idea tickets.
 set -uo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 CONFIG="$HERE/config.sh"
+. "$HERE/hi-lib.sh"
 THRESHOLD=5
 
 die() { echo "domain.sh: $*" >&2; exit 2; }
@@ -78,9 +83,31 @@ items_at() { # <top> <rev> <path>
   git -C "$1" show "$2:$3" 2>/dev/null | grep -cE '^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]' || true
 }
 
-# One row for the repo at <top>, or nothing when its model is not on the trunk.
+# How many open idea tickets of the repo at <top> were opened after <day> (in this box's time zone).
+# Exit 1, with the reason on stderr, when the forge did not say. A tracker that holds no ideas
+# (tracker.sh skips it) has 0.
+tickets_since() { # <top> <day>
+  local w rc why s=${HI_IDEAS_TIMEOUT:-20}
+  w=$(mktemp -d "${TMPDIR:-/tmp}/hi-domain.XXXXXX") || return 1
+  # In a subshell: a redirect on the function itself leaves the caller's stdout open in timed's
+  # watcher.
+  (timed "$s" bash "$HERE/tracker.sh" --root "$1" ideas --one) </dev/null >"$w/out" 2>"$w/err"; rc=$?
+  if [ "$rc" -eq 0 ]; then
+    jq -s --arg d "$2" '[.[] | select(.created != null)
+      | select((.created | fromdateiso8601 | strflocaltime("%Y-%m-%d")) > $d)] | length' "$w/out" 2>"$w/err"; rc=$?
+  fi
+  if [ "$rc" -ne 0 ]; then
+    why=$(tail -1 "$w/err"); [ "$rc" -ne 124 ] || why="no answer in $s s"
+    echo "domain.sh: $1: idea tickets not counted: ${why:-exit $rc}" >&2
+  fi
+  rm -rf "$w"
+  [ "$rc" -eq 0 ]
+}
+
+# One row for the repo at <top>, or nothing when its model is not on the trunk. After the six
+# columns: the new ideas in words, for the pulse line, and whether a person's mark was found.
 due_row() { # <top>
-  local top=$1 model rel ref last marked=yes changes ideas base now then items due
+  local top=$1 model rel ref last marked=yes changes ideas base now then items tickets said='' due
   model=$(cmd_file "$top" | cut -f1)
   case "$model" in "$top"/*) rel=${model#"$top"/} ;; *) return 0 ;; esac
   ref=$(git -C "$top" symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null) || ref=HEAD
@@ -98,33 +125,52 @@ due_row() { # <top>
   base=$(git -C "$top" rev-list -1 --first-parent --before="$last 23:59:59" "$ref" 2>/dev/null) || base=''
   now=$(items_at "$top" "$ref" "$ideas"); then=$(items_at "$top" "$base" "$ideas")
   items=$((now - then))
+  [ "$items" -ge 0 ] || items=0
+  [ "$items" -eq 0 ] || said=", $ideas gained $items items"
+  if tickets=$(tickets_since "$top" "$last"); then
+    [ "$tickets" -eq 0 ] || said=", $tickets new idea tickets$said"
+    items=$((items + tickets))
+  else
+    said=", idea tickets not counted (no answer from the forge)$said"
+  fi
   due=no
   [ "$changes" -ge "$THRESHOLD" ] || [ "$items" -ge "$THRESHOLD" ] && due=yes
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$top" "$rel" "$last" "$changes" "$items" "$due" "$ideas" "$marked"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$top" "$rel" "$last" "$changes" "$items" "$due" "$said" "$marked"
 }
 
 cmd_due() { # <root> [--section]
-  local root=$1 section=${2:-} top dirs d row
+  local root=$1 section=${2:-} top d row out n=0 i=0
   top=$(top_of "$root") || die "not in a git repo: $root"
-  dirs=$(printf '%s\n' "$top"; (cd "$top" && bash "$HERE/umbrella.sh" repos --paths 2>/dev/null))
-  printf '%s\n' "$dirs" | awk 'NF && !seen[$0]++' | while IFS= read -r d; do
+  out=$(mktemp -d "${TMPDIR:-/tmp}/hi-due.XXXXXX") || die 'no temporary directory'
+  # Every repo at once, printed in order: a forge that hangs costs its time limit once, not once a
+  # clone.
+  while IFS= read -r d; do
     d=$(top_of "$d") || continue
-    row=$(due_row "$d")
+    n=$((n + 1))
+    due_row "$d" </dev/null >"$out/$n" &
+  done <<EOF
+$({ printf '%s\n' "$top"; (cd "$top" && bash "$HERE/umbrella.sh" repos --paths 2>/dev/null); } | awk 'NF && !seen[$0]++')
+EOF
+  wait
+  while [ "$i" -lt "$n" ]; do
+    i=$((i + 1))
+    row=$(cat "$out/$i")
     [ -n "$row" ] || continue
     if [ "$section" = --section ]; then
       [ "$(printf '%s' "$row" | cut -f6)" = yes ] || continue
-      printf '%s\n' "$row" | jq -Rc 'split("\t") as [$dir, $rel, $last, $ch, $it, $due, $ideas, $marked]
+      printf '%s\n' "$row" | jq -Rc 'split("\t") as [$dir, $rel, $last, $ch, $it, $due, $said, $marked]
         | ($dir | split("/") | last) as $name
         | {section: "domain model", group: "you", id: $dir,
            title: "\($name): clarify the domain model with its owner",
            next: ("/hi:domain-model clarify in \($dir): "
              + (if $marked == "yes" then "since the last session (\($last)), "
                 else "since the model was written (\($last); no person'"'"'s mark yet), " end)
-             + "\($ch) merged changes to \($rel) and \($ideas) gained \($it) items")}'
+             + "\($ch) merged changes to \($rel)\($said)")}'
     else
       printf '%s\n' "$row" | cut -f1-6
     fi
   done
+  rm -rf "$out"
 }
 
 ROOT=''

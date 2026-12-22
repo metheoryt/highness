@@ -148,12 +148,12 @@ what the person means, or where they see the project going. `clarify` is a dialo
 model's owner on a model that exists, run again and again as a course check: the builder's ideas
 move while building, and ideas filed one by one may fit one concept nobody has named yet. The
 pulse offers it (`lib/domain.sh due`) when, since the newest person's mark in the model, five
-merged changes touched the model or the ideas list (`domain.ideas`, default `ROADMAP.md`) gained
-five items; the newest mark's date is the last session, so nothing else is stored. No model yet:
+merged changes touched the model or five new ideas came (open idea tickets, plus items of the ideas
+list, `domain.ideas`, default `ROADMAP.md`, in a repo that keeps one); the newest mark's date is the last session, so nothing else is stored. No model yet:
 write one first (steps 1–7).
 
 1. **Read** the model and its form (step 1), the recent merged pull requests and the open tickets
-   and ideas list, and what changed in the model since the newest mark.
+   and ideas (idea tickets, and the ideas list where there is one), and what changed in the model since the newest mark.
 2. **Open with your reading**: the system's definition (the model's first lines) as you
    understand it, and the direction the recent tickets take. Where the two pull apart (the
    definition says a migration tool, the tickets build the library's source of truth), say it

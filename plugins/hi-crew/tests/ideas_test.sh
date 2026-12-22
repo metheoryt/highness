@@ -137,6 +137,10 @@ check 'list: exit 0' "$rc" 0
 check 'list: oldest-updated first' "$(printf '%s\n' "$out" | jq -r .key | tr '\n' ' ')" 'widgets-12 widgets-11 '
 check 'list: repo, link and the body as one line' "$(printf '%s\n' "$out" | jq -r 'select(.key == "widgets-11") | "\(.repo) \(.url) \(.excerpt)"')" \
   'acme/widgets https://github.com/acme/widgets/issues/11 A body with lines'
+jq -c 'map(.createdAt = "2025-12-0\(.number - 10)T08:00:00Z")' "$FAKE/widgets.gql" >"$T/dated" && cp "$T/dated" "$FAKE/widgets.gql"
+check 'list: when each was opened' "$(run ideas | jq -r '"\(.key) \(.created)"' | tr '\n' ' ')" \
+  'widgets-12 2025-12-02T08:00:00Z widgets-11 2025-12-01T08:00:00Z '
+has 'list: the query asks when each was opened' "$(cat "$FAKE/gh")" createdAt
 new_repo "$T/umb" https://github.com/acme/umb.git
 new_repo "$T/umb/gears" https://github.com/acme/gears.git
 new_repo "$T/umb/cogs" https://code.example.org/acme/cogs.git
