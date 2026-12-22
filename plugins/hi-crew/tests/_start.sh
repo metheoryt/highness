@@ -7,9 +7,13 @@ git -C "$T/root" remote add origin https://github.com/acme/widgets.git
 # with a space), and a Run it does not know lists nothing. FAKE_KILL=before|after: the start's own
 # process dies around the call. FAKE_KILL=failed: it dies, and Orca settles the start as failed with no
 # worker made: the Task loses its dispatch_id, and worker-list has the Dispatch ($T/workers). FAKE_SAY: worker-start's answer, once the worker is made. FAKE_DOWN: silent.
+# FAKE_KILL=unmade|made|setup: everything the start runs dies as Orca is asked for its branch's workspace,
+# once Orca made it and before the answer, or in the wait for its setup (FAKE_SETUP: how long that runs).
+# FAKE_CREATE: what Orca answers then, the workspace made. Orca suffixes a branch name that is taken.
 cat >"$T/bin/fakeorca" <<'EOF'
 #!/bin/sh
 die9() { kill -9 "$(jq -r .starting.pid "$HIGHNESS_STATE/register/$FAKE_KEY.json")"; exit 1; }
+dieall() { pkill -9 -f "workspace --repo path:$FAKE_T/root"; die9; }
 opt() { o=$1; shift; while [ $# -gt 0 ]; do [ "$1" != "$o" ] || { printf '%s' "$2"; return; }; shift; done; }
 # settled <n> <run> <title> <workspace> [<stage>] [<terminal>] [<state>]: a Task Orca is done with, and its Dispatch.
 settled() {
@@ -48,9 +52,22 @@ case "$1 $2" in
     echo '{"ok":true,"result":{"terminals":[]}}' ;;
   "worktree ps") echo '{"ok":true,"result":{"worktrees":[]}}' ;;
   "worktree create") printf '%s\n' "$*" >>"$FAKE_LOG.create"
-    w="$FAKE_WS/c$(wc -l <"$FAKE_LOG.create" | tr -d ' ')"
-    git -C "$FAKE_T/root" worktree add -q -b "$(opt --branch "$@")" "$w" "$(opt --base-branch "$@")" || exit 1
+    [ "${FAKE_KILL:-}" != unmade ] || dieall
+    w="$FAKE_WS/c$(wc -l <"$FAKE_LOG.create" | tr -d ' ')"; b=$(opt --branch "$@"); i=1
+    while git -C "$FAKE_T/root" show-ref -q --verify "refs/heads/$b"; do i=$((i + 1)); b="$(opt --branch "$@")-$i"; done
+    git -C "$FAKE_T/root" worktree add -q -b "$b" "$w" "$(opt --base-branch "$@")" || exit 1
+    jq -nc --arg p "$w" --arg b "refs/heads/$b" --arg c "$(opt --comment "$@")" '{path: $p, branch: $b, comment: $c, isMainWorktree: false, isArchived: false}' >>"$FAKE_T/trees"
+    if [ -n "${FAKE_SETUP:-}" ]; then
+      r=$(git -C "$w" rev-parse --git-path orca/setup-runner.sh); mkdir -p "${r%/*}"; echo "sleep $FAKE_SETUP" >"$r"
+      nohup sh "$r" >/dev/null 2>&1 &
+    fi
+    [ "${FAKE_KILL:-}" != made ] || dieall
+    [ -z "${FAKE_CREATE:-}" ] || { printf '%s\n' "$FAKE_CREATE"; exit 1; }
     printf '{"ok":true,"result":{"worktree":{"path":"%s"}}}\n' "$w" ;;
+  "worktree list") [ -z "${FAKE_TREES_DOWN:-}" ] || exit 1
+    jq -sc --argjson t "${FAKE_TREES_PART:-false}" '{ok: true, result: {worktrees: ., truncated: $t}}' "$FAKE_T/trees" ;;
+  "repo show") [ "${FAKE_KILL:-}" != setup ] || dieall
+    echo '{"ok":true,"result":{"repo":{"hookSettings":{"setupAgentStartupPolicy":"wait-for-setup"}}}}' ;;
   "orchestration worker-show") w=$(jq -c --arg d "$(opt --dispatch "$@")" 'select(.dispatchId == $d)' "$FAKE_T/workers")
     [ -z "$w" ] || { printf '{"ok":true,"result":%s}\n' "$w"; exit; }
     jq -sc --arg d "$(opt --dispatch "$@")" --arg s "${FAKE_STATE:-ready}" '
@@ -86,11 +103,11 @@ esac
 EOF
 chmod +x "$T/bin/gh" "$T/bin/fakeorca"
 export PATH="$T/bin:$PATH" FAKE_T="$T" FAKE_TASKS="$T/tasks" FAKE_KEY=widgets-8 HI_START_SETTLE=0 ORCA_TERMINAL_HANDLE=term_1
-: >"$T/workers"
+: >"$T/workers"; : >"$T/trees"
 echo '{}' >"$HIGHNESS_CONFIG"; echo 'the brief' >"$T/spec"
 R="$HERE/../lib/register.sh"
 
-fresh() { reset; rm -f "$T/starts.stop" "$T/ghdown"; : >"$T/tasks"; : >"$T/workers"; : >"$T/comments"; echo '["ready"]' >"$T/labels"; echo run_aaa111 >"$S/run"; }
+fresh() { reset; rm -f "$T/starts.stop" "$T/ghdown"; : >"$T/tasks"; : >"$T/workers"; : >"$T/trees"; : >"$T/comments"; echo '["ready"]' >"$T/labels"; echo run_aaa111 >"$S/run"; }
 start() { (cd "$T/root" && bash "$C" start widgets-8 --title 'Eight' --spec-file "$T/spec" --repo "path:$T/root" --base origin/main --root "$T/root" "$@") 2>"$T/err"; }
 kstart() { start "$@" >/dev/null; } 2>/dev/null
 fact() { bash "$C" get --last widgets-8 2>/dev/null | jq -r "$1"; }
