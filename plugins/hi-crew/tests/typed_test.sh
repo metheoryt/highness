@@ -18,7 +18,27 @@ typed() { jq -rn -L "$L" --arg x "$2" "include \"typed\"; \$x | $1"; }
 resume=$(sed -n "s/^RESUME_TEXT='\\(.*\\)'\$/\\1/p" "$L/hold.sh")
 [ -n "$resume" ] || no 'RESUME_TEXT read from hold.sh'
 
+# Every other line highness types as a session's prompt, each read out of the script that types it
+# and filled in as it would be: rewording one there must not slip past the rule.
+# wt.sh dispatch (the budget hold's resume and a thread's relay go through it too).
+brief=$(sed -n "s/.*_q \"\\(Read \$dst [^\"]*\\)\".*/\\1/p" "$L/wt.sh" | sed -n 1p)
+[ -n "$brief" ] || no 'the brief line read from wt.sh'
+# Every place wt.sh spells that line spells the same one.
+check 'wt.sh types one brief line' "$(grep -o 'Read \(\$dst\|%s\) and[^"\\'\'']*' "$L/wt.sh" | sed 's/%s/$dst/' | sort -u)" "$brief"
+# account.sh's move into a fresh session: its summary file, mentioned.
+grep -F 'line="claude $(_q "@$file") --session-id $nsid"' "$L/account.sh" >/dev/null || no 'the summary mention read from account.sh'
+fresh=$(sed -n 's/^ *file="${HIGHNESS_STATE[^"]*highness}\(\/account-fresh\/[^"]*\)"$/\1/p' "$L/account.sh")
+[ -n "$fresh" ] || no 'the summary path read from account.sh'
+# threads.sh fork's opening.
+fork=$(sed -n 's/^  opening="\([^"]*\)"$/\1/p' "$L/threads.sh")
+[ -n "$fork" ] || no 'the opening read from threads.sh'
+dst='/home/u/my repo/.git/hi/briefs/repo-12.md'
+
 echo '--- a program typed it'
+check 'dispatch'\''s brief line' "$(typed machine "${brief/\$dst/$dst}")" true
+check 'a brief of the older store' "$(typed machine 'Read /home/u/repo/.git/us/briefs/a.md and follow it.')" true
+check 'the fresh session'\''s summary' "$(typed machine "@/home/u/.local/state/highness${fresh/\$nsid/0f0f-1}")" true
+check 'a fork'\''s opening' "$(typed machine "${fork/\$topic/backups}")" true
 while IFS='|' read -r what text; do
   check "$what" "$(typed machine "$text")" true
 done <<EOF
@@ -47,7 +67,23 @@ an ask|do the thing
 a quote of a notice mid-text|why did it say You have 2 new orchestration messages?
 a number that is not a notice|You have 3 ideas, pick one
 a refusal of their own words|stop, wrong file
+their own ask to read a file|Read docs/plan.md and follow it.
+their own brief|Read /home/u/notes/briefs/plan.md and follow it.
+their own mention|@/home/u/notes/plan.md
+a brief line with words of theirs after it|Read /home/u/r/.git/hi/briefs/a.md and follow it. But skip the tests.
+a brief line quoted mid-text|why did it say Read /home/u/r/.git/hi/briefs/a.md and follow it.
+a summary mention with words after it|@/home/u/s/account-fresh/a.md what is this?
 EOF
+check 'a brief line on the second line of their words' "$(typed machine 'look:
+Read /home/u/r/.git/hi/briefs/a.md and follow it.')" false
+
+# The owner's decision (highness#432): the hand-off line alone is not theirs, what they type later is.
+turn() { jq -cn --arg c "$1" '{type: "user", origin: {kind: "human"}, message: {role: "user", content: $c}}'; }
+prog=$(cat "$L/turns.jq")
+got=$( { turn "${brief/\$dst/$dst}"; turn 'stop, wrong file'; } \
+  | jq -rR -L "$L" "${prog%%\[DIGEST\]*}[empty]${prog#*\[DIGEST\]} | .person // \"-\"")
+check 'the turn after the hand-off is theirs' "$got" '-
+stop, wrong file'
 
 echo '--- a dispatched worker'"'"'s first turn'
 while IFS='|' read -r what text want; do
