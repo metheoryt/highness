@@ -5,19 +5,30 @@
 git -C "$T/root" remote add origin https://github.com/acme/widgets.git
 # Orca as measured on 1.4.318: task-list --full has each Task's title, dispatch and created_at (UTC,
 # with a space), and a Run it does not know lists nothing. FAKE_KILL=before|after: the start's own
-# process dies around the call. FAKE_SAY: worker-start's answer, once the worker is made. FAKE_DOWN: silent.
+# process dies around the call. FAKE_KILL=failed: it dies, and Orca settles the start as failed with no
+# worker made: the Task loses its dispatch_id, and worker-list has the Dispatch ($T/workers). FAKE_SAY: worker-start's answer, once the worker is made. FAKE_DOWN: silent.
 cat >"$T/bin/fakeorca" <<'EOF'
 #!/bin/sh
 die9() { kill -9 "$(jq -r .starting.pid "$HIGHNESS_STATE/register/$FAKE_KEY.json")"; exit 1; }
 opt() { o=$1; shift; while [ $# -gt 0 ]; do [ "$1" != "$o" ] || { printf '%s' "$2"; return; }; shift; done; }
+# settled <n> <run> <title> <workspace> [<stage>] [<terminal>] [<state>]: a Task Orca is done with, and its Dispatch.
+settled() {
+  jq -nc --arg n "$1" --arg r "$2" --arg t "$3" '{id: "task_\($n)", run: $r, task_title: $t, status: "failed", dispatch_id: null,
+    created_at: (now | strftime("%Y-%m-%d %H:%M:%S"))}' >>"$FAKE_TASKS"
+  jq -nc --arg n "$1" --arg r "$2" --arg w "repo1::$4" --arg g "${5:-worktree_create}" --arg h "${6:-}" --arg s "${7:-failed}" '{run: $r, dispatchId: "ctx_new\($n)",
+    taskId: "task_\($n)", state: $s, stage: $g, liveness: "unverifiable", workspace: $w} + (if $h != "" then {terminal: $h} else {} end)' >>"$FAKE_T/workers"
+}
 case "$1 $2" in
+  fake\ settled) shift 2; settled "$@" ;;
   "orchestration worker-start")
     [ "${FAKE_KILL:-}" != before ] || die9
-    printf '%s\n' "$*" >>"$FAKE_LOG"
+    printf '%s\n' "$*" >>"$FAKE_LOG"; cat "$(opt --spec-file "$@")" >"$FAKE_T/sent" 2>/dev/null
     [ -z "${FAKE_FAIL:-}" ] || { echo '{"ok":false,"error":{"code":"repo_not_found","message":"repo_not_found","data":{"orchestrationRequestId":"r-1"}}}'; exit 1; }
     [ -z "${FAKE_LOST:-}" ] || { echo '{"ok":false,"error":{"code":"runtime_timeout","message":"timed out"}}'; exit 1; }
     n=$(wc -l <"$FAKE_LOG" | tr -d ' '); w=$(opt --worktree "$@")
-    case "$w" in path:*) w=${w#path:} ;; *) w="$FAKE_WS/w$n"; mkdir -p "$w" ;; esac
+    case "$w" in path:*) w=${w#path:} ;; *) w="$FAKE_WS/w$n"
+      git -C "$FAKE_T/root" worktree add -q -b "w$n" "$w" "$(opt --base-branch "$@")" 2>/dev/null || mkdir -p "$w" ;; esac
+    if [ "${FAKE_KILL:-}" = failed ]; then settled "$n" "$(opt --run "$@")" "$(opt --task-title "$@")" "$w"; die9; fi
     jq -nc --arg n "$n" --arg r "$(opt --run "$@")" --arg t "$(opt --task-title "$@")" --arg w "repo1::$w" \
       '{id: "task_\($n)", run: $r, task_title: $t, dispatch_id: "ctx_new\($n)", ws: $w, created_at: (now | strftime("%Y-%m-%d %H:%M:%S"))}' >>"$FAKE_TASKS"
     [ "${FAKE_KILL:-}" != after ] || die9
@@ -27,7 +38,22 @@ case "$1 $2" in
   "orchestration task-list") [ -z "${FAKE_HANG:-}" ] || sleep 90
     [ -z "${FAKE_DOWN:-}" ] || exit 1
     jq -sc --arg r "$(opt --run "$@")" '{ok: true, result: {tasks: map(select(.run == $r))}}' "$FAKE_TASKS" ;;
-  "orchestration worker-show") jq -sc --arg d "$(opt --dispatch "$@")" --arg s "${FAKE_STATE:-ready}" '
+  # Newest first, a page of FAKE_PAGE rows, as Orca pages them.
+  "orchestration worker-list") [ -z "${FAKE_LIST_DOWN:-}" ] || exit 1
+    jq -sc --arg r "$(opt --run "$@")" --argjson at "$(opt --cursor "$@" | grep . || echo 0)" --argjson n "${FAKE_PAGE:-100}" '
+      map(select(.run == $r) | del(.run, .stage)) | reverse | {ok: true, result: {workers: .[$at:$at + $n], nextCursor: (if length > $at + $n then "\($at + $n)" else null end)}}' "$FAKE_T/workers" ;;
+  "orchestration worker-read") [ -z "${FAKE_READ_DOWN:-}" ] || exit 1
+    echo '{"ok":false,"error":{"code":"worker_never_started","message":"never started"}}'; exit 1 ;;
+  "terminal list") [ -z "${FAKE_AGENT:-}" ] || { printf '{"ok":true,"result":{"terminals":[{"handle":"t_x","worktreePath":"%s","connected":true,"writable":true,"agentIdentity":"claude"}]}}\n' "$FAKE_AGENT"; exit; }
+    echo '{"ok":true,"result":{"terminals":[]}}' ;;
+  "worktree ps") echo '{"ok":true,"result":{"worktrees":[]}}' ;;
+  "worktree create") printf '%s\n' "$*" >>"$FAKE_LOG.create"
+    w="$FAKE_WS/c$(wc -l <"$FAKE_LOG.create" | tr -d ' ')"
+    git -C "$FAKE_T/root" worktree add -q -b "$(opt --branch "$@")" "$w" "$(opt --base-branch "$@")" || exit 1
+    printf '{"ok":true,"result":{"worktree":{"path":"%s"}}}\n' "$w" ;;
+  "orchestration worker-show") w=$(jq -c --arg d "$(opt --dispatch "$@")" 'select(.dispatchId == $d)' "$FAKE_T/workers")
+    [ -z "$w" ] || { printf '{"ok":true,"result":%s}\n' "$w"; exit; }
+    jq -sc --arg d "$(opt --dispatch "$@")" --arg s "${FAKE_STATE:-ready}" '
     first(.[] | select(.dispatch_id == $d) | {ok: true, result: {dispatchId: $d, taskId: .id, workspace: .ws, state: $s}})
     // {ok: false, error: {code: "dispatch_not_found"}}' "$FAKE_TASKS" ;;
   "orchestration run-show") case "$*" in *run_aaa111*) echo '{"ok":true,"result":{"run":{"coordinator_handle":"term_1"}}}' ;;
@@ -60,10 +86,11 @@ esac
 EOF
 chmod +x "$T/bin/gh" "$T/bin/fakeorca"
 export PATH="$T/bin:$PATH" FAKE_T="$T" FAKE_TASKS="$T/tasks" FAKE_KEY=widgets-8 HI_START_SETTLE=0 ORCA_TERMINAL_HANDLE=term_1
+: >"$T/workers"
 echo '{}' >"$HIGHNESS_CONFIG"; echo 'the brief' >"$T/spec"
 R="$HERE/../lib/register.sh"
 
-fresh() { reset; rm -f "$T/starts.stop" "$T/ghdown"; : >"$T/tasks"; : >"$T/comments"; echo '["ready"]' >"$T/labels"; echo run_aaa111 >"$S/run"; }
+fresh() { reset; rm -f "$T/starts.stop" "$T/ghdown"; : >"$T/tasks"; : >"$T/workers"; : >"$T/comments"; echo '["ready"]' >"$T/labels"; echo run_aaa111 >"$S/run"; }
 start() { (cd "$T/root" && bash "$C" start widgets-8 --title 'Eight' --spec-file "$T/spec" --repo "path:$T/root" --base origin/main --root "$T/root" "$@") 2>"$T/err"; }
 kstart() { start "$@" >/dev/null; } 2>/dev/null
 fact() { bash "$C" get --last widgets-8 2>/dev/null | jq -r "$1"; }
