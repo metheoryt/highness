@@ -2,7 +2,8 @@
 # turns.sh: a reader over quiet sessions. It keeps what would otherwise be lost when one goes
 # still: the person's corrections of the agents, in their own words (`feedback` records in the
 # log), and loose ends (pointers in the register, under the live goal they serve or the inbox).
-# Both are written through register.sh (hi-crew's reference/register.md).
+# It also looks for what went out of step: work, or a newer decision, against the plan of a goal at
+# work or a recorded decision still in force (findings.sh). All are written through register.sh (hi-crew's reference/register.md).
 #
 #   turns.sh run                 one run: read the sessions that are due, at most turns.max_sessions
 #   turns.sh rescan --days N     go back: read what was said in the last N days too, then one run
@@ -27,7 +28,9 @@
 # the model did not copy them exactly; a goal only when it is live; an
 # item only when none open has its title; its refs in full (`repo#12` when one clone of the project
 # has that name), without those already closed, since the live check finishes an item once all of its
-# refs are. Everything is written before the session's offset moves,
+# refs are; a contradiction only when both its quotes are found word for word, what was said in the
+# activity (the person's or the agent's words, never a program's) and what stands in the plan or the
+# decision as it is after the call. Everything is written before the session's offset moves,
 # and writing it again changes nothing, so a run cut anywhere loses and doubles nothing.
 #
 # A model that cannot be reached (a usage limit) ends the run, and the next half hour's do
@@ -220,10 +223,35 @@ open_refs() {
   done | jq -Rnc '[inputs]'
 }
 
+# contradictions <session> <cwd>: those in the reply whose `said` is in the activity, each through
+# findings.sh, which checks the side it goes against. Prints how many were kept.
+contradictions() {
+  local rec id n=0
+  jq -c --arg s "$1" --arg cwd "$2" --slurpfile rows "$W/rows" --slurpfile dec "$W/decisions" "$DEFS"'
+    # A quote too short to mean anything alone is anywhere.
+    def quote: type == "string" and (one | length) >= 12;
+    [$rows[] | . as $r | .d[] | {at: $r.at, by: (if $r.person != null then "person" elif startswith("[CLAUDE] ") then "agent" else null end), t: one} | select(.by)] as $said
+    | (.contradictions | if type == "array" then .[] else empty end) | select(type == "object")
+    | select((.said | quote) and (.stands | quote) and all(.what, .fix; type == "string" and one != ""))
+    # A secret in what stands could only be kept masked, and then never be found again.
+    | select((.stands | mask) == .stands)
+    | . as $c | (last($said[] | select(.t | contains($c.said | one))) // null) as $w | select($w != null)
+    | (if (.goal | type) == "string" then {type: "plan", about: .goal}
+       else first($dec[] | select(.n == $c.decision)) // null | if . == null then null else {type: "decision", about: .ref} end end) as $side
+    | select($side != null)
+    | $side + {stands: ($c.stands | one), said: ($c.said | one | mask), said_at: $w.at, by: $w.by,
+        what: ($c.what | one | mask | .[:300]), fix: ($c.fix | one | mask | .[:500]), session: $s, cwd: $cwd}' "$W/reply" >"$W/contra" || return 1
+  while IFS= read -r rec; do
+    id=$(printf '%s' "$rec" | bash "$HERE/findings.sh" add -) || return 1
+    [ -z "$id" ] || n=$((n + 1))
+  done <"$W/contra"
+  echo "$n"
+}
+
 # keep <session> <cwd>: the reply, checked, into the log and the register; what came of it on
 # stdout as one JSON object. Exit 1 when something could not be written.
 keep() {
-  local rec id title goal clone refs n=0 k=0
+  local rec id title goal clone refs n=0 k=0 c
   # The main checkout it was said in: a workspace is often gone by the time a pass reads the item.
   clone=$([ ! -d "$2" ] || (. "$HERE/threads-read.sh" && _repo "$2"))
   reg log read --kind feedback >"$W/told" || return 1
@@ -262,7 +290,8 @@ keep() {
       || printf '%s' "$rec" | jq -c '.parent = "inbox"' | reg add "$id" - || return 1
     k=$((k + 1))
   done <"$W/ends"
-  jq -c --argjson n "$n" --argjson k "$k" "$DEFS"'{feedback: $n, loose_ends: $k,
+  c=$(contradictions "$1" "$2") || return 1
+  jq -c --argjson n "$n" --argjson k "$k" --argjson c "$c" "$DEFS"'{feedback: $n, loose_ends: $k, findings: $c,
     returned: {feedback: (.feedback | length), loose_ends: (.loose_ends | length)}, refs: (.refs | reflist)}' "$W/reply"
 }
 
@@ -282,10 +311,15 @@ read_session() {
     mark "$s" "$end" "$since" "$df" "$dt" 0; return 4
   fi
   cwd=$(jq -rn 'last(inputs | .cwd | select(. != "")) // ""' "$W/rows")
-  bash "$HERE/goal.sh" list >"$W/g" && jq -c 'select(.id != "inbox") | {id, title, for: (.done_criterion // .bar)}' "$W/g" >"$W/goals" \
+  bash "$HERE/goal.sh" list >"$W/g" && jq -c 'select(.id != "inbox") | {id, title, for: (.done_criterion // .bar)}
+      + (if .state != "parked" and (.plan // "") != "" then {plan: (.plan | tostring | .[:12000])} else {} end)' "$W/g" >"$W/goals" \
+    && bash "$HERE/findings.sh" decisions >"$W/d" && jq -cn '[inputs] | to_entries[] | {n: "D\(.key + 1)"} + .value | .text |= .[:1500]' "$W/d" >"$W/decisions" \
+    && bash "$HERE/findings.sh" list >"$W/f" && jq -cn '[inputs | select(.status != "gone")] | .[-30:][] | {what, stands, said, answer: ({accepted: "yes", done: "yes", declined: "no"}[.status])}' "$W/f" >"$W/known" \
     && reg list --kind pointer >"$W/o" && jq -c 'select(.title) | {title, goal: .parent}' "$W/o" >"$W/open" \
     || { echo 'could not read the register' >"$W/err"; return 1; }
-  { printf 'GOALS:\n'; cat "$W/goals"; printf '\nOPEN:\n'; cat "$W/open"; printf '\nSESSION: %s in %s\n\nACTIVITY:\n' "$s" "$cwd"
+  { printf 'GOALS:\n'; cat "$W/goals"; printf '\nOPEN:\n'; cat "$W/open"
+    printf '\nDECISIONS:\n'; jq -c '{n, at, text}' "$W/decisions"; printf '\nFINDINGS:\n'; cat "$W/known"
+    printf '\nSESSION: %s in %s\n\nACTIVITY:\n' "$s" "$cwd"
     jq -r 'if .i then "[USER #\(.i)] \(.d[0])" else .d[] end' "$W/rows"; } >"$W/in"
   ask; rc=$?
   if [ "$rc" = 1 ]; then
@@ -336,7 +370,7 @@ cmd_run() {
   done 3<"$W/due"
   left=$(($(wc -l <"$W/due") - n))
   DID=$(jq -rs 'def sum(f): map(f // 0) | add // 0; def s($n; $w): "\($n) \($w)\(if $n == 1 then "" else "s" end)";
-    "read \(s(map(select(.error | not)) | length; "session")): \(s(sum(.feedback); "correction")), \(s(sum(.loose_ends); "loose end")), $\(sum(.cost_usd) * 10000 | round / 10000)"
+    "read \(s(map(select(.error | not)) | length; "session")): \(s(sum(.feedback); "correction")), \(s(sum(.loose_ends); "loose end")), \(s(sum(.findings); "finding")), $\(sum(.cost_usd) * 10000 | round / 10000)"
     + (map(select(.error)) | if length > 0 then "; \(length) with no usable reply" else "" end)' "$W/did")
   left=$([ "$left" = 0 ] || echo "$left due sessions left to the next run")
   if [ "$calls" = 0 ]; then

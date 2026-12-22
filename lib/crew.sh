@@ -427,6 +427,11 @@
 #   crew.sh mention <channel>         the mentions a channel's poll found (lib/channel.sh), JSON lines on
 #                                     stdin: one message to the coordinator used last, one watch
 #                                     event each (key channel-<name>, woken empty: no one heard yet)
+#   crew.sh findings <command>        the findings about how the work goes (lib/findings.sh): list,
+#                                     answer <id> yes|no ['<their words>'], done <id> '<what was changed>',
+#                                     on <kind>. The watch looks for a goal that missed two reports
+#                                     and a queue that stopped, and tells one finding a day to the
+#                                     live session of its goal's tickets, else autostart's
 #   crew.sh prompts                   the agents waiting on a person at a dialog: a permission
 #                                     dialog, an MCP server's input dialog or a question form, TSV:
 #                                     key, run, since, tool, kind, workspace, terminal. First the
@@ -1028,7 +1033,8 @@ cmd_groups() {
         | $x + (if $h then {at: $h.id, goal: $h.goal, show: $h.show}
                 else (first(.refs[] | select(. as $f | $listed | any(. == $f))) // .refs[0]) as $f
                   # Linked work just finished (threads-read.sh): its entry is gone, its line names the goal.
-                  | if .line.section == "linked work" and .line.group == "done" then
+                  | if .line.section == "findings" then {at: "l:\(.n)", goal: (.line.goal // "inbox" | home), show: {}}
+                    elif .line.section == "linked work" and .line.group == "done" then
                       {at: (if $f then "r:" + $f else "l:\(.n)" end), goal: (.line.goal // "inbox" | home), show: {}}
                     else {at: (if $f then "r:" + $f else "l:\(.n)" end), goal: "inbox",
                      show: (first(.line | names[] | select(canon != null)) // null | if . then {ref: .} else {} end)} end end)]
@@ -3228,6 +3234,8 @@ sections_raw() {
   # The channels (lib/channel.sh): what was read of each since the last read of the pulse, and what a
   # tool-less model found in it.
   bash "$HERE/channel.sh" section 2>/dev/null
+  # The findings about how the work goes (lib/findings.sh), each until the person answers it.
+  bash "$HERE/findings.sh" section 2>/dev/null
   # The built-in forge sections (lib/forge.sh): what the team's sections and the workers' PRs
   # already show is not listed again. The line it says when a command waits for the person's
   # acceptance (lib/own-command.sh) becomes a pulse item too.
@@ -3544,6 +3552,8 @@ cmd_watch() {
     | [.created_at, "\(.type): \(.subject // "")"] | @tsv' 2>/dev/null)
   [ -z "$m" ] || batch_seen "${m#*"$(printf '\t')"}" "${m%%"$(printf '\t')"*}"
   watch_tickets
+  # A finding about how the work goes (lib/findings.sh): at most one a day comes to the person.
+  timed "$limit" finding_tell </dev/null || :
   # The budget hold (lib/hold.sh): pause the autostarted workers of an account over the person's
   # reserve, resume them when it is back. Before the slot count, which returns early exactly when
   # every slot holds a running worker. Only with autostart on, or while a worker is held.
@@ -5522,6 +5532,7 @@ case "$sub" in
   usage-save) cmd_usage_save ;;
   events) cmd_events "$@" ;;
   mention) cmd_mention "$@" ;;
+  findings) exec bash "$HERE/findings.sh" "$@" ;;
   prompts) cmd_prompts ;;
   states) cmd_states ;;
   sections) cmd_sections "$@" ;;

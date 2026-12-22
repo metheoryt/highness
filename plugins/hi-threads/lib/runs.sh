@@ -106,6 +106,46 @@ cmd_runs() {
   done
 }
 
+# typed_last <terminal>: when the person last typed in the Claude session there (UTC), read from its
+# transcript as the reader does (turns.jq): Orca's mail and a program's words are not theirs.
+# Nothing when it cannot be told.
+typed_last() {
+  local prog
+  prog=$(cat "$HERE/turns.jq")
+  live_sessions | awk -F'\t' -v h="$1" '$3 == h { print $2 "\t" $4 }' | while IFS="$TAB" read -r s d; do
+    for f in "$d"/projects/*/"$s.jsonl"; do
+      [ ! -f "$f" ] || grep '"type": *"user"' "$f" | jq -rR -L "$HERE" "${prog%%\[DIGEST\]*}[empty]${prog#*\[DIGEST\]} | select(.person != null) | .at"
+    done
+  done 2>/dev/null | sort | tail -1
+}
+
+# goal_run <goal>: the Run whose session hears what is about that goal: of the live sessions that
+# coordinate its open tickets, the one the person typed in last; else autostart's Run while a live
+# session holds it. Exit 1: none, nobody is to be woken. A chat has no terminal to tell it is live by
+# (run_holder, unknown), so it does not count.
+goal_run() {
+  local r who best='' last='' at n=0 live=''
+  for r in $(cmd_list --last | jq -r --arg g "$1" 'select((.parent // "inbox") == $g) | .run // empty' | sort -u); do
+    who=$(run_holder "$r")
+    case "${who%%"$TAB"*}" in self|terminal) live="$live$r$TAB$(printf '%s' "$who" | cut -f2)$NL"; best=$r; n=$((n + 1)) ;; esac
+  done
+  if [ "$n" -gt 1 ]; then
+    while IFS="$TAB" read -r r who; do
+      [ -n "$r" ] || continue
+      at=$(typed_last "$who")
+      [[ ! "$at" > "$last" ]] || { last=$at; best=$r; }
+    done <<EOT
+$live
+EOT
+  fi
+  if [ -z "$best" ]; then
+    r=$(as_pool); [ -n "$r" ] || return 1
+    who=$(run_holder "$r")
+    case "${who%%"$TAB"*}" in self|terminal) best=$r ;; *) return 1 ;; esac
+  fi
+  printf '%s\n' "$best"
+}
+
 cmd_take_run() { # <run>
   need_jq
   local r left='' root who

@@ -99,6 +99,13 @@ it named any. The person's answer is a `choice` decision whose `ask` is that id.
 hi-crew's retro keeps its own `report` records here, marked by `crew`: `retro-answer`, `retro-finding` and
 `retro-readout` (`lib/retro.sh`). The ticket is in `key`, not `entry`, so none of them is a ticket's report.
 
+A finding about how the work goes (`lib/findings.sh`) is a `report` with `crew: finding`: `finding` (its id), `type`
+(`plan`, `decision`, `missed`, `stalled`), `about` (a goal's or direction's id, or a decision as `<key>@<at>#<n>`), `goal`,
+`what`, `fix`, and its sides: `stands`, `said`, `said_at`, `by`, or for the last two types `since`. What became of
+it is in further records with the same `finding`: `finding-told` (`run`), the person's `finding-answer` (a
+`decision`: `answer` `yes` or `no`, `reply` their words) and `finding-done` (`did`: what was changed, where).
+`finding-on` (`type`) turns a kind that went off back on. None has an `entry`, so none is an entry's report.
+
 ## State
 
 `state <id>` is the `state` of the last `decision` about the entry that names one, `since` that record's `at`.
