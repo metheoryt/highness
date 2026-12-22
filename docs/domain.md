@@ -351,7 +351,7 @@ Leans on: Orca. (metheoryt, 2026-12-22)
 
 - A `no rule` without its trade-off is refused. `plugins/hi-crew/tests/crew_test.sh::relay: a bare no rule sends and records nothing`
 - Every answer is kept as a choice, across the ticket's close. `plugins/hi-crew/tests/crew_test.sh::choices of one ticket, closed or not`
-- A worker's ask is written to the log when it is asked, not only with its answer. (metheoryt, 2026-12-22) Held by: nothing; not built: #540.
+- A worker's ask is written to the log when it is asked, not only with its answer. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/ticket_reports_test.sh::ask: written to the log when it is asked, unanswered`, `plugins/hi-crew/tests/ticket_reports_test.sh::ask: written once, across looks`
 - An ask is put in the person's terms: what they see and pay if the choice is wrong, the agent's uncertainty in the first person, and what a wrong choice would look like; it is short. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/crew_test.sh::ask: loses says what the person will see and pay`, `plugins/hi-crew/tests/crew_test.sh::ask: the agent's doubt, first person, one sentence`, `plugins/hi-crew/tests/crew_test.sh::ask: what a wrong choice would look like`, `plugins/hi-crew/tests/crew_test.sh::ask: short, and why`
 - How much an agent takes on is read first from the person's questions; a note of where they are strong is only a start, weighed against the record of their corrections. (metheoryt, 2026-12-20) Held by: nothing; not built: #502.
 

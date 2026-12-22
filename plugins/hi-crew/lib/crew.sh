@@ -537,7 +537,7 @@ reg() {
 }
 # ticket_report <KEY> <json>: a `report` about the ticket's entry in the log, from a fact hi-crew
 # saw (reference/register.md, "Log record"): {kind: report, entry: KEY} + the fields given, which
-# name their source in `crew` (relay, close, watch, worker_done) and carry `confirmed_by` only with
+# name their source in `crew` (relay, close, watch, ask, worker_done) and carry `confirmed_by` only with
 # a `result` a source the worker cannot write confirmed (forge, orca). It keeps a working ticket's
 # dues paid without a step of the worker's own. A report is a side record: one that cannot be
 # written is said on stderr and never fails the command that saw the fact.
@@ -3229,6 +3229,23 @@ cmd_watch() {
            outcome: ((.payload // "{}" | fromjson? // {}) .outcome // "")}
           + (if (.created_at | type) == "string" and .created_at != "" then {at: .created_at} else {} end)
           + (if $st != "" then {result: $pr, pr_state: $st, confirmed_by: "forge"} else {} end)')"
+      done
+    # What the worker asks, each question once, in the log at the time it was asked: until it is
+    # answered it is only in Orca's inbox, whose last 500 messages are read. A Dispatch `resume`
+    # replaced asked for the same ticket. A report: the worker showed it is at work and stopped to ask.
+    m=$(printf '%s' "$msgs" | jq -c --slurpfile t <(printf '%s' "$t") '
+      ([$t[0].dispatch] + ($t[0].resumed // []) | map(strings | select(. != ""))) as $d
+      | [.[] | select((.type == "question" or .type == "decision_gate") and (.id // "") != "" and (.dispatch as $x | $d | index($x)))]
+      | sort_by(.created_at) | .[]' 2>/dev/null) || m=''
+    [ -z "$m" ] || seen=$(reg log read --entry "$key" --kind report | jq -r '.message // empty' 2>/dev/null)
+    [ -z "$m" ] || printf '%s\n' "$m" | while IFS= read -r m; do
+        mid=$(printf '%s' "$m" | jq -r '.id')
+        printf '%s\n' "$seen" | grep -xF -- "$mid" >/dev/null && continue
+        ticket_report "$key" "$(printf '%s' "$m" | jq -c '
+          (.payload // "{}" | fromjson? // {}) as $p | ([.body, $p.question, .subject] | map(strings | select(. != "")) | .[0] // "") as $q
+          | {crew: "ask", message: .id, dispatch: .dispatch, did: "the worker asked: \($q | split("\n")[0] // "")", question: $q}
+          + (if (($p.options // []) | length) > 0 then {options: $p.options} else {} end)
+          + (if (.created_at | type) == "string" and .created_at != "" then {at: .created_at} else {} end)')"
       done
     # A task worker (crew.sh dispatch: a review) owns no PR and has no ticket: nothing below is its.
     [ "$tk" = ticket ] || continue

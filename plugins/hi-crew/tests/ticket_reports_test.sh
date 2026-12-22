@@ -108,5 +108,23 @@ check 'dues: reported_at is the worker_done'"'"'s time, nothing missed' \
   "$(HIGHNESS_NOW=2026-01-02T12:00:00Z bash "$R" state K-5 | jq -r '"\(.reported_at) \(.owed_at) \(.missed)"')" \
   '2026-01-02T10:00:00Z 2026-01-03T10:00:00Z 0'
 
+# --- an ask: in the log when the watch first sees it, whole, unanswered, once; the answer is another line
+bash "$C" record K-6 "{\"run\":\"run_1\",\"root\":\"$ROOT\",\"dispatch\":\"ctx_k6\",\"resumed\":[\"ctx_k6old\"]}"
+q() { printf '{"id":"%s","run_id":"run_1","type":"%s","thread_id":"%s","created_at":"%s","body":"%s","payload":"{\\"dispatchId\\":\\"%s\\"}"}' "$1" "$2" "$1" "$3" "$4" "$5"; }
+inbox "$(q msg_q6 question 2026-01-03T10:00:00Z 'Which store?\nA: file\nB: db' ctx_k6)" \
+      "$(q msg_g6 decision_gate 2026-01-03T09:00:00Z 'Ship it?' ctx_k6old)" \
+      "$(q msg_e6 escalation 2026-01-03T09:10:00Z 'stopped' ctx_k6)" "$(q msg_x6 question 2026-01-03T09:20:00Z 'not mine' ctx_none)"
+bash "$C" watch
+asked() { bash "$R" log read --kind report | jq -r 'select(.crew == "ask") | [.entry, .message, .at, .did, (.question | split("\n") | length)] | join("|")'; }
+check 'ask: written to the log when it is asked, unanswered' "$(asked)" "K-6|msg_g6|2026-01-03T09:00:00Z|the worker asked: Ship it?|1
+K-6|msg_q6|2026-01-03T10:00:00Z|the worker asked: Which store?|3"
+bash "$C" watch
+check 'ask: written once, across looks' "$(asked | wc -l | tr -d ' ')" 2
+bash "$C" relay K-6 --id msg_q6 "$T/reply" >/dev/null; bash "$C" watch
+check 'ask: its answer does not write it again' "$(asked | wc -l | tr -d ' ')" 2
+inbox; bash "$C" watch
+check 'ask: still there once Orca no longer has it' "$(asked | wc -l | tr -d ' ')" 2
+check 'ask: no fourth kind of record' "$(jq -r .kind "$T/state/log.jsonl" | sort -u | tr '\n' ' ')" 'decision report '
+
 [ "$fail" -eq 0 ] && echo 'ticket_reports_test: all ok'
 exit "$fail"
