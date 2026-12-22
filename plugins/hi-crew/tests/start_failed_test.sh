@@ -7,6 +7,7 @@
 failed; start >/dev/null; rc=$?
 check 'a failed start, run again: one worker, one lock' "$rc $(state)" '0 2 ctx_new2 1 done running'
 check 'a failed start, run again: no second workspace' "$(trees)$(place) $(fact .branch)" "w1 $T/ws/w1 w1"
+has 'a failed start, run again: said, with the branch' "$(cat "$T/err")" "in the workspace an earlier start left, $T/ws/w1, on the branch w1"
 has 'a failed start, run again: in the workspace it left' "$(sed -n 2p "$T/starts")" "--worktree path:$T/ws/w1"
 failed; watch
 check 'the watch looks first: the key is free, nothing started' "$(starts) $(fact .key)" '1 '
@@ -30,10 +31,21 @@ check 'its workspace is gone: a new one' "$rc $(trees)$(place)" "0 w2 $T/ws/w2"
 failed; watch; mkdir -p "$T/ws/mine"; start --workspace "$T/ws/mine" >/dev/null; rc=$?
 check 'another workspace named: that one' "$rc $(place | sed 's|.*/ws/||') $(ls "$S/starting")" '0 mine '
 
-# --- its setup may not have finished: the worker is told, once however often a start fails
-failed; mkdir -p "$(git -C "$T/ws/w1" rev-parse --git-path orca)"; r=$(git -C "$T/ws/w1" rev-parse --git-path orca/setup-runner.sh); : >"$r"
-FAKE_FAIL=1 start >/dev/null; start >/dev/null
-check 'a setup that may be unfinished: in the spec, once' "$? $(grep -c 'Check the workspace' "$S/specs/widgets-8.md") $(grep -c "bash .*setup-runner.sh" "$S/specs/widgets-8.md")" '0 1 1'
+# --- its setup may not have finished: the worker that gets it is told, and no other
+runner() { failed; r=$(git -C "$T/ws/w1" rev-parse --git-path orca/setup-runner.sh); mkdir -p "${r%/*}"; : >"$r"; }
+notes() { grep -c 'Check the workspace' "$1"; }
+runner; FAKE_FAIL=1 start >/dev/null; start >/dev/null
+check 'a setup that may be unfinished: this worker is told, once' "$(notes "$T/sent") $(notes "$S/specs/widgets-8.md")" '1 0'
+runner; : >"$T/ws/w1/half"; start --workspace "$T/ws/w1" >/dev/null
+check 'the same, the workspace named because it is not clean' "$? $(notes "$T/sent")" '0 1'
+
+# --- a workspace the person named is theirs, not one a start left
+clean; git -C "$T/root" worktree add -q -b fix/mine "$T/ws/mine" origin/main
+FAKE_FAIL=1 start --workspace "$T/ws/mine" >/dev/null; start >/dev/null; rc=$?
+check 'a refused start in a named workspace: the next one makes its own' "$rc $(place | sed 's|.*/ws/||')" '0 w2'
+clean; git -C "$T/root" worktree add -q -b fix/mine "$T/ws/mine" origin/main
+(FAKE_KILL=failed kstart --workspace "$T/ws/mine") 2>/dev/null; watch
+check 'the same, settled as failed, the watch first' "$(starts) $(ls "$S/starting")" '1 '
 
 # --- an unattended start, let try again
 echo '{"key":"widgets-8","title":"Eight","url":"https://github.com/acme/widgets/issues/8","created":"2026-01-01"}' >"$CANDS"

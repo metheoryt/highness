@@ -5151,6 +5151,9 @@ cmd_resume() {
     stopped) return 2 ;;
     live) die "resume: another session is starting $key right now; nothing started" ;;
     unknown) die "resume: $key: whether a worker runs is not known: $WHY; nothing started" ;;
+    # The lock a start owes is written by a start alone.
+    free) [ -n "$ST_D" ] || ! start_raw "$key" | jq -e '.starting.take != null' >/dev/null 2>&1 \
+        || die "resume: $key: its start was cut off before a worker ran, so there is none to resume; start it again (/hi-crew:start)" ;;
   esac
   facts=$(cmd_get "$key") || die "resume: no open facts for $key"
   ws=$(printf '%s' "$facts" | jq -r "$WS_PATH")

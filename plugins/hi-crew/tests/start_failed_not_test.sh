@@ -14,7 +14,8 @@ failed; : >"$T/ws/w1/new"; unfit 'uncommitted work' 'it has uncommitted changes'
 watch; unfit 'uncommitted work, the watch first' 'it has uncommitted changes'
 start --workspace "$T/ws/w1" >/dev/null; check 'uncommitted work, named by the person: used' "$? $(starts)" '0 2'
 failed; git -C "$T/ws/w1" -c user.name=t -c user.email=t@t commit -q --allow-empty -m mine
-unfit 'a commit of its own' 'it has commits of its own'
+unfit 'a commit of its own' 'it has commits that origin/main has not'
+git -C "$T/ws/w1" update-ref refs/remotes/origin/w1 HEAD; unfit 'a commit of its own, pushed' 'it has commits that origin/main has not'
 failed; rm "$T/ws/w1/.git"; unfit 'a broken worktree' 'git cannot read it'
 failed; git -C "$T/other" -c user.name=t -c user.email=t@t commit -q --allow-empty -m one
 start --repo "path:$T/other" >/dev/null; rc=$?
@@ -29,6 +30,17 @@ failed; : >"$T/workers"; held 'no worker listed for the Task'
 failed; export HI_START_SETTLE=100; held 'settled moments ago'; export HI_START_SETTLE=0
 failed; ran worktree_create '' starting; held 'Orca is still making it'
 has 'Orca is still making it: said' "$(cat "$T/err")" 'Run it again in'
+
+watch; check 'Orca is still making it: the watch says nothing yet' "$(told)" ''
+bash "$C" record widgets-8 "$(bash "$C" get --last widgets-8 | jq -c '{starting: (.starting + {asked: "2026-01-01T00:00:00Z"})}')"; watch; watch
+check 'Orca makes it for over an hour: told once' "$(told | grep -c 'is not known: Orca is still making its worker')" 1
+
+# --- resume is not a start: it would owe the ticket its lock
+for first in w1 c1; do
+  if [ $first = w1 ]; then failed; else failed --branch fix/eight; fi
+  bash "$C" resume widgets-8 >/dev/null 2>"$T/err"; rc=$?
+  check "resume of a start that made no worker ($first): refused" "$rc $(starts) $(locks) $(grep -c 'none to resume' "$T/err")" '2 1 0 1'
+done
 
 # --- the Dispatch ran: it is the ticket's worker, for resume
 for how in 'process_exited term_9' released; do

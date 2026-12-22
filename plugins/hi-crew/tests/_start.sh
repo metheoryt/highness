@@ -22,7 +22,7 @@ case "$1 $2" in
   fake\ settled) shift 2; settled "$@" ;;
   "orchestration worker-start")
     [ "${FAKE_KILL:-}" != before ] || die9
-    printf '%s\n' "$*" >>"$FAKE_LOG"
+    printf '%s\n' "$*" >>"$FAKE_LOG"; cat "$(opt --spec-file "$@")" >"$FAKE_T/sent" 2>/dev/null
     [ -z "${FAKE_FAIL:-}" ] || { echo '{"ok":false,"error":{"code":"repo_not_found","message":"repo_not_found","data":{"orchestrationRequestId":"r-1"}}}'; exit 1; }
     [ -z "${FAKE_LOST:-}" ] || { echo '{"ok":false,"error":{"code":"runtime_timeout","message":"timed out"}}'; exit 1; }
     n=$(wc -l <"$FAKE_LOG" | tr -d ' '); w=$(opt --worktree "$@")
