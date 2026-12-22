@@ -69,7 +69,8 @@ hi_plugin_enabled() {
 timed() {
   local s=$1 p rc late; shift
   late=$(mktemp "${TMPDIR:-/tmp}/hi-timed.XXXXXX") || return 1
-  set -m; "$@" & p=$!; set +m
+  # <&0: inside $(…) bash gives a background command no stdin, job control or not.
+  set -m; "$@" <&0 & p=$!; set +m
   (i=0; while [ "$i" -lt "$s" ]; do sleep 1; kill -0 "$p" 2>/dev/null || exit 0; i=$((i + 1)); done
    echo late >"$late"; kill -TERM -- "-$p"; sleep 2; kill -KILL -- "-$p") </dev/null >/dev/null 2>&1 &
   wait "$p" 2>/dev/null; rc=$?
