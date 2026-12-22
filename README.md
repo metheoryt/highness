@@ -199,6 +199,21 @@ per error, and tells its coordinator. It leaves alone a worker that went on by i
 question or dialog, or is paused by the budget, and any worker idle for another reason. It reads the
 error from the session's transcript, so it works for workers that do not load hi-crew.
 
+### When a worker is lost
+
+A worker whose process or terminal host dies leaves its ticket standing. The watch resumes it without
+asking, once per loss, as `crew.sh resume <KEY>` does: its own session with its chat when that can be
+found, else a new worker in its workspace. It acts five to fifteen minutes after the loss, while the
+plan's budget lets a start through, and only while the session that coordinates the worker's Run is
+open, from whose terminal it speaks.
+
+It leaves alone a worker that reported, waits on an answer from you or is paused by the budget, one
+whose tab you closed or that was stopped through Orca (`/exit` in its pane looks like a crash, so
+that one comes back), and a ticket whose goal is parked or whose PR is
+merged, closed or cannot be read. You hear of a loss only when the resume refused, when it needs an
+answer that is yours (whose account the session is, folder trust), or when the ticket was lost again
+within an hour of a resume.
+
 ### Is the watch alive?
 
 Every watch pass first runs the rise check (what rose to you, hi's
@@ -334,6 +349,21 @@ from your own config only.
 A loose end keeps the tickets and PRs its title names as `refs`, in full (`owner/repo#12`), and leaves
 once they are all closed. One already closed or merged when it is written is left out: "check it after
 #12" is work that starts there.
+
+### Findings about the work
+
+Work can leave its plan for days with nobody noticing. Two things look for that. The reader above (so only
+with `turns.enabled`) compares each quiet session with the plans of the goals at work and with your answers
+of the last 30 days: work, or a newer decision, against one of them with no note. The hi-crew watch, with
+no model, looks for a goal that missed two reports in a row and for three or more open tickets under one goal
+of which none moved for three days.
+
+Each finding is one line with a proposed fix. At most one a day comes by itself, to the open session that
+coordinates the goal's tickets, else to the one that holds autostart's Run; with neither open it waits in
+`/hi-crew:pulse`, which shows every open one. Say yes or no: nothing changes without your yes, and one you
+declined comes back only when the plan's words change or you decide anew. Four weeks after its first
+finding, a kind you accept less than half the time turns itself off (`crew.sh findings on <kind>` turns it
+back on). `crew.sh findings list` shows them all.
 
 ### The sweep
 

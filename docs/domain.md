@@ -24,7 +24,7 @@ of `lib/`; each plugin works alone (highness#457, metheoryt, 2026-12-21). `hi`: 
 Domain model, the review of a pull request and its brief. `hi-space`: Workspace, and the launcher
 Orca's worktree hooks call. `hi-guard`: Guard. `hi-crew`: Worker, Coordinator, Register and its
 Entry, Direction, Goal, Inbox, Pointer to work, Recurring job, Channel, Capacity, Authority list, Ask,
-Decision, Irreversible action, Report, Rise, Feedback, Pulse, Setup row, Status line; and the launcher too, so a worker
+Decision, Irreversible action, Report, Rise, Feedback, Finding, Pulse, Setup row, Status line; and the launcher too, so a worker
 never needs `hi-space`. `hi-threads`: Thread.
 
 What lasts and what is temporary: every term says which weakness it makes up for, a model's or a
@@ -280,7 +280,7 @@ Fact: a read asks for one hour more than it has seen, so an item that reaches it
 An agent session highness starts on one entry (a ticket, a review task), in its own workspace,
 under the person's Run, reporting to a coordinator. It holds a **claim**: one worker per entry, and
 a claimed entry is not started again. An **unattended start** is one with no person present.
-Not: "bot" (a vendor's standing agent, which holds a claim the same way). Code: `crew.sh` (`start`, `dispatch`, `resume`, `adopt`), `start.sh`, `worker-spec.md`, `wt.sh` (`dispatch`).
+Not: "bot" (a vendor's standing agent, which holds a claim the same way). Code: `crew.sh` (`start`, `dispatch`, `resume`, `adopt`), `start.sh`, `lost.sh`, `worker-spec.md`, `wt.sh` (`dispatch`).
 Makes up for: a person's attention is scarce; one session that does everything loses detail as it grows. (metheoryt, 2026-12-22)
 Leans on: Orca, Claude Code. (metheoryt, 2026-12-22)
 
@@ -302,7 +302,7 @@ Fact: the autostart fills at most 3 slots by default (`crew.autostart.max_active
 - A resumed or handed-over ticket keeps the model it started with. `plugins/hi-crew/tests/resume_test.sh::new worker: the recorded model, not crew.model`, `plugins/hi-crew/tests/adopt_test.sh::adopt: keeps the model and effort of the closed start`
 - A ticket whose label cannot be read, or whose small model is wrong, waits alone and keeps its try. `plugins/hi-crew/tests/small_test.sh::labels unreadable: only that ticket waits, no try spent`, `plugins/hi-crew/tests/small_test.sh::a wrong crew.small: nothing marked starts, no try spent`
 - An effort no start would take is refused before anything is created, and costs a ticket no try. `plugins/hi-crew/tests/dispatch_test.sh::a wrong crew.effort: nothing started, no facts`, `plugins/hi-crew/tests/autostart_test.sh::a wrong crew.effort: nothing started, no try spent`
-- A worker lost without reporting is resumed without asking, once per loss, within the budget; the person is told only when the resume refuses or needs an answer that is theirs. (metheoryt, 2026-12-22) Held by: nothing; not built: #543.
+- A worker lost without reporting is resumed without asking, once per loss, within the budget; the person is told only when the resume refuses or needs an answer that is theirs. (metheoryt, 2026-12-22) Lost is an accident: a tab closed by hand, a worker stopped through Orca or one that never started stays with the person; `/exit` in its pane reads as a crash. It is resumed for the session that holds its Run, else it waits, untold. `plugins/hi-crew/tests/lost_test.sh::the next look resumes it, and wakes no one`, `plugins/hi-crew/tests/lost_test.sh::it binds no Run`, `plugins/hi-crew/tests/lost_test.sh::once per loss`, `plugins/hi-crew/tests/lost_test.sh::lost again right after: told once, not resumed`, `plugins/hi-crew/tests/lost_test.sh::a start Orca refuses: told once`, `plugins/hi-crew/tests/lost_not_test.sh::a tab closed by hand`, `plugins/hi-crew/tests/lost_not_test.sh::one with an open question`, `plugins/hi-crew/tests/lost_not_test.sh::one the budget paused`, `plugins/hi-crew/tests/lost_not_test.sh::a ticket under a parked goal`, `plugins/hi-crew/tests/lost_not_test.sh::an account over its budget`, `plugins/hi-crew/tests/lost_not_test.sh::a Run no session holds`
 - When the account moves to another organization, a worker is not moved: a new one starts in its workspace, on its branch and PR; for any other session the person is asked. (metheoryt, 2026-12-22) Held by: nothing; not built: #544.
 
 ## Coordinator
@@ -453,6 +453,28 @@ Fact: a session is read once it has been still for 30 minutes, at most 5 session
 - Only the person's typed words are feedback; pasted text is not. `plugins/hi-crew/tests/turns_test.sh::only the person's own words reach the log, the whole turn when misquoted`, `plugins/hi-crew/tests/turns_test.sh::pasted text is not the person's`
 - The reader is off until the person's own config turns it on. `plugins/hi-crew/tests/turns_test.sh::off: nothing in the register`
 - A preference the person declined is not proposed again. `plugins/hi-crew/tests/prefs_test.sh::a no holds when a new ticket repeats it`
+
+## Finding
+One line about how the work itself goes, with a ready fix the person accepts or declines. Four kinds:
+work or a newer decision against a goal's **plan**, or against a **decision** still in force, both seen
+by the reader over quiet sessions; a goal that **missed** two reports in a row; a queue (the open tickets
+under one goal or direction) that **stalled**. It is **open** while both its sides stand and nobody
+answered; **gone** once one changed; else accepted, then done, or declined. A yes can uphold a decision as well as end it.
+Not: a review's findings, or a retro's. Code: `findings.sh`, `turns.sh`, `events.sh` (`finding_tell`), `runs.sh` (`goal_run`).
+Makes up for: a person and an agent deep in the work do not notice that it left the plan.
+Leans on: Orca.
+
+Fact: two of two planted contradictions were found, and none in a session that kept to its plan, for $0.045 (measured 2026-12-23, `turns.sh` on `sonnet`, synthetic sessions).
+
+- A contradiction is kept only when both quotes are found word for word and the plan or decision still stands. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/turns_test.sh::kept: only what is quoted from both sides, secrets masked`, `plugins/hi-crew/tests/findings_test.sh::a quote the plan does not have: nothing`
+- Words older than the plan or the decision are not against it. `plugins/hi-crew/tests/findings_test.sh::words older than the plan are not against it`
+- It comes to the person by itself, at most one a day; the pulse shows every open one until it is answered. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/findings_test.sh::one a day`, `plugins/hi-crew/tests/findings_tell_test.sh::told, it stays in the pulse, under its goal`
+- It goes to the live session that coordinates its goal's tickets, the one the person typed in last; with none, to the session that holds autostart's Run; with none, to nobody. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/findings_tell_test.sh::taken on the next look, once, by the session the person typed in last`, `plugins/hi-crew/tests/findings_tell_test.sh::autostart's session once it is there`, `plugins/hi-crew/tests/findings_tell_test.sh::nobody live: nobody is told, the pulse has it`
+- A goal misses two reports in a row, or three or more open tickets stand still for three days: found with no model. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/findings_test.sh::two missed: a goal at work, once; no parked goal, no direction`, `plugins/hi-crew/tests/findings_test.sh::three tickets, three days: said, loose ends not counted`
+- A declined one is not proposed again until a side changes: the plan's words, or something the person said after the answer. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/findings_test.sh::the same work goes on, in other words: nothing`, `plugins/hi-crew/tests/findings_test.sh::the plan changed since: proposed again`, `plugins/hi-crew/tests/findings_test.sh::the person decided anew since: proposed again`
+- A plan never changes without the person's yes; the yes is kept, and shown, until the change is made. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/findings_test.sh::the pulse still shows it` (in part: that no session edits a plan unasked is not tested)
+- Every answer is logged; four weeks after its first finding, a kind accepted less than half the time goes off, and the pulse says so. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/findings_test.sh::the answer is a decision in the log, in their words`, `plugins/hi-crew/tests/findings_test.sh::after them, under half accepted: off`, `plugins/hi-crew/tests/findings_test.sh::and the pulse says so`
+- "N tickets closed, the plan not updated" is no finding: a goal running to plan would trip it. (metheoryt, 2026-12-22) Held by: nothing.
 
 ## Pulse
 What waits on the person, grouped by goal: driven goals first, then directions past their bar,
