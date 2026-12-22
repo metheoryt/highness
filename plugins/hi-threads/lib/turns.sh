@@ -25,7 +25,9 @@
 # The model has no tools, and what it says is checked here: a correction is logged
 # in words copied from the turn it names, which the person typed (turns.jq), the whole turn when
 # the model did not copy them exactly; a goal only when it is live; an
-# item only when none open has its title. Everything is written before the session's offset moves,
+# item only when none open has its title; its refs in full (`repo#12` when one clone of the project
+# has that name), without those already closed, since the live check finishes an item once all of its
+# refs are. Everything is written before the session's offset moves,
 # and writing it again changes nothing, so a run cut anywhere loses and doubles nothing.
 #
 # A model that cannot be reached (a usage limit) ends the run, and the next half hour's do
@@ -192,12 +194,38 @@ DEFS='
   def words: ascii_downcase | gsub("[^\\p{L}\\p{N}]+"; " ") | one;
   def ref: type == "string" and (test("^https?://[^\\s]+/[0-9]+/?$") or test("^https?://[^\\s]+/(browse|issue)/[A-Za-z][A-Za-z0-9_]*-[0-9]+$")
     or test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+[#!][0-9]+$") or test("^[A-Za-z][A-Za-z0-9_.-]*-[0-9]+$"));
+  def shortlist: if type == "array" then map(select(ref or (type == "string" and test("^[A-Za-z0-9_.-]+#[0-9]+$")))) | unique else [] end;
   def reflist: if type == "array" then map(select(ref)) | unique else [] end;'
+
+# open_refs <cwd>: a list of refs on stdin, as a loose end keeps it: `repo#12` and `repo-12` in full
+# when exactly one repo of the project has that name, a short name that fits none left out, and
+# without what is closed or merged already: work named after a landed ticket is what is left of it,
+# and the live check would finish it unread. A ref nothing here can ask about stays.
+open_refs() {
+  local r st kind
+  { [ ! -d "$1" ] || bash "$HERE/umbrella.sh" project "$1" 2>/dev/null; } >"$W/repos"
+  jq -r --rawfile repos "$W/repos" '
+    ($repos | split("\n") | map(split("\t") | select(length == 3) | .[1]) | unique) as $all
+    | .[] | . as $ref
+    | (capture("^(?<name>[A-Za-z0-9_.-]+)#(?<n>[0-9]+)$") // capture("^(?<name>[A-Za-z0-9_.-]+)-(?<n>[0-9]+)$") // null) as $s
+    | if $s == null then $ref
+      else ($s.name | ascii_downcase) as $name
+        | [$all[] | select((split("/") | last) == $name)] as $hit
+        | if ($hit | length) == 1 then "\($hit[0])#\($s.n)" elif ($ref | contains("#")) then empty else $ref end end' \
+    | awk '!seen[tolower($0)]++' | while IFS= read -r r; do
+    kind=ticket; case "$r" in http*/pull/*|http*/merge_requests/*) kind=pr ;; esac
+    st=''
+    case "$r" in *'#'*|http*) [ ! -d "$1" ] || st=$(cd "$1" && timed 20 bash "$HERE/threads-read.sh" ask "$kind" "$r" 2>/dev/null </dev/null | jq -r '.state' 2>/dev/null) ;; esac
+    case "$st" in closed|merged) ;; *) printf '%s\n' "$r" ;; esac
+  done | jq -Rnc '[inputs]'
+}
 
 # keep <session> <cwd>: the reply, checked, into the log and the register; what came of it on
 # stdout as one JSON object. Exit 1 when something could not be written.
 keep() {
-  local rec id title goal n=0 k=0
+  local rec id title goal clone refs n=0 k=0
+  # The main checkout it was said in: a workspace is often gone by the time a pass reads the item.
+  clone=$([ ! -d "$2" ] || (. "$HERE/threads-read.sh" && _repo "$2"))
   reg log read --kind feedback >"$W/told" || return 1
   jq -c --arg s "$1" --arg cwd "$2" --slurpfile rows "$W/rows" --slurpfile told "$W/told" "$DEFS"'
     ($rows | map(select(.i) | {key: "\(.i)", value: .}) | from_entries) as $turn
@@ -216,7 +244,7 @@ keep() {
   jq -r --arg s "$1" --slurpfile open "$W/open" --slurpfile goals "$W/goals" "$DEFS"'
     ($open | map(.title // "" | words)) as $have | ($goals | map(.id)) as $live
     | [.loose_ends[] | select(type == "object" and (.title | type) == "string")
-       | {title: (.title | one | mask | .[:200]), goal: (.goal as $g | if any($live[]; . == $g) then $g else "inbox" end), refs: (.refs | reflist)}
+       | {title: (.title | one | mask | .[:200]), goal: (.goal as $g | if any($live[]; . == $g) then $g else "inbox" end), refs: (.refs | shortlist)}
        | .words = (.title | words) | select(.words != "") | select(.words as $w | any($have[]; . == $w) | not)]
     | unique_by(.words) | .[] | [.words, .goal, (. | del(.words, .goal) | tojson)] | join("\t")' "$W/reply" >"$W/ends" || return 1
   while IFS="$TAB" read -r title goal rec; do
@@ -224,7 +252,10 @@ keep() {
     id="loose-$(printf '%.8s' "$1")-$(printf '%s %s' "$1" "$title" | cksum | cut -d' ' -f1)"
     reg get "$id" >/dev/null && continue
     [ -z "$(reg log read --entry "$id" --kind decision | sed -n 1p)" ] || continue
-    rec=$(printf '%s' "$rec" | jq -c --arg s "$1" --arg cwd "$2" '{kind: "pointer", title, session: $s, cwd: $cwd, source: "turns"}
+    refs=$(printf '%s' "$rec" | jq -c .refs | open_refs "$2")
+    rec=$(printf '%s' "$rec" | jq -c --arg s "$1" --arg cwd "$2" --arg clone "$clone" --argjson refs "${refs:-[]}" '
+      .refs = $refs | {kind: "pointer", title, session: $s, cwd: $cwd, source: "turns"}
+      + (if $clone != "" then {clone: $clone} else {} end)
       + (if (.refs | length) > 0 then {refs} else {} end)') || return 1
     # The goal may have finished since it was shown.
     printf '%s' "$rec" | jq -c --arg g "$goal" '.parent = $g' | reg add "$id" - 2>/dev/null \

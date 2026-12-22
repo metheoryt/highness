@@ -94,6 +94,32 @@ check 'only the new part is read' "$(calls)|$(last | grep -c 'never push')|$(las
 check 'the open items are shown' "$(last | grep -c '"title":"Rewrite the intro"')" 1
 check 'a duplicate of an open item is not added' "$(items length)" 3
 
+echo '--- refs: in full, and none that has landed'
+# An umbrella of two clones, and a gh that knows: api#7 closed, api#9 merged, the rest open.
+cat >"$T/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in *issues/7) s='{"state":"closed"}' ;; *issues/9) s='{"state":"closed","pull_request":{"merged_at":"2026-01-01T00:00:00Z"}}' ;; *) s='{"state":"open"}' ;; esac
+echo "$s"
+EOF
+chmod +x "$T/bin/gh"
+mkdir -p "$T/um/api" "$T/um/web"
+printf 'api https://github.com/acme/api\nweb https://github.com/acme/web\n' >"$T/um/repos.txt"
+git init -q "$T/um"; git -C "$T/um" remote add origin git@github.com:acme/um.git
+for i in api web; do git init -q "$T/um/$i"; git -C "$T/um/$i" remote add origin "https://github.com/acme/$i.git"; done
+um() { u "$2" "$3" | jq -c --arg d "$T/um" '.cwd = $d' >"$P/$1.jsonl"; quiet "$1" 45; }
+um r1 50 'later then'
+reply '{"feedback":[],"loose_ends":[{"title":"api#3: decide","refs":["api#3"]},{"title":"after api#7 look at web#4","refs":["api#7","web-4"]},
+ {"title":"check the deploy of api#9","refs":["api#9"]},{"title":"nowhere#5: look","refs":["nowhere#5"]},{"title":"AB-3: ask","refs":["AB-3"]}],"refs":[]}'
+bash "$TU" run
+refs_of() { items ".[] | select(.title == \"$1\") | .refs // [] | join(\" \")"; }
+check 'a short name is kept in full, so the live check can read it' "$(refs_of 'api#3: decide')" 'acme/api#3'
+check 'a closed ref is left out, a key named after a clone is its issue' "$(refs_of 'after api#7 look at web#4')" 'acme/web#4'
+check 'work named after a merged PR carries no ref: the live check must not finish it' "$(refs_of 'check the deploy of api#9')" ''
+check 'a short name that is no clone'"'"'s is left out' "$(refs_of 'nowhere#5: look')" ''
+check 'another tracker'"'"'s key stays' "$(refs_of 'AB-3: ask')" 'AB-3'
+check 'the checkout it was said in is kept' "$(items '.[] | select(.title == "AB-3: ask") | .clone')" "$T/um"
+for i in $(items '.[] | select(.session == "r1") | .id'); do bash "$R" remove "$i"; done; rm -f "$P/r1.jsonl" "$T"/calls/2.*
+
 echo '--- which sessions'
 reply "$NONE"
 u 50 'headless' sdk-cli >"$P/h.jsonl"; quiet h 45

@@ -30,6 +30,10 @@
 #   umbrella.sh repos                  <abs-path>TAB<owner/repo> per cloned listed dir
 #   umbrella.sh repos --paths          <abs-path> only, one per line: what a per-clone loop
 #                                      feeds to `wt.sh --repo` (no cut, no word-splitting)
+#   umbrella.sh project [<dir>]        <abs-path>TAB<owner/repo>TAB<host> for the project of that
+#                                      directory (default the cwd): from an umbrella, or a clone
+#                                      it lists, the umbrella's own checkout and every clone; else
+#                                      the one main checkout. A checkout with no origin is left out
 #   umbrella.sh resolve --pr <url|owner/repo#n>
 #                                      the abs path of the clone whose origin is that repo
 #   umbrella.sh resolve --issue <repo#n>
@@ -116,6 +120,17 @@ umb_repos() {
   return 0
 }
 
+# umb_project [<dir>]: the repos a name said in that directory can mean.
+umb_project() {
+  local d=${1:-$PWD} p url host
+  d=$(bash "$_UMB_HERE/threads-read.sh" project "$d") && [ -d "$d" ] || return 1
+  { printf '%s\n' "$d"; [ ! -f "$d/repos.txt" ] || (cd "$d" && umb_repos --paths); } | while IFS= read -r p; do
+    url=$(git -C "$p" config --get remote.origin.url 2>/dev/null) && [ -n "$url" ] || continue
+    host=${url#*://}; host=${host#*@}; host=${host%%[:/]*}
+    printf '%s\t%s\t%s\n' "$p" "$(_url_repo "$url")" "$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')"
+  done
+}
+
 umb_resolve_pr() {
   local ref="${1:-}" slug rows hit
   case "$ref" in
@@ -195,7 +210,7 @@ EOF
 }
 
 umb_usage() {
-  echo 'usage: umbrella.sh root | home | repos [--paths] | resolve --pr <url|owner/repo#n> | resolve --issue <repo#n> | resolve --key <KEY>' >&2
+  echo 'usage: umbrella.sh root | home | repos [--paths] | project [<dir>] | resolve --pr <url|owner/repo#n> | resolve --issue <repo#n> | resolve --key <KEY>' >&2
   return 2
 }
 
@@ -204,6 +219,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     root)  umb_root ;;
     home)  umb_home ;;
     repos) umb_repos "${2:-}" ;;
+    project) umb_project "${2:-}" ;;
     resolve)
       case "${2:-}" in
         --pr)  umb_resolve_pr "${3:-}" ;;
