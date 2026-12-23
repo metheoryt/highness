@@ -34,6 +34,11 @@ back to a more manual way of working, and the other way round (see *Authority li
 The organization evolves by reflection: agents look back on their own work, on the decisions the
 person made and on the processes they work by, and what they find can change those processes
 (see *Feedback*, *Finding*). (metheoryt, 2026-12-23)
+Two posts do it. The **assistant** watches the head: where they asked twice, answered what was
+already known, or did by hand what should have been done for them, and offers what would make that
+lighter. The **keeper of the department's order** watches the work: where agents stumble again and
+again though the head never saw it, and which rules no longer pay. Both only propose; the head
+changes the rules until they hand that over. (metheoryt, 2026-12-23; not built: #601)
 
 How to read it: each rule ends with the test that holds it (`<test file>::<the assertion's
 name>`), or `Held by: nothing`. A test marked `(wording)` only reads a prompt's or a skill's text,
