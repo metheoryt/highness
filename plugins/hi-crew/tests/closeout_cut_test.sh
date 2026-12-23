@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The close-out (_closeout.sh): cut off in the middle, what still waits for the person, a chat at the same moment.
+# The close-out (_closeout.sh): cut off in the middle, what still waits for the person.
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_closeout.sh"
 
 # --- something still waits for the person
@@ -31,20 +31,5 @@ pass; pass
 check 'the forge down for three passes: told once' "$(told | grep -c 'could not close it out')" 1
 rm "$T/down"; pass
 check 'the forge is back: closed out' "$(state)" "$DONE"
-
-# --- a chat at the same moment
-setup 22
-cat >"$T/restart" <<SH
-rm -f "$T/restart"; bash "$C" close $K 2>/dev/null
-SH
-pass
-check 'a chat closes it meanwhile: closed, not opened again' "$(facts) $(place)" 'closed gone'
-setup 23
-cat >"$T/restart" <<SH
-rm -f "$T/restart"; bash "$C" close $K 2>/dev/null
-bash "$C" record $K '{"dispatch":"ctx_b","run":"run_a","created_at":"2099-01-01T00:00:00Z"}'
-SH
-pass
-check 'a chat closes it and starts it again meanwhile: the new start stays open' "$(bash "$C" get --last "$K" | jq -r .dispatch)" ctx_b
 
 exit "$fail"

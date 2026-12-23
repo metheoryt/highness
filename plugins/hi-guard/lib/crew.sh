@@ -1425,19 +1425,32 @@ cmd_close() {
   # The last report before it leaves the register: closed, with the PR merged or closed as its
   # result when the forge says so (pr_read: now, else when it was last read); else none to confirm.
   pr=$(pr_read "$t") || pr=null
+  close_same "$1" || die "close: $1 is another start of the ticket now; nothing closed"
   ticket_report "$1" "$(jq -cn --slurpfile n <(printf '%s' "$pr") --arg pr "$(printf '%s' "$t" | jq -r '.pr // ""')" '
     ($n[0] // {} | if type == "object" then .state // "" else "" end) as $s
     | {crew: "close", did: "closed"}
       + (if $pr != "" and ($s == "merged" or $s == "closed") then {result: "PR \($s): \($pr)", confirmed_by: "forge"} else {} end)')"
+  idle_ticket "$1" "$t" "$(printf '%s' "$pr" | jq -r '.state? // empty' 2>/dev/null)"
+  # The rest under the start's lock, and only on the entry this close is about: while the forge was asked,
+  # another session may have closed the ticket, which is all this one wanted, or started it again. Then its
+  # facts and notes are not this close's to write or remove.
+  local rc=0
+  start_lock "$1" || exit 1
+  if ! close_same "$1"; then rc=1; warn "close: $1 is another start of the ticket now; its facts stay open"
+  elif reg get "$1" >/dev/null 2>&1; then close_entry "$1" "$t" || rc=1; fi
+  start_unlock "$1"
+  [ "$rc" -eq 0 ] || exit 1
+}
+# close_entry <KEY> <facts json>: the watch's notes on it and its entry, the start's lock held.
+close_entry() {
   # What Orca last said goes into the facts the log keeps, labelled as read then: after close they
   # are the only copy, and history, never current.
-  local last
-  last=$(printf '%s' "$t" | jq -c 'select(.worker_read) | ({task, run, workspace, terminal} | with_entries(select(.value != null)))
+  local last d
+  last=$(printf '%s' "$2" | jq -c 'select(.worker_read) | ({task, run, workspace, terminal} | with_entries(select(.value != null)))
       + {worker_read: (.worker_read + {current: false})}' 2>/dev/null) || last=''
   [ -z "$last" ] || printf '%s' "$last" | reg add "$1" - >/dev/null || warn "$1: Orca's last answer about its worker is not in the closed facts"
   # Orca's answers about its dispatches: a closed ticket's facts are the copy in the log.
-  local d
-  for d in $(printf '%s' "$t" | jq -r '(.dispatch // empty), (.resumed // [] | .[]?) | strings' 2>/dev/null); do
+  for d in $(printf '%s' "$2" | jq -r '(.dispatch // empty), (.resumed // [] | .[]?) | strings' 2>/dev/null); do
     rm -f "$(worker_file "$d")" 2>/dev/null
   done
   # The watch's notes on it (last PR state, the dialog and tool call told), so a ticket opened
@@ -1446,17 +1459,9 @@ cmd_close() {
   rm -f "$DIR/watch/$1.json" "$DIR/watch/$1.prompt" "$DIR/watch/$1.tool" "$DIR/watch/$1.waits" \
     "$DIR/watch/$1.linked" "$DIR/watch/$1.board" "$DIR/watch/$1.unread" "$DIR/watch/$1.skipped"
   rm -rf "$DIR/watch/$1.slept" "$DIR/watch/$1.lost" "$DIR/starting/$1.left" "$DIR/starting/$1.making"
-  idle_ticket "$1" "$t" "$(printf '%s' "$pr" | jq -r '.state? // empty' 2>/dev/null)"
-  # Last, so a close cut off anywhere before it can be run again (highness#541). Under the start's lock:
-  # another session may have closed the ticket meanwhile, which is all this one wanted, or started it again.
-  local rc=0
-  start_lock "$1" || exit 1
-  if ! close_same "$1"; then rc=1; warn "close: $1 is another start of the ticket now; its facts stay open"
-  elif reg get "$1" >/dev/null 2>&1; then reg finish "$1" '{"crew":"closed","state":"closed"}' || rc=1; fi
-  start_unlock "$1"
-  [ "$rc" -eq 0 ] || exit 1
+  # Last, so a close cut off anywhere before it can be run again (highness#541).
+  reg finish "$1" '{"crew":"closed","state":"closed"}' || return 1
   rm -f "$DIR/watch/$1.closeout"
-  return 0
 }
 # close_same <KEY>: with CLOSE_OF, "<dispatch> <created_at>" (the watch's close-out), whether the ticket is
 # still that start of it, or closed already.

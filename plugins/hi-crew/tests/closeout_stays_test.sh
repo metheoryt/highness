@@ -9,6 +9,8 @@ for u in dirty unpushed; do
   has "$u: named with the reason" "$(told)" "$T/ws stays: why $u"
 done
 setup 8; echo 't_w t_person' >"$T/agents"; pass
+check 'another session in the workspace: not now' "$(state)" 'open there CLOSED bug'
+pass; pass
 check 'another session in the workspace: it stays' "$(state)|$(cat "$T/wt.log")" 'closed there CLOSED bug|'
 setup 9; bash "$C" record other-1 "$(jq -nc --arg w "$T/ws" '{workspace: $w}')"; pass
 check 'another open ticket in the workspace: it stays' "$(state)" 'closed there CLOSED bug'
@@ -19,6 +21,11 @@ check 'busy: not now, no one is told' "$(state)|$(told)" 'open there CLOSED bug|
 check 'no longer busy: the next pass does it' "$(state)" "$DONE"
 setup 11; echo busy >"$T/unsafe"; pass; pass; pass
 check 'busy at three passes: closed, the workspace named' "$(state) $(told | grep -c 'stays: why busy')" 'closed there CLOSED bug 1'
+
+setup 25; : >"$T/down"; pass; pass; rm "$T/down"; echo busy >"$T/unsafe"; pass
+check 'busy once after the forge was down: not given up' "$(state)" 'open there CLOSED bug'
+: >"$T/unsafe"; pass
+check 'then free: its workspace goes' "$(state)" "$DONE"
 
 # --- left alone
 setup 12; echo '[]' >"$T/inbox"; echo running >"$T/dstate"; pass

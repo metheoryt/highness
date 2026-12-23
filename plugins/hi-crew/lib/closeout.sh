@@ -21,7 +21,8 @@
 # moment: `release` takes a workspace that is gone, and the close is of this start of the ticket only.
 #
 #   $DIR/watch/<KEY>.closeout   lines, each with the Dispatch it is about: `try <dispatch>`, a look that
-#                               could not finish (three at most), and `<tag> <dispatch>`, what was told
+#                               could not finish, and `place <dispatch>`, one that could not remove the
+#                               workspace (three at most of each); `<tag> <dispatch>`, what was told
 
 closeout_on() { [ "$(bash "$CONFIG" get --user '.crew.close_out' 2>/dev/null)" = true ]; }
 
@@ -78,13 +79,15 @@ closeout_once() {
   event "$key" "$run" "$pr" "$2" '' "closeout $1 $d0" && printf '%s %s\n' "$1" "$d0" >>"$note"
 }
 
-closeout_tries() { grep -cxF -- "try $d0" "$note" 2>/dev/null || :; }
+# closeout_tries <try|place>: how many looks could not. The workspace has its own count: a forge that was
+# down for a while must not use up its three.
+closeout_tries() { local n; n=$(grep -cxF -- "$1 $d0" "$note" 2>/dev/null); printf '%s\n' "${n:-0}"; }
 
 # closeout_again <why>: not now. From the third look that could not, the coordinator knows.
 closeout_again() {
-  local n; n=$(closeout_tries)
-  [ "${n:-0}" -ge 3 ] || printf 'try %s\n' "$d0" >>"$note"
-  [ "${n:-0}" -lt 2 ] || closeout_once again "merged and reported, but the watch could not close it out: $1. It is tried again at every look"
+  local n; n=$(closeout_tries try)
+  [ "$n" -ge 3 ] || printf 'try %s\n' "$d0" >>"$note"
+  [ "$n" -lt 2 ] || closeout_once again "merged and reported, but the watch could not close it out: $1. It is tried again at every look"
   return 0
 }
 
@@ -108,7 +111,7 @@ closeout_ticket() {
   closeout_same || return 0
   closeout_tracker "$t" || { closeout_again "$WHY"; return 0; }
   closeout_same || return 0
-  closeout_place || { closeout_again "$WHY"; return 0; }
+  closeout_place || { printf 'place %s\n' "$d0" >>"$note"; return 0; }
   closeout_same || return 0
   closeout_tell "$rep" || { closeout_again "$WHY"; return 0; }
   (CLOSE_OF="$d0 $made" cmd_close "$key") || ! closeout_same || closeout_again 'its facts could not be closed'
@@ -189,7 +192,7 @@ closeout_closes() {
   ! printf '%s' "$out" | jq -e '.stateReason // "" | ascii_upcase == "REOPENED"' >/dev/null 2>&1
 }
 
-# closeout_place: the workspace; PLACE says where it is now. Exit 1: not now, WHY. The third look that
+# closeout_place: the workspace; PLACE says where it is now. Exit 1: not now. The third look that
 # could not remove it leaves it.
 closeout_place() {
   local out rc x
@@ -198,7 +201,7 @@ closeout_place() {
   PLACE="its workspace $ws stays: "
   x=$(cmd_list --last </dev/null | jq -rs --arg k "$key" --arg w "$ws" "[.[] | select(.key != \$k and ($WS_PATH) == \$w) | .key] | first // empty")
   [ -z "$x" ] || { PLACE="${PLACE}another open ticket, $x, has it"; return 0; }
-  # Its own worker sits there idle; any other session may be the person's.
+  # Its own worker sits there idle; any other session may be the person's, or a short job about to end.
   x=$(lost_beside "$ws" "$(worker_show "$d" | jq -r '.result.terminal // empty' 2>/dev/null)")
   case "$x" in
     '')
@@ -208,10 +211,9 @@ closeout_place() {
       [ "$rc" -ne 4 ] || x=$(printf '%s\n' "$out" | tail -1)
       [ -z "$x" ] || { PLACE="$PLACE$x"; return 0; }
       WHY=$(printf '%s\n' "$out" | awk -F'\t' '$1 == "unsafe" { print $3; next } NF { print }' | tail -1) ;;
-    'Orca did not say'*) WHY=$x ;;
-    *) PLACE="$PLACE$x"; return 0 ;;
+    *) WHY=$x ;;
   esac
-  [ "$(closeout_tries)" -ge 2 ] || { WHY="its workspace could not be removed: $WHY"; return 1; }
+  [ "$(closeout_tries place)" -ge 2 ] || return 1
   PLACE="$PLACE$WHY"
 }
 
