@@ -20,6 +20,9 @@
 #   authority.sh [--root R] conflicts         denial lines (denials.jsonl) on stdin; prints each
 #                                             one that hit inside a rung the list gives the agent
 #                                             (alone or veto), matched by the rung's `match`
+#   --clone D, after --root and before the verb: the clone the ticket is worked in, when it is
+#   another repo than the root's (an umbrella's child). Its own files may only narrow what the root
+#   says (highness#616). `check` takes its --repo as that clone.
 #
 # The list: `authority` in the config, an array of rungs ordered from atomic work up to strategy:
 #   id      a short name, to find a rung across sources (`merge` is the merge rung)
@@ -49,7 +52,10 @@
 #     base's id takes a lower degree (and its why and held) from it; a new rung only at pick or
 #     person; its probes never run. Anything wider is listed under `ignored`. A repo must not
 #     grant itself rights. The local file (.claude/highness.local.json) narrows the same way; beside
-#     the file of an umbrella the person names, its list comes first.
+#     the file of an umbrella the person names, its list comes first;
+#   - the --clone's own files narrow that way whoever's the root is: its shared file as it is in D and
+#     in its main checkout (a branch cut before a never does not lift it), and its local file. Its
+#     never holds; its on_green says nothing.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -63,6 +69,11 @@ q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
 ROOT=''
 if [ "${1:-}" = --root ]; then ROOT=${2:-}; shift 2; fi
+CLONE=''
+if [ "${1:-}" = --clone ]; then
+  [ -z "${2:-}" ] || CLONE=$(cd "$2" 2>/dev/null && pwd -P) || CLONE=''
+  shift 2
+fi
 if [ -n "$ROOT" ]; then cd "$ROOT" 2>/dev/null || die "no root directory: $ROOT"; fi
 ROOT=$(pwd -P)
 
@@ -75,9 +86,27 @@ JQ_DEFS='
       elif (.degree | deg) == null then "\($src) rung \($i + 1) (\(.can)): degree \(.degree | tojson) is not alone, veto, pick or person"
       else empty end;'
 
+common_dir() { # <dir>; nothing when it is in no git repo
+  (cd "$1" 2>/dev/null && c=$(git rev-parse --git-common-dir 2>/dev/null) && [ -n "$c" ] && cd "$c" 2>/dev/null && pwd -P)
+}
+
+# The clone's own files, one per line. None when it is the root's own repo, whose file the root has
+# already read, and never its umbrella's.
+clone_files() {
+  local top common main f
+  [ -n "$CLONE" ] && top=$(git -C "$CLONE" rev-parse --show-toplevel 2>/dev/null) || return 0
+  common=$(common_dir "$top")
+  [ "$common" != "$(common_dir "$ROOT")" ] || return 0
+  case "$common" in */.git) main=${common%/.git} ;; *) main=$top ;; esac
+  f=$(cd "$top" && bash "$CONFIG" local 2>/dev/null) || f=''
+  case "$f" in "$top"/*|"$main"/*) printf '%s\n' "$f" ;; esac
+  [ ! -f "$top/.claude/highness.json" ] || printf '%s\n' "$top/.claude/highness.json"
+  [ "$main" = "$top" ] || [ ! -f "$main/.claude/highness.json" ] || printf '%s\n' "$main/.claude/highness.json"
+}
+
 # The effective list (see the header).
 effective() {
-  local user team lf trusted=0 base='' src=default clone='' merge mrung how='' rc cmerge='' gfile='' never='' lost='' unmerged='' f m list
+  local user team lf trusted=0 base='' src=default clone='' merge mrung how='' rc cmerge='' gfile='' never='' lost='' unmerged='' f m list files i=0
   user=${HIGHNESS_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/highness/config.json}
   # The two files by name: the first line of `config.sh files` is either of them (highness#612).
   team=$(bash "$CONFIG" team 2>/dev/null | sed -n 1p) || team=''
@@ -98,13 +127,16 @@ effective() {
   else merge=$(bash "$CONFIG" get '.crew.merge' 2>/dev/null) || merge=never
   fi
   # What these two say themselves. A never holds over every other value and rung; where they only
-  # narrow, a bad value is refused and an on_green counts for nothing.
-  for f in "$lf" "$team"; do
+  # narrow, a bad value is refused and an on_green counts for nothing. The clone's own only narrow.
+  files=("$lf" "$team")
+  while IFS= read -r f; do files+=("$f"); done < <(clone_files)
+  for f in "${files[@]}"; do
+    i=$((i + 1))
     [ -n "$f" ] || continue
     m=$(jq -r '.crew.merge | select(. != null)' "$f" 2>/dev/null) || m=''
     [ "$m" != never ] || never=$f
-    [ "$trusted" = 0 ] || continue
-    case "$m" in ''|never) ;; on_green) gfile=$f ;; *) merge=$m ;; esac
+    [ "$trusted" = 0 ] || [ "$i" -gt 2 ] || continue
+    case "$m" in ''|never) ;; on_green) [ "$i" -gt 2 ] || gfile=$f ;; *) merge=$m ;; esac
     list=$(jq -ce --arg f "$f" '.authority | select(type == "array") | [{file: $f, list: .}]' "$f" 2>/dev/null) || continue
     clone=$(printf '%s%s' "$clone" "$list" | jq -sc add)
     [ "$f" != "$team" ] || lost='the authority list'
@@ -143,6 +175,7 @@ effective() {
              elif ($c.degree | deg) > ($have.degree | deg) then
                .ignored += ["\($c._file): rung \($id) asks \($c.degree), wider than \($have.degree): a repo'"'"'s own file may only narrow"]
              else . end
+           elif $id == null and any(.rungs[]; .id == null and .can == $c.can and .degree == $c.degree) then .
            elif ($c.degree | deg) <= 1 then .rungs += [$c | del(.probe, ._file) + {source: "repo"}]
            else .ignored += ["\($c._file): new rung \"\($c.can)\" at \($c.degree): a repo'"'"'s own file may add a rung only at pick or person"]
            end)
@@ -222,6 +255,7 @@ cmd_check() {
     esac
   done
   [ -d "$repo" ] || die "check: no directory: $repo"
+  CLONE=$(cd "$repo" && pwd -P)
   e=$(effective)
   urow='(.unnamed // empty | {section: "authority", group: "you",
           title: "what this umbrella lets agents do is not in force", next: .})'

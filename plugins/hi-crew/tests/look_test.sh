@@ -96,6 +96,12 @@ for c in '{}' '{"crew":{"merge":"on_green","bots":["rabbit"]}}' '{"crew":{"merge
 done
 check 'spec: with a bot, only that rule is gone' "$(diff <(spec "$merge") <(spec '{"crew":{"merge":"on_green","bots":["rabbit"]}}') | grep -c '^>')" 0
 
+U="$T/up"; mkdir -p "$U/.claude"; git init -q "$U"; git init -q "$U/kid"; echo kid >"$U/repos.txt"; echo '{}' >"$U/.claude/highness.json"; mkdir "$U/kid/.claude"
+kid() { echo "$1" >"$U/kid/.claude/highness.json"; echo "$merge" >"$HIGHNESS_CONFIG"; bash "$C" spec --key kid-3 --title T --root "$U" --repo "path:$U/kid" --no-profile 2>/dev/null; }
+out=$(kid '{}'); has 'spec: a clone of an umbrella: told' "$out" 'NOT LOOKED AT'
+out=$(kid '{"crew":{"bots":["rabbit"]}}'); hasnt 'spec: its own review bot: no word of it' "$out" 'NOT LOOKED AT'
+out=$(kid '{"crew":{"merge":"never"}}'); hasnt 'spec: its own never on merging: no word of it' "$out" 'NOT LOOKED AT'
+
 # --- a trial at a past change
 says; git -C "$W" checkout -q work; echo '# Old ticket' >"$T/old.md"; rm -f "$T/called"
 c=$(git -C "$W" log --format=%H --grep=one -1)

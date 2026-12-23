@@ -56,10 +56,12 @@ look_on() {
   [ -z "$(look_bots "$1")" ] || { echo 'a review bot is configured'; return 1; }
 }
 
-# look_rule <root> <merge rung>: the worker spec's rule, or nothing.
+# look_rule <root> <merge rung> [<clone>]: the worker spec's rule, or nothing. A bot the ticket's clone lists
+# counts too, unless the root asks for the look all the same.
 look_rule() {
   local before='you merge' then='  Then merge.'
   look_on "$1" "$2" >/dev/null || return 0
+  [ -z "${3:-}" ] || [ "$(cd "$1" && bash "$CONFIG" get .crew.look 2>/dev/null)" = true ] || look_on "$3" "$2" >/dev/null || return 0
   case "$2" in alone|veto) ;; *) before='you hand the pull request to a person (a draft: before you mark it ready)' then='' ;; esac
   printf -- '- Before %s, once the checks pass and everything is pushed, run `{{CREW}} look {{KEY}}`\n' "$before"
   cat <<'RULE'
@@ -243,7 +245,7 @@ cmd_look() {
   pr=$(printf '%s' "$facts" | jq -r '.pr // empty'); [ -n "$pr" ] || die "look: $key has no pull request recorded: record it first"
   ws=$(printf '%s' "$facts" | jq -r "$WS_PATH"); [ -n "$ws" ] && [ -d "$ws" ] || die "look: $key has no workspace"
   root=$(facts_root "$facts")
-  rung=$(bash "$HERE/authority.sh" --root "$root" merge 2>&1) || die "look: ${rung#authority: }"
+  rung=$(bash "$HERE/authority.sh" --root "$root" --clone "$ws" merge 2>&1) || die "look: ${rung#authority: }"
   head=$(git -C "$ws" rev-parse HEAD 2>/dev/null) || die "look: cannot read HEAD in $ws"
 
   rec=$(jq -nc --arg id "$(look_id)" --arg k "$key" --arg pr "$pr" --arg h "$head" '{kind: "report", crew: "look", look: $id, key: $k, pr: $pr, head: $h}')
