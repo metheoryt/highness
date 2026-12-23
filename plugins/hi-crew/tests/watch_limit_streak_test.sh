@@ -2,7 +2,7 @@
 # crew.sh watch: a ticket skipped look after look (_watch_limit.sh): the coordinator hears it once, and
 # what the ticket had to tell once it answers.
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_watch_limit.sh"
-for i in 1 2 3; do rec $i; done; look
+for i in 1 2 3; do rec $i; done; paced; look
 touch "$T/hang-1" "$T/hang-2" "$T/hang-3"; for i in 1 2 3; do st $i merged 0; done; look
 
 echo '--- skipped again and again: the coordinator hears it once'

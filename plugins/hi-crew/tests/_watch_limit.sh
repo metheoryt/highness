@@ -33,7 +33,7 @@ look() { bash "$C" watch 2>"$T/err" >/dev/null; }
 # paced: a look with nothing hung, and the limit from the time it took: a ticket is a part of a look, so on
 # a box too busy to look at one in 8 s the limit grows with it, and only a hung call meets it.
 paced() {
-  local s=$SECONDS; : >"$T/cands0"; CANDS="$T/cands0" HI_WATCH_LIMIT=600 HI_WATCH_TOTAL=3000 look; s=$(((SECONDS - s) * 2))
+  local s=$SECONDS; : >"$T/cands0"; CANDS="$T/cands0" HI_WATCH_LIMIT=600 HI_WATCH_TOTAL=3000 look; s=$((SECONDS - s))
   [ "$s" -le 8 ] || HI_WATCH_LIMIT=$s
   export HI_WATCH_TOTAL=$((HI_WATCH_LIMIT * 5))
 }

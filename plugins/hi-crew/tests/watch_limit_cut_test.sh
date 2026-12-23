@@ -4,7 +4,7 @@
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_watch_limit.sh"
 
 echo '--- cut off while an event is being sent'
-rec 5; paced; st 5 open 1; touch "$T/mute"; look
+rec 5; paced; look; st 5 open 1; touch "$T/mute"; look
 check 'the ticket is skipped, the event told no one' "$(skipped) $(told 'H-5: 1 new comment')" 'H-5 0'
 rm "$T/mute"; look; look
 check 'told on the next look, once' "$(told 'H-5: 1 new comment')" 1
