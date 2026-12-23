@@ -153,8 +153,8 @@ Below, `$O` stands for that executable.
    ticket: Orca would stop waking that session for its workers. Taking one over is
    `/hi-crew:pulse`'s step (`bash "$C" run --take <run>`), never Orca's `run-use`.
 5. **Spec:** write the brief to a file in the scratchpad, then
-   `bash "$C" spec --key <KEY> --title '<title>' --brief-file <file> --root "$(bash "$C" root)" > <spec-file>`
-   (it reads the team's settings at the coordinator root, and keeps a copy at
+   `bash "$C" spec --key <KEY> --title '<title>' --brief-file <file> --root "$(bash "$C" root)" --repo id:<repo-id> > <spec-file>`
+   (`--repo` as in step 6: that clone's own file may forbid the merge the root allows; it reads the team's settings at the coordinator root, and keeps a copy at
    `$(bash "$C" dir)/specs/<KEY>.md`). Always pass `--root`: the cwd of a shell is not the
    coordinator root (a scratch directory has no team file). When no team file and no
    `crew.process` apply at that root, `spec` fails (exit 2) rather than build a spec without the

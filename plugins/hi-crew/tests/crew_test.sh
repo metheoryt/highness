@@ -610,6 +610,14 @@ bash "$C" record ABC-9 '{"spec":"/nonexistent/spec.md"}'
 out=$(ctx "$(printf '{"cwd":"%s"}' "$T/ws9" | bash "$C" reentry)")
 in_ctx 'reentry: a missing spec sends to the first prompt' 'first prompt of this session'
 in_ctx 'reentry: a missing spec still has the rules' "- Never merge. That is a person's call."
+# The root lets workers merge; the ticket's clone may still say never (highness#616).
+cp "$HIGHNESS_CONFIG" "$T/cfg.616" 2>/dev/null; printf '{"crew":{"merge":"on_green"}}' >"$HIGHNESS_CONFIG"
+out=$(ctx "$(printf '{"cwd":"%s"}' "$T/ws9" | bash "$C" reentry)")
+in_ctx 'reentry: the root lets it merge' '- Merge your own pull request'
+git -C "$T/ws9" init -q; mkdir -p "$T/ws9/.claude"; printf '{"crew":{"merge":"never"}}' >"$T/ws9/.claude/highness.json"
+out=$(ctx "$(printf '{"cwd":"%s"}' "$T/ws9" | bash "$C" reentry)")
+in_ctx "reentry: the clone's own never holds" "- Never merge. That is a person's call."
+rm -rf "$T/ws9/.claude" "$T/ws9/.git" "$HIGHNESS_CONFIG"; [ ! -f "$T/cfg.616" ] || mv "$T/cfg.616" "$HIGHNESS_CONFIG"
 out=$(printf 'not json' | bash "$C" reentry); rc=$?
 check 'reentry: a bad payload is silence' "$rc|$out" '0|'
 # Closed since (an idle session is compacted long after its last turn): only the session that worked it.

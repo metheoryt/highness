@@ -115,6 +115,21 @@ ticket_route() {
     return 1
   fi
 }
+# ticket_clone <facts: workspace, repo, pr> [<root>]: the checkout the ticket is worked in, whose own
+# file may forbid a merge (authority.sh --clone). Its workspace, with no question to Orca; before
+# there is one, or once it is removed, the clone its repo or its pull request names. Exit 1: not known.
+ticket_clone() {
+  local d
+  d=$(printf '%s' "$1" | jq -r "$WS_PATH")
+  if [ -z "$d" ] || [ ! -d "$d" ]; then
+    d=$(fact "$1" repo); d=${d#path:}
+    case "$d" in /*) ;; *)
+      d=$(repo_origin "$d" "${2:-}" '' "$(fact "$1" pr)" | cut -f4)
+      [ -n "$d" ] || d=$(pr_origin "$(fact "$1" pr)" | cut -f4) ;;
+    esac
+  fi
+  [ -n "$d" ] && [ -d "$d" ] && printf '%s\n' "$d"
+}
 # tracker.sh <args...> where ticket_route found the ticket.
 route_tracker() {
   if [ -n "$ROUTE_GH" ]; then root_tracker "$ROUTE_DIR" "$ROUTE_NAMED" --github "$ROUTE_GH" "$@"

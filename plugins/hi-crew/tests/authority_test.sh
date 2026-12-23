@@ -210,6 +210,49 @@ check 'umbrella: its list widens' "$(cd "$U/kid" && bash "$A" merge)" alone
 check 'umbrella: from --root too' "$(cd "$T" && bash "$A" --root "$U" merge)" alone
 has 'umbrella: a child clone spec has the alone line' "$(cd "$U/kid" && bash "$C" spec --key ABC-1 --title T 2>&1)" '- Yours to decide: the code.'
 
+# The ticket's clone has a file of its own, and the ticket is started from the umbrella: the clone's
+# file only narrows (highness#616).
+kidf() { mkdir -p "$U/kid/.claude"; printf '%s' "$1" >"$U/kid/.claude/highness.json"; }
+kspec() { (cd "$1" && shift && bash "$C" spec --title T --no-profile --root "$U" "$@" 2>"$T/spec.err"); }
+printf '{"crew":{"merge":"on_green"}}' >"$U/.claude/highness.json"
+git -C "$U/kid" remote add origin git@forge.example:acme/kid.git
+kidf '{"crew":{"merge":"never"}}'
+has 'umbrella root: the never of the clone it is run from holds' "$(kspec "$U/kid" --key A-1)" '- Never merge.'
+has 'umbrella root: of the clone --repo names' "$(kspec "$T" --key A-1 --repo "path:$U/kid")" '- Never merge.'
+has 'umbrella root: of the clone the key names' "$(kspec "$T" --key kid-1)" '- Never merge.'
+check 'umbrella root: the clone is known: nothing said' "$(grep -v '^crew: ideas' "$T/spec.err")" ''
+has 'umbrella root: the clone is not known: a person merges' "$(kspec "$T" --key A-1)" '- Never merge.'
+has 'umbrella root: the clone is not known: said' "$(cat "$T/spec.err")" 'pass --repo'
+git -C "$U/kid" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m x
+git -C "$U/kid" worktree add -q "$T/kid-ws" -b old 2>/dev/null
+check 'clone: a root in no git repo: its never holds, and nothing else is said' "$(mkdir -p "$T/plain"; bash "$A" --root "$T/plain" --clone "$U/kid" merge 2>&1)" person
+check 'clone: a branch cut before its never does not lift it' "$(bash "$A" --root "$U" --clone "$T/kid-ws" merge)" person
+mkdir -p "$T/kid-ws/.claude"; printf '{"crew":{"merge":"never"}}' >"$T/kid-ws/.claude/highness.json"; kidf '{}'
+check 'clone: a never its main checkout has not pulled yet holds' "$(bash "$A" --root "$U" --clone "$T/kid-ws" merge)" person
+rm -rf "$T/kid-ws/.claude"
+kidf '{"docs":{"conventions":"x"}}'
+has 'clone: the spec then has the worker merge' "$(printf '{"crew":{"merge":"on_green"}}' >"$U/.claude/highness.json"; kspec "$T" --key kid-1)" '- Merge your own pull request'
+check 'clone: a file that says nothing of merging leaves the umbrella its on_green' "$(bash "$A" --root "$U" --clone "$U/kid" merge)" alone
+rm -f "$U/kid/.claude/highness.json"
+check 'clone: no file of its own: the same' "$(bash "$A" --root "$U" --clone "$U/kid" merge)" alone
+check 'clone: a directory that is not there: the same' "$(bash "$A" --root "$U" --clone "$U/gone" merge)" alone
+kidf '{"authority":[{"id":"merge","can":"merge","degree":"pick"},{"id":"money","can":"money","degree":"person"},{"can":"the docs site","degree":"pick"}]}'
+check 'clone: its narrower merge rung holds under a named umbrella' "$(bash "$A" --root "$U" --clone "$U/kid" merge)" pick
+has 'clone: its other rungs reach the Asking lines' "$(kspec "$U/kid" --key A-1)" "- Never do these yourself, and never ask to: they are a person's own: money."
+mkdir -p "$T/kid-ws/.claude"; cp "$U/kid/.claude/highness.json" "$T/kid-ws/.claude/"
+check 'clone: a rung both its checkouts name is there once' "$(bash "$A" --root "$U" --clone "$T/kid-ws" list | jq '[.rungs[] | select(.can == "the docs site")] | length')" 1
+rm -rf "$T/kid-ws/.claude"
+kidf '{}'; printf '{"crew":{"merge":"never"}}' >"$U/kid/.claude/highness.local.json"
+check 'clone: a never in its local file holds too' "$(bash "$A" --root "$U" --clone "$U/kid" merge)" person
+rm -f "$U/kid/.claude/highness.local.json"
+printf '{"crew":{"merge":"never"}}' >"$U/.claude/highness.json"; kidf '{"crew":{"merge":"on_green"}}'
+check 'clone: its on_green does not lift the never of the umbrella' "$(bash "$A" --root "$U" --clone "$U/kid" merge)" person
+printf '{}' >"$U/.claude/highness.json"
+check 'clone: its on_green grants nothing, and no wrong advice' "$(bash "$A" --root "$U" --clone "$U/kid" list | jq -c '[.rungs[-1].degree, .unmerged]')" '["person",null]'
+kidf '{"crew":{"merge":"sometimes"}}'
+if out=$(bash "$A" --root "$U" --clone "$U/kid" merge 2>&1); then no 'clone: a bad crew.merge is refused from the umbrella too'; else has 'clone: a bad crew.merge is refused from the umbrella too' "$out" "'sometimes' is not never or on_green"; fi
+rm -rf "$U/kid/.claude"; cp "$T/umb.json" "$U/.claude/highness.json"
+
 # A local file beside a named umbrella's file: the umbrella's list still counts, and its never holds
 # over a local on_green and over any merge rung (highness#612).
 printf '{"docs":{"conventions":"x"}}' >"$U/.claude/highness.local.json"
