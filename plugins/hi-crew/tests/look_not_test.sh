@@ -4,6 +4,7 @@ set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/_look.sh"
 
 # --- without it
+mkdir -p "$W/tests"
 quiet() { # <name> <words>
   local o; o=$(look); case "$o" in 'No look: '*"$2"*) check "$1" "$(calls)" 0 ;; *) no "$1: got [$o]" ;; esac
 }

@@ -21,6 +21,8 @@ has "…a person's comment" "$(cat "$S/TICKET.md")" 'Keep it small.'
 hasnt "…never an agent's" "$(cat "$S/TICKET.md")" 'my direction'
 has 'it gets the diff' "$(cat "$S/CHANGE.diff")" '+new 30'
 has 'it gets the claims of what was run' "$(cat "$S/VERIFIED.md")" 'ran it at abc123'
+has '…past a comment in a code block' "$(cat "$S/VERIFIED.md")" 'after the block'
+has "…an agent's scope note from before the worker started" "$(cat "$S/TICKET.md")" 'Scope: only a.sh'
 has '…to the end of that part' "$(cat "$S/VERIFIED.md")" 'and that'
 hasnt '…and nothing else of the description' "$(cat "$S/VERIFIED.md")" 'reasoned'
 has '…with the commits and their files' "$(tail -4 "$S/VERIFIED.md")" 'a.sh'
@@ -28,6 +30,11 @@ check 'its copy has no history and no untracked note' "$(ls -d "$T/seen/.git" "$
 check 'nothing is left behind: no copy, no transcript' "$(ls "$T/tmp" "$T/ccd/projects" | grep -v ':$' | tr -d '\n')" ''
 check 'the record: what #601 reads' "$(rec '[.status, .model, .second, (.items | length), (.items[2].pass), .since, (.prompt | length > 0), has("entry")]')" '["looked","claude-opus-5-6",null,3,2,null,true,false]'
 look >/dev/null; check 'the same HEAD again: printed, not looked at twice' "$(calls)" 2
+
+echo wip >>"$W/a.sh"; push wip
+has 'a later HEAD, items not answered: they come first' "$(look)" 'q1 (question)'
+check '…and no other look' "$(calls)" 2
+git -C "$W" reset -q --hard HEAD~1; git -C "$W" push -qf origin work
 
 # --- the answers
 a1='"q1":{"did":"no","why":"Empty is refused above."}' a2='"d1":{"did":"fixed","why":"abc1234"}' a3='"d2":{"did":"ticket","why":"#12"}'
@@ -54,10 +61,17 @@ hasnt '…not the change looked at' "$(cat "$S/CHANGE.diff")" '+new 30'
 hasnt '…nor the trunk' "$(cat "$S/CHANGE.diff")" '+trunk 1'
 has '…the section keeps both' "$(ans "{$a1,$a2,$a3}")" 'read what came after'
 
+# --- another pull request of the same ticket starts clean
+bash "$C" record lib-3 '{"pr":"https://github.com/acme/lib/pull/8"}'; echo x >>"$W/b.sh"; push x
+if out=$(ans "{$a1}"); then no 'another pull request: the old look is not its own'; else has 'another pull request: the old look is not its own' "$out" 'was not looked at'; fi
+
 # --- the spec: a worker who merges is told, nobody else sees a word of it
 git -C "$W" checkout -q main
 spec() { echo "$1" >"$HIGHNESS_CONFIG"; (cd "$W" && bash "$C" spec --key lib-3 --title T --no-profile 2>/dev/null); }
 has 'spec: a worker that merges is told to have it looked at' "$(spec "$merge")" 'look lib-3`'
+out=$(spec '{"crew":{"look":true}}')
+has 'spec: crew.look true where a person merges: looked at before it is ready' "$out" 'Before you mark the pull request ready'
+hasnt '…and never told to merge' "$out" 'Then merge'
 for c in '{}' '{"crew":{"merge":"on_green","bots":["rabbit"]}}' '{"crew":{"merge":"on_green"},"review":{"bots":["rabbit"]}}' '{"crew":{"merge":"on_green","look":false}}'; do
   out=$(spec "$c"); hasnt "spec: no word of it with $c" "$out" 'NOT LOOKED AT'; hasnt '…and no blank placeholder' "$out" '{{'
 done

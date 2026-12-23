@@ -64,6 +64,6 @@ says() {
 merge='{"crew":{"merge":"on_green"}}'; echo "$merge" >"$HIGHNESS_CONFIG"
 nobody; says; usage 30
 jq -n '{number: 3, title: "Do the thing", body: "The need.", state: "OPEN", labels: [], assignees: [], url: "u", updatedAt: "", createdAt: "",
-  comments: [{author: {login: "me"}, createdAt: "", body: "(agent) my direction is X"}, {author: {login: "boss"}, createdAt: "", body: "Keep it small."}]}' >"$T/ticket"
-printf '## What\nI reasoned that Y.\n\n## Verified\n- ran it at abc123\n\n### More\n- and that\n\n## Not covered\nZ\n' >"$T/body"
+  comments: [{author: {login: "me"}, createdAt: "2020-01-01T00:00:00Z", body: "(agent) Scope: only a.sh"}, {author: {login: "me"}, createdAt: "2999-01-01T00:00:00Z", body: "(agent) my direction is X"}, {author: {login: "boss"}, createdAt: "", body: "Keep it small."}]}' >"$T/ticket"
+printf '## What\nI reasoned that Y.\n\n## Verified\n- ran it at abc123\n```sh\n# a comment\n```\nafter the block\n\n### More\n- and that\n\n## Not covered\nZ\n' >"$T/body"
 ans() { printf '%s' "$1" >"$T/ans"; bash "$C" look-answer lib-3 "$T/ans" 2>&1; }

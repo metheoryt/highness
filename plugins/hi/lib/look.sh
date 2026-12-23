@@ -26,7 +26,7 @@
 #   {kind: report, crew: look, look: <id>, key, pr, status: looked | failed | skipped, why, head, base,
 #    since (the head of an earlier look: only what came after it was shown), lines, model, prompt (a
 #    checksum of the prompts), second (why the second pass gave nothing), items: [{id, pass, kind, where, text}]}
-#   {kind: report, crew: look-answer, look: <id>, key, answers: {<item>: {did, why}}}
+#   {kind: report, crew: look-answer, look: <id>, key, pr, answers: {<item>: {did, why}}}
 #   {kind: report, crew: look-trial, ...as look, known}
 # None names an entry: a report on one would count for the ticket's dues.
 
@@ -58,18 +58,21 @@ look_on() {
 
 # look_rule <root> <merge rung>: the worker spec's rule, or nothing.
 look_rule() {
+  local before='you merge' then='merge'
   look_on "$1" "$2" >/dev/null || return 0
+  case "$2" in alone|veto) ;; *) before='you mark the pull request ready for review' then='mark it ready' ;; esac
+  printf -- '- Before %s, once the checks pass and everything is pushed, run `{{CREW}} look {{KEY}}`\n' "$before"
   cat <<'RULE'
-- Before you merge, once the checks pass and everything is pushed, run `{{CREW}} look {{KEY}}`
   (give the command ten minutes). It decides by itself whether the change needs a look; if so, a
   fresh agent reads it and prints questions and defects. Brief it on nothing. Check each against the
   code; you need not agree, but answer every one: fixed, a ticket, or why not. Store the answers with
   `{{CREW}} look-answer {{KEY}} <file>` and put the section it prints in the pull request's
   description. After fixes, push and run `look` again: it says whether they need a look of their own.
-  Then merge: the look blocks nothing else, and no person is asked. If it says NOT LOOKED AT, put
+  The look blocks nothing else, and no person is asked. If it says NOT LOOKED AT, put
   that line in the description instead. In "Verified", name the commit each run was made at, and run
   again what a later commit changed.
 RULE
+  printf '  Then %s.\n' "$then"
 }
 
 # look_reviewed <pr url>: who else reviews this pull request: a bot or a person who reviewed it or was
@@ -175,7 +178,8 @@ LIST
   [ "${#x[@]}" -eq 0 ] || { printf '\nLeft out, each the same change as a file above (copies kept in step):\n'; sed -n 's/^copy	/  /p' "$st"; }
 }
 
-# look_ticket <facts>: the ticket as the looker reads it. What agents commented (the marker) is left out.
+# look_ticket <facts>: the ticket as the looker reads it. What agents commented (the marker) since this
+# worker started is left out, as it may be the author's own reasoning; an earlier scope note stays.
 look_ticket() {
   local key url root slug t mark
   key=$(printf '%s' "$1" | jq -r .key); url=$(printf '%s' "$1" | jq -r '.url // empty'); root=$(facts_root "$1")
@@ -186,9 +190,9 @@ look_ticket() {
       t=$(bash "$HERE/tracker.sh" --root "$root" --github "$slug" read "${slug##*/}-$key" 2>/dev/null </dev/null) ;;
     *) t=$(bash "$HERE/tracker.sh" --root "$root" read "$key" 2>/dev/null </dev/null) ;;
   esac || return 1
-  printf '%s' "$t" | jq -er --arg m "$mark" '
+  printf '%s' "$t" | jq -er --arg m "$mark" --arg from "$(printf '%s' "$1" | jq -r '.created_at // ""')" '
     "# \(.title)\n\n\(.description // "")",
-    (.comments[]? | select((.body // "") | ltrimstr(" ") | startswith($m) | not) | "\n---\nComment by \(.author // "someone"):\n\n\(.body)")' 2>/dev/null
+    (.comments[]? | select(((.body // "") | ltrimstr(" ") | (startswith($m) | not)) or ((.created // "") as $c | $c != "" and $c[:19] < $from[:19])) | "\n---\nComment by \(.author // "someone"):\n\n\(.body)")' 2>/dev/null
 }
 
 # look_claims <pr url> <workspace> <base>: the "Verified" part of the description and the commits with
@@ -197,7 +201,8 @@ look_claims() {
   local v
   case "$1" in https://github.com/*) ;; *) return 1 ;; esac
   v=$(gh pr view "$1" --json body --jq .body 2>/dev/null </dev/null | tr -d '\r' | awk '
-    /^#+[ \t]/ { match($0, /^#+/); if (on && RLENGTH <= lvl) on = 0; if (!on && tolower($0) ~ /^#+[ \t]+verified/) { on = 1; lvl = RLENGTH; next } }
+    /^[ \t]*(```|~~~)/ { fence = !fence }
+    !fence && /^#+[ \t]/ { match($0, /^#+/); if (on && RLENGTH <= lvl) on = 0; if (!on && tolower($0) ~ /^#+[ \t]+verified/) { on = 1; lvl = RLENGTH; next } }
     on')
   [ -n "$(printf '%s' "$v" | tr -d ' \n\t')" ] || return 1
   printf 'What the author says was run:\n\n%s\n\nThe commits, oldest first:\n' "$v"
@@ -207,7 +212,12 @@ look_claims() {
 look_sum() { cat "$HERE/look-prompt.md" "$HERE/look-again.md" | cksum | cut -d' ' -f1; }
 look_id() { printf 'l%s-%s\n' "$(date -u +%Y%m%d%H%M%S)" "$$"; }
 look_log() { reg log append - || die 'look: the log could not be written'; }
-look_all() { reg log read --kind report | jq -c --arg k "$1" 'select((.crew == "look" or .crew == "look-answer") and .key == $k)'; } # <KEY>
+# The looks at the pull request the ticket has now, and their answers: an earlier one's are not its own.
+look_all() { # <KEY>
+  local pr
+  pr=$(cmd_get "$1" 2>/dev/null | jq -r '.pr // empty')
+  reg log read --kind report | jq -c --arg k "$1" --arg pr "$pr" 'select((.crew == "look" or .crew == "look-answer") and .key == $k and .pr == $pr)'
+}
 
 cmd_look() {
   [ $# -eq 1 ] || die 'usage: look <KEY>'
@@ -237,7 +247,10 @@ cmd_look() {
   fi
 
   last=$(look_all "$key" | jq -c 'select(.crew == "look" and .status == "looked")' | tail -1)
-  if [ -n "$last" ] && [ "$(printf '%s' "$last" | jq -r .head)" = "$head" ]; then look_show "$key" "$last"; return 0; fi
+  # Its items are answered before anything newer is looked at: only the last look takes answers.
+  if [ -n "$last" ] && { [ "$(printf '%s' "$last" | jq -r .head)" = "$head" ] || look_owed "$key" "$last"; }; then
+    look_show "$key" "$last"; return 0
+  fi
 
   [ -z "$(git -C "$ws" status --porcelain --untracked-files=no)" ] || die 'look: uncommitted changes: commit and push them first'
   view=$(bash "$HERE/forge.sh" --root "$root" pr view "$pr" 2>/dev/null </dev/null) || view=''
@@ -262,7 +275,6 @@ cmd_look() {
   rec=$(printf '%s' "$rec" | jq -c --arg b "$mb" --arg s "$since" --argjson n "$lines" '. + {base: $b, since: (if $s == "" then null else $s end), lines: $n}')
   if [ "$lines" -lt "$LOOK_MIN" ]; then
     skip "${since:+since the look at ${since:0:12} }$lines lines of code changed, under $LOOK_MIN"
-    [ -z "$last" ] || look_show "$key" "$last" owed
     return 0
   fi
 
@@ -280,15 +292,17 @@ cmd_look() {
   look_show "$key" "$rec"
 }
 
-# look_show <KEY> <look record> [owed]: its items and what the worker does with them. With `owed`, only
-# when they were never answered.
+# look_owed <KEY> <look record>: whether it has items nobody answered.
+look_owed() {
+  look_all "$1" | jq -se --slurpfile l <(printf '%s' "$2") '$l[0].items != [] and (any(.[]; .crew == "look-answer" and .look == $l[0].look) | not)' >/dev/null
+}
+
+# look_show <KEY> <look record>: its items and what the worker does with them.
 look_show() {
-  local left
-  left=$(look_all "$1" | jq -s --arg l "$(printf '%s' "$2" | jq -r .look)" 'any(.[]; .crew == "look-answer" and .look == $l) | not')
-  if [ "$left" = false ]; then [ -n "${3:-}" ] || echo 'Looked at and answered already: look-answer printed the section for the pull request.'; return 0; fi
-  if printf '%s' "$2" | jq -e '.items == []' >/dev/null; then
-    [ -n "${3:-}" ] || { echo 'Looked at: nothing found. For the pull request:'; echo; look_section "$1"; }
-    return 0
+  if ! look_owed "$1" "$2"; then
+    if printf '%s' "$2" | jq -e '.items == []' >/dev/null; then echo 'Looked at: nothing found. For the pull request:'
+    else echo 'Looked at and answered already. For the pull request:'; fi
+    echo; look_section "$1"; return 0
   fi
   printf '%s' "$2" | jq -r '"Looked at \(.head[:12]) by \(.model), a fresh agent: \(.items | length) to answer.",
     (if .second then "The second pass failed: \(.second)." else empty end), (if .note then "Note: \(.note)." else empty end),
@@ -333,7 +347,7 @@ cmd_look_answer() {
          else empty end),
       ($a | keys[] | . as $k | select($ids | index($k) | not) | "\($k): no such item")' "$2") || die "look-answer: could not read $2"
   [ -z "$bad" ] || die "look-answer: $(printf '%s' "$bad" | paste -sd ';' - | sed 's/;/; /g')"
-  jq -c --slurpfile l <(printf '%s' "$l") '{kind: "report", crew: "look-answer", look: $l[0].look, key: $l[0].key, answers: map_values({did, why})}' "$2" | look_log
+  jq -c --slurpfile l <(printf '%s' "$l") '{kind: "report", crew: "look-answer", look: $l[0].look, key: $l[0].key, pr: $l[0].pr, answers: map_values({did, why})}' "$2" | look_log
   look_section "$1"
 }
 
