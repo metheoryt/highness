@@ -54,7 +54,7 @@ of `lib/`; each plugin works alone (highness#457, metheoryt, 2026-12-21). `hi`: 
 Domain model, the review of a pull request and its brief. `hi-space`: Workspace, and the launcher
 Orca's worktree hooks call. `hi-guard`: Guard. `hi-crew`: Worker, Coordinator, Register and its
 Entry, Direction, Goal, Inbox, Pointer to work, Recurring job, Channel, Capacity, Authority list, Ask,
-Decision, Irreversible action, Report, Rise, Feedback, Finding, Pulse, Setup row, Status line; and the launcher too, so a worker
+Decision, Irreversible action, Look, Report, Rise, Feedback, Finding, Pulse, Setup row, Status line; and the launcher too, so a worker
 never needs `hi-space`. `hi-threads`: Thread.
 
 What lasts and what is temporary: every term says which weakness it makes up for, a model's or a
@@ -433,9 +433,32 @@ Makes up for: an agent follows a rule in text only probably and shares its mista
 
 - A prepared action runs once, only at the head the person was shown. `plugins/hi-crew/tests/crew_test.sh::relay --action: nothing ran or was sent the second time`, `plugins/hi-crew/tests/crew_test.sh::relay --action, HEAD moved after the show: nothing ran or was sent, still prepared`
 - Before it lands, an irreversible or hard-to-undo decision gets an independent check: first one that runs (a test, a reproduction), else a review by a different Claude model, which is weaker evidence since the models may share blind spots; the person's yes alone is not that check, and no strength note waives it. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/action_check_test.sh::a check that runs: shown with the step`, `plugins/hi-crew/tests/action_check_test.sh::made on Opus: Fable reviews it`, `plugins/hi-crew/tests/action_check_test.sh::a missing check: the person sees it`, `plugins/hi-crew/tests/crew_test.sh::spec: check a prepared step before asking` (in part: that the worker starts it is the worker spec's text)
-- What counts is a step prepared for a person's yes, and nothing else: reversible work, a merge the agent may make itself included, is not checked this way, and neither are the verdicts of a deep review, whose findings had their own second pass. Held by: nothing.
+- What counts is a step prepared for a person's yes, and nothing else: reversible work, a merge the agent may make itself included, is not checked this way (a worker's own merge gets a *Look*), and neither are the verdicts of a deep review, whose findings had their own second pass. Held by: nothing.
 - With no different Claude model to be had inside the plan, the person sees "not independently checked" and why; the check never spends beyond the plan and never blocks the ask or the yes. `plugins/hi-crew/tests/action_check_test.sh::Fable not in the plan: said, no call`, `plugins/hi-crew/tests/action_check_test.sh::an objection does not stop the yes`
 - Figures that could not be read are said as that, never as a plan with no room. Only a model's own weekly window may be judged by an earlier figure: at most 30 minutes old and under 80%. `plugins/hi-crew/tests/action_check_test.sh::no usage figures: said, no call`, `plugins/hi-crew/tests/action_check_test.sh::the endpoint does not answer, the plan has room: reviewed`, `tests/account_health_test.sh::30 minutes old: still used`
+
+## Look
+One fresh read-only agent reading a worker's own **substantial change** (30 lines of code or more;
+documents, tests and repeated copies do not count) before the worker merges it, where nobody else
+reviews it. It asks up to three questions and names up to three defects, then, told it stopped too
+early, up to three more. The worker answers every **item** in the pull request: fixed, a ticket, or
+why not. It advises: beyond the answers nothing waits for it, and no person is asked.
+Not: a review (a person's or a bot's, see *What judges the work*), nor the independent check of an irreversible step.
+Code: `look.sh`, `look-prompt.md`, `look-again.md`, `crew.sh` (`look`, `look-answer`, `look-trial`), `worker-spec.md`.
+Makes up for: an agent anchors on its own work and states what it has not checked; a fresh one of the same model still shares its blind spots.
+Leans on: Claude Code, the forge.
+
+Fact: on 14 past changes two fresh agents, one asking and one reviewing, found about 29 distinct live defects in 12 of them (measured 2026-12-23, judged by reading).
+Fact: one agent doing both found 10 live defects on four of those changes where the two had found 14, at about half the cost, and its second pass 9 more (measured 2026-12-24, one run each, judged by a fresh agent), so one agent looks.
+
+- A substantial change is looked at before its worker merges it, in two passes of at most three items a kind. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/look_test.sh::a substantial change: looked at, twice in one session`, `plugins/hi-crew/tests/look_test.sh::spec: a worker that merges is told to have it looked at` (in part: that the worker runs it is the worker spec's text)
+- Where a review bot or a person reviews, and where a person merges, it is off unless `crew.look` says so, and the worker's spec has no word of it. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/look_not_test.sh::a review bot in the config: none`, `plugins/hi-crew/tests/look_not_test.sh::a person is asked to: none`, `plugins/hi-crew/tests/look_test.sh::spec: with a bot, only that rule is gone`
+- The looker gets the ticket, the diff, the tree and the claims of what was run, never the author's reasoning; the author neither picks nor briefs it. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/look_test.sh::…never an agent's`, `plugins/hi-crew/tests/look_test.sh::…and nothing else of the description`, `plugins/hi-crew/tests/look_test.sh::its copy has no history and no untracked note`
+- Every item has an answer. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/look_test.sh::an item without an answer: refused`
+- A look that could not run is said in the pull request, never passed for "nothing found". (metheoryt, 2026-12-23) `plugins/hi-crew/tests/look_not_test.sh::no usable answer: said`, `plugins/hi-crew/tests/look_not_test.sh::a failed second pass: said, the first one stands`
+- What was fixed after a look is looked at again only when it is itself substantial; the trunk merged in does not count. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/look_test.sh::a small fix: no look of its own`, `plugins/hi-crew/tests/look_test.sh::a substantial fix: a look of its own`, `plugins/hi-crew/tests/look_test.sh::the trunk merged in: no look`
+- Every look, its items, their answers and what went without one are in the log, for the weekly look (#601). (metheoryt, 2026-12-23) `plugins/hi-crew/tests/look_test.sh::the record: what #601 reads`
+- The look itself is measured now and then on past changes with a known defect, among clean ones. (metheoryt, 2026-12-23; when it runs: not built: #601) `plugins/hi-crew/tests/look_test.sh::look-trial: the same look, its record apart`
 
 ## Guard
 Hard limits on every shell command in every session, from a hook, whatever the prompt says:

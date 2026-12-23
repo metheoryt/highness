@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# lib/look.sh (highness#611): one fresh look at a worker's own change before it merges it: what the
+# looker gets, the answers, what came after the look, the spec's rule.
+set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/_look.sh"
+
+# --- a substantial change
+again; lines 30 new >>"$W/a.sh"; mkdir -p "$W/copy" "$W/tests"; cp "$W/a.sh" "$W/copy1.sh"; cp "$W/a.sh" "$W/copy2.sh"; push one
+echo 'my notes' >"$W/notes.untracked"
+out=$(ANTHROPIC_API_KEY=k look); rc=$?
+check 'a substantial change: looked at, twice in one session' "$rc $(calls) $(cat "$T/turns")" '0 2 2'
+has 'the items: a question' "$out" 'q1 (question) a.sh:1'
+has '…a defect of the first pass, its path relative' "$out" 'd1 (defect) a.sh:2'
+has '…and one of the second' "$out" 'd2 (defect) b.sh:9'
+has 'the second pass is told it stopped too early' "$(cat "$T/got2")" 'You stopped too early'
+has 'the looker has no tool that writes or runs' "$(cat "$T/called")" '--tools Read,Grep,Glob --strict-mcp-config --setting-sources  --settings'
+check 'an API key is not spent' "$(cat "$T/key")" unset
+S="$T/seen/.hi-look"
+has 'it gets the ticket' "$(cat "$S/TICKET.md")" 'The need.'
+has "…a person's comment" "$(cat "$S/TICKET.md")" 'Keep it small.'
+hasnt "…never an agent's" "$(cat "$S/TICKET.md")" 'my direction'
+has 'it gets the diff' "$(cat "$S/CHANGE.diff")" '+new 30'
+has 'it gets the claims of what was run' "$(cat "$S/VERIFIED.md")" 'ran it at abc123'
+has '…to the end of that part' "$(cat "$S/VERIFIED.md")" 'and that'
+hasnt '…and nothing else of the description' "$(cat "$S/VERIFIED.md")" 'reasoned'
+has '…with the commits and their files' "$(tail -4 "$S/VERIFIED.md")" 'a.sh'
+check 'its copy has no history and no untracked note' "$(ls -d "$T/seen/.git" "$T/seen/notes.untracked" 2>/dev/null)" ''
+check 'nothing is left behind: no copy, no transcript' "$(ls "$T/tmp" "$T/ccd/projects" | grep -v ':$' | tr -d '\n')" ''
+check 'the record: what #601 reads' "$(rec '[.status, .model, .second, (.items | length), (.items[2].pass), .since, (.prompt | length > 0), has("entry")]')" '["looked","claude-opus-5-6",null,3,2,null,true,false]'
+look >/dev/null; check 'the same HEAD again: printed, not looked at twice' "$(calls)" 2
+
+# --- the answers
+a1='"q1":{"did":"no","why":"Empty is refused above."}' a2='"d1":{"did":"fixed","why":"abc1234"}' a3='"d2":{"did":"ticket","why":"#12"}'
+if out=$(ans "{$a1,$a2}"); then no 'an item without an answer: refused'; else has 'an item without an answer: refused' "$out" 'd2: no answer'; fi
+if out=$(ans "{$a1,$a2,\"d2\":{\"did\":\"ticket\",\"why\":\"later\"}}"); then no 'a ticket that is not named: refused'; else has 'a ticket that is not named: refused' "$out" 'names no ticket'; fi
+if out=$(ans "{$a1,$a2,\"d2\":{\"did\":\"ok\",\"why\":\"x\"}}"); then no 'another word: refused'; else has 'another word: refused' "$out" 'did is not'; fi
+out=$(ans "{$a1,$a2,$a3}"); rc=$?
+check 'every item answered: taken' "$rc" 0
+has "the pull request's section has each with its answer" "$(printf '%s' "$out" | tr '\n' '|')" 'It breaks.|  - **fixed**: abc1234'
+hasnt '…and mentions nobody' "$out" '@bob'
+has 'answered: said on another look' "$(look)" 'answered already'
+
+# --- after the look
+echo fix >>"$W/a.sh"; push fix
+has 'a small fix: no look of its own' "$(look)" 'under 30'
+check '…and no call' "$(calls)" 2
+git -C "$W" checkout -q main; lines 90 trunk >"$W/trunk.sh"; git -C "$W" add trunk.sh; git -C "$W" commit -qm trunk; git -C "$W" push -q origin main
+git -C "$W" checkout -q work; git -C "$W" merge -q --no-edit main; git -C "$W" push -q origin work
+has 'the trunk merged in: no look' "$(look)" 'since the look at'
+lines 40 more >"$W/b.sh"; push more; out=$(look)
+check 'a substantial fix: a look of its own' "$(calls)" 4
+has '…at what came after' "$(cat "$S/CHANGE.diff")" '+more 40'
+hasnt '…not the change looked at' "$(cat "$S/CHANGE.diff")" '+new 30'
+hasnt '…nor the trunk' "$(cat "$S/CHANGE.diff")" '+trunk 1'
+has '…the section keeps both' "$(ans "{$a1,$a2,$a3}")" 'read what came after'
+
+# --- the spec: a worker who merges is told, nobody else sees a word of it
+git -C "$W" checkout -q main
+spec() { echo "$1" >"$HIGHNESS_CONFIG"; (cd "$W" && bash "$C" spec --key lib-3 --title T --no-profile 2>/dev/null); }
+has 'spec: a worker that merges is told to have it looked at' "$(spec "$merge")" 'look lib-3`'
+for c in '{}' '{"crew":{"merge":"on_green","bots":["rabbit"]}}' '{"crew":{"merge":"on_green"},"review":{"bots":["rabbit"]}}' '{"crew":{"merge":"on_green","look":false}}'; do
+  out=$(spec "$c"); hasnt "spec: no word of it with $c" "$out" 'NOT LOOKED AT'; hasnt '…and no blank placeholder' "$out" '{{'
+done
+check 'spec: with a bot, only that rule is gone' "$(diff <(spec "$merge") <(spec '{"crew":{"merge":"on_green","bots":["rabbit"]}}') | grep -c '^>')" 0
+
+# --- a trial at a past change
+says; git -C "$W" checkout -q work; echo '# Old ticket' >"$T/old.md"; rm -f "$T/called"
+c=$(git -C "$W" log --format=%H --grep=one -1)
+out=$(bash "$C" look-trial "$W" "$c" "$T/old.md" 'a is not quoted' 2>&1)
+check 'look-trial: the same look, its record apart' "$(calls) $(printf '%s' "$out" | jq -c '[.crew, .known, (.items | length)]')" '2 ["look-trial","a is not quoted",3]'
+exit $fail
