@@ -531,13 +531,15 @@ clone's or an umbrella's, run only once you have accepted that value (highness#4
 The first run that meets one it may not run records it; the next session you attend in that repo
 shows each such command once, old against new, and your agent runs `accept.sh accept` only on your
 yes. Until then a run takes the last value you accepted, else your own command for the repo, else
-none, and says so in one line. Acceptance is kept per repo (its main checkout, so every worktree
+none, and says so in one line. The line to accept with names the repo, so it accepts there wherever
+it is run. Acceptance is kept per repo (its main checkout, so every worktree
 shares it) in the state dir. Process text, tracker settings and every other key never ask.
 
 **A local file** beside the shared one, `.claude/highness.local.json`, holds your own values for the
 repo, as Claude Code's `settings.local.json` does beside `settings.json`. It wins over the shared
-file and never asks. Keep it out of git (`.git/info/exclude`): one git tracks does not count, since
-it came with the clone. A fresh worktree has no copy, so the main checkout's is read there.
+file and never asks; a value there that names no command (`null`, a wrong type) leaves the shared one
+to be accepted. Keep it out of git (`.git/info/exclude`): one that came with the clone does not count,
+whether git tracks it here, behind a committed link or in a submodule. A fresh worktree has no copy, so the main checkout's is read there.
 
 An umbrella's file may also say what agents decide (`authority`, `crew.merge: on_green`), but only
 when you name the umbrella in your personal file:
@@ -900,7 +902,7 @@ against the enforcers (hi-guard, Claude Code permissions, the forge); it enforce
   anything wider is ignored and its probes never run. A repo must not grant itself rights. An
   umbrella you have not named counts as such a repo, and the check, the pulse and `crew.sh spec` say
   how to name it. `crew.merge` follows the same rule: a repo's own file may only set `never`, which
-  lowers yours. **For a team that commits `on_green` in a repo:** each person adds
+  lowers yours, a `merge` rung of your own list included (an umbrella's `never` too). **For a team that commits `on_green` in a repo:** each person adds
   `{"repos": {"<owner>/<repo>": {"crew": {"merge": "on_green"}}}}` to their own file; until then its
   workers leave merging to a person, and `crew.sh spec` and `crew.sh authority` say so. A `never`
   there says no and ends that line.

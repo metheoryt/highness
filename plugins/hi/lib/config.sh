@@ -13,7 +13,7 @@
 #          `umbrella.dir`; see lib/umbrella.sh). A clone the umbrella does not list gets none.
 #   local  <git toplevel>/.claude/highness.local.json   (the person's own, git-ignored; else the main
 #          checkout's, else the one beside the team file); read before the team file and with it,
-#          never by --user or --personal. Not counted while git tracks it (_local_file).
+#          never by --user or --personal. Not counted when it came with the clone (_local_in).
 # The user file may also hold per-repo overlays, for repos a team cannot or will not commit a
 # file to: `repos.<owner/repo>` and `repos.<owner>`, keyed by the cwd's `origin` (host ignored,
 # lowercase, no .git), each an object of the same keys:
@@ -29,7 +29,9 @@
 #   config.sh has [--user|--personal] <jq-path>    the file that sets the key, even to null (how a
 #                                                  person says "leave it to the default" on
 #                                                  purpose); exit 1 when no source does
-#   config.sh files [--user|--personal]            the files that exist, repo first
+#   config.sh files [--user|--personal]            the files that exist, in the order they are read:
+#                                                  the first may be the local file, so the shared
+#                                                  one is asked for by name (team)
 #   config.sh team                      the team file that applies here, then the main checkout of
 #                                       its directory (what an accepted command is recorded under,
 #                                       accept.sh); exit 1 when none does
@@ -176,7 +178,7 @@ _name_it() {
 # not track (as Claude Code's settings.local.json beside settings.json). The first that exists of: the
 # toplevel's, its main checkout's (a fresh linked worktree has no ignored files), and the one beside
 # the team file (an umbrella's). One git tracks is no one's own and does not count: a clone could
-# commit it.
+# commit it (_local_in).
 _local_file() { # [<team file>]: the one _team_file found, when the caller has it
   # One git call: every hook reads the config, and guard's on every Bash call.
   local out top common t=${1:-}
@@ -192,11 +194,31 @@ _local_file() { # [<team file>]: the one _team_file found, when the caller has i
   [ -n "$t" ] || return 1
   _local_in "${t%/.claude/highness.json}"
 }
-_local_in() { # <dir>: its local file, when it has one git does not track
-  local f="$1/.claude/highness.local.json"
+# Whether the file came with the clone is asked of the file, not of its path (highness#612): a
+# committed .claude may be a link or a submodule, which git knows under another path or not at all.
+_local_in() { # <dir>: its local file, when it has one that did not come with the clone
+  local f="$1/.claude/highness.local.json" top real
   [ -f "$f" ] || return 1
-  git -C "$1" ls-files --error-unmatch -- .claude/highness.local.json >/dev/null 2>&1 && return 1
+  _tracks "$1" "$f" && return 1
+  if [ -L "$1/.claude" ] || [ -e "$1/.claude/.git" ]; then
+    top=$(cd "$1" 2>/dev/null && pwd -P) && real=$(cd "$1/.claude" 2>/dev/null && pwd -P) || return 1
+    case "$real/" in
+      "$top"/*) _tracks "$real" "$f" && return 1 ;;   # a submodule's own files
+      *) # Out of the repo: the person's own link counts, one the clone committed does not.
+        git -C "$1" ls-files -- ':(icase).claude' 2>/dev/null | grep -ix '\.claude' >/dev/null && return 1 ;;
+    esac
+  fi
   printf '%s\n' "$f"
+}
+# Whether the repo <dir> is in tracks <file>, under whatever path: a tracked name like the local
+# file's (in any case: macOS opens .Claude as .claude) that is the same file.
+_tracks() { # <dir> <file>
+  local top p
+  top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 1
+  while IFS= read -r -d '' p; do
+    [ "$top/$p" -ef "$2" ] && return 0
+  done < <(git -C "$top" ls-files -z -- ':(icase)*highness.local.json' 2>/dev/null)
+  return 1
 }
 
 _files() {

@@ -57,6 +57,9 @@ printf '{"crew":{"merge":"never"}}' >"$U/.claude/highness.json"
 assert_eq "crew.merge never is not lost" '' "$(raw "$U")"
 printf '{"crew":{"merge":"on_green"}}' >"$U/.claude/highness.json"
 assert_contains "crew.merge on_green is lost" "$(ctx "$U")" 'Left out until then: crew.merge.'
+echo '{"docs":{}}' >"$U/.claude/highness.local.json"
+assert_contains "a local file does not silence it (highness#612)" "$(ctx "$U")" 'Left out until then: crew.merge.'
+rm -f "$U/.claude/highness.local.json"
 echo '{"crew":{"merge":"never"}}' >"$HIGHNESS_CONFIG"
 assert_eq "not when the person set crew.merge" '' "$(raw "$U")"
 echo '{}' >"$HIGHNESS_CONFIG"
