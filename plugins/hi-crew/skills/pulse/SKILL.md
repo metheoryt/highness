@@ -74,8 +74,8 @@ this skill" printed above, two levels up.
    marked `new`. An entry in `risen` for a missed report, with a `missed` finding on the same goal, is one item.
    Sections `sections` and `threads check`: a command a repo's shared file names (its digest
    sections, its forge sections, its live-check commands) that waits for the person's acceptance.
-   Show `next` whole, with the command from that file; run the `accept.sh accept` it names only on
-   their yes, after they read the command.
+   Show `next` whole, with the value it prints: that value is what the line accepts. Run the
+   `accept.sh accept` it names only on their yes, after they read it.
    Last, section `preferences to confirm`: a choice the person made the same way on two or more
    tickets, with no ticket going the other way and no answer from them yet (`prefs.sh pending`),
    each with its `id`, a raw `title` (the line and its tickets), its `evidence` (per ticket: date,

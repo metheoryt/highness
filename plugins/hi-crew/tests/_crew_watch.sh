@@ -32,11 +32,12 @@ if [ "$2" = worker-show ]; then
     *" $4 "*) echo '{"ok":true,"result":{"state":"succeeded","stage":"settled"}}' ;;
     *) case " ${FAKE_GONE:-} " in
          *" $4 "*) echo '{"ok":false,"error":{"code":"dispatch_not_found"}}'; exit 1 ;;
-         *) echo '{"ok":true,"result":{"state":"running","stage":"running"}}' ;;
+         *) printf '{"ok":true,"result":{"state":"running","stage":"running"%s}}\n' "${FAKE_SCREEN:+,\"terminal\":\"term_w\"}" ;;
        esac ;;
   esac
   exit 0
 fi
+if [ "$1 $2" = "terminal read" ]; then printf '{"ok":true,"result":{"terminal":{"source":"screen","tail":%s}}}\n' "${FAKE_SCREEN:-[]}"; exit 0; fi
 if [ "$2" = run-current ]; then printf '{"ok":true,"result":{"runId":"run_w1"}}\n'; exit 0; fi
 [ "$2" = run-show ] || [ "$1 $2" = "terminal list" ] && { echo '{"ok":false}'; exit 1; }   # reads, not sends: neither is told
 if [ "$2" = inbox ]; then
@@ -55,6 +56,7 @@ fi
 printf '%s\n' "$*" >>"$SENT"
 case "$*" in
   *'--to dispatch:'*) if [ -n "${FAKE_SEND_FAIL:-}" ]; then echo '{"ok":false,"error":{"code":"dispatch_inactive"}}'; exit 1; fi
+                      if [ -n "${FAKE_RECEIPT:-}" ]; then printf '%s\n' "$FAKE_RECEIPT"; exit "${FAKE_RECEIPT_RC:-0}"; fi
                       echo '{"ok":true}' ;;
   # A wake to a Run: refused while $T/refuse exists; taken with its answer lost while $T/mute does.
   *'--to run:'*) [ ! -e "$T/refuse" ] || { echo '{"ok":false,"error":{"code":"run_not_found"}}'; exit 1; }

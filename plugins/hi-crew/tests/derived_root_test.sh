@@ -39,7 +39,7 @@ jq -n --arg d "$T" '{crew: {pr_state: "touch \"\($d)/pr_state\"; echo {\\\"state
 CL=$(cd "$CL" && pwd -P)
 PR=https://git.example.org/team/clone/pulls/3
 reset() { rm -f "$T/pr_state" "$T/retro_comment" "$T/pr_view"; rm -rf "$HIGHNESS_STATE/crew/watch"; }
-accept() { (cd "$CL" && bash "$A" accept "$@") >/dev/null; }
+accept() { (cd "$CL" && bash "$A" accept "$@" 2>&1 | sed -n 's/.*on their yes: //p' | bash) >/dev/null; }   # the line it prints for the yes
 
 # --- the watch: facts without a root, run from inside the clone
 bash "$C" record cl-1 "{\"title\":\"One\",\"pr\":\"$PR\"}"

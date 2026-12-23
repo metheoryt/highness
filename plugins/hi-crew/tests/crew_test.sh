@@ -460,7 +460,7 @@ cp "$HIGHNESS_STATE/crew/roots/run_abc123" "$T/pin.bak"
 ORCA_CLI_COMMAND="$T/bin/fakeorca" FAKE_CURRENT=run_abc123 bash "$C" root "$S" >/dev/null
 out=$(cd "$F2" && ORCA_CLI_COMMAND="$T/bin/fakeorca" FAKE_CURRENT=run_abc123 bash "$C" sections 2>/dev/null)
 check 'sections: a pinned root'"'"'s, not accepted, not run' "$(printf '%s\n' "$out" | jq -r 'select(.section == "Tickets") | .title' | wc -l | tr -d ' ')" '0'
-(cd "$S" && bash "$HERE/../lib/accept.sh" accept agenda.sections) >/dev/null
+(cd "$S" && bash "$HERE/../lib/accept.sh" accept agenda.sections 2>&1 | sed -n 's/.*on their yes: //p' | bash) >/dev/null
 out=$(cd "$F2" && ORCA_CLI_COMMAND="$T/bin/fakeorca" FAKE_CURRENT=run_abc123 bash "$C" sections 2>/dev/null)
 check 'sections: accepted, a pinned root'"'"'s run, from anywhere' "$(printf '%s\n' "$out" | jq -r 'select(.section == "Tickets" and .group == "you") | .title')|$(printf '%s\n' "$out" | grep -c '"section":"sections"')" 'T-1|0'
 cp "$T/pin.bak" "$HIGHNESS_STATE/crew/roots/run_abc123"; rm -f "$HIGHNESS_STATE/crew/roots/run_abc123.named"

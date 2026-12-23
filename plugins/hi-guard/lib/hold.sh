@@ -43,6 +43,7 @@ STATE="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}"
 HELD="$STATE/held"
 CREW="$STATE/crew"
 WT_SH="${HI_WT_SH:-$HERE/wt.sh}"
+. "$HERE/screen.sh"   # screen_waits: the question on a worker's pane
 . "$HERE/ws.sh"   # WS_PATH: a record's `workspace` as a path, either form it is recorded in
 MAXAGE="${HI_HOLD_MAX_AGE_MIN:-30}"
 case "$MAXAGE" in ''|*[!0-9]*) MAXAGE=30 ;; esac
@@ -156,16 +157,31 @@ resume_wt() {
 }
 
 # resume_crew <marker json>: a hi-crew worker gets it through its dispatch, sent from its Run's
-# coordinator terminal (crew.sh event's way).
+# coordinator terminal (crew.sh event's way). Exit 3: Orca began a new round with it and did not see
+# the worker's turn start, so it may be lost to a dialog; the coordinator is told
+# (highness#613). When not even they can be, the marker stays: a second "continue" costs less than silence.
 resume_crew() {
-  local k f dis run handle
+  local k f dis run handle out st pane
   k=$(printf '%s' "$1" | jq -r .key)
   f=$(bash "$HERE/crew.sh" get "$k" 2>/dev/null) || return 2
   dis=$(printf '%s' "$f" | jq -r '.dispatch // empty'); run=$(printf '%s' "$f" | jq -r '.run // empty')
   handle=$(cat "$CREW/handles/$run" 2>/dev/null) || handle=''
   [ -n "$dis" ] && [ -n "$handle" ] || return 1
-  "${HI_ORCA:-orca}" orchestration send --to "dispatch:$dis" --from "$handle" --type status \
-    --subject "$k: plan budget back under its line" --body "$RESUME_TEXT" >/dev/null 2>&1 </dev/null
+  # On a question only the person may answer, the text could be lost or answer it: the next pass.
+  pane=$("${HI_ORCA:-orca}" orchestration worker-show --dispatch "$dis" --json 2>/dev/null </dev/null | jq -r '.result.terminal? // empty | strings' 2>/dev/null) || pane=''
+  [ -z "$pane" ] || ! screen_waits "${HI_ORCA:-orca}" "$pane" >/dev/null || return 1
+  out=$("${HI_ORCA:-orca}" orchestration send --to "dispatch:$dis" --from "$handle" --type status \
+    --subject "$k: plan budget back under its line" --body "$RESUME_TEXT" --json 2>/dev/null </dev/null) || st=1
+  # Only a new round's receipt has a state (events.sh ev_send).
+  case "$(printf '%s' "$out" | jq -r '.result.state? // ""' 2>/dev/null)" in
+    ''|ready) return "${st:-0}" ;;
+    failed) return 1 ;;
+  esac
+  "${HI_ORCA:-orca}" orchestration send --to "run:$run" --from "$handle" --type status \
+    --subject "$k: told to continue, not seen to" \
+    --body "hi-crew budget pause: the plan's budget is back and $k's worker was told to continue, but Orca did not see its turn start: a dialog on its pane may have taken the text. Look at the worker; tell it to continue only when it sits idle." \
+    --json >/dev/null 2>&1 </dev/null || return 1
+  return 3
 }
 
 cmd_resume() {
@@ -182,6 +198,7 @@ cmd_resume() {
     if [ "$via" = crew ]; then resume_crew "$j" || rc=$?; else resume_wt "$j" || rc=$?; fi
     case "$rc" in
       0) rm -f "$m"; log "resumed	$(printf '%s' "$j" | jq -r .workspace)"; printf 'resumed\t%s\n' "$(printf '%s' "$j" | jq -r .workspace)" ;;
+      3) rm -f "$m"; log "resume-unseen	$(printf '%s' "$j" | jq -r .workspace)" ;;
       2) rm -f "$m"; log "gone	$(printf '%s' "$j" | jq -r .workspace)" ;;
       *) log "resume-failed	$(printf '%s' "$j" | jq -r .workspace)	kept for the next pass" ;;
     esac

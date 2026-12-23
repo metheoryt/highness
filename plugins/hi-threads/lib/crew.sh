@@ -3750,6 +3750,7 @@ slept_continue() {
   if [ -n "$pane" ] && orca_terminal "$(orca_cmd)" show --terminal "$pane" | jq -e '(.result.terminal.agentWait // null) != null' >/dev/null 2>&1; then
     pane_unblocked "$pane" || return 0
   fi
+  [ -z "$pane" ] || ! screen_waits "$(orca_cmd)" "$pane" >/dev/null || return 0   # the account question: Orca does not report it
   ! bash "$HERE/hold.sh" held | cut -f1 | grep -xF -e "$ws" -e "$real" >/dev/null || return 0
   m=$(inbox) || return 0
   printf '%s' "$m" | jq -e --arg d "$d" "$JQ_ANSWER"'
