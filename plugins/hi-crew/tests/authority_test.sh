@@ -154,7 +154,7 @@ check 'clone: a local on_green does not lift its never' "$(cd "$T/clone" && bash
 rm -f "$LF"
 uc '{"crew":{"merge":"on_green"},"authority":[{"id":"merge","can":"merge","degree":"alone","why":"mine"}]}'
 check 'clone: its never lowers the merge rung of the person'"'"'s list' "$(cd "$T/clone" && bash "$A" list | jq -c '.rungs[] | select(.id == "merge") | [.degree, .source, .why]')" \
-  "[\"person\",\"repo\",\"crew.merge is never in $T/clone/.claude/highness.json\"]"
+  "[\"person\",\"repo\",\"crew.merge is never in $(cd "$T/clone" && pwd -P)/.claude/highness.json\"]"
 # The local file still narrows, as it did, and still grants nothing in a clone.
 printf '{}' >"$T/clone/.claude/highness.json"
 printf '{"crew":{"merge":"never"}}' >"$LF"
