@@ -69,9 +69,9 @@ assert_contains 'and it warns' "$(cat "$T/err")" 'could not be filed'
 
 echo '--- a signal to job.sh alone'
 n=$(bash "$R" log read --entry nightly --kind report | wc -l | tr -d ' ')
-bash "$J" run nightly -- sh -c 'sleep 1; exit 0' >/dev/null 2>&1 &
+bash "$J" run nightly -- sh -c ': >"$1"; sleep 1; exit 0' - "$T/runs" >/dev/null 2>&1 &
 p=$!
-sleep 0.3 2>/dev/null || sleep 1
+i=0; until [ -e "$T/runs" ] || [ $i -ge 600 ]; do sleep 0.1; i=$((i + 1)); done   # its command runs: the signal finds job.sh at work
 kill -TERM "$p"
 wait "$p"; rc=$?
 assert_status 'the command finishes and its status passes through' 0 "$rc"

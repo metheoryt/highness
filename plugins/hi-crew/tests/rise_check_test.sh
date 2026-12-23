@@ -37,9 +37,11 @@ echo '{}' >"$HIGHNESS_CONFIG"
 ESC=$(printf '\033')
 DIM="${ESC}[2m" RED="${ESC}[0;31m" OFF="${ESC}[0m"
 status() { HI_NOW=$1 bash "$RC" status; }
-# The notifier runs detached: wait for its line, up to ~2 s.
+# The notifier runs detached. told <n>: wait for its n-th line, up to a minute. still: the lines after 2 s
+# more, for one that should not come.
 n_told() { if [ -f "$TOLD" ]; then wc -l <"$TOLD" | tr -d ' '; else echo 0; fi; }
-told() { local i=0; while [ "$i" -lt 20 ] && [ "$(n_told)" -lt "$1" ]; do sleep 0.1; i=$((i + 1)); done; n_told; }
+told() { local i=0; while [ "$i" -lt 600 ] && [ "$(n_told)" -lt "$1" ]; do sleep 0.1; i=$((i + 1)); done; n_told; }
+still() { sleep 2; n_told; }
 
 echo '--- the age and the red state'
 check 'never stamped: nothing' "$(status 2000000000)" ''
@@ -53,11 +55,11 @@ check 'days' "$(status 2000259300)" "${RED}👁  3d${OFF}"
 check 'a clock behind the stamp: 0m' "$(status 1999999000)" "${DIM}👁  0m${OFF}"
 check 'a stale stamp notified once' "$(told 1)" 1
 status 2000300000 >/dev/null; status 2000400000 >/dev/null
-check 'and only once' "$(told 2)" 1
+check 'and only once' "$(still)" 1
 case "$(cat "$TOLD")" in 'highness: the rise check is stale|'*) ok 'the checker-stale notification' ;;
   *) no "the checker-stale notification: [$(cat "$TOLD")]" ;; esac
 HI_NOW=2000500000 bash "$RC" stamp 600
-check 'a fresh stamp: dim again, nothing told' "$(status 2000500100)$(told 2)" "${DIM}👁  1m${OFF}1"
+check 'a fresh stamp: dim again, nothing told' "$(status 2000500100)$(still)" "${DIM}👁  1m${OFF}1"
 check 'its own stale-after' "$(status 2000500601)" "${RED}👁  10m${OFF}"
 check 'the next occurrence notifies again' "$(told 2)" 2
 check 'one marker left' "$(ls "$T/state/crew" | grep -c told)" 1
@@ -117,16 +119,16 @@ echo '--- a direction past its bar: told once per occurrence'
 bash "$G" open ops '{"kind":"direction","title":"keep CI green","bar":"green","budget":"1h/w"}'
 bash "$G" open docs '{"kind":"direction","bar":"current","budget":"1h/w"}'
 bash "$C" watch
-check 'no report past its bar: nothing told' "$(told 0)" 0
+check 'no report past its bar: nothing told' "$(still)" 0
 bash "$R" log append '{"kind":"report","entry":"ops","past_bar":true}'
 bash "$C" watch
 check 'past its bar: told' "$(cat "$TOLD" 2>/dev/null)" 'highness: a direction is past its bar|ops: keep CI green'
 bash "$R" log append '{"kind":"report","entry":"ops","past_bar":true}'
 bash "$C" watch; bash "$C" watch
-check 'still past it, another report: not told again' "$(told 1)" 1
+check 'still past it, another report: not told again' "$(still)" 1
 bash "$R" log append '{"kind":"report","entry":"ops","past_bar":false}'
 bash "$C" watch
-check 'back within its bar: nothing told' "$(told 1)" 1
+check 'back within its bar: nothing told' "$(still)" 1
 bash "$R" log append '{"kind":"report","entry":"ops","past_bar":true}'
 bash "$C" watch
 check 'past it again: a new occurrence, told' "$(told 2)" 2

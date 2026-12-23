@@ -103,7 +103,7 @@ eq 'a plain clone gone: no other copy runs' "$(ran)" ''
 told() { # <now>: the notice that status line sends
   local i=0
   rm -f "$TOLD" "$STAMP".told-*; HI_NOW=$1 bash "$LIB/rise-check.sh" status >/dev/null
-  while [ "$i" -lt 30 ] && [ ! -s "$TOLD" ]; do sleep 0.1; i=$((i + 1)); done
+  while [ "$i" -lt 600 ] && [ ! -s "$TOLD" ]; do sleep 0.1; i=$((i + 1)); done
   cat "$TOLD" 2>/dev/null
 }
 FIX="bash \"$LIB/crew.sh\" watch-install"

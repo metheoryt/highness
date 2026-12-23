@@ -67,8 +67,9 @@ check 'watch: an unattended one is counted' "$(cut -f2,3 "$S/autostart/starts" |
 
 # Orca hangs: the look goes on at its limit, the key stays held, and the next look finishes it.
 fresh; (FAKE_KILL=after kstart) 2>/dev/null
-s=$SECONDS; FAKE_HANG=1 HI_WATCH_LIMIT=2 bash "$C" watch >/dev/null 2>&1; s=$((SECONDS - s))
-check 'watch: a hung Orca is cut off, the key held' "$([ $s -lt 60 ] && echo soon || echo "$s s") $(fact '.starting != null')" 'soon true'
+# Order, not seconds, so a loaded box changes nothing: a look that waits for Orca finds that it gave up.
+FAKE_HANG=1 HI_WATCH_LIMIT=2 bash "$C" watch >/dev/null 2>&1
+check 'watch: a hung Orca is cut off, the key held' "$([ -e "$T/gave-up" ] && echo waited || echo cut) $(fact '.starting != null')" 'cut true'
 bash "$C" watch >/dev/null 2>&1
 check 'watch: finished at the next look' "$(state)" '1 ctx_new1 1 done running'
 

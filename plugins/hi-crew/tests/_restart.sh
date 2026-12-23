@@ -46,7 +46,7 @@ case "$sub" in
     jq -cn --arg to "$to" --arg b "$body" '{to: $to, body: $b}' >>"$t/sent"; echo '{"ok":true,"result":{}}' ;;
   "terminal show") [ -e "$t/live/$term" ] || { echo '{"ok":true,"result":{"terminal":{"connected":false}}}'; exit 0; }
     printf '{"ok":true,"result":{"terminal":{"handle":"%s","title":"tab","connected":true}}}\n' "$term" ;;
-  "terminal list") [ ! -e "$t/hang" ] || sleep 600
+  "terminal list") [ ! -e "$t/hang" ] || { sleep 300; : >"$t/gave-up"; }
     if [ -s "$t/terms" ]; then cat "$t/terms"; else echo '{"ok":true,"result":{"terminals":[]}}'; fi ;;
   "worktree ps") echo '{"ok":true,"result":{"worktrees":[]}}' ;;
   "account list") echo '{"ok":true,"result":{"activeAccountId":null,"accounts":[]}}' ;;

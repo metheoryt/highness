@@ -2,8 +2,13 @@
 # Runs every plugins/*/tests/*_test.sh as an isolated subprocess. Run before every commit to main.
 #
 # Usage: bash tests/run.sh [-j N] [--plain] [--jq PATH] [--bash PATH]...
-# The files run N at a time (highness#194): -j N, or HI_RUN_JOBS, else the CPU count (1 with
-# --plain, whose files share the caller's HOME). Each file's
+# The files run N at a time (highness#194): -j N, or HI_RUN_JOBS, else every slot of the pool (1 with
+# --plain, whose files share the caller's HOME). The pool (highness#634) is one per person and machine,
+# shared by all runs on it: about a slot per core, less a few for the person (HI_RUN_SLOTS sets the
+# number, HI_RUN_POOL the directory). A file waits for a slot (tests/slot.pl), so runs started together
+# share the cores instead of each taking all of them, and a killed run gives its slots back by itself.
+# The files run at low priority (nice). To stop a run, end its own process id, never a name pattern:
+# its tests end with it, and no other run is touched. Each file's
 # output is printed whole, with its time, when it finishes; the slowest files come before the
 # closing line. -j 1 runs them one after another in the listed order.
 # Each --bash runs the whole suite again with that bash first on PATH, so the tests' own
@@ -76,7 +81,7 @@ if [ $# -gt 0 ]; then
     [ -x "$b" ] || { echo "tests/run.sh: $b is not an executable bash" >&2; exit 2; }
     d=$(mktemp -d "${TMPDIR:-/tmp}/hi-run.XXXXXX") || exit 1
     ln -s "$(cd "$(dirname "$b")" && pwd -P)/$(basename "$b")" "$d/bash"
-    PATH="$d:$PATH" "$d/bash" "$ROOT/tests/run.sh" || { rc=1; done_with="$done_with $b"; }
+    HI_RUN_PID=$$ PATH="$d:$PATH" "$d/bash" "$ROOT/tests/run.sh" || { rc=1; done_with="$done_with $b"; }
     rm -rf "$d"
   done
   [ "$rc" = 0 ] || printf '\nfailed under:%s\n' "$done_with"
@@ -97,12 +102,24 @@ export HI_RUN_OUT="$outd"
 # An agent's session names its account in CLAUDE_CONFIG_DIR, and a test that runs the watch wrote a
 # budget pause there: real workers on that account stopped. The suite never sees the caller's.
 unset CLAUDE_CONFIG_DIR
-# --plain shares the caller's HOME among the files, so they run one at a time unless asked.
 cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
-[ "${HI_RUN_PATHS:-}" = set ] || cpus=1
-jobs=${HI_RUN_JOBS:-$cpus}
+case "$cpus" in ''|*[!0-9]*|0) cpus=4 ;; esac
+slots=${HI_RUN_SLOTS:-}
+case "$slots" in ''|*[!0-9]*|0) slots=$((cpus - (cpus + 9) / 10)); [ "$slots" -ge 1 ] || slots=1 ;; esac
+# Not under TMPDIR, which differs from one session to the next: every run must find the same pool.
+pool=${HI_RUN_POOL:-/tmp/hi-tests-$(id -u)}; no_pool=''
+if ! command -v perl >/dev/null 2>&1; then no_pool='no perl'
+elif ! { mkdir -p -m 700 "$pool" 2>/dev/null; [ -d "$pool" ] && [ ! -L "$pool" ] && [ -O "$pool" ] && [ -w "$pool" ]; }; then no_pool="$pool is not a directory of yours"
+fi
+# The process to end to stop this run: under --bash, the one that goes through the bashes.
+me=${HI_RUN_PID:-$$}; unset HI_RUN_PID
+# --plain shares the caller's HOME among the files, so they run one at a time unless asked.
+jobs=$slots; [ "${HI_RUN_PATHS:-}" = set ] || jobs=1
+jobs=${HI_RUN_JOBS:-$jobs}
 case "$jobs" in ''|*[!0-9]*|0) jobs=4 ;; esac
 printf 'bash %s (%s), %s (%s), %s at a time\n' "$BASH_VERSION" "$(command -v bash)" "$(jq --version 2>/dev/null)" "$(command -v jq)" "$jobs"
+if [ -z "$no_pool" ]; then printf 'run %s, %s slots shared by every run on this machine (%s)\n' "$me" "$slots" "$pool"
+else printf 'run %s, its cores are not shared with other runs: %s\n' "$me" "$no_pool"; fi
 [ "${HI_RUN_PATHS:-}" = set ] && printf 'HOME and TMPDIR per file under %s\n' "$base"
 # A test writes only under its own temp dirs. One that wrote to a relative path left files in the
 # repo, and they got committed (highness#343). So each test file runs from the repo root, and a
@@ -132,7 +149,8 @@ order=$files
   BEGIN { if (tf != "") while ((getline l < tf) > 0) { split(l, a, " "); t[a[2]] = a[1] } }
   { print (($0 in t) ? t[$0] : 999999) " " $0 }' | sort -rn -k1,1 | cut -d' ' -f2-)
 start=$SECONDS
-printf '%s\n' "$order" | xargs -n 1 -P "$jobs" bash "$ROOT/tests/run.sh" --one
+if [ -z "$no_pool" ]; then set -- perl "$ROOT/tests/slot.pl" "$$,$me" "$pool" "$slots"; else set --; fi
+printf '%s\n' "$order" | nice -n 19 xargs -n 1 -P "$jobs" ${1+"$@"} bash "$ROOT/tests/run.sh" --one
 took=$((SECONDS - start))
 [ -z "$times" ] || cat "$outd"/*.res 2>/dev/null | awk '{ print $1, $3 }' >"$times" 2>/dev/null
 fail=0; failed=''

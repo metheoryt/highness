@@ -49,6 +49,13 @@ Public Claude Code plugin marketplace of five plugins, each self-sufficient and 
 - A change that removes or rewrites something removes the tests of what is gone, and its pull request
   says how many test files and lines there were and are (the owner, 2026-12-24; highness#635). A check
   that guards a rare, costly fault (lost work, a secret, a step without permission) stays.
+- Every run of `tests/run.sh` on a machine shares one pool of slots, about one per core less a few for the
+  person, at low priority (highness#634), so two at once each take longer and neither fails for it. A branch
+  from before it does not share: merge `main` in. Stop a run by the process id it prints first (`run <pid>`),
+  never by a name pattern: its tests end with it, and other runs go on (#633).
+- A test never compares seconds: on a busy box it fails with nothing wrong. Check the order of events (the
+  hung call still hangs when the command returns; two calls find each other running), and wait for what must
+  come for up to a minute.
 - Leave the tree alone while a full `tests/run.sh` runs (a background run included): it compares the
   working tree before and after, so a commit, an edit or `tests/sync-lib.sh` in between fails the
   run as if a test had written into the tree (four workers on 2026-12-18). Wait for it, then commit.

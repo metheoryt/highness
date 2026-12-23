@@ -64,9 +64,9 @@ rises() { HIGHNESS_NOW=$(jq -rn --argjson t "$(($(date +%s) + 10800))" '$t | tod
 check 'a channel that cannot be reached rises like any job' "$(rises)" 'missed exit 3'
 rm "$T/chat.down"; at 200; bash "$CH" run chat
 check 'read again, the mention that came meanwhile is told' "$(sent)" 1
-fresh; touch "$T/chat.hang"; s=$SECONDS
+fresh; touch "$T/chat.hang"
 check 'a hung command is ended' "$(HI_CHANNEL_TIMEOUT=1 bash "$CH" poll chat 2>&1; echo $?)" "$(printf 'channel chat: no answer in 1 s\n124')"
-[ $((SECONDS - s)) -lt 30 ] && ok 'within its time' || no "within its time: $((SECONDS - s)) s"
+[ -e "$T/chat.gave-up" ] && no 'within its time: it was waited for' || ok 'within its time'
 fresh; mkdir -p "$HIGHNESS_STATE/channels/chat/lock"; echo $$ >"$HIGHNESS_STATE/channels/chat/lock/pid"
 bash "$CH" run chat
 check 'a poll still running: no second one, and no report of it' "$([ -f "$T/asked" ] && echo asked)$(bash "$R" get channel-chat)" ''
