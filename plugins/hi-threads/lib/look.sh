@@ -58,9 +58,9 @@ look_on() {
 
 # look_rule <root> <merge rung>: the worker spec's rule, or nothing.
 look_rule() {
-  local before='you merge' then='merge'
+  local before='you merge' then='  Then merge.'
   look_on "$1" "$2" >/dev/null || return 0
-  case "$2" in alone|veto) ;; *) before='you mark the pull request ready for review' then='mark it ready' ;; esac
+  case "$2" in alone|veto) ;; *) before='you hand the pull request to a person' then='' ;; esac
   printf -- '- Before %s, once the checks pass and everything is pushed, run `{{CREW}} look {{KEY}}`\n' "$before"
   cat <<'RULE'
   (give the command ten minutes). It decides by itself whether the change needs a look; if so, a
@@ -72,7 +72,7 @@ look_rule() {
   that line in the description instead. In "Verified", name the commit each run was made at, and run
   again what a later commit changed.
 RULE
-  printf '  Then %s.\n' "$then"
+  [ -z "$then" ] || printf '%s\n' "$then"
 }
 
 # look_reviewed <pr url>: who else reviews this pull request: a bot or a person who reviewed it or was
@@ -178,8 +178,9 @@ LIST
   [ "${#x[@]}" -eq 0 ] || { printf '\nLeft out, each the same change as a file above (copies kept in step):\n'; sed -n 's/^copy	/  /p' "$st"; }
 }
 
-# look_ticket <facts>: the ticket as the looker reads it. What agents commented (the marker) since this
-# worker started is left out, as it may be the author's own reasoning; an earlier scope note stays.
+# look_ticket <facts>: the ticket as the looker reads it. What agents commented (the marker, as the
+# watch reads it) is left out, as it may be the author's own reasoning, and that is said: a scope note
+# may be among it.
 look_ticket() {
   local key url root slug t mark
   key=$(printf '%s' "$1" | jq -r .key); url=$(printf '%s' "$1" | jq -r '.url // empty'); root=$(facts_root "$1")
@@ -190,9 +191,13 @@ look_ticket() {
       t=$(bash "$HERE/tracker.sh" --root "$root" --github "$slug" read "${slug##*/}-$key" 2>/dev/null </dev/null) ;;
     *) t=$(bash "$HERE/tracker.sh" --root "$root" read "$key" 2>/dev/null </dev/null) ;;
   esac || return 1
-  printf '%s' "$t" | jq -er --arg m "$mark" --arg from "$(printf '%s' "$1" | jq -r '.created_at // ""')" '
-    "# \(.title)\n\n\(.description // "")",
-    (.comments[]? | select(((.body // "") | ltrimstr(" ") | (startswith($m) | not)) or ((.created // "") as $c | $c != "" and $c[:19] < $from[:19])) | "\n---\nComment by \(.author // "someone"):\n\n\(.body)")' 2>/dev/null
+  printf '%s' "$t" | jq -er --arg m "$mark" '
+    def agents: sub("^\\s*(@\\S+\\s+)*"; "") | startswith($m) or (($m | endswith(")")) and startswith($m[:-1] + ","));
+    [.comments[]? | (.body // "") as $b | {by: (.author // "someone"), b: $b, agents: ($b | agents)}] as $c
+    | "# \(.title)\n\n\(.description // "")",
+      ($c[] | select(.agents | not) | "\n---\nComment by \(.by):\n\n\(.b)"),
+      ([$c[] | select(.agents)] | length | select(. > 0)
+       | "\n---\nLeft out: \(.) comments by agents. The scope may have been changed in one: ask about what looks missing on purpose, do not call it a defect.")' 2>/dev/null
 }
 
 # look_claims <pr url> <workspace> <base>: the "Verified" part of the description and the commits with
@@ -201,8 +206,13 @@ look_claims() {
   local v
   case "$1" in https://github.com/*) ;; *) return 1 ;; esac
   v=$(gh pr view "$1" --json body --jq .body 2>/dev/null </dev/null | tr -d '\r' | awk '
-    /^[ \t]*(```|~~~)/ { fence = !fence }
-    !fence && /^#+[ \t]/ { match($0, /^#+/); if (on && RLENGTH <= lvl) on = 0; if (!on && tolower($0) ~ /^#+[ \t]+verified/) { on = 1; lvl = RLENGTH; next } }
+    # A code block: opened by three or more of one mark, closed by as many or more with nothing after.
+    match($0, /^[ \t]*(```+|~~~+)/) {
+      m = substr($0, 1, RLENGTH); rest = substr($0, RLENGTH + 1); gsub(/[ \t]/, "", m)
+      if (fence == "") { if (substr(m, 1, 1) == "~" || index(rest, "`") == 0) fence = m }
+      else if (substr(m, 1, 1) == substr(fence, 1, 1) && length(m) >= length(fence) && rest ~ /^[ \t]*$/) fence = ""
+    }
+    fence == "" && /^#+[ \t]/ { match($0, /^#+/); if (on && RLENGTH <= lvl) on = 0; if (!on && tolower($0) ~ /^#+[ \t]+verified/) { on = 1; lvl = RLENGTH; next } }
     on')
   [ -n "$(printf '%s' "$v" | tr -d ' \n\t')" ] || return 1
   printf 'What the author says was run:\n\n%s\n\nThe commits, oldest first:\n' "$v"
@@ -238,18 +248,18 @@ cmd_look() {
     printf 'NOT LOOKED AT: %s. Put this line in the pull request; it does not stop the merge.\n' "$1"
   }
 
+  last=$(look_all "$key" | jq -c 'select(.crew == "look" and .status == "looked")' | tail -1)
+  # Its items are answered before anything else, whoever reviews by now: only the last look takes answers.
+  if [ -n "$last" ] && { [ "$(printf '%s' "$last" | jq -r .head)" = "$head" ] || look_owed "$key" "$last"; }; then
+    look_show "$key" "$last"; return 0
+  fi
+
   why=$(look_on "$root" "$rung") || { skip "$why"; return 0; }
   if [ "$(cd "$root" && bash "$CONFIG" get .crew.look 2>/dev/null)" != true ]; then
     # The clone may list a bot its umbrella does not.
     why=$(look_on "$ws" "$rung") || { skip "$why"; return 0; }
     why=$(look_reviewed "$pr") || { failed "who reviews the pull request could not be read"; return 0; }
     [ -z "$why" ] || { skip "$why"; return 0; }
-  fi
-
-  last=$(look_all "$key" | jq -c 'select(.crew == "look" and .status == "looked")' | tail -1)
-  # Its items are answered before anything newer is looked at: only the last look takes answers.
-  if [ -n "$last" ] && { [ "$(printf '%s' "$last" | jq -r .head)" = "$head" ] || look_owed "$key" "$last"; }; then
-    look_show "$key" "$last"; return 0
   fi
 
   [ -z "$(git -C "$ws" status --porcelain --untracked-files=no)" ] || die 'look: uncommitted changes: commit and push them first'

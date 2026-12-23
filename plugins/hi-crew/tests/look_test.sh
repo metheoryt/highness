@@ -22,7 +22,8 @@ hasnt "…never an agent's" "$(cat "$S/TICKET.md")" 'my direction'
 has 'it gets the diff' "$(cat "$S/CHANGE.diff")" '+new 30'
 has 'it gets the claims of what was run' "$(cat "$S/VERIFIED.md")" 'ran it at abc123'
 has '…past a comment in a code block' "$(cat "$S/VERIFIED.md")" 'after the block'
-has "…an agent's scope note from before the worker started" "$(cat "$S/TICKET.md")" 'Scope: only a.sh'
+hasnt "…however its marker is written" "$(cat "$S/TICKET.md")" 'my plan'
+has '…and that is said' "$(cat "$S/TICKET.md")" 'Left out: 2 comments by agents'
 has '…to the end of that part' "$(cat "$S/VERIFIED.md")" 'and that'
 hasnt '…and nothing else of the description' "$(cat "$S/VERIFIED.md")" 'reasoned'
 has '…with the commits and their files' "$(tail -4 "$S/VERIFIED.md")" 'a.sh'
@@ -34,6 +35,8 @@ look >/dev/null; check 'the same HEAD again: printed, not looked at twice' "$(ca
 echo wip >>"$W/a.sh"; push wip
 has 'a later HEAD, items not answered: they come first' "$(look)" 'q1 (question)'
 check '…and no other look' "$(calls)" 2
+echo '{"author": {"login": "me"}, "reviews": [{"author": {"login": "ann"}}]}' >"$T/who"
+has '…also once a person reviewed it' "$(look)" 'q1 (question)'; nobody
 git -C "$W" reset -q --hard HEAD~1; git -C "$W" push -qf origin work
 
 # --- the answers
@@ -70,7 +73,7 @@ git -C "$W" checkout -q main
 spec() { echo "$1" >"$HIGHNESS_CONFIG"; (cd "$W" && bash "$C" spec --key lib-3 --title T --no-profile 2>/dev/null); }
 has 'spec: a worker that merges is told to have it looked at' "$(spec "$merge")" 'look lib-3`'
 out=$(spec '{"crew":{"look":true}}')
-has 'spec: crew.look true where a person merges: looked at before it is ready' "$out" 'Before you mark the pull request ready'
+has 'spec: crew.look true where a person merges: looked at before it is ready' "$out" 'Before you hand the pull request to a person'
 hasnt '…and never told to merge' "$out" 'Then merge'
 for c in '{}' '{"crew":{"merge":"on_green","bots":["rabbit"]}}' '{"crew":{"merge":"on_green"},"review":{"bots":["rabbit"]}}' '{"crew":{"merge":"on_green","look":false}}'; do
   out=$(spec "$c"); hasnt "spec: no word of it with $c" "$out" 'NOT LOOKED AT'; hasnt '…and no blank placeholder' "$out" '{{'
