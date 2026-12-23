@@ -4,7 +4,7 @@
 # Usage: bash tests/run.sh [-j N] [--plain] [--jq PATH] [--bash PATH]...
 # The files run N at a time (highness#194): -j N, or HI_RUN_JOBS, else every slot of the pool (1 with
 # --plain, whose files share the caller's HOME). The pool (highness#634) is one per person and machine,
-# shared by all runs on it: about a slot per core, less a few for the person (HI_RUN_SLOTS sets the
+# shared by all runs on it: a slot per core, less one in twenty for the person (HI_RUN_SLOTS sets the
 # number, HI_RUN_POOL the directory). A file waits for a slot (tests/slot.pl), so runs started together
 # share the cores instead of each taking all of them, and a killed run gives its slots back by itself.
 # The files run at low priority (nice). To stop a run, end its own process id, never a name pattern:
@@ -105,7 +105,7 @@ unset CLAUDE_CONFIG_DIR
 cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 case "$cpus" in ''|*[!0-9]*|0) cpus=4 ;; esac
 slots=${HI_RUN_SLOTS:-}
-case "$slots" in ''|*[!0-9]*|0) slots=$((cpus - (cpus + 9) / 10)); [ "$slots" -ge 1 ] || slots=1 ;; esac
+case "$slots" in ''|*[!0-9]*|0) slots=$((cpus - (cpus + 19) / 20)); [ "$slots" -ge 1 ] || slots=1 ;; esac
 # Not under TMPDIR, which differs from one session to the next: every run must find the same pool.
 pool=${HI_RUN_POOL:-/tmp/hi-tests-$(id -u)}; no_pool=''
 if ! command -v perl >/dev/null 2>&1; then no_pool='no perl'

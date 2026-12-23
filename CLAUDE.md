@@ -49,7 +49,7 @@ Public Claude Code plugin marketplace of five plugins, each self-sufficient and 
 - A change that removes or rewrites something removes the tests of what is gone, and its pull request
   says how many test files and lines there were and are (the owner, 2026-12-24; highness#635). A check
   that guards a rare, costly fault (lost work, a secret, a step without permission) stays.
-- Every run of `tests/run.sh` on a machine shares one pool of slots, about one per core less a few for the
+- Every run of `tests/run.sh` on a machine shares one pool of slots, one per core less one in twenty for the
   person, at low priority (highness#634), so two at once each take longer and neither fails for it. A branch
   from before it does not share: merge `main` in. Stop a run by the process id it prints first (`run <pid>`),
   never by a name pattern: its tests end with it, and other runs go on (#633).
