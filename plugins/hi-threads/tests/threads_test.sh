@@ -315,7 +315,7 @@ check 'pulse: one line per project and kind' "$(printf '%s\n' "$ag" | jq -r 'sel
 check 'check: and on stderr, for a run by hand' "$(ck check --ttl 0 2>&1 >/dev/null | grep -c 'is not accepted yet')" '2'
 # The person accepts them: from here on they run.
 echo '{}' >"$CK/person.json"
-for d in proj other; do (cd "$CK/$d" && HIGHNESS_STATE="$CK/state" bash "$HERE/../lib/accept.sh" accept threads.check.pr threads.check.ticket) >/dev/null; done
+for d in proj other; do (cd "$CK/$d" && HIGHNESS_STATE="$CK/state" bash "$HERE/../lib/accept.sh" accept threads.check.pr threads.check.ticket 2>&1 | sed -n 's/.*on their yes: //p' | HIGHNESS_STATE="$CK/state" bash) >/dev/null; done
 ag=$(ck pulse)
 check 'pulse: accepted, the shared command runs, and nothing is said' "$(printf '%s\n' "$ag" | grep -c '"threads check"')" '0'
 check 'check: every PR merged and every ticket resolved — closed' "$(jq -r '.threads[] | select(.id == "A") | [.status, .waits_on, (.open_items | length)] | @tsv' "$CL")" "done	none	0"
@@ -364,7 +364,7 @@ jq -n --arg u "$UMP" '{umbrellas: [$u]}' >"$CK/uperson.json"
 out=$(uk pulse 2>/dev/null)
 check 'check: a named umbrella'"'"'s command not accepted — not run' "$([ -e "$CK/ulog" ] && echo ran || echo 'not run')" 'not run'
 check 'pulse: and says it waits' "$(printf '%s\n' "$out" | jq -r 'select(.section == "threads check") | .next' | grep -c 'is not accepted yet')" '1'
-(cd "$UM" && HIGHNESS_STATE="$CK/ustate" bash "$HERE/../lib/accept.sh" accept) >/dev/null
+(cd "$UM" && HIGHNESS_STATE="$CK/ustate" bash "$HERE/../lib/accept.sh" accept 2>&1 | sed -n 's/.*on their yes: //p' | HIGHNESS_STATE="$CK/ustate" bash) >/dev/null
 out=$(uk pulse 2>/dev/null)
 check 'check: accepted, the umbrella'"'"'s command runs' "$(cat "$CK/ulog" 2>/dev/null) $(jq -r '.threads[0].status' "$CK/ustate/threads/threads.json")" 'svc#1 done'
 check 'pulse: nothing said' "$(printf '%s\n' "$out" | grep -c '"threads check"')" '0'

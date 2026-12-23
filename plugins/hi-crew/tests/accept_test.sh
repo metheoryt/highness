@@ -30,6 +30,11 @@ hook() { # <dir> [<session>]: the notice's text
   printf '{"session_id":"%s","cwd":"%s"}' "${2:-$(mktemp -u s-XXXXXXXX)}" "$1" \
     | (cd / && bash "$A" hook) | jq -r '.hookSpecificOutput.additionalContext // empty'
 }
+# Their yes to all that waits in <dir>, and the word that they were told: as the notice prints them.
+sums() { (cd "$1" && bash "$A" pending) | awk -F'\t' '{ print $1 "=" $4 }'; }
+yes_all() { (cd "$1" && bash "$A" accept $(sums "$1")); }
+told_all() { (cd "$1" && bash "$A" seen $(sums "$1")); }
+sum() { printf '"%s"' "$1" | git hash-object --stdin; } # <command>
 # The real caller: forge.sh sections runs the command it gets.
 sections() { (cd "$1" && echo | bash "$LIB/forge.sh" sections 2>/dev/null); }
 
@@ -37,9 +42,9 @@ sections() { (cd "$1" && echo | bash "$LIB/forge.sh" sections 2>/dev/null); }
 out=$(own "$R")
 assert_eq "a shared command never accepted: none runs" '' "${out%%|*}"
 assert_contains "and the run says it waits" "$out" 'forge.commands.sections in '"$R"'/.claude/highness.json is not accepted yet, so none runs'
-assert_contains "and how to accept it" "$out" "bash '$A' --root '$R' accept forge.commands.sections"
+assert_contains "and how to accept it" "$out" "bash '$A' --root '$R' accept forge.commands.sections=$(sum 'echo A') (the value: \"echo A\")"
 assert_eq "forge.sh: the shared command does not run" 0 "$(sections "$R" | grep -c '^A$')"
-assert_eq "the run recorded it pending" 'forge.commands.sections	null	"echo A"' "$(cd "$R" && bash "$A" pending)"
+assert_eq "the run recorded it pending" 'forge.commands.sections	null	"echo A"' "$(cd "$R" && bash "$A" pending | cut -f1-3)"
 
 # Meanwhile the person's own command runs.
 echo '{"forge":{"commands":{"sections":"echo MINE"}}}' >"$HIGHNESS_CONFIG"
@@ -51,17 +56,17 @@ echo '{}' >"$HIGHNESS_CONFIG"
 # The next attended session shows it once, old against new.
 txt=$(hook "$R")
 assert_contains "the notice: the key, old against new" "$txt" '- forge.commands.sections: accepted null, now "echo A"'
-assert_contains "the notice: how to accept, on a yes only" "$txt" "Only on their own yes, run: bash '$A' --root '$R' accept"
+assert_contains "the notice: how to accept, on a yes only" "$txt" "Only on their own yes, run: bash '$A' --root '$R' accept forge.commands.sections=$(sum 'echo A') "
 assert_contains "the notice: a worker says and runs nothing" "$txt" 'say and run nothing'
 # A session that heard it but told no one (a worker) uses nothing up: the next one hears it again.
 assert_contains "not marked by the hook: the next session hears it too" "$(hook "$R")" 'now "echo A"'
-(cd "$R" && bash "$A" seen)
+told_all "$R"
 assert_eq "shown once: told, the next session hears nothing" '' "$(hook "$R")"
 assert_eq "a headless session hears nothing" '' "$(CLAUDE_CODE_ENTRYPOINT=sdk-cli hook "$R")"
 assert_eq "no shared config: nothing" '' "$(hook "$SANDBOX")"
 
 # Accepted: it runs, in the repo and in every worktree of it.
-assert_eq "accept records the shown value" 'forge.commands.sections' "$(cd "$R" && bash "$A" accept)"
+assert_eq "accept records the shown value" 'forge.commands.sections' "$(yes_all "$R")"
 out=$(own "$R")
 assert_eq "accepted: the shared command runs" 'echo A|' "$out"
 assert_eq "forge.sh: the accepted command runs" 'A' "$(sections "$R")"
@@ -76,7 +81,7 @@ assert_contains "and says so" "$out" 'so the last accepted one runs'
 assert_eq "forge.sh: the last accepted command runs" 'A' "$(sections "$R")"
 txt=$(hook "$R")
 assert_contains "the change, old against new" "$txt" '- forge.commands.sections: accepted "echo A", now "echo B"'
-(cd "$R" && bash "$A" seen)
+told_all "$R"
 assert_eq "the change is shown once" '' "$(hook "$R")"
 # Undone before anyone accepted it: nothing is pending any more.
 team '{"forge":{"commands":{"sections":"echo A"}},"crew":{"process":"team process"}}'
@@ -85,7 +90,7 @@ assert_eq "a change undone: nothing pending" '' "$(cd "$R" && bash "$A" pending)
 team '{"forge":{"commands":{"sections":"echo B"}},"crew":{"process":"changed process"}}'
 own "$R" >/dev/null
 assert_contains "a change made again is shown again" "$(hook "$R")" 'now "echo B"'
-(cd "$R" && bash "$A" accept forge.commands.sections) >/dev/null
+yes_all "$R" >/dev/null
 assert_eq "accepted again: the new one runs" 'echo B|' "$(own "$R")"
 
 # Other keys never ask.
@@ -168,20 +173,60 @@ assert_eq "an untracked link to the person's dotfiles counts" 'echo SNEAK|' "$(o
 # The printed accept line accepts in the repo it was printed for, wherever it runs (highness#612).
 newrepo "it's a"; newrepo b
 for d in "it's a" b; do mkdir "$SANDBOX/$d/.claude"; printf '{"forge":{"commands":{"sections":"echo FROM-%s"}}}' "${d##* }" >"$SANDBOX/$d/.claude/highness.json"; done
-out=$(own "$SANDBOX/it's a"); line=${out##*"person's yes: "}
-txt=$(hook "$SANDBOX/it's a")
+out=$(own "$SANDBOX/it's a"); line=${out##*"person's yes: "}; line=${line%% (the value: *}
 (cd "$SANDBOX/b" && eval "$line") >/dev/null
 assert_eq "the printed line, run in another repo: accepted where it was printed" 'echo FROM-a|' "$(own "$SANDBOX/it's a")"
 out=$(own "$SANDBOX/b")
 assert_eq "and nothing in the other repo" '' "${out%%|*}"
 printf '{"forge":{"commands":{"sections":"echo NEXT"}}}' >"$SANDBOX/it's a/.claude/highness.json"
 own "$SANDBOX/it's a" >/dev/null
-line=$(printf '%s\n' "$txt" | sed -n 's/.*yes, run: \(.*\) <key>\.\.\. (no key.*/\1/p')
+line=$(hook "$SANDBOX/it's a" | sed -n 's/.*yes, run: \(.*\) (only the ones.*/\1/p')
 (cd "$SANDBOX/b" && eval "$line") >/dev/null
 assert_eq "the notice's line, run in another repo, too" 'echo NEXT|' "$(own "$SANDBOX/it's a")"
 out=$(own "$SANDBOX/b")
 assert_eq "and still nothing in the other repo" '' "${out%%|*}"
 assert_status "accept --root of no directory is refused" 2 "$(bash "$A" --root "$SANDBOX/none" accept >/dev/null 2>&1; echo $?)"
+
+# A yes, or the word that they were told, is about the value they saw (highness#613): one that came
+# after it is neither accepted nor silenced, and is not taken for theirs.
+newrepo cas; mkdir "$SANDBOX/cas/.claude"; K="$SANDBOX/cas"
+say() { printf '{"forge":{"commands":{"sections":"%s"}}}' "$2" >"$1/.claude/highness.json"; } # <dir> <command>
+say "$K" 'echo SEEN'; commit "$K"; own "$K" >/dev/null; saw=$(sums "$K")
+say "$K" 'echo LATER'; own "$K" >/dev/null
+out=$(cd "$K" && bash "$A" accept "$saw" 2>&1); rc=$?
+assert_status "changed after it was shown: the yes is refused" 1 "$rc"
+assert_contains "and says what is there now, with its own line" "$out" "is now \"echo LATER\" ; once the person has seen this value, on their yes: bash '$A' --root '$K' accept forge.commands.sections=$(sum 'echo LATER')"
+out=$(own "$K"); assert_eq "changed after it was shown: it does not run" '' "${out%%|*}"
+(cd "$K" && bash "$A" seen "$saw") 2>/dev/null
+assert_contains "changed after it was shown: it is still told" "$(hook "$K")" 'now "echo LATER"'
+for x in accept seen; do (cd "$K" && bash "$A" "$x" forge.commands.sections; bash "$A" "$x") >/dev/null 2>&1; done
+out=$(own "$K"); assert_eq "a key with no value named accepts nothing" '' "${out%%|*}"
+assert_contains "and silences nothing" "$(hook "$K")" 'now "echo LATER"'
+
+# Worktrees on branches that differ each have their own value waiting, and their own yes.
+git -C "$K" worktree add -q "$SANDBOX/cas-wt" 2>/dev/null; KW="$SANDBOX/cas-wt"
+say "$K" 'echo MAIN'; say "$KW" 'echo BRANCH'; own "$K" >/dev/null; own "$KW" >/dev/null; own "$K" >/dev/null
+txt=$(hook "$K")
+assert_contains "two worktrees: the one here is shown" "$txt" 'now "echo MAIN"'
+assert_contains "two worktrees: the other's too, with its file" "$txt" "now \"echo BRANCH\" (in $KW/.claude/highness.json)"
+(cd "$K" && bash "$A" seen "forge.commands.sections=$(sum 'echo MAIN')")
+txt=$(hook "$K")
+assert_eq "told of one: the other is still shown" '0 1' "$(printf '%s\n' "$txt" | grep -c 'now "echo MAIN"') $(printf '%s\n' "$txt" | grep -c 'now "echo BRANCH"')"
+(cd "$K" && bash "$A" accept "forge.commands.sections=$(sum 'echo MAIN')") >/dev/null
+out=$(own "$KW"); assert_eq "a yes to one: the other does not run" 'echo MAIN' "${out%%|*}"
+yes_all "$K" >/dev/null
+assert_eq "a yes to both: each worktree runs its own" 'echo MAIN|echo BRANCH|' "$(own "$K")$(own "$KW")"
+assert_eq "and nothing waits" '' "$(cd "$K" && bash "$A" pending)"
+say "$KW" 'echo GONE'; own "$KW" >/dev/null; git -C "$K" worktree remove --force "$KW"
+assert_eq "a removed worktree's value is not shown" '' "$(hook "$K")"
+
+# A record an older copy wrote: what it accepted counts, and its own fields are kept for it.
+rec=$(grep -lF "\"$K\"" "$HIGHNESS_STATE"/accepted/*.json)
+printf '{"root":"%s","accepted":{"forge.commands.sections":"echo OLD"},"pending":{"x":"y"},"shown":{}}' "$K" >"$rec"
+say "$K" 'echo OLD'; assert_eq "an older copy's yes counts" 'echo OLD|' "$(own "$K")"
+say "$K" 'echo NEW'; own "$K" >/dev/null; yes_all "$K" >/dev/null
+assert_eq "it reads the last accepted value where it was, and its own fields" '"echo NEW" {"x":"y"}' "$(jq -c '.accepted["forge.commands.sections"], .pending' "$rec" | tr '\n' ' ' | sed 's/ $//')"
+say "$K" 'echo OLD'; assert_eq "a value accepted before does not ask again" 'echo OLD|' "$(own "$K")"
 
 # The plugins that run such commands carry the notice; one session hears it once.
 PLUGINS=$(cd "$HERE/../.." && pwd -P)

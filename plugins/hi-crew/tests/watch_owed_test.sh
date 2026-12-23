@@ -69,6 +69,39 @@ touch "$T/refuse"; st 4 '{"state":"open","ci":"failure","head":"c3c3c3c3c3","peo
 bash "$C" close O-4 2>/dev/null; bash "$C" watch
 check 'its ticket closed meanwhile: the coordinator hears it' "$(grep -c -- '--to dispatch:' "$SENT") $(wakes 'CI failed on c3c3c3c3')" '0 1'
 
+# --- a finished worker's new round whose turn Orca did not see start (highness#613): a dialog on its pane
+# may have taken the text, so the coordinator hears it, and it is never sent to the worker twice
+mkdir -p "$W/ws6"; WS6=$(cd "$W/ws6" && pwd -P); rec 6; bash "$C" record O-6 "{\"workspace\":\"$WS6\",\"dispatch\":\"ctx_6\"}"; bash "$C" watch
+receipt() { printf '{"ok":%s,"result":{"delivery":"follow_up","followUpOf":"ctx_6","dispatchId":"%s","taskId":"task_7","state":"%s"}}' "${3:-true}" "$1" "$2"; }
+round() { st 6 "{\"state\":\"open\",\"ci\":\"failure\",\"head\":\"$1\",\"people\":0}"; FAKE_RECEIPT=$2 FAKE_RECEIPT_RC=${3:-0} bash "$C" watch; }
+sent() { grep -c -- "--to $1.*CI failed on $2" "$SENT"; }
+: >"$SENT"; round d1d1d1d1 "$(receipt ctx_7 outcome_unknown)"
+check 'an unseen round: the worker once, the coordinator too' "$(sent dispatch: d1d1d1d1) $(sent run:run_w1 d1d1d1d1) $(due)" '1 1 0'
+case "$(grep -- '--to run:' "$SENT")" in *'may not have it: '*ctx_7*'did not see the worker take the brief'*) ok 'an unseen round: the coordinator is told why' ;; *) no "an unseen round: $(cat "$SENT")" ;; esac
+check 'an unseen round: its line names the coordinator' "$(tail -1 "$D/events" | cut -f5,6)" "$(printf 'CI failed on d1d1d1d1 (the worker may not have it)\tcoordinator')"
+check 'an unseen round: its Dispatch is recorded' "$(bash "$C" get O-6 | jq -r '.dispatch + " " + .task')" 'ctx_7 task_7'
+: >"$SENT"; round d2d2d2d2 "$(receipt ctx_8 starting)"
+check 'a round Orca still holds: the coordinator is told' "$(sent dispatch: d2d2d2d2) $(sent run:run_w1 d2d2d2d2)" '1 1'
+: >"$SENT"; touch "$T/refuse"; round d3d3d3d3 "$(receipt ctx_9 outcome_unknown)"
+check 'an unseen round and no coordinator: owed' "$(due)" 1
+rm "$T/refuse"; : >"$SENT"; id=$(basename "$D"/due/*.json -unseen.json)   # the worker has its copy
+jq -nc --arg i "$id" '{ok:true,result:{messages:[{to_handle:"dispatch:ctx_9",body:("CI failed [event " + $i + "]")}]}}' >"$T/inbox6"
+FAKE_INBOX="$T/inbox6" bash "$C" watch
+check 'an unseen round and no coordinator: next look tells it, never the worker again' "$(sent dispatch: d3d3d3d3) $(sent run:run_w1 d3d3d3d3) $(due)" '0 1 0'
+: >"$SENT"; round d4d4d4d4 "$(receipt ctx_10 failed false)" 1
+check 'a round that failed to start: the coordinator has it' "$(sent dispatch: d4d4d4d4) $(sent run:run_w1 d4d4d4d4) $(due)" '1 1 0'
+: >"$SENT"; round d0d0d0d0 "$(receipt ctx_9b outcome_unknown false)" 1
+check 'an unseen round, reported with ok false: the same' "$(sent dispatch: d0d0d0d0) $(sent run:run_w1 d0d0d0d0) $(due)" '1 1 0'
+: >"$SENT"; round d5d5d5d5 "$(receipt ctx_11 ready)"
+check 'a round seen to start: the worker alone' "$(sent dispatch: d5d5d5d5) $(sent run:run_w1 d5d5d5d5)" '1 0'
+: >"$SENT"; FAKE_SCREEN='["This session belongs to another account","❯ 1. Exit Claude Code","  3. Copy to b@example.com and continue","Enter to confirm · Esc to exit"]' round d7d7d7d7 ''
+check 'a worker on the account question: sent nothing, the coordinator told' "$(sent dispatch: d7d7d7d7) $(sent run:run_w1 d7d7d7d7) $(due)" '0 1 0'
+case "$(cat "$SENT")" in *'pane term_w waits on'*'This session belongs to another account'*) ok 'and told what it waits on, and where' ;; *) no "a worker on the account question: $(cat "$SENT")" ;; esac
+: >"$SENT"; FAKE_SCREEN='["> working"]' round d8d8d8d8 ''
+check 'a worker with no question on its screen: the worker alone' "$(sent dispatch: d8d8d8d8) $(sent run:run_w1 d8d8d8d8)" '1 0'
+: >"$SENT"; round d6d6d6d6 '{"ok":true,"result":{"messageId":"m","warnings":["Queued. delivery is held while it stays open."]}}'
+check 'mail Orca holds for a running worker: the worker alone' "$(sent dispatch: d6d6d6d6) $(sent run:run_w1 d6d6d6d6)" '1 0'
+
 # --- one session's --ack: what it was shown, and its own Run's; never the rest
 bash "$C" events >/dev/null; bash "$C" events --ack
 check 'all shown, all read' "$(ev)" ''

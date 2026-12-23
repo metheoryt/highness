@@ -266,7 +266,7 @@ check 'shared command not accepted: nothing of it ran' "$([ -e "$FAKE/pwned" ] &
 printf 'kid\n' >"$T/root/repos.txt"
 person "$(printf '%s' "$FORGES" | jq -c --arg u "$T/root" '. + {umbrellas: [$u]}')"
 run status >/dev/null; check 'shared command: a named umbrella'"'"'s runs only once accepted' "$([ -e "$FAKE/pwned" ] && echo ran || echo no)" no
-(cd "$T/root" && bash "$HERE/../lib/accept.sh" accept forge.commands.status) >/dev/null
+(cd "$T/root" && bash "$HERE/../lib/accept.sh" accept forge.commands.status 2>&1 | sed -n 's/.*on their yes: //p' | bash) >/dev/null
 run status >/dev/null; check 'shared command: accepted, it runs' "$([ -e "$FAKE/pwned" ] && echo ran || echo no)" ran
 rm -f "$T/root/repos.txt" "$FAKE/pwned"
 person '{"repos": {"acme": {"forge": {"commands": {"pr_view": "sh \"$FAKE/own.sh\" {{PR}}"}}}}}'

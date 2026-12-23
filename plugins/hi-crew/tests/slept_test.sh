@@ -40,6 +40,7 @@ case "$1 $2" in
     [ "${FAKE_INBOX:-}" != down ] || { echo '{"ok":false}'; exit 1; }
     printf '{"ok":true,"result":{"messages":[%s]}}\n' "${FAKE_INBOX:-}" ;;
   "terminal show") printf '{"ok":true,"result":{"terminal":{"connected":true,"agentWait":%s}}}\n' "${FAKE_WAIT:-null}" ;;
+  "terminal read") printf '{"ok":true,"result":{"terminal":{"source":"screen","tail":%s}}}\n' "${FAKE_SCREEN:-[]}" ;;
   "worktree ps") printf '{"ok":true,"result":{"worktrees":[{"path":"%s","agents":[{"address":"term_w","programStatus":{"state":"%s"}}]}]}}\n' "$FAKE_WS" "${FAKE_PS:-idle}" ;;
   "orchestration send")
     case "$*" in *'--to dispatch:'*)
@@ -122,7 +123,8 @@ check "Orca's own \"stopped without reporting\" is no wait" "$(told)" 1
 start; err e1; FAKE_INBOX=$(msg q2 question q2 '{"dispatchId":"ctx_other"}') watch; check "another worker's ask is no wait" "$(told)" 1
 
 start; err e1; FAKE_WAIT='{"kind":"permission"}' FAKE_PS=blocked watch; quiet 'a dialog only Orca sees (no hi-crew hooks there)'
-FAKE_WAIT='{"kind":"permission"}' FAKE_PS=idle watch; check 'an agentWait left by Esc is no dialog' "$(told)" 1
+start; err e1; FAKE_SCREEN='["This session belongs to another account","❯ 1. Exit Claude Code","  3. Copy to b@example.com and continue","Enter to confirm · Esc to exit"]' watch; quiet 'the account question, which Orca does not report'
+start; err e1; FAKE_WAIT='{"kind":"permission"}' FAKE_PS=idle watch; check 'an agentWait left by Esc is no dialog' "$(told)" 1
 start; err e1; sleep 600 & AG=$!
 printf '{"session_id":"sid1","transcript_path":"%s","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"AskUserQuestion"}' "$TR" "$WS" \
   | HI_AGENT_PID=$AG bash "$HERE/../lib/session-state.sh" hook

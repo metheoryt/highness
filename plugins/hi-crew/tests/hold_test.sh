@@ -32,6 +32,11 @@ cat >"$T/orca" <<EOF
 [ "\$1 \$2" != "account list" ] || { o=\$(cat "$T/org2" 2>/dev/null || echo org-1)
   printf '{"ok":true,"result":{"claude":{"accounts":[{"id":"a","home":"%s","organizationUuid":"org-1"},{"id":"b","home":"%s","organizationUuid":"%s"}]}}}\n' "$T/acct" "$T/acct2" "\$o"; exit; }
 printf "%s\n" "\$*" >>"$T/orca.log"
+case "\$1 \$2" in
+  "orchestration worker-show") echo '{"ok":true,"result":{"terminal":"term_w"}}' ;;
+  "terminal read") printf '{"ok":true,"result":{"terminal":{"source":"screen","tail":%s}}}\n' "\${FAKE_SCREEN:-[]}" ;;
+esac
+case "\$*" in *'--to dispatch:'*) [ ! -f "$T/receipt" ] || cat "$T/receipt" ;; esac
 EOF
 chmod +x "$T/orca"
 hook() { # [--worker]: the hook as a session in $W on account $A sees it
@@ -113,6 +118,15 @@ bash "$H" pass "$A" >/dev/null
 l=$(cat "$T/orca.log" 2>/dev/null)
 has 'a hi-crew worker: sent to its dispatch' "$l" 'orchestration send --to dispatch:d-1 --from term-9'
 check 'and its marker is gone' "$(markers)" 0
+check 'a running worker: the coordinator is not woken' "$(grep -c -- '--to run:' "$T/orca.log")" 0
+# A new round Orca did not see start (highness#613): the coordinator is told, once, and it is not typed again.
+unseen_pass() { : >"$T/orca.log"; live 60 10; bash "$H" mark "$A" >/dev/null; hook >/dev/null; live 20 10
+  printf '{"ok":true,"result":{"dispatchId":"d-2","state":"%s"}}' "$1" >"$T/receipt"; bash "$H" pass "$A" >/dev/null; rm "$T/receipt"
+  printf '%s %s %s' "$(grep -c -- '--to dispatch:d-1' "$T/orca.log")" "$(grep -c -- '--to run:run_1 --from term-9' "$T/orca.log")" "$(markers)"; }
+check 'a resume not seen to start: the coordinator is told' "$(unseen_pass outcome_unknown)" '1 1 0'
+check 'a resume that failed to start: tried again on the next pass' "$(unseen_pass failed)" '1 0 1'
+check 'a worker on the account question: nothing typed, the next pass tries again' "$(FAKE_SCREEN='["This session belongs to another account","❯ 1. Exit Claude Code","  3. Copy to b@example.com and continue","Enter to confirm · Esc to exit"]' unseen_pass ready)" '0 0 1'
+check 'a resume seen to start: no one else is told' "$(unseen_pass ready)" '1 0 0'
 [ -f "$T/wt.log" ] && no 'a hi-crew worker went through wt.sh' || ok 'not through wt.sh'
 
 # --- pass with no dirs: the accounts the workers named, and nothing else

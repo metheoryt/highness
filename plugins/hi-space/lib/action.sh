@@ -148,7 +148,10 @@ cmd_action_check() {
   act_note "$m" '{"check": null}' || die "action-check: cannot write $m"
   if [ -n "$cmd" ]; then
     # In the worker's own tool call it is only an argument: hi-guard judges it as a command here.
-    out=$(act_guard <(printf '%s\n' "$cmd") "$ws") || die "action-check: not run: $out"
+    if ! out=$(act_guard <(printf '%s\n' "$cmd") "$ws" ask); then
+      act_note "$m" "$(jq -nc --arg w "the check command was not run: $out" '{check: {none: $w}}')"
+      die "action-check: not run: $out. Check it with another command, or without --run: another Claude model reviews the step"
+    fi
     out=$(cd "$ws" && bash -c "$cmd" </dev/null 2>&1); rc=$?
     [ -z "$out" ] || printf '%s\n' "$out" | tail -n 20
     out=$(jq -nc --arg c "$cmd" --argjson rc "$rc" '{ran: $c, rc: $rc}')
@@ -282,17 +285,22 @@ act_guard_path() {
 
 # A run inside crew.sh is a subprocess: no PreToolUse hook sees its commands. So the script is
 # put to hi-guard as the Bash command it would have been. A deny refuses the action; an ask does
-# not, since the person said yes to this exact text. HI_GUARD_PROBE=1 keeps the probe out of
+# not, since the person said yes to this exact text. A check command (`ask`) has no such yes, and
+# no one to ask here, so for it an ask refuses too (highness#613). HI_GUARD_PROBE=1 keeps the probe out of
 # hi-guard's denial log: no agent met this decision, and a deny is recorded on the action.
-act_guard() { # <script> <workspace>; prints the reason and exit 1 on a deny
-  local g out
+act_guard() { # <script> <workspace> [ask]; prints the reason and exit 1 on a deny, with `ask` on an ask too
+  local g out d
   # Asked in the workspace: hi-guard may be enabled for that project only.
   g=${HI_GUARD:-$(cd "$2" 2>/dev/null && act_guard_path)} || return 0
   [ -n "$g" ] && [ -f "$g" ] || return 0
   out=$(jq -n --rawfile c "$1" --arg cwd "$2" '{tool_name: "Bash", tool_input: {command: ($c | sub("\n+$"; ""))}, cwd: $cwd}' \
     | (cd "$2" && HI_GUARD_PROBE=1 bash "$g" pretool) 2>/dev/null) || return 0
-  printf '%s' "$out" | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null 2>&1 || return 0
-  printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecisionReason // "hi-guard denied it"'
+  d=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // empty' 2>/dev/null) || return 0
+  case "$d${3:-}" in
+    deny*) printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecisionReason // "hi-guard denied it"' ;;
+    askask) printf '%s' "$out" | jq -r '"hi-guard leaves it to the person: \(.hookSpecificOutput.permissionDecisionReason // "it gave no reason")"' ;;
+    *) return 0 ;;
+  esac
   return 1
 }
 

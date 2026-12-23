@@ -16,7 +16,7 @@
 # session shows the change (accept.sh hook). The local file and the person's own file never ask.
 
 own_key() { # <key> [<filter>]
-  local f=${2:-strings} lf team v a out yes
+  local f=${2:-strings} lf team v a h out yes
   # Each file is read on its own, so the value that runs is the one that was checked: a local value
   # the filter drops (a null, a wrong type) decides nothing, and the shared one still has to be
   # accepted (highness#612).
@@ -26,13 +26,14 @@ own_key() { # <key> [<filter>]
   [ -n "$team" ] \
     && v=$(jq -c --arg k "$1" 'getpath($k | split("."))' "$team" 2>/dev/null) && [ -n "$v" ] && [ "$v" != null ] \
     || { bash "$CONFIG" get --personal ".$1 | $f" 2>/dev/null; return; }   # a null in the shared file names none
-  bash "$ACCEPT" meet "$1" 2>/dev/null
-  a=$(bash "$ACCEPT" value "$1" 2>/dev/null) || a=''
-  if [ -n "$a" ] && [ "$a" = "$v" ]; then
+  # The value read above is the one asked about and the one that runs.
+  if h=$(bash "$ACCEPT" meet "$1" "$v" 2>/dev/null); then
     _own_value "$v" "$f" || bash "$CONFIG" get --personal ".$1 | $f" 2>/dev/null; return
   fi
-  # The line names the shared file's directory: run anywhere, it accepts there and nowhere else.
-  yes="on the person's yes: bash $(q "$ACCEPT") --root $(q "${team%/.claude/highness.json}") accept $1"
+  a=$(bash "$ACCEPT" value "$1" 2>/dev/null) || a=''
+  # The line names the shared file's directory: run anywhere, it accepts there and nowhere else. It
+  # names the value too, and shows it: what the person says yes to (highness#613).
+  yes="on the person's yes: bash $(q "$ACCEPT") --root $(q "${team%/.claude/highness.json}") accept $1=$h (the value: $v)"
   if [ -n "$a" ] && out=$(printf '%s' "$a" | jq -er "$f" 2>/dev/null) && [ -n "$out" ]; then
     printf '%s: %s in %s is not accepted yet, so the last accepted one runs; %s\n' "$OWN_MAP" "$1" "$team" "$yes" >&2
     printf '%s\n' "$out"; return 0
