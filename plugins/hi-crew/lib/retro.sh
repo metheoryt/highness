@@ -215,7 +215,7 @@ cmd_gather() {
   # conflict between the list and an enforcer (lib/authority.sh conflicts, matched by `match`).
   printf '\n## authority conflicts (a denial inside a rung the list gives the agent)\n'
   root=$(fact "$f" root); [ -n "$root" ] && [ -d "$root" ] || root=$(pwd -P)
-  printf '%s\n' "$t" | bash "$HERE/authority.sh" --root "$root" conflicts 2>/dev/null | grep . || echo none
+  printf '%s\n' "$t" | bash "$HERE/authority.sh" --root "$root" --clone "$(ticket_clone "$f" "$root")" conflicts 2>/dev/null | grep . || echo none
   printf '\n## choices\n'; bash "$CREW" choices "$1" 2>/dev/null | grep . || echo none
   gather_lists "$1" "$f" "$root"
 }

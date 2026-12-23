@@ -39,6 +39,10 @@ already known, or did by hand what should have been done for them, and offers wh
 lighter. The **keeper of the department's order** watches the work: where agents stumble again and
 again though the head never saw it, and which rules no longer pay. Both only propose; the head
 changes the rules until they hand that over. (metheoryt, 2026-12-23; not built: #601)
+Staff do not come to the head with raw questions either: they go to the assistant, who settles what
+the head's own rules and past decisions already answer, holds back what is not ripe, drops what has
+fallen away, and lays the rest on the head's desk ready to decide: what to sign, what to talk over,
+and once a week one sheet from the keeper of order (see *Assistant*, *Inbox*). (metheoryt, 2026-12-24; not built: #609)
 
 What an agent must not do, it has no key to: a barrier stands at the door, not behind its back (see
 *Lock*). (metheoryt, 2026-12-23) Limits stay in code and mechanisms stay tools; how to work well is a
@@ -58,7 +62,7 @@ of `lib/`; each plugin works alone (highness#457, metheoryt, 2026-12-21). `hi`: 
 Domain model, the review of a pull request and its brief. `hi-space`: Workspace, and the launcher
 Orca's worktree hooks call. `hi-guard`: Guard. `hi-crew`: Worker, Coordinator, Register and its
 Entry, Direction, Goal, Small items, Pointer to work, Inbox, Recurring job, Channel, Capacity, Authority list, Ask,
-Decision, Irreversible action, Report, Rise, Feedback, Finding, Pulse, Setup row, Status line; and the launcher too, so a worker
+Assistant, Decision, Irreversible action, Report, Rise, Feedback, Finding, Pulse, Setup row, Status line; and the launcher too, so a worker
 never needs `hi-space`. `hi-threads`: Thread.
 
 What lasts and what is temporary: every term says which weakness it makes up for, a model's or a
@@ -135,6 +139,7 @@ forgotten. (metheoryt, 2026-12-22)
 - A yes, and the word that the person was told, are about the value they saw: one that came later is refused and shown, and worktrees that differ each wait for their own. A value accepted once does not ask again (highness#613). `plugins/hi-crew/tests/accept_test.sh::changed after it was shown: the yes is refused`, `plugins/hi-crew/tests/accept_test.sh::changed after it was shown: it is still told`, `plugins/hi-crew/tests/accept_test.sh::two worktrees: the other's too, with its file`, `plugins/hi-crew/tests/accept_test.sh::a yes to both: each worktree runs its own`, `plugins/hi-crew/tests/accept_test.sh::a value accepted before does not ask again`
 - A local file in the repo that git does not track overrides the shared one with the person's own values, which never ask; one git tracks came with the clone and does not count. (metheoryt, 2026-12-20; untracked instead of git-ignored, metheoryt, 2026-12-22) `plugins/hi-crew/tests/accept_test.sh::the local file wins, silently`, `plugins/hi-crew/tests/accept_test.sh::the main checkout's local file counts in a worktree`, `plugins/hi-crew/tests/accept_test.sh::a tracked local file does not count`, `plugins/hi-crew/tests/accept_test.sh::a tracked file behind a linked .claude: not the person's, none runs`, `plugins/hi-crew/tests/accept_test.sh::a file in a .claude submodule runs nothing`
 - A `crew.merge: never` in the shared file holds over the person's own value, their local file and any merge rung (highness#612). `plugins/hi-crew/tests/authority_test.sh::clone: a local file does not hide its never`, `plugins/hi-crew/tests/authority_test.sh::named umbrella: its never holds over the person's merge rung`
+- A repo's own `never`, and its narrower rungs, hold when its ticket is started from an umbrella; which clone it is not being known, merging is a person's (highness#616). `plugins/hi-crew/tests/authority_test.sh::umbrella root: of the clone --repo names`, `plugins/hi-crew/tests/authority_test.sh::umbrella root: the clone is not known: a person merges`, `plugins/hi-crew/tests/crew_watch_test.sh::the clone's own never: an approval wakes the coordinator`
 - Each setting has one home of two, the context's root or the person's own file, and one table says which; nothing is read from a clone, a local file or an overlay by owner. This ends the reading order above. (metheoryt, 2026-12-24) Held by: nothing; not built: #615.
 - A root is trusted once, by the person naming it; then its commands run without being accepted one by one, and a root they have not named runs none. (metheoryt, 2026-12-24) Held by: nothing; not built: #615.
 - The root's settings are read from its main checkout, never from a workspace of it. (metheoryt, 2026-12-24) Held by: nothing; not built: #615.
@@ -465,20 +470,41 @@ Leans on: Orca. (metheoryt, 2026-12-22)
 - A fork has one form, in one file: what it is about from zero, the options, what each loses, the rule, the advice, where the independent look disagreed. (metheoryt, 2026-12-23) Held by: nothing; not built: #609.
 - The agent asks when a wrong guess is about to get expensive, not when the question comes up; until then it goes on by its guess, written down. (metheoryt, 2026-12-24) Held by: nothing; not built: #609.
 
+## Assistant
+The post between the staff and the person. An agent holding it is started for one fork that the
+authority list did not settle, and has not seen it before: it reads the code, the goal's plan, past
+decisions and sessions, and the web where needed. The fork ends **settled**, **enriched** (what was
+found, which options fell away, what is left to the person) or **dropped** (stale, repeated, wrongly put).
+Not: the *Coordinator* (a session one talks to), a standing session, or a judge of a question's text alone. Code: none yet.
+Makes up for: an agent brings the first fork it meets, unworked; a person says yes to what they had no time to look into.
+
+- Settled only on a ground that can be shown: a past decision of the person, a rule, or a check after which the choice is plain. The agent's own confidence is no ground. (metheoryt, 2026-12-24) Held by: nothing; not built: #609.
+- What cannot be undone, and what the list leaves to the person's pick or keeps for them, is never settled by the assistant. (metheoryt, 2026-12-24) Held by: nothing; not built: #609.
+- A fork reaches the person only when different answers lead to different actions. (metheoryt, 2026-12-24) Held by: nothing; not built: #609.
+- A live session that leads the goal is asked for its view first, and its disagreement is shown. (metheoryt, 2026-12-24) Held by: nothing; not built: #609.
+- A fork names what it depends on (tickets, pull requests, files, other forks), or a script refuses it. It is looked at again when one of those changes, as a script sees without a model, and just before it is shown; never on a timer alone, but for a talk, once a week. (metheoryt, 2026-12-24) Held by: nothing; not built: #609.
+- A prepared step for a yes gets no research: only whether it is still needed and whether the list already allows it. (metheoryt, 2026-12-24) Held by: nothing; not built: #609.
+- A kind of decision goes one way: to sign, then done at a stated hour unless the person stops it, then done and logged; the rungs of the authority list. Only the person's word moves it on, and the ground is what they corrected and what was undone, first counted after twenty confirmations; agreement is no ground. What is at *veto* already goes on at once, with no hour. (metheoryt, 2026-12-24) Held by: nothing; not built: #609.
+
 ## Inbox
 What waits for the person in one context: a listing of the **items** that have no answer, never a
-second store. An item is a file of what it belongs to (a ticket's question, a prepared step waiting for
+second store. It is told apart by the attention an item takes, in three **folders**: **to sign** (a
+finished proposal or a prepared step; a minute, or several in one answer), **to talk over** (a large
+topic with its materials gathered) and **once a week** (one sheet from the *Weekly look*). An item is a file of what it belongs to (a ticket's question, a prepared step waiting for
 a yes, a final report that leaves them something, an overdue entry, words addressed to them in a chat).
 It is addressed to the person, and an answer to the post, never to a session.
 Not: the direction *Small items*, which the code still calls `inbox`. Code: none yet.
 Makes up for: a person is not there when the question comes up; a session that holds a question can die.
 Leans on: Orca (the mail that wakes a worker).
 
-- Any session of the context shows how many items wait and can take the answer; the session where the person answers first says where it disagrees with the recommendation, and nothing when it agrees. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- Any session of the context shows how many items wait, may offer the ones to sign while the agents are busy, and can take the answer; the session where the person answers first says where it disagrees with the recommendation, and nothing when it agrees. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
 - The person learns of an item from a count in every session's status line and one desktop notification. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
-- An item reads cold: options, what each loses, a recommendation, the doubt, whether it can be undone, and what happens with no answer; a script refuses one without them. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
-- A question with no answer for a day: what can be undone goes ahead as recommended and is logged as decided without the person; the rest, and all that the authority list keeps for the person even when it can be undone, is parked and frees its worker's slot. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
-- At five waiting items no new ticket starts; what runs goes on. Only workers' questions and prepared steps waiting for a yes count toward the five. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- An item reads cold: options, what each loses, a recommendation, the doubt, whether it can be undone, and what it depends on; a script refuses one without them. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- Silence means one thing in each folder: what is to be signed or talked over waits, however long, and is never done; what the weekly sheet holds goes to the archive when the next one comes. What proceeds without a word stands in the log, with its hour and its undo. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- A waiting item frees its worker's slot: a talk at once, one to sign after a day. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- A script picks the folder from the agent's answers (a minute or a talk, can it be undone, what the list says); one word of the person's moves an item. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- The person alone chooses when to sit down to a talk, and which; its materials are ready, and on opening the agent looks only at what has changed. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- At five waiting items no new ticket starts; what runs goes on. Only workers' questions and prepared steps waiting for a yes count toward the five. Two talks waiting on one goal stop new tickets of that goal alone. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
 - The inbox and its cap belong to a context, not to a machine. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
 - A yes to what cannot be undone counts only as the person's own words in a session of theirs, checked against its transcript, for the exact script and commit. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
 
@@ -489,6 +515,7 @@ Code: `register.sh` (`log`), `goal.sh`.
 
 - An entry's state is the last decision naming one. `plugins/hi-crew/tests/register_test.sh::state: the last decision naming one`
 - What an agent decided without the person is logged with its rung and its undo, and one view shows it by rung: asked, decided without them, later undone. (metheoryt, 2026-12-23) Held by: nothing; not built: #583.
+- A question dropped or settled without the person is logged too, or it was decided behind their back. (metheoryt, 2026-12-24) Held by: nothing; not built: #609.
 
 ## Irreversible action
 One that cannot be undone: a merge into what others use that no revert takes back, a message in the
@@ -499,6 +526,7 @@ the person's yes, at the head they were shown. Before it asks, the worker starts
 Code: `action.sh`, `check-prompt.md`, `crew.sh` (`action`, `action-check`, `action-show`, `relay --action`), `guard.sh`.
 Makes up for: an agent follows a rule in text only probably and shares its mistakes with its model family; a person's yes is not a check. (metheoryt, 2026-12-22)
 
+- A prepared step is checked once more right before it runs: is it still needed, does what it rests on still hold. (metheoryt, 2026-12-24) Held by: nothing; not built: #609.
 - A prepared action runs once, only at the head the person was shown. `plugins/hi-crew/tests/crew_test.sh::relay --action: nothing ran or was sent the second time`, `plugins/hi-crew/tests/crew_test.sh::relay --action, HEAD moved after the show: nothing ran or was sent, still prepared`
 - Before it lands, an irreversible or hard-to-undo decision gets an independent check: first one that runs (a test, a reproduction), else a review by a different Claude model, which is weaker evidence since the models may share blind spots; the person's yes alone is not that check, and no strength note waives it. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/action_check_test.sh::a check that runs: shown with the step`, `plugins/hi-crew/tests/action_check_test.sh::made on Opus: Fable reviews it`, `plugins/hi-crew/tests/action_check_test.sh::a missing check: the person sees it`, `plugins/hi-crew/tests/crew_test.sh::spec: check a prepared step before asking` (in part: that the worker starts it is the worker spec's text)
 - A check command hi-guard would ask the person about is not run, as one it denies: no one is there to ask. The person sees why with the step (highness#613). `plugins/hi-crew/tests/action_check_test.sh::a command hi-guard leaves to the person: not run`, `plugins/hi-crew/tests/action_check_test.sh::a command hi-guard leaves to the person: they see it with the step`
@@ -617,6 +645,7 @@ Makes up for: rules pile up and nobody asks which no longer pay; the agent that 
 
 - Seen twice in separate work, a fault becomes a ticket with one small change; the same count is run again after it, and what did not help is undone. (metheoryt, 2026-12-23) Held by: nothing; not built: #601.
 - At most three rules a week are proposed for removal, and one thing that would spare the person effort; a rule against a rare, costly failure is never proposed because nothing happened. (metheoryt, 2026-12-23) Held by: nothing; not built: #601.
+- All it brings the person in a week, ideas and offers of other parts included, is one sheet of at most five lines; what did not fit waits for the next. (metheoryt, 2026-12-24) Held by: nothing; not built: #601.
 - A new rule names what it displaces, so the body of rules does not grow. (metheoryt, 2026-12-23) Held by: nothing; not built: #601.
 - A new mechanism ships as the smallest version that counts its own use, with the date or count at which it is looked at again; it is not extended before that. (metheoryt, 2026-12-23) Held by: nothing; not built: #601.
 

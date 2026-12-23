@@ -48,8 +48,13 @@ mv "$W/cfg.bak" "$HIGHNESS_CONFIG"
 printf '{"authority":[{"id":"merge","can":"merge my own PR","degree":"veto"}]}' >"$HIGHNESS_CONFIG"
 st5 '{"state":"open","ci":"success","head":"c3","people":0,"findings":6,"approvals":["lead","new","third"]}'
 check 'authority merge rung at veto: an approval wakes the worker' "$(bash "$C" events | grep 'approved by third' | cut -f5,6)" "$(printf 'approved by third\tworker')"
+# The clone the ticket is worked in says never: a person's, whatever the root gives (highness#616).
+git -C "$WS5" init -q; mkdir -p "$WS5/.claude"; printf '{"crew":{"merge":"never"}}' >"$WS5/.claude/highness.json"
+st5 '{"state":"open","ci":"success","head":"c3","people":0,"findings":6,"approvals":["lead","new","third","kidlead"]}'
+check "the clone's own never: an approval wakes the coordinator" "$(bash "$C" events | grep 'approved by kidlead' | cut -f5,6)" "$(printf 'approved by kidlead\tcoordinator')"
+rm -rf "$WS5/.claude" "$WS5/.git"
 printf '{"authority":[{"id":"merge","can":"merge my own PR","degree":"wild"}]}' >"$HIGHNESS_CONFIG"
-st5 '{"state":"open","ci":"success","head":"c3","people":0,"findings":6,"approvals":["lead","new","third","fourth"]}'
+st5 '{"state":"open","ci":"success","head":"c3","people":0,"findings":6,"approvals":["lead","new","third","kidlead","fourth"]}'
 check 'an invalid list: the approval is a person'"'"'s, the watch goes on' "$(bash "$C" events | grep 'approved by fourth' | cut -f5,6)" "$(printf 'approved by fourth\tcoordinator')"
 rm -f "$HIGHNESS_CONFIG"
 st5 '{"state":"open","ci":"success","head":"c3","people":0,"findings":6,"approvals":["lead","new"]}'

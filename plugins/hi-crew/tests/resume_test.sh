@@ -618,4 +618,15 @@ eff '{"effort":"bogus"}'
 out=$(env FAKE_PANE=term_pane FAKE_START=1 bash "$C" resume AB-1 2>&1); check 'a wrong recorded effort: refused' "$?" 2
 check 'a wrong recorded effort: nothing typed or started' "$(cat "$FAKE_LOG.send" "$FAKE_LOG" 2>/dev/null)" ''
 
+# The root lets workers merge: so it says again, unless the ticket's clone says never (highness#616).
+[ ! -f "$HIGHNESS_CONFIG" ] || cp "$HIGHNESS_CONFIG" "$T/cfg.616"
+printf '{"crew":{"merge":"on_green"}}' >"$HIGHNESS_CONFIG"
+fresh; bash "$C" resume AB-1 >/dev/null 2>&1
+has 'resume: the root lets it merge' "$(cat "$FAKE_LOG.spec" 2>/dev/null)" '- Merge your own pull request'
+mkdir -p "$T/ws/.claude"; printf '{"crew":{"merge":"never"}}' >"$T/ws/.claude/highness.json"
+fresh; bash "$C" resume AB-1 >/dev/null 2>&1
+has "resume: the clone's own never holds" "$(cat "$FAKE_LOG.spec" 2>/dev/null)" "- Never merge. That is a person's call."
+rm -rf "$T/ws/.claude" "$HIGHNESS_CONFIG"
+[ ! -f "$T/cfg.616" ] || mv "$T/cfg.616" "$HIGHNESS_CONFIG"
+
 exit $fail

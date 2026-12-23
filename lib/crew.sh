@@ -233,7 +233,7 @@
 #                                     open ask shows only once the worker's terminal is gone.
 #   crew.sh reports                   the latest worker_done per dispatch in those Runs, TSV:
 #                                     run id, dispatch id, created_at, outcome, subject
-#   crew.sh spec --key K --title T [--brief-file F] [--root R] [--no-profile] [--task-file F]
+#   crew.sh spec --key K --title T [--brief-file F] [--root R] [--repo R] [--no-profile] [--task-file F]
 #                                     --task-file: a task worker's spec (dispatch): the caller's
 #                                     task text, then the rules on asking and actions, with no
 #                                     ticket steps and no team process.
@@ -253,6 +253,10 @@
 #                                     default, leaves merging to a person; "on_green" has the
 #                                     worker merge its own PR once ready and green, unless its
 #                                     brief says otherwise); with no list, the asks it always had.
+#                                     The clone the ticket is worked in may only narrow both
+#                                     (highness#616): --repo (as start takes it), else the PR's, the
+#                                     one the key names in the umbrella, or the cwd's. Not known in
+#                                     an umbrella: merging stays a person's, said on stderr.
 #                                     {{CREW}} in the template becomes this crew.sh as a command,
 #                                     for the worker's own `record <KEY> '{"pr":…}'`.
 #                                     A ticket with recorded choices or approved actions gets them as
@@ -336,8 +340,8 @@
 #                                     whoever handles it. The worker itself, by a round sent to its
 #                                     Dispatch: CI failed, new findings from review bots, a crew.bots
 #                                     login's new plain comment (unless crew.bot_ignore_patterns
-#                                     matches it), and an approval when crew.merge is on_green. The
-#                                     bots' findings and comments go as one round, once the bot
+#                                     matches it), and an approval when crew.merge is on_green and
+#                                     the ticket's clone does not forbid it. The bots' findings and comments go as one round, once the bot
 #                                     counts and the head stood still for crew.bot_quiet minutes
 #                                     (default 15; a push restarts it); nothing else is held. The coordinator, by a
 #                                     status message to its Run: merged or closed, new comments from
@@ -2153,24 +2157,27 @@ cmd_reports() {
     | [ .run_id, .dispatch, .created_at, ((.payload // "{}" | fromjson? // {}) .outcome // ""), (.subject // "") ] | @tsv'
 }
 
-# spec_rules <root>: what the template's rules take from the context, into R_MERGE, R_ASK, R_MARKER,
-# R_PREFS and R_CREW. Dies on an invalid authority list or crew.merge.
+# spec_rules <root> [<clone>] [<unknown>]: what the template's rules take from the context, into
+# R_MERGE, R_ASK, R_MARKER, R_PREFS and R_CREW. The ticket's clone may only narrow the merge and Asking
+# lines (highness#616); with <unknown> set merging is a person's, since a ban of the clone's could not
+# be looked for. Dies on an invalid authority list or crew.merge.
 R_MERGE='' R_ASK='' R_MARKER='' R_PREFS='' R_CREW=''
 spec_rules() {
-  local root=$1
+  local root=$1 clone=${2:-}
   # The merge line and the Asking lines come from the context's authority list (lib/authority.sh):
   # its merge rung, derived from crew.merge when no list sets one; with no list, the asks the spec
   # always had. An invalid list or crew.merge refuses the spec, as a bad crew.merge always did.
   local merge ask
   R_MARKER=$(cd "$root" && bash "$CONFIG" get '.crew.marker') || R_MARKER='(agent)'
-  merge=$(bash "$HERE/authority.sh" --root "$root" merge 2>&1) || die "${merge#authority: }"
+  merge=$(bash "$HERE/authority.sh" --root "$root" --clone "$clone" merge 2>&1) || die "${merge#authority: }"
+  [ -z "${3:-}" ] || merge=person
   case "$merge" in
     person) merge="Never merge. That is a person's call." ;;
     pick) merge="Never merge yourself. Once the pull request is ready for review and its checks pass, prepare the merge as a step only a person's yes allows (below) and ask." ;;
     alone) merge="Merge your own pull request once it is ready for review and its checks pass, the way the team's process below says. If your brief says merging is the person's call, it is: then never merge." ;;
     veto) merge="Merge your own pull request once it is ready for review and its checks pass, the way the team's process below says, and say in your worker_done that you merged, so a person can revert it. If your brief says merging is the person's call, it is: then never merge." ;;
   esac
-  ask=$(bash "$HERE/authority.sh" --root "$root" ask 2>&1) || die "${ask#authority: }"
+  ask=$(bash "$HERE/authority.sh" --root "$root" --clone "$clone" ask 2>&1) || die "${ask#authority: }"
   # The person's preference files, cited by path (never inlined: such stores can be large).
   R_PREFS=$(bash "$HERE/prefs.sh" --root "$root" paths 2>/dev/null | awk '
     NR == 1 { print "- The person'"'"'s own preferences are in these files (the ones" }
@@ -2263,13 +2270,13 @@ decided() {
   printf '%s\n' "$c" "$a" | sed '/^$/d'
 }
 
-# rules_now <KEY> <root> <mode>: for a resumed worker, whose spec was rendered when it first started:
+# rules_now <KEY> <root> <mode> <clone>: for a resumed worker, whose spec was rendered when it first started:
 # what was decided since, and the binding rules (the same ones a compaction restates) as the
 # template and the settings say them today.
 # A context that cannot be read leaves the old spec to bind, and says so.
 rules_now() {
   local out d=''
-  out=$(spec_rules "$2"; [ "$3" = TASK ] || { d=$(decided "$1"); [ -z "$d" ] || printf '%s\n\n' "$d"; }
+  out=$(spec_rules "$2" "${4:-}"; [ "$3" = TASK ] || { d=$(decided "$1"); [ -z "$d" ] || printf '%s\n\n' "$d"; }
     printf '## The rules as they are now\n\nThey replace the same rules and the Asking part in the spec you started from.\n\n'
     MODE=$3 KEY=$1 RULES=1 spec_render) || { warn "resume: $1: the current rules could not be read; its first spec binds as it was"; return 0; }
   printf '%s\n\n' "$out"
@@ -2296,13 +2303,38 @@ spec_ideas() {
   return 0
 }
 
+# spec_clone <root> <KEY> <facts: workspace, repo, pr>: the clone a spec is for (ticket_clone), else the
+# one the key names in the umbrella at the root, else, when the caller named none, the cwd's when it is
+# in that umbrella (a clone with no origin too, which umbrella.sh repos leaves out). Exit 1: not known at a root that lists
+# no clones, whose own file says it all. 2: not known in an umbrella.
+spec_clone() {
+  local d home
+  ticket_clone "$3" "$1" && return 0
+  home=$(cd "$1" && bash "$HERE/umbrella.sh" home 2>/dev/null) || return 1
+  (cd "$1" && bash "$HERE/umbrella.sh" resolve --issue "${2%-*}#${2##*-}" 2>/dev/null) && return 0
+  d=''
+  # One that was named and not found is never taken for the clone the caller happens to stand in.
+  if printf '%s' "$3" | jq -e '[.workspace, .repo, .pr] | all(. == null or . == "")' >/dev/null 2>&1; then
+    d=$(git rev-parse --git-common-dir 2>/dev/null) && [ -n "$d" ] && d=$(cd "$d" && pwd -P) && d=${d%/.git} || d=''
+  fi
+  case "$d" in
+    '') ;;
+    "$home"/*) git rev-parse --show-toplevel; return 0 ;;
+    *) (cd "$1" && bash "$HERE/umbrella.sh" repos --paths 2>/dev/null) | grep -Fx -- "$d" >/dev/null \
+         && { git rev-parse --show-toplevel; return 0; } ;;
+  esac
+  grep -E '^[[:space:]]*[^#[:space:]]' "$home/repos.txt" >/dev/null 2>&1 || return 1
+  return 2
+}
+
 cmd_spec() {
   local key='' title='' brief_file='' brief='' process root='' copy no_profile='' take decided='' ideas='' ideas_md=''
-  local handover='' pr='' ws='' bg='' view='' stands='' branch='' base='' mode=FRESH task_file='' task='' watches named=1
+  local handover='' pr='' ws='' bg='' view='' stands='' branch='' base='' mode=FRESH task_file='' task='' watches named=1 repo='' clone unknown=''
   while [ $# -gt 0 ]; do
     case "$1" in
       --task-file) task_file=${2:-}; shift 2 ;;
       --root) root=${2:-}; shift 2 ;;
+      --repo) repo=${2:-}; shift 2 ;;
       --no-profile) no_profile=1; shift ;;
       --key) key=${2:-}; shift 2 ;;
       --title) title=${2:-}; shift 2 ;;
@@ -2316,7 +2348,7 @@ cmd_spec() {
       *) die "spec: unknown argument '$1'" ;;
     esac
   done
-  [ -n "$key" ] && [ -n "$title" ] || die 'usage: spec --key K --title T [--brief-file F | --task-file F] [--root R] [--no-profile] [--handover --pr URL [--workspace P] [--background X]...]'
+  [ -n "$key" ] && [ -n "$title" ] || die 'usage: spec --key K --title T [--brief-file F | --task-file F] [--root R] [--repo R] [--no-profile] [--handover --pr URL [--workspace P] [--background X]...]'
   [ -z "$handover" ] || [ -n "$pr" ] || die 'spec: --handover needs --pr <the open PR url>'
   [ -n "$handover" ] || [ -z "$pr$ws$bg" ] || die 'spec: --pr, --workspace and --background go with --handover'
   [ -z "$task_file" ] || [ -z "$handover$brief_file" ] || die 'spec: --task-file goes alone: no --handover, no --brief-file'
@@ -2377,7 +2409,10 @@ $bg"
     take='- Read the ticket in full, comments included, then check it is not already done (below) before
   you take it, plan, branch or change anything. Then take it per the team process.'"$lock"' A comment from'
   fi
-  spec_rules "$root"
+  clone=$(spec_clone "$root" "$key" "$(jq -nc --arg w "$ws" --arg r "$repo" --arg p "$pr" '{workspace: $w, repo: $r, pr: $p}')")
+  [ $? -ne 2 ] || { unknown=1
+    warn "spec: $key: which clone it is worked in is not known, so whether that clone forbids merging is not either: this spec leaves merging to a person; pass --repo"; }
+  spec_rules "$root" "$clone" "$unknown"
   # {{WATCHES}}: what the watch can tell of this PR (pr_state): all of it through gh or the team's own
   # crew.pr_state, little on another forge. A fresh ticket's PR does not exist yet: both are said.
   watches='The watch tells of its CI, reviews and merge.'
@@ -2414,7 +2449,7 @@ $(printf '%s\n' "$ideas" | jq -r '"  - \(.key) \(.title) (\(.why)) \(.url)"')"
   # Rights a team file gives that are not in force (highness#393, highness#401): said to whoever
   # starts the worker, never in the spec, and last, so it hides no error.
   [ -z "$ideas" ] || printf '%s\n' "$ideas" | jq -r '"crew: idea \(.key) \(.title) (\(.why)) \(.url)"' >&2
-  bash "$HERE/authority.sh" --root "$root" list 2>/dev/null | jq -r '(.unnamed, .unmerged) // empty | "crew: " + .' >&2
+  bash "$HERE/authority.sh" --root "$root" --clone "$clone" list 2>/dev/null | jq -r '(.unnamed, .unmerged) // empty | "crew: " + .' >&2
   return "$rc"
 }
 
@@ -2495,7 +2530,7 @@ reentry_worker() { # <facts json> <closed | ''>
          elif .at != null then " (as Orca said at \(.at | todate); not read now)"
          else " (as recorded at your start; not read from Orca)" end))'
   # In a subshell: a root or an authority list that cannot be read leaves the lines above.
-  rules=$(spec_rules "$(facts_root "$1")"; MODE=$(spec_mode "$1") KEY=$key PR=$pr RULES=1 spec_render
+  rules=$(spec_rules "$(facts_root "$1")" "$(ticket_clone "$1" "$(facts_root "$1")")"; MODE=$(spec_mode "$1") KEY=$key PR=$pr RULES=1 spec_render
     [ "$kind" != ticket ] || [ -z "$(decided "$key")" ] \
       || printf -- '\nThe person already decided some points on this ticket; never ask them again: `%s choices %s`\n' "$R_CREW" "$key") || return 0
   printf '\nThese rules bind you, as they are now:\n\n%s\n' "$rules"
@@ -3515,7 +3550,7 @@ watch_ticket() {
     # alone or veto; with no list, crew.merge on_green), else a person's. An invalid list or
     # crew.merge reads as a person's: the watch never dies on it.
     ap=coordinator
-    case "$(bash "$HERE/authority.sh" --root "$(facts_root "$t")" merge 2>/dev/null)" in alone|veto) ap=worker ;; esac
+    case "$(bash "$HERE/authority.sh" --root "$(facts_root "$t")" --clone "$(ticket_clone "$t" "$(facts_root "$t")")" merge 2>/dev/null)" in alone|veto) ap=worker ;; esac
     # What was seen is this note and the change: a look cut off before the new note sees the same.
     # An event that could not be kept leaves the note as it is, so the next look sees it again.
     m=$(event_id "$(cat "$snap")")
@@ -4568,7 +4603,7 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
   bf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-brief.XXXXXX") && sf="$bf.spec" || { as_failed "$key" "no temp file; not retried (rm $AS_DIR/tried/$key to retry)"; return 1; }
   printf 'Started by hi-crew autostart: the ticket carries the label `%s`, and no person has read it\nbefore this start. Read the ticket yourself%s; when it is not clear enough to act on, ask.\n' \
     "$label" "${url:+ ($url)}" >"$bf"
-  err=$( (cd "$root" && bash "$HERE/crew.sh" spec --key "$key" --title "$title" --brief-file "$bf" --root "$root") 2>&1 >"$sf") \
+  err=$( (cd "$root" && bash "$HERE/crew.sh" spec --key "$key" --title "$title" --brief-file "$bf" --root "$root" --repo "$repo") 2>&1 >"$sf") \
     || { rm -f "$bf" "$sf"; as_failed "$key" "could not build the spec${err:+: $(printf '%s\n' "$err" | sed 's/^crew: //' | sed -n 1p)}; not retried (rm $AS_DIR/tried/$key to retry)"; return 1; }
   # The start a person's /hi-crew:start makes too (start.sh), with the ticket's lock: whoever holds the
   # key, or whatever dies here, there is one worker. Not over a setup that runs on: at most 120 s.
@@ -5211,7 +5246,7 @@ EOF
     printf 'a new Task and Dispatch: from now on use the Task ID and Dispatch ID in this message for every\n'
     printf 'ask, escalation and worker_done, never the earlier ones. Your spec still binds.\n\n'
     [ -z "$asked" ] || printf 'Questions you asked under the lost Dispatch whose answer never reached you:\n\n%s\n\n' "$asked"
-    rules_now "$key" "$(facts_root "$facts")" "$(spec_mode "$facts")"
+    rules_now "$key" "$(facts_root "$facts")" "$(spec_mode "$facts")" "$(ticket_clone "$facts" "$(facts_root "$facts")")"
     resume_merged
     printf 'Continue where you stopped.\n'
   } >"$sf"
@@ -5457,7 +5492,7 @@ cmd_resume() {
       printf 'ticket landing elsewhere, not about the earlier worker'"'"'s progress here.\n\n'
     fi
     resume_merged
-    rules_now "$key" "$root" "$(spec_mode "$facts")"
+    rules_now "$key" "$root" "$(spec_mode "$facts")" "$(ticket_clone "$facts" "$root")"
     printf -- '---\n\n'
     cat "$spec"
   } >"$sf"
@@ -5695,7 +5730,7 @@ cmd_dispatch() {
   worker_config "$root"
   worker_flags "$ws" "$AGENT" "$MODEL" "$EFFORT" || die "dispatch: $WHY"
   sf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-spec.XXXXXX") || die 'dispatch: no temp file'
-  (cmd_spec --key "$key" --title "$title" --task-file "$tf" --root "$root") >"$sf" || { rm -f "$sf"; die 'dispatch: could not build the spec'; }
+  (cmd_spec --key "$key" --title "$title" --task-file "$tf" --root "$root" --repo "path:$ws") >"$sf" || { rm -f "$sf"; die 'dispatch: could not build the spec'; }
   [ -z "$guide" ] || guide=$(cd "$(dirname "$guide")" && printf '%s/%s' "$(pwd -P)" "$(basename "$guide")")
   start_reserve dispatch "$key" "$(jq -nc --arg t "$title" --arg w "$ws" --arg root "$root" --arg run "$run" \
       '{title: $t, workspace: $w, root: $root, run: $run}')"

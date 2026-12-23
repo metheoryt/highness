@@ -927,7 +927,9 @@ against the enforcers (hi-guard, Claude Code permissions, the forge); it enforce
   anything wider is ignored and its probes never run. A repo must not grant itself rights. An
   umbrella you have not named counts as such a repo, and the check, the pulse and `crew.sh spec` say
   how to name it. `crew.merge` follows the same rule: a repo's own file may only set `never`, which
-  lowers yours, a `merge` rung of your own list included (an umbrella's `never` too). **For a team that commits `on_green` in a repo:** each person adds
+  lowers yours, a `merge` rung of your own list included (an umbrella's `never` too). It holds as well when the
+  ticket is started from an umbrella: the ticket's own clone narrows what the umbrella gives, and a spec built
+  there for a clone it cannot tell leaves merging to a person (`crew.sh spec --repo` names it). **For a team that commits `on_green` in a repo:** each person adds
   `{"repos": {"<owner>/<repo>": {"crew": {"merge": "on_green"}}}}` to their own file; until then its
   workers leave merging to a person, and `crew.sh spec` and `crew.sh authority` say so. A `never`
   there says no and ends that line.
