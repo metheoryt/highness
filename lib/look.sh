@@ -94,6 +94,7 @@ look_reviewed() {
 look_stat() {
   NOT=$LOOK_NOT awk -F '\t' '
     /^:/ { split($1, r, " "); k = r[3] " " r[4]; p = $2
+           if (p ~ ENVIRON["NOT"]) { own[p] = 1; dup[p] = 0; next }   # never the original of a counted file
            if (k in seen && seen[k] != p) dup[p] = 1; else { seen[k] = p; dup[p] = 0; own[p] = 1 }
            next }
     NF == 3 && !dup[$3] && $3 !~ ENVIRON["NOT"] { n += $1 + $2 }
@@ -178,7 +179,7 @@ $(sed -n 's/^copy	//p' "$st")
 LIST
   [ -n "$(sed -n 's/^copy	//p' "$st")" ] || x=()
   git -C "$r" -c core.quotepath=off "$@" --no-renames --no-ext-diff --no-textconv -p -- ':/' ${x[@]+"${x[@]}"} \
-    | sed -E 's/^([-+ ]*(<<<<<<<|>>>>>>>|\|\|\|\|\|\|\|) [0-9a-f]+) \(.*$/\1/' || return 1   # a conflict's label carries a commit's subject
+    | LC_ALL=C sed -E 's/^([-+ ]*(<<<<<<<|>>>>>>>|\|\|\|\|\|\|\|) [0-9a-f]+) \(.*$/\1/' || return 1   # a conflict's label carries a commit's subject
   [ "${#x[@]}" -eq 0 ] || { printf '\nLeft out, each the same change as a file above (copies kept in step):\n'; sed -n 's/^copy	/  /p' "$st"; }
 }
 
