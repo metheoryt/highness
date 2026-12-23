@@ -246,9 +246,9 @@ cmd_look() {
   head=$(git -C "$ws" rev-parse HEAD 2>/dev/null) || die "look: cannot read HEAD in $ws"
 
   rec=$(jq -nc --arg id "$(look_id)" --arg k "$key" --arg pr "$pr" --arg h "$head" '{kind: "report", crew: "look", look: $id, key: $k, pr: $pr, head: $h}')
-  skip() { printf '%s' "$rec" | jq -c --arg w "$1" '. + {status: "skipped", why: $w}' | look_log; printf 'No look: %s. Nothing to answer, nothing to add to the pull request.\n' "$1"; }
+  skip() { printf '%s' "$rec" | jq -c --arg w "$1" '. + {status: "skipped", why: $w}' | look_log || exit 2; printf 'No look: %s. Nothing to answer, nothing to add to the pull request.\n' "$1"; }
   failed() {
-    printf '%s' "$rec" | jq -c --arg w "$1" '. + {status: "failed", why: $w}' | look_log
+    printf '%s' "$rec" | jq -c --arg w "$1" '. + {status: "failed", why: $w}' | look_log || exit 2
     printf 'NOT LOOKED AT: %s. Put this line in the pull request; it does not stop the merge.\n' "$1"
   }
 
@@ -303,7 +303,7 @@ cmd_look() {
   why=$(printf '%s' "$out" | jq -r '.none // empty')
   [ -z "$why" ] || { failed "$why"; return 0; }
   rec=$(printf '%s\n%s\n' "$rec" "$out" | jq -sc --arg p "$(look_sum)" --arg n "$note" '.[0] + {status: "looked", prompt: $p} + .[1] + (if $n == "" then {} else {note: $n} end)')
-  printf '%s' "$rec" | look_log
+  printf '%s' "$rec" | look_log || exit 2
   look_show "$key" "$rec"
 }
 
@@ -362,7 +362,7 @@ cmd_look_answer() {
          else empty end),
       ($a | keys[] | . as $k | select($ids | index($k) | not) | "\($k): no such item")' "$2") || die "look-answer: could not read $2"
   [ -z "$bad" ] || die "look-answer: $(printf '%s' "$bad" | paste -sd ';' - | sed 's/;/; /g')"
-  jq -c --slurpfile l <(printf '%s' "$l") '{kind: "report", crew: "look-answer", look: $l[0].look, key: $l[0].key, pr: $l[0].pr, answers: map_values({did, why})}' "$2" | look_log
+  jq -c --slurpfile l <(printf '%s' "$l") '{kind: "report", crew: "look-answer", look: $l[0].look, key: $l[0].key, pr: $l[0].pr, answers: map_values({did, why})}' "$2" | look_log || exit 2
   look_section "$1"
 }
 
@@ -381,6 +381,6 @@ cmd_look_trial() {
   [ -n "$out" ] || out='{"none": "it ended with no result"}'
   printf '%s' "$out" | jq -c --arg id "$(look_id)" --arg h "$c" --arg p "$(look_sum)" --arg k "${4:-}" --argjson n "$(sed -n 1p "$w/stat")" '
     {kind: "report", crew: "look-trial", look: $id, head: $h, lines: $n, prompt: $p, known: (if $k == "" then null else $k end)}
-    + (if .none then {status: "failed", why: .none} else {status: "looked"} + . end)' | tee "$w/rec" | look_log
+    + (if .none then {status: "failed", why: .none} else {status: "looked"} + . end)' | tee "$w/rec" | look_log || exit 2
   jq . "$w/rec"
 }

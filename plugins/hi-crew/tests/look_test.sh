@@ -49,6 +49,9 @@ out=$(ans "{$a1,$a2,$a3}"); rc=$?
 check 'every item answered: taken' "$rc" 0
 has "the pull request's section has each with its answer" "$(printf '%s' "$out" | tr '\n' '|')" 'It breaks.|  - **fixed**: abc1234'
 hasnt '…and mentions nobody' "$out" '@bob'
+mkdir "$T/ro"; printf '#!/bin/sh\ncase "$*" in *append*) cat >/dev/null; exit 2 ;; esac\nexec bash "%s" "$@"\n' "$HERE/../lib/register.sh" >"$T/ro/register.sh"
+out=$(export HI_REGISTER_SH="$T/ro/register.sh"; ans "{$a1,$a2,$a3}"); rc=$?
+check 'answers that could not be kept: no section' "$rc $(printf '%s' "$out" | grep -c '## Look')" '2 0'
 has 'answered: said on another look' "$(look)" 'answered already'
 
 # --- after the look
@@ -63,7 +66,8 @@ check 'a substantial fix: a look of its own' "$(calls)" 4
 has '…at what came after' "$(cat "$S/CHANGE.diff")" '+more 40'
 hasnt '…not the change looked at' "$(cat "$S/CHANGE.diff")" '+new 30'
 hasnt '…nor the trunk' "$(cat "$S/CHANGE.diff")" '+trunk 1'
-has '…the section keeps both' "$(ans "{$a1,$a2,$a3}")" 'read what came after'
+out=$(ans "{$a1,$a2,$a3}")   # not inside the quotes of the next line: bash 3.2 expands the braces there
+has '…the section keeps both' "$out" 'read what came after'
 
 if git -C "$W" log -1 --remerge-diff >/dev/null 2>&1; then
   git -C "$W" checkout -q main; echo theirs >"$W/a.sh"; git -C "$W" commit -qam theirs; git -C "$W" push -q origin main
