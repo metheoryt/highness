@@ -10,7 +10,7 @@ quiet() { # <name> <words>
 }
 again; lines 29 new >>"$W/a.sh"; push small; quiet 'a small change goes without it' '29 lines of code changed, under 30'
 again; lines 99 doc >"$W/README.md"; lines 99 t >"$W/tests/x.sh"; lines 99 t >"$W/b_test.sh"; push docs; quiet 'documents and tests do not count' '0 lines'
-again; lines 20 same >"$W/tests/a.js"; lines 20 same >"$W/z.js"; push twin; quiet 'a file whose copy is a test still counts' '20 lines'
+again; mkdir -p "$W/tests"; lines 20 same >"$W/tests/a.js"; lines 20 same >"$W/z.js"; push twin; quiet 'a file whose copy is a test still counts' '20 lines'
 again; for i in 1 2 3; do lines 20 same >"$W/c$i.sh"; done; push copies; quiet 'the same file three times counts once' '20 lines'
 again; lines 60 new >>"$W/a.sh"; push big
 echo '{"crew":{"merge":"on_green","bots":["rabbit"]}}' >"$HIGHNESS_CONFIG"; quiet 'a review bot in the config: none' 'a review bot is configured'
