@@ -907,6 +907,15 @@ against the enforcers (hi-guard, Claude Code permissions, the forge); it enforce
   decide" line, and with a list the spec tells the worker to ask as a conflict when something
   outside blocks it inside a rung the list gives it. The merge rung sets the merge line, and whose
   an approval is in the watch (the worker's at `alone` or `veto`).
+- **A look before the merge.** A worker that may merge its own pull request runs `crew.sh look <KEY>` first:
+  for a change of 30 or more lines of code (documents, tests and repeated copies not counted) one fresh
+  read-only agent, on Opus and on your plan only, gets the ticket, the diff and a copy of the tree, asks up to three questions
+  and names up to three defects, then looks once more, harder. The worker answers every item in the pull request; no person is asked and
+  nothing else waits. It takes two or three minutes. It is off where a review bot is listed (`crew.bots`, `review.bots`), where a bot or a person reviews
+  the pull request, and where a person merges; `"crew": {"look": true}` turns it on there, `false` turns it off everywhere. On a forge other than GitHub only the
+  listed bots are known. A look that could not run (no room in the plan, no answer) is said in the
+  pull request as `NOT LOOKED AT`. Items and answers stay in the register's log; `crew.sh look-trial`
+  runs the same look on a past change, to measure it (`lib/look.sh`).
 - **No list: nothing changes.** highness's default (`lib/authority.json`) is the asks
   the spec always listed, plus `file-ticket` at `pick`: filing a ticket for a problem the worker
   found outside its ticket. The spec always has the worker list such a problem under "Found along

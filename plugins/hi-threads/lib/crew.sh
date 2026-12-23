@@ -88,6 +88,12 @@
 #                                     the independent check of a prepared step, by the worker before
 #                                     it asks: a command that runs, else a review by another Claude
 #                                     model; action-show prints its result (lib/action.sh)
+#   crew.sh look <KEY>
+#   crew.sh look-answer <KEY> <file>  before a worker merges its own substantial change: one fresh
+#                                     agent's questions and defects, and the worker's answer to each,
+#                                     as the pull request's section (lib/look.sh)
+#   crew.sh look-trial <repo> <commit> <ticket.md> [<known defect>]
+#                                     the same look at a past change, to measure it
 #   crew.sh deliver <KEY>            send the answers relay kept and the ticket's worker has not got
 #                                     (lib/answers.sh); safe to repeat, records no choice. Exit 1:
 #                                     one still waits, stderr says why. relay ends with it, and
@@ -2158,10 +2164,10 @@ cmd_reports() {
 }
 
 # spec_rules <root> [<clone>] [<unknown>]: what the template's rules take from the context, into
-# R_MERGE, R_ASK, R_MARKER, R_PREFS and R_CREW. The ticket's clone may only narrow the merge and Asking
+# R_MERGE, R_ASK, R_MARKER, R_PREFS, R_LOOK and R_CREW. The ticket's clone may only narrow the merge and Asking
 # lines (highness#616); with <unknown> set merging is a person's, since a ban of the clone's could not
 # be looked for. Dies on an invalid authority list or crew.merge.
-R_MERGE='' R_ASK='' R_MARKER='' R_PREFS='' R_CREW=''
+R_MERGE='' R_ASK='' R_MARKER='' R_PREFS='' R_LOOK='' R_CREW=''
 spec_rules() {
   local root=$1 clone=${2:-}
   # The merge line and the Asking lines come from the context's authority list (lib/authority.sh):
@@ -2171,6 +2177,7 @@ spec_rules() {
   R_MARKER=$(cd "$root" && bash "$CONFIG" get '.crew.marker') || R_MARKER='(agent)'
   merge=$(bash "$HERE/authority.sh" --root "$root" --clone "$clone" merge 2>&1) || die "${merge#authority: }"
   [ -z "${3:-}" ] || merge=person
+  R_LOOK=$(look_rule "$root" "$merge" "$clone")
   case "$merge" in
     person) merge="Never merge. That is a person's call." ;;
     pick) merge="Never merge yourself. Once the pull request is ready for review and its checks pass, prepare the merge as a step only a person's yes allows (below) and ask." ;;
@@ -2199,7 +2206,7 @@ spec_rules() {
 # Asking part. So what a compaction or a resume restates is the template's own text, never a second
 # copy of it.
 spec_render() {
-  PREFS=$R_PREFS ASK=$R_ASK MARKER=$R_MARKER MERGE=$R_MERGE CREW=$R_CREW awk '
+  PREFS=$R_PREFS ASK=$R_ASK MARKER=$R_MARKER MERGE=$R_MERGE LOOK=$R_LOOK CREW=$R_CREW awk '
     function rep(s, ph, val,   out, i) {
       out = ""
       while ((i = index(s, ph)) > 0) { out = out substr(s, 1, i - 1) val; s = substr(s, i + length(ph)) }
@@ -2221,6 +2228,7 @@ spec_render() {
       if (line == "{{TASK}}") { print ENVIRON["TASK"]; next }
       if (line == "{{TAKE}}") { print ENVIRON["TAKE"]; next }
       if (line == "{{ASK}}") { print ENVIRON["ASK"]; next }
+      if (line == "{{LOOK}}") { if (ENVIRON["LOOK"] != "") print rep(rep(ENVIRON["LOOK"], "{{KEY}}", ENVIRON["KEY"]), "{{CREW}}", ENVIRON["CREW"]); next }
       if (line == "{{STANDS}}") { print ENVIRON["STANDS"]; next }
       if (line == "{{WATCHES}}") { print ENVIRON["WATCHES"]; next }
       if (line == "{{BACKGROUND}}") { if (ENVIRON["BACKGROUND"] != "") printf "%s", ENVIRON["BACKGROUND"]; next }
@@ -5742,6 +5750,7 @@ cmd_dispatch() {
 }
 
 . "$HERE/action.sh"
+. "$HERE/look.sh"
 . "$HERE/answers.sh"
 . "$HERE/events.sh"
 . "$HERE/runs.sh"
@@ -5762,6 +5771,9 @@ case "$sub" in
   action-show) cmd_action_show "$@" ;;
   action-check) cmd_action_check "$@" ;;
   action-run) cmd_action_run "$@" ;;
+  look) cmd_look "$@" ;;
+  look-answer) cmd_look_answer "$@" ;;
+  look-trial) cmd_look_trial "$@" ;;
   stranded) cmd_stranded ;;
   deliver) cmd_deliver "$@" ;;
   resume) cmd_resume "$@" ;;
