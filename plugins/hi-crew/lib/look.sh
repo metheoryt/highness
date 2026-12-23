@@ -162,6 +162,12 @@ look_tree() {
   mkdir -p "$3" && git -C "$1" archive --format=tar "$2" | tar -xf - -C "$3" 2>/dev/null && rm -rf "$3/.hi-look" && mkdir "$3/.hi-look"
 }
 
+# look_merges <repo>: the git log option for merges: what was written by hand to resolve a conflict is the
+# worker's (git 2.35 and later can tell it from the trunk's own changes); an older git leaves merges out.
+look_merges() {
+  if git -C "$1" log -1 --remerge-diff --format= >/dev/null 2>&1; then echo --remerge-diff; else echo --no-merges; fi
+}
+
 # look_diff <repo> <stat file> <git diff | log arguments...>: the patch without the repeated copies,
 # which are named at its end.
 look_diff() {
@@ -171,7 +177,8 @@ look_diff() {
 $(sed -n 's/^copy	//p' "$st")
 LIST
   [ -n "$(sed -n 's/^copy	//p' "$st")" ] || x=()
-  git -C "$r" -c core.quotepath=off "$@" --no-renames --no-ext-diff --no-textconv -p -- ':/' ${x[@]+"${x[@]}"} || return 1
+  git -C "$r" -c core.quotepath=off "$@" --no-renames --no-ext-diff --no-textconv -p -- ':/' ${x[@]+"${x[@]}"} \
+    | sed -E 's/^([-+ ]*(<<<<<<<|>>>>>>>|\|\|\|\|\|\|\|) [0-9a-f]+) \(.*$/\1/' || return 1   # a conflict's label carries a commit's subject
   [ "${#x[@]}" -eq 0 ] || { printf '\nLeft out, each the same change as a file above (copies kept in step):\n'; sed -n 's/^copy	/  /p' "$st"; }
 }
 
@@ -213,7 +220,7 @@ look_claims() {
     on')
   [ -n "$(printf '%s' "$v" | tr -d ' \n\t')" ] || return 1
   printf 'What the author says was run:\n\n%s\n\nThe commits, oldest first:\n' "$v"
-  git -C "$2" -c core.quotepath=off log --reverse --no-merges --format='%ncommit %h' --name-only "$3..HEAD"
+  git -C "$2" -c core.quotepath=off log --reverse "$(look_merges "$2")" --format='%ncommit %h' --name-only "$3..HEAD"
 }
 
 look_sum() { cat "$HERE/look-prompt.md" "$HERE/look-again.md" | cksum | cut -d' ' -f1; }
@@ -229,7 +236,7 @@ look_all() { # <KEY>
 cmd_look() {
   [ $# -eq 1 ] || die 'usage: look <KEY>'
   need_jq
-  local key=$1 facts ws pr root rung view head base mb last since why st lines w rec out note=''
+  local key=$1 facts ws pr root rung view head base mb last since why lines w rec out note=''
   keyfile "$key" >/dev/null || exit 2
   facts=$(cmd_get "$key") || die "look: no open facts for $key"
   pr=$(printf '%s' "$facts" | jq -r '.pr // empty'); [ -n "$pr" ] || die "look: $key has no pull request recorded: record it first"
@@ -252,6 +259,7 @@ cmd_look() {
   fi
 
   why=$(look_on "$root" "$rung") || { skip "$why"; return 0; }
+  [ "$(cd "$ws" && bash "$CONFIG" get .crew.look 2>/dev/null)" != false ] || { skip 'crew.look is false'; return 0; }
   if [ "$(cd "$root" && bash "$CONFIG" get .crew.look 2>/dev/null)" != true ]; then
     # The clone may list a bot its umbrella does not.
     why=$(look_on "$ws" "$rung") || { skip "$why"; return 0; }
@@ -272,12 +280,10 @@ cmd_look() {
   w=$(mktemp -d "${TMPDIR:-/tmp}/hi-look.XXXXXX") && w=$(cd "$w" && pwd -P) || die 'look: no temporary directory'
   # shellcheck disable=SC2064
   trap "rm -rf $(q "$w")" EXIT
-  # After a look only this branch's own later commits count: the trunk merged in is not the worker's,
-  # but what was written by hand to resolve its conflicts is (git 2.35 and later can tell).
+  # After a look only this branch's own later commits count: the trunk merged in is not the worker's.
   since=''; [ -z "$last" ] || since=$(printf '%s' "$last" | jq -r .head)
   if [ -n "$since" ] && git -C "$ws" merge-base --is-ancestor "$since" HEAD 2>/dev/null; then
-    st=--no-merges; ! git -C "$ws" log -1 --remerge-diff --format= >/dev/null 2>&1 || st=--remerge-diff
-    set -- log --reverse "$st" --format='%ncommit %h' "$base..HEAD" "^$since"
+    set -- log --reverse --full-history "$(look_merges "$ws")" --format='%ncommit %h' "$base..HEAD" "^$since"
   else since=''; set -- diff "$mb" HEAD; fi
   git -C "$ws" -c core.quotepath=off "$@" --raw --numstat --no-renames --abbrev=40 >"$w/raw" || { failed 'the diff could not be read'; return 0; }
   look_stat <"$w/raw" >"$w/stat"; lines=$(sed -n 1p "$w/stat")
@@ -313,10 +319,10 @@ look_show() {
     else echo 'Looked at and answered already. For the pull request:'; fi
     echo; look_section "$1"; return 0
   fi
-  printf '%s' "$2" | jq -r '"Looked at \(.head[:12]) by \(.model), a fresh agent: \(.items | length) to answer.",
+  printf '%s' "$2" | jq -r --arg crew "${HIGHNESS_STATE:+HIGHNESS_STATE=$(q "$HIGHNESS_STATE") }bash $(q "$HERE/crew.sh")" '"Looked at \(.head[:12]) by \(.model), a fresh agent: \(.items | length) to answer.",
     (if .second then "The second pass failed: \(.second)." else empty end), (if .note then "Note: \(.note)." else empty end),
     (.items[] | "\n\(.id) (\(.kind)) \(.where)\n  \(.text)"),
-    "\nCheck each against the code. Then store an answer to every one with `crew.sh look-answer \(.key) <file>`, a JSON file:",
+    "\nCheck each against the code. Then store an answer to every one with `\($crew) look-answer \(.key) <file>`, a JSON file:",
     "{" + ([.items[] | "\"\(.id)\": {\"did\": \"fixed | ticket | no\", \"why\": \"what was done, the ticket, or why not\"}"] | join(", ")) + "}"'
 }
 

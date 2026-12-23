@@ -10,6 +10,7 @@ echo 'my notes' >"$W/notes.untracked"
 out=$(ANTHROPIC_API_KEY=k look); rc=$?
 check 'a substantial change: looked at, twice in one session' "$rc $(calls) $(cat "$T/turns")" '0 2 2'
 has 'the items: a question' "$out" 'q1 (question) a.sh:1'
+has '…with the whole command that answers them' "$out" "crew.sh' look-answer lib-3 <file>"
 has '…a defect of the first pass, its path relative' "$out" 'd1 (defect) a.sh:2'
 has '…and one of the second' "$out" 'd2 (defect) b.sh:9'
 has 'the second pass is told it stopped too early' "$(cat "$T/got2")" 'You stopped too early'
@@ -68,6 +69,10 @@ if git -C "$W" log -1 --remerge-diff >/dev/null 2>&1; then
   git -C "$W" checkout -q main; echo theirs >"$W/a.sh"; git -C "$W" commit -qam theirs; git -C "$W" push -q origin main
   git -C "$W" checkout -q work; git -C "$W" merge main >/dev/null 2>&1; lines 30 byhand >"$W/a.sh"; push resolved; look >/dev/null
   has 'a conflict resolved by hand: that part is looked at' "$(cat "$S/CHANGE.diff")" '+byhand 30'
+  hasnt '…with no commit message' "$(cat "$S/CHANGE.diff")" '(theirs)'
+  has '…and its commit is among those with files' "$(cat "$S/VERIFIED.md")" "$(git -C "$W" rev-parse --short HEAD)
+
+a.sh"
   ans "{$a1,$a2,$a3}" >/dev/null
 else echo '  skip a conflict resolved by hand: an older git'; fi
 

@@ -17,6 +17,10 @@ echo '{"crew":{"merge":"on_green","bots":["github-actions"]}}' >"$HIGHNESS_CONFI
 bash "$C" record lib-3 "{\"workspace\":\"$W\",\"root\":\"$W\",\"pr\":\"$PR\",\"url\":\"https://github.com/acme/lib/issues/3\"}"
 echo '{}' >"$HIGHNESS_CONFIG"; quiet 'a person merges: none' 'a person merges'
 echo '{"crew":{"merge":"on_green","look":false}}' >"$HIGHNESS_CONFIG"; quiet 'crew.look false: none' 'crew.look is false'
+mkdir -p "$W/.claude" "$T/top"; echo '{"crew":{"look":false}}' >"$W/.claude/highness.json"
+echo '{"crew":{"merge":"on_green","look":true}}' >"$HIGHNESS_CONFIG"; bash "$C" record lib-3 "{\"root\":\"$T/top\"}"
+quiet "a clone's own false, the root's true: none" 'crew.look is false'
+rm -r "$W/.claude"; bash "$C" record lib-3 "{\"root\":\"$W\"}"
 echo "$merge" >"$HIGHNESS_CONFIG"
 echo '{"author": {"login": "me"}, "reviews": [{"author": {"login": "rabbit"}}], "reviewRequests": []}' >"$T/who"; quiet 'someone reviewed the pull request: none' 'rabbit reviewed it'
 echo '{"author": {"login": "me"}, "reviews": [], "reviewRequests": [{"login": "ann"}]}' >"$T/who"; quiet 'a person is asked to: none' 'ann is asked'
