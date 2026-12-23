@@ -60,7 +60,7 @@ look_on() {
 look_rule() {
   local before='you merge' then='  Then merge.'
   look_on "$1" "$2" >/dev/null || return 0
-  case "$2" in alone|veto) ;; *) before='you hand the pull request to a person' then='' ;; esac
+  case "$2" in alone|veto) ;; *) before='you hand the pull request to a person (a draft: before you mark it ready)' then='' ;; esac
   printf -- '- Before %s, once the checks pass and everything is pushed, run `{{CREW}} look {{KEY}}`\n' "$before"
   cat <<'RULE'
   (give the command ten minutes). It decides by itself whether the change needs a look; if so, a
@@ -191,12 +191,12 @@ look_ticket() {
       t=$(bash "$HERE/tracker.sh" --root "$root" --github "$slug" read "${slug##*/}-$key" 2>/dev/null </dev/null) ;;
     *) t=$(bash "$HERE/tracker.sh" --root "$root" read "$key" 2>/dev/null </dev/null) ;;
   esac || return 1
-  printf '%s' "$t" | jq -er --arg m "$mark" '
+  printf '%s' "$t" | jq -er --arg m "$mark" --arg took "$TAKE_PREFIX" '
     def agents: sub("^\\s*(@\\S+\\s+)*"; "") | startswith($m) or (($m | endswith(")")) and startswith($m[:-1] + ","));
     [.comments[]? | (.body // "") as $b | {by: (.author // "someone"), b: $b, agents: ($b | agents)}] as $c
     | "# \(.title)\n\n\(.description // "")",
       ($c[] | select(.agents | not) | "\n---\nComment by \(.by):\n\n\(.b)"),
-      ([$c[] | select(.agents)] | length | select(. > 0)
+      ([$c[] | select(.agents and (.b | contains($took) | not))] | length | select(. > 0)
        | "\n---\nLeft out: \(.) comments by agents. The scope may have been changed in one: ask about what looks missing on purpose, do not call it a defect.")' 2>/dev/null
 }
 
@@ -207,8 +207,8 @@ look_claims() {
   case "$1" in https://github.com/*) ;; *) return 1 ;; esac
   v=$(gh pr view "$1" --json body --jq .body 2>/dev/null </dev/null | tr -d '\r' | awk '
     # A code block: opened by three or more of one mark, closed by as many or more with nothing after.
-    match($0, /^[ \t]*(```+|~~~+)/) {
-      m = substr($0, 1, RLENGTH); rest = substr($0, RLENGTH + 1); gsub(/[ \t]/, "", m)
+    match($0, /^[ \t]*([-*+]|[0-9]+[.)])?[ \t]*(```+|~~~+)/) {
+      m = substr($0, 1, RLENGTH); rest = substr($0, RLENGTH + 1); sub(/^[^`~]*/, "", m)
       if (fence == "") { if (substr(m, 1, 1) == "~" || index(rest, "`") == 0) fence = m }
       else if (substr(m, 1, 1) == substr(fence, 1, 1) && length(m) >= length(fence) && rest ~ /^[ \t]*$/) fence = ""
     }
@@ -275,10 +275,12 @@ cmd_look() {
   w=$(mktemp -d "${TMPDIR:-/tmp}/hi-look.XXXXXX") && w=$(cd "$w" && pwd -P) || die 'look: no temporary directory'
   # shellcheck disable=SC2064
   trap "rm -rf $(q "$w")" EXIT
-  # After a look only this branch's own later commits count: the trunk merged in is not the worker's.
+  # After a look only this branch's own later commits count: the trunk merged in is not the worker's,
+  # but what was written by hand to resolve its conflicts is (git 2.35 and later can tell).
   since=''; [ -z "$last" ] || since=$(printf '%s' "$last" | jq -r .head)
   if [ -n "$since" ] && git -C "$ws" merge-base --is-ancestor "$since" HEAD 2>/dev/null; then
-    set -- log --reverse --no-merges --format='%ncommit %h' "$base..HEAD" "^$since"
+    st=--no-merges; ! git -C "$ws" log -1 --remerge-diff --format= >/dev/null 2>&1 || st=--remerge-diff
+    set -- log --reverse "$st" --format='%ncommit %h' "$base..HEAD" "^$since"
   else since=''; set -- diff "$mb" HEAD; fi
   git -C "$ws" -c core.quotepath=off "$@" --raw --numstat --no-renames --abbrev=40 >"$w/raw" || { failed 'the diff could not be read'; return 0; }
   look_stat <"$w/raw" >"$w/stat"; lines=$(sed -n 1p "$w/stat")

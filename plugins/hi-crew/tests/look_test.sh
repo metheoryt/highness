@@ -64,6 +64,13 @@ hasnt '…not the change looked at' "$(cat "$S/CHANGE.diff")" '+new 30'
 hasnt '…nor the trunk' "$(cat "$S/CHANGE.diff")" '+trunk 1'
 has '…the section keeps both' "$(ans "{$a1,$a2,$a3}")" 'read what came after'
 
+if git -C "$W" log -1 --remerge-diff >/dev/null 2>&1; then
+  git -C "$W" checkout -q main; echo theirs >"$W/a.sh"; git -C "$W" commit -qam theirs; git -C "$W" push -q origin main
+  git -C "$W" checkout -q work; git -C "$W" merge main >/dev/null 2>&1; lines 30 byhand >"$W/a.sh"; push resolved; look >/dev/null
+  has 'a conflict resolved by hand: that part is looked at' "$(cat "$S/CHANGE.diff")" '+byhand 30'
+  ans "{$a1,$a2,$a3}" >/dev/null
+else echo '  skip a conflict resolved by hand: an older git'; fi
+
 # --- another pull request of the same ticket starts clean
 bash "$C" record lib-3 '{"pr":"https://github.com/acme/lib/pull/8"}'; echo x >>"$W/b.sh"; push x
 if out=$(ans "{$a1}"); then no 'another pull request: the old look is not its own'; else has 'another pull request: the old look is not its own' "$out" 'was not looked at'; fi
