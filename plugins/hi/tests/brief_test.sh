@@ -119,7 +119,7 @@ has "the person's overlay: said why" "$(cat "$T/err")" 'so your own runs'
 check "the person's overlay: the shared one never ran" "$([ -e "$T/ran" ] && echo ran || echo no)" no
 echo '{}' >"$HIGHNESS_CONFIG"
 # Accepted, the shared commands run.
-bash "$A" accept >/dev/null
+bash "$A" accept 2>&1 | sed -n 's/.*on their yes: //p' | bash >/dev/null
 check "accepted: the shared lens runs" "$(bash "$B" lens 2>"$T/err")" "# source: team
 cloned"
 check "accepted: nothing said" "$(cat "$T/err")" ''
@@ -128,7 +128,7 @@ git init -q "$T/umb" && mkdir -p "$T/umb/.claude" && git init -q "$T/umb/kid" &&
 jq -n --arg s "cat '$T/pr9.json'" '{review: {brief: {source: $s, lens: "echo umbrella"}}}' >"$T/umb/.claude/highness.json"
 jq -n --arg u "$T/umb" '{umbrellas: [$u]}' >"$HIGHNESS_CONFIG"
 (cd "$T/umb/kid" && bash "$B" lens >/dev/null 2>"$T/err"); check "an umbrella's lens not accepted: none, named or not" "$?" 1
-(cd "$T/umb/kid" && bash "$B" source 9 >/dev/null 2>&1; bash "$A" accept >/dev/null)
+(cd "$T/umb/kid" && bash "$B" source 9 >/dev/null 2>&1; bash "$A" accept 2>&1 | sed -n 's/.*on their yes: //p' | bash >/dev/null)
 has "accepted from a clone it lists: the umbrella's source runs" "$(cd "$T/umb/kid" && bash "$B" source 9 2>"$T/err")" 'acme/web#9'
 check "accepted: the umbrella's lens runs" "$(cd "$T/umb/kid" && bash "$B" lens 2>>"$T/err")" "# source: team
 umbrella"

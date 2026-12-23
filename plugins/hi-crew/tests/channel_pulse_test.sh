@@ -64,7 +64,7 @@ jq -nc --arg u "$U" '{umbrellas: [$u]}' >"$HIGHNESS_CONFIG"
 bash "$CH" tick
 check "a named umbrella's: nothing runs before the person accepts it" "$([ -f "$T/asked" ] && echo asked)$(bash "$CH" list 2>/dev/null)" ''
 check 'and the pulse says it waits' "$(section | of '.[0] | "\(.section) \(.group)"')" 'sections you'
-(cd "$U" && bash "$L/accept.sh" accept channels >/dev/null); bash "$CH" tick
+(cd "$U" && bash "$L/accept.sh" accept channels 2>&1 | sed -n 's/.*on their yes: //p' | bash >/dev/null); bash "$CH" tick
 check 'accepted: it is polled, from the umbrella' "$(bash "$CH" list | jq -r .dir) $(sent)" "$U 1"
 jq -nc --arg u "$U" '{umbrellas: [$u], channels: {chat: {command: "mine"}}}' >"$HIGHNESS_CONFIG"
 check "the person's own wins a name" "$(bash "$CH" list | jq -r .command)" mine
