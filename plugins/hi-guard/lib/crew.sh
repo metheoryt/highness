@@ -2260,15 +2260,19 @@ spec_ideas() {
 }
 
 # spec_clone <root> <KEY> <facts: workspace, repo, pr>: the clone a spec is for (ticket_clone), else the
-# one the key names in the umbrella at the root, else the cwd's when it is one of that umbrella's (a
-# clone with no origin too, which umbrella.sh repos leaves out). Exit 1: not known at a root that lists
+# one the key names in the umbrella at the root, else, when the caller named none, the cwd's when it is
+# in that umbrella (a clone with no origin too, which umbrella.sh repos leaves out). Exit 1: not known at a root that lists
 # no clones, whose own file says it all. 2: not known in an umbrella.
 spec_clone() {
   local d home
   ticket_clone "$3" "$1" && return 0
   home=$(cd "$1" && bash "$HERE/umbrella.sh" home 2>/dev/null) || return 1
   (cd "$1" && bash "$HERE/umbrella.sh" resolve --issue "${2%-*}#${2##*-}" 2>/dev/null) && return 0
-  d=$(git rev-parse --git-common-dir 2>/dev/null) && [ -n "$d" ] && d=$(cd "$d" && pwd -P) && d=${d%/.git} || d=''
+  d=''
+  # One that was named and not found is never taken for the clone the caller happens to stand in.
+  if printf '%s' "$3" | jq -e '[.workspace, .repo, .pr] | all(. == null or . == "")' >/dev/null 2>&1; then
+    d=$(git rev-parse --git-common-dir 2>/dev/null) && [ -n "$d" ] && d=$(cd "$d" && pwd -P) && d=${d%/.git} || d=''
+  fi
   case "$d" in
     '') ;;
     "$home"/*) git rev-parse --show-toplevel; return 0 ;;
@@ -2401,7 +2405,7 @@ $(printf '%s\n' "$ideas" | jq -r '"  - \(.key) \(.title) (\(.why)) \(.url)"')"
   # Rights a team file gives that are not in force (highness#393, highness#401): said to whoever
   # starts the worker, never in the spec, and last, so it hides no error.
   [ -z "$ideas" ] || printf '%s\n' "$ideas" | jq -r '"crew: idea \(.key) \(.title) (\(.why)) \(.url)"' >&2
-  bash "$HERE/authority.sh" --root "$root" list 2>/dev/null | jq -r '(.unnamed, .unmerged) // empty | "crew: " + .' >&2
+  bash "$HERE/authority.sh" --root "$root" --clone "$clone" list 2>/dev/null | jq -r '(.unnamed, .unmerged) // empty | "crew: " + .' >&2
   return "$rc"
 }
 

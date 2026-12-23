@@ -233,6 +233,8 @@ check 'clone: a never its main checkout has not pulled yet holds' "$(bash "$A" -
 rm -rf "$T/kid-ws/.claude"
 kidf '{"docs":{"conventions":"x"}}'
 has 'clone: the spec then has the worker merge' "$(printf '{"crew":{"merge":"on_green"}}' >"$U/.claude/highness.json"; kspec "$T" --key kid-1)" '- Merge your own pull request'
+has 'umbrella root: a named clone that is not found is not the cwd'"'"'s: a person merges' "$(kspec "$U/kid" --key A-1 --repo "path:$U/gone")" '- Never merge.'
+has 'umbrella root: a named clone that is not found: said' "$(cat "$T/spec.err")" 'pass --repo'
 check 'clone: a file that says nothing of merging leaves the umbrella its on_green' "$(bash "$A" --root "$U" --clone "$U/kid" merge)" alone
 rm -f "$U/kid/.claude/highness.json"
 check 'clone: no file of its own: the same' "$(bash "$A" --root "$U" --clone "$U/kid" merge)" alone
