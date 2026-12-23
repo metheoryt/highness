@@ -332,6 +332,7 @@ Fact: a read asks for one hour more than it has seen, so an item that reaches it
 - A channel is set by the person, in their own file or that of an umbrella they name, never by a clone's file. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/channel_pulse_test.sh::a clone's committed file sets no channel`, `plugins/hi-crew/tests/channel_pulse_test.sh::a named umbrella's: nothing runs before the person accepts it`
 - Each chat is a line of its own: the goal it belongs to, and an end (the goal's, a date, or always); once the goal is closed its chat is no longer read. (metheoryt, 2026-12-23) Held by: nothing; not built: #606.
 - What is addressed to the person goes to their inbox by a script, with no model and no coordinator: who, their words, a link. One item a chat, with no notification; it closes when the person has answered there. (metheoryt, 2026-12-23) Held by: nothing; not built: #606.
+- The rest of a goal's chat is summarised and kept with the goal, whether or not a session leads it; whoever takes the goal up next reads it. (metheoryt, 2026-12-24) Held by: nothing; not built: #606.
 - A chat's text, its access and its summary stay with the agents and accounts of its organization. (metheoryt, 2026-12-23) Held by: nothing; not built: #606.
 - Nobody answers in the person's name without their word. (metheoryt, 2026-12-23) Held by: nothing; not built: #606.
 
@@ -468,8 +469,8 @@ Leans on: Orca (the mail that wakes a worker).
 - Any session of the context shows how many items wait and can take the answer; the session where the person answers first says where it disagrees with the recommendation, and nothing when it agrees. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
 - The person learns of an item from a count in every session's status line and one desktop notification. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
 - An item reads cold: options, what each loses, a recommendation, the doubt, whether it can be undone, and what happens with no answer; a script refuses one without them. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
-- A question with no answer for a day: what can be undone goes ahead as recommended and is logged as decided without the person, the rest is parked and frees its worker's slot. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
-- At five waiting items no new ticket starts; what runs goes on. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- A question with no answer for a day: what can be undone goes ahead as recommended and is logged as decided without the person; the rest, and all that the authority list keeps for the person even when it can be undone, is parked and frees its worker's slot. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- At five waiting items no new ticket starts; what runs goes on. Only workers' questions and prepared steps waiting for a yes count toward the five. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
 - The inbox and its cap belong to a context, not to a machine. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
 - A yes to what cannot be undone counts only as the person's own words in a session of theirs, checked against its transcript, for the exact script and commit. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
 
