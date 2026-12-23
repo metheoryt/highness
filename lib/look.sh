@@ -63,14 +63,11 @@ look_rule() {
   case "$2" in alone|veto) ;; *) before='you hand the pull request to a person (a draft: before you mark it ready)' then='' ;; esac
   printf -- '- Before %s, once the checks pass and everything is pushed, run `{{CREW}} look {{KEY}}`\n' "$before"
   cat <<'RULE'
-  (give the command ten minutes). It decides by itself whether the change needs a look; if so, a
-  fresh agent reads it and prints questions and defects. Brief it on nothing. Check each against the
-  code; you need not agree, but answer every one: fixed, a ticket, or why not. Store the answers with
-  `{{CREW}} look-answer {{KEY}} <file>` and put the section it prints in the pull request's
-  description. After fixes, push and run `look` again: it says whether they need a look of their own.
-  The look blocks nothing else, and no person is asked. If it says NOT LOOKED AT, put
-  that line in the description instead. In "Verified", name the commit each run was made at, and run
-  again what a later commit changed.
+  (allow ten minutes). When the change is substantial a fresh agent reads it; brief it on nothing.
+  Check what it prints against the code; you need not agree, but answer every item as it says and put
+  the section `look-answer` prints, or a NOT LOOKED AT line, in the description. After fixes, push
+  and run it again. Nothing else waits for it. In "Verified", name the commit each run was made at,
+  and run again what a later commit changed.
 RULE
   [ -z "$then" ] || printf '%s\n' "$then"
 }
@@ -130,7 +127,7 @@ look_ask() (
   trap 'for f in "$d"/projects/*/"$id".jsonl; do [ ! -f "$f" ] || { rm -rf "$f" "${f%.jsonl}"; rmdir "${f%/*}" 2>/dev/null; }; done; rm -f "$tree/../raw1" "$tree/../raw2"' EXIT
   cd "$tree" || none 'its copy of the tree is gone'
   pass() { # <--session-id | --resume> <raw file>
-    HI_THREADS_INNER=1 timed "${HI_LOOK_TIMEOUT:-280}" claude -p --model "$m" --output-format json "$1" "$id" \
+    HI_THREADS_INNER=1 timed "${HI_LOOK_TIMEOUT:-220}" claude -p --model "$m" --output-format json "$1" "$id" \
       --tools 'Read,Grep,Glob' --strict-mcp-config --setting-sources '' --settings '{"disableAllHooks":true}' \
       --system-prompt "$(cat "$HERE/look-prompt.md")" >"$2" 2>/dev/null
     rc=$?
@@ -319,7 +316,7 @@ look_show() {
   printf '%s' "$2" | jq -r '"Looked at \(.head[:12]) by \(.model), a fresh agent: \(.items | length) to answer.",
     (if .second then "The second pass failed: \(.second)." else empty end), (if .note then "Note: \(.note)." else empty end),
     (.items[] | "\n\(.id) (\(.kind)) \(.where)\n  \(.text)"),
-    "\nCheck each against the code. Then store an answer to every one with look-answer, from a JSON file:",
+    "\nCheck each against the code. Then store an answer to every one with `crew.sh look-answer \(.key) <file>`, a JSON file:",
     "{" + ([.items[] | "\"\(.id)\": {\"did\": \"fixed | ticket | no\", \"why\": \"what was done, the ticket, or why not\"}"] | join(", ")) + "}"'
 }
 
