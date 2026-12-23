@@ -46,6 +46,9 @@ Public Claude Code plugin marketplace of five plugins, each self-sufficient and 
   (`gh pr merge --squash`) once that suite is green: a hi-crew worker merges its own (`crew.merge:
   on_green`). A direct push to `main`, rare, lands by fast-forward. Outside PR #270 landed as a
   merge commit to keep its author's commits (f96c269, the owner's yes 2026-12-16).
+- A change that removes or rewrites something removes the tests of what is gone, and its pull request
+  says how many test files and lines there were and are (the owner, 2026-12-24; highness#635). A check
+  that guards a rare, costly fault (lost work, a secret, a step without permission) stays.
 - Leave the tree alone while a full `tests/run.sh` runs (a background run included): it compares the
   working tree before and after, so a commit, an edit or `tests/sync-lib.sh` in between fails the
   run as if a test had written into the tree (four workers on 2026-12-18). Wait for it, then commit.
