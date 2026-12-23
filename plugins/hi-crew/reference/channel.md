@@ -8,7 +8,7 @@ service: a channel is a command of the person's that prints what is new.
 
 `channels.<name>` in the person's own config file, or in the `.claude/highness.json` of an umbrella they
 name in `umbrellas`. A clone's committed file sets none. An umbrella's channels run once the person has
-accepted them (`accept.sh accept channels`, run in the umbrella); until then the pulse says they wait.
+accepted them (`accept.sh accept channels`, run in the umbrella, prints them with the line that accepts what you saw); until then the pulse says they wait.
 A name set in both is the person's own.
 
 | Key | Is |

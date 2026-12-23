@@ -71,8 +71,13 @@ has 'HEAD moved since the check: it no longer counts' "$(show)" 'NOT INDEPENDENT
 
 printf '#!/bin/sh\ncase "$(cat)" in *DENYME*) echo '"'"'{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"no DENYME"}}'"'"' ;; esac\n' >"$T/guard"
 out=$(HI_GUARD="$T/guard" bash "$C" action-check K-1 "$a" --run "touch '$T/denied' # DENYME" 2>&1); rc=$?
-check 'a command hi-guard denies: not run, refused' "$rc $out $(ls "$T/denied" 2>/dev/null)" '2 crew: action-check: not run: no DENYME '
-check 'a command hi-guard denies: no check stands' "$(show)" 'NOT INDEPENDENTLY CHECKED: no check was run'
+check 'a command hi-guard denies: not run, refused' "$rc $out $(ls "$T/denied" 2>/dev/null)" '2 crew: action-check: not run: no DENYME. Check it with another command, or without --run: another Claude model reviews the step '
+check 'a command hi-guard denies: no check stands, and the person sees why' "$(show)" 'NOT INDEPENDENTLY CHECKED: the check command was not run: no DENYME'
+sed 's/"deny"/"ask"/; s/no DENYME/a person decides/' "$T/guard" >"$T/guard-ask"
+out=$(HI_GUARD="$T/guard-ask" bash "$C" action-check K-1 "$a" --run "touch '$T/asked' # DENYME" 2>&1); rc=$?
+check 'a command hi-guard leaves to the person: not run' "$rc $(ls "$T/asked" 2>/dev/null)" '2 '
+has 'a command hi-guard leaves to the person: the worker hears why' "$out" 'not run: hi-guard leaves it to the person: a person decides'
+check 'a command hi-guard leaves to the person: they see it with the step' "$(show)" 'NOT INDEPENDENTLY CHECKED: the check command was not run: hi-guard leaves it to the person: a person decides'
 
 # --- the review: another model than any that worked on it
 new; bash "$C" action-check K-1 "$a" >/dev/null

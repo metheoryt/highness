@@ -57,17 +57,27 @@ ev_arrived() {
     | if length == 0 then empty elif any(.[]; startswith("dispatch:")) then "worker" else "coordinator" end'
 }
 
-# ev_send <id> <to> <from> <subject> <body>: 0 Orca took it, 1 it did not, 2 cannot tell. An answer
-# that is no clear refusal (none at all, a timeout) is looked up in the inbox at once.
+# ev_send <id> <to> <from> <subject> <body>: 0 Orca took it, 1 it did not, 2 cannot tell, 3 it began a
+# new round of a finished worker with it and did not see that worker's turn start: a dialog on the pane
+# may have eaten the text (highness#613). Mail a running worker cannot take yet is a 0: Orca holds it,
+# and tells the coordinator itself when it stays unread. An answer that is no clear refusal (none at
+# all, a timeout) is looked up in the inbox at once. EV_OUT is Orca's answer.
+EV_OUT=''
 ev_send() {
   local out m
   out=$("$(orca_cmd)" orchestration send --to "$2" --from "$3" --type status --subject "$4" --body "$5 [event $1]" \
     --json 2>/dev/null </dev/null) || :
-  case "$(printf '%s' "$out" | jq -r 'if .ok == true then "ok"
+  EV_OUT=$out
+  # Only a new round's receipt has a state; the worker has the message when it is `ready`.
+  case "$(printf '%s' "$out" | jq -r '(.result.state? // "" | tostring) as $s
+      | if $s == "failed" then "refused"
+      elif $s != "" and $s != "ready" then "unseen"
+      elif .ok == true then "ok"
       elif .ok == false and ((.error.code // "") | . != "" and (test("time|unavailable|abort|disconnect|connection|lost|unknown") | not)) then "refused"
       else "" end' 2>/dev/null)" in
     ok) return 0 ;;
     refused) return 1 ;;
+    unseen) return 3 ;;
   esac
   m=$(ev_mail) || return 2
   [ -z "$(ev_arrived "$1" "$m")" ] || return 0
@@ -110,18 +120,36 @@ ev_from() {
   [ -n "$h" ] && printf '%s\n' "$h"
 }
 
+# ev_not_told <id> <event json> <in brackets after what happened> <the whole of it>: the worker's event
+# becomes one of the coordinator's, which says why the worker may not have it. A new event, so no
+# try at it goes to the worker, and no copy the worker has settles it.
+ev_not_told() {
+  printf '%s' "$2" | jq -c --arg s "$3" --arg u "$4" '.round = false | del(.out) | .subject += " (\($s))"
+    | .body += ". \($u)." | .lines[].what += " (\($s))"' | ev_new "$1-unseen" '' || return 1
+  ev_done "$1"
+}
+
 # ev_try <id> [<facts json>]: one try at a due event, its lock held: a worker's (`round`) to the
 # worker's Dispatch, and to the coordinator when there is none or Orca refuses it; every other to the
-# coordinator. One with no Run goes to the session whose Run was used last. Exit 1 when no one was
-# woken, 2 when Orca cannot tell: it stays due.
+# coordinator. A worker whose pane shows a question only the person may answer is sent nothing (typed
+# there it could be lost, or answer it), and a round whose turn Orca did not see start is not sent
+# again (it could be done twice): the coordinator is told of either (ev_not_told). One with no Run goes to the session
+# whose Run was used last. Exit 1 when no one was woken, 2 when Orca cannot tell: it stays due.
 ev_try() {
-  local f="$DIR/watch/due/$1.json" e key run what pr h d rc to late=''
+  local f="$DIR/watch/due/$1.json" e key run what pr h d rc to late='' pane k
   e=$(cat "$f") || return 1
   key=$(printf '%s' "$e" | jq -r '.lines[0].key'); run=$(printf '%s' "$e" | jq -r '.lines[0].run')
   what=$(printf '%s' "$e" | jq -r '.lines[0].what'); pr=$(printf '%s' "$e" | jq -r '.lines[0].pr')
   [ -z "$(printf '%s' "$e" | jq -r '.out // empty')" ] || late=" (seen $(printf '%s' "$e" | jq -r .at))"
   ev_out "$1" unknown || return 1
   if [ -n "${2:-}" ] && [ -n "$run" ] && h=$(cat "$DIR/handles/$run" 2>/dev/null) && [ -n "$h" ] && d=$(worker_dispatch "$2" </dev/null); then
+    # The screen, not Orca: it does not report the account question (screen.sh).
+    pane=$(worker_show "$d" </dev/null | jq -r '.result.terminal // empty | strings' 2>/dev/null) || pane=''
+    if [ -n "$pane" ] && k=$(screen_waits "$(orca_cmd)" "$pane"); then
+      ev_not_told "$1" "$e" 'the worker does not have it' \
+        "The worker was not sent this: its pane $pane waits on $(screen_say "$k"). Only the person can answer it, there; once they have, send this on to the worker"
+      return
+    fi
     ev_send "$1" "dispatch:$d" "$h" "$key: $what" \
       "hi-crew watch: $what on $pr$late. This is yours to handle, as your spec says: read it on the PR and act on it. Ask the coordinator only when a person must decide."
     rc=$?
@@ -131,6 +159,13 @@ ev_try() {
       return 0
     fi
     [ $rc -ne 2 ] || { ev_line "$1" ''; return 2; }
+    if [ $rc -eq 3 ]; then
+      to=$(printf '%s' "$EV_OUT" | jq -c '.result | objects | {dispatch: .dispatchId, task: .taskId} | with_entries(select(.value != null))')
+      case "$to" in ''|'{}') ;; *) (cmd_record "$key" "$to" </dev/null) ;; esac
+      ev_not_told "$1" "$e" 'the worker may not have it' \
+        "The worker was sent this as a new round and may not have it: $(OC_OUT=$EV_OUT; OC_ERR=''; unseen_start)"
+      return
+    fi
   fi
   if [ -n "$run" ]; then to="run:$run"; h=$(ev_from "$run") || h=''
   elif h=$(as_coordinator "$(ls -t "$DIR/handles" 2>/dev/null)"); then to="run:${h%%"$TAB"*}"; h=${h#*"$TAB"}

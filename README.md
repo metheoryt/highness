@@ -530,7 +530,8 @@ lists it), takes the umbrella's file; `config.sh root` names the directory whose
 clone's or an umbrella's, run only once you have accepted that value (highness#437, `lib/accept.sh`).
 The first run that meets one it may not run records it; the next session you attend in that repo
 shows each such command once, old against new, and your agent runs `accept.sh accept` only on your
-yes. Until then a run takes the last value you accepted, else your own command for the repo, else
+yes. That yes names the value you saw (`<key>=<its hash>`): one that changed since is refused and shown
+again, and worktrees whose branches differ each have their own waiting (highness#613). Until then a run takes the last value you accepted, else your own command for the repo, else
 none, and says so in one line. The line to accept with names the repo, so it accepts there wherever
 it is run. Acceptance is kept per repo (its main checkout, so every worktree
 shares it) in the state dir. Process text, tracker settings and every other key never ask.

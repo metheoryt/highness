@@ -39,8 +39,8 @@ stderr and stop. Merged or closed → say so and stop.
 
 A stderr line that says `review.brief.source` or `review.brief.lens` (step 2) `is not accepted
 yet`, whatever the exit: tell the person in one line that the repo's shared file names that command
-and it was not run (the line says what ran instead), show the command from that file, and that a yes
-accepts it. Run the `accept.sh accept` the line names only on their yes; go on with what the script
+and it was not run (the line says what ran instead), show the value the line prints, and that a yes
+accepts that value. Run the `accept.sh accept` the line names only on their yes; go on with what the script
 gave.
 
 Read the JSON file with the Read tool: the title, the body, the author, and the people's and bots'
