@@ -366,6 +366,11 @@ so no retro.
   `bash "$C" events --ack` (it reads this Run's events only; another session's stay for it), and handle it as `hi-crew:pulse` does: the ticket's own PR merged or
   closed → offer to close the facts; a person's comment, an approval, or a worker event that fell back to you →
   read it, show it with your read, and send the worker a round only on the user's decision.
+  `closed out after its merge: …`: the watch settled the ticket by itself (`crew.close_out` in the user's own
+  config): its facts are closed and its workspace is gone, or stays for the reason named. Run no retro, close
+  and release nothing; tell the user only what the worker's report, quoted whole there, leaves for them, and
+  why a workspace stays. When it says the issue stays open, give the issue the label the team's process has
+  for what it waits for. `merged and reported, but not closed out: …` names what still waits: settle that.
   `(seen <time>)` in the body: Orca did not take the first try, so the news is from then; check what
   it is now. `an unattended start failed: <why>`: tell the user the ticket and why. When it
   says `not retried`, autostart tries again only once the `tried` file it names is removed, on their yes;
@@ -433,7 +438,8 @@ so no retro.
   the delta: what the person decided, what to change, how to reply. The worker has its spec and
   its chat, so do not restate them (same branch, same PR, no force-push, the review loop).
 
-When the ticket is settled (PR merged or closed), run the short retro in this session first
+When the ticket is settled (PR merged or closed) and `bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get --user .crew.close_out` is not
+`true` (when it is, the watch does all of this for a merged one once its worker reported), run the short retro in this session first
 (`reference/retro.md`, `lib/retro.sh`), then `bash "$C" close <KEY>` and offer to release the
 workspace. A ticket that stays open says what it waits for in the retro's note; `close` takes its
 in-progress label off.

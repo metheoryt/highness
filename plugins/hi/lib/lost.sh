@@ -45,14 +45,7 @@ lost_orphans() { timed "${HI_WATCH_LIMIT:-60}" cmd_orphaned 2>/dev/null </dev/nu
 # said, or orphaned, detached from the look, which its automation ends (as jobs.sh start does).
 lost_tick() {
   cmd_list --last | jq -se 'any(.[]; .worker_read.state? == "failed")' >/dev/null 2>&1 || [ -n "$(lost_orphans)" ] || return 0
-  if [ -n "${HI_LOST_FOREGROUND:-}" ]; then bash "$HERE/crew.sh" resume-lost
-  elif command -v setsid >/dev/null 2>&1; then
-    setsid nohup bash "$HERE/crew.sh" resume-lost </dev/null >/dev/null 2>&1 &
-  else
-    set -m 2>/dev/null
-    nohup bash "$HERE/crew.sh" resume-lost </dev/null >/dev/null 2>&1 &
-    set +m 2>/dev/null
-  fi
+  watch_detach "${HI_LOST_FOREGROUND:-}" resume-lost
 }
 
 cmd_resume_lost() {
@@ -86,21 +79,28 @@ lost_reported() {
     | jq -se --arg d "$2" 'any(.[]; .dispatch == $d)' >/dev/null 2>&1
 }
 
+# ask_open <facts json> <dispatch> <messages>: the questions that Dispatch asked and no one answered, in one
+# line; one whose answer relay keeps is answered. Exit 1 when that cannot be read.
+ask_open() {
+  local kept='[]' f
+  f=$(ans_file "$(fact "$1" key)")
+  [ ! -f "$f" ] || kept=$(jq -sc 'map(select(.status != "superseded") | .ask)' "$f") || return 1
+  printf '%s' "$3" | jq -r --arg d "$2" --argjson kept "$kept" "$JQ_ANSWER"'
+    . as $m | [$m[] | select(.dispatch == $d and (.type == "question" or .type == "decision_gate")) | . as $q
+      | select((any($m[]; answers($q)) or ($kept | index($q.id)) != null) | not)
+      | "\((.body // .subject // "") | split("\n")[0] | .[:300]) (ask \(.id))"] | join("; ")' 2>/dev/null || return 1
+}
+
 # lost_waits <facts json> <dispatch>: exit 0 when this loss is not to be resumed now, whatever the
 # budget: it reported, it waits on an answer to a question it asked (once relay has the answer, the
 # next worker gets it; LOST_ASK is that question), the budget hold paused it, its goal is not live, its
 # PR was closed without a merge, or one of these cannot be read.
 lost_waits() {
-  local t=$1 d=$2 m kept ws real pr st
+  local t=$1 d=$2 m ws real pr st
   LOST_ASK=''
   lost_reported "$t" "$d"; [ $? -eq 1 ] || return 0
   m=$(inbox "$(printf '%s' "$t" | jq -c '[.run]')") && [ -n "$m" ] || return 0
-  kept='[]'; [ ! -f "$(ans_file "$(fact "$t" key)")" ] \
-    || kept=$(jq -sc 'map(select(.status != "superseded") | .ask)' "$(ans_file "$(fact "$t" key)")") || return 0
-  LOST_ASK=$(printf '%s' "$m" | jq -r --arg d "$d" --argjson kept "$kept" "$JQ_ANSWER"'
-    . as $m | [$m[] | select(.dispatch == $d and (.type == "question" or .type == "decision_gate")) | . as $q
-      | select((any($m[]; answers($q)) or ($kept | index($q.id)) != null) | not)
-      | "\((.body // .subject // "") | split("\n")[0] | .[:300]) (ask \(.id))"] | join("; ")' 2>/dev/null) || return 0
+  LOST_ASK=$(ask_open "$t" "$d" "$m") || return 0
   [ -z "$LOST_ASK" ] || return 0
   ws=$(printf '%s' "$t" | jq -r "$WS_PATH"); real=$(cd "$ws" 2>/dev/null && pwd -P) || real=$ws
   ! bash "$HERE/hold.sh" held | cut -f1 | grep -xF -e "$ws" -e "$real" >/dev/null || return 0

@@ -227,6 +227,30 @@ checks. A question it had open is given to the coordinator again, once. You hear
 answer that is yours (whose account the session is, folder trust), or when the ticket was lost again
 within an hour of a resume.
 
+### After the merge
+
+By default a coordinator chat settles a merged ticket: it closes the facts and offers to remove the
+workspace. With this in your own config the watch does it, with no chat open:
+
+```json
+{"crew": {"close_out": true}}
+```
+
+Within two passes of the merge and the worker's report, the watch closes the GitHub issue when the pull
+request closes it and the merge did not, and nobody opened it again. It takes the label for work in
+progress off, removes the workspace as `crew.sh release` does, never by force, tells the coordinator once
+what it did with the worker's whole report, and closes the facts. With no chat open that message waits
+in `crew.sh events`. No retro is run. A pass that is cut off is finished by the next one.
+
+- **The workspace stays and is named** when it is dirty or unpushed, when another session or another
+  open ticket is in it, or when it could not be removed at three passes.
+- **The issue stays open** when its pull request only refers to it (`Refs`). A ticket in Jira or YouTrack
+  is never moved.
+- **Left as it is:** a ticket whose worker has not reported (it is resumed, above) or reported a failure,
+  and one with an unanswered question, an answer not delivered or a prepared step not run, told once.
+
+Only your own file turns it on: a repo's file cannot.
+
 ### When everything stops at once
 
 Orca reopens the coordinator's tab with its chat, and a hook gives that session its Run back in the new
@@ -435,7 +459,7 @@ costs no tokens; the pulse's read costs in proportion to what was written since 
 
 ### The retro at close
 
-When a ticket is settled, the coordinator runs a short retro in its own session before
+When a ticket is settled by a coordinator (not by the watch, `crew.close_out` above), it runs a short retro in its own session before
 `crew.sh close` (`hi-crew/reference/retro.md`): it reads the worker's spec, the ticket, the PR and
 the signals `lib/retro.sh gather` pulls from the worker's transcript and the denial log, and picks
 at most 3 findings (a tool fault, a gap in the worker spec, a process question). A finding seen on
