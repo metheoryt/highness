@@ -16,30 +16,36 @@
 # session shows the change (accept.sh hook). The local file and the person's own file never ask.
 
 own_key() { # <key> [<filter>]
-  local f=${2:-strings} src team v a out
-  src=$(bash "$CONFIG" has ".$1" 2>/dev/null) || src=''
+  local f=${2:-strings} lf team v a out yes
+  # Each file is read on its own, so the value that runs is the one that was checked: a local value
+  # the filter drops (a null, a wrong type) decides nothing, and the shared one still has to be
+  # accepted (highness#612).
+  lf=$(bash "$CONFIG" local 2>/dev/null) || lf=''
+  [ -n "$lf" ] && v=$(jq -c ".$1" "$lf" 2>/dev/null) && _own_value "$v" "$f" && return 0
   team=$(bash "$CONFIG" team 2>/dev/null | sed -n 1p) || team=''
-  [ -n "$team" ] && [ "$src" = "$team" ] \
-    && v=$(jq -c --arg k "$1" 'getpath($k | split("."))' "$team" 2>/dev/null) && [ "$v" != null ] \
-    || { bash "$CONFIG" get ".$1 | $f" 2>/dev/null; return; }   # a null in the shared file names none
+  [ -n "$team" ] \
+    && v=$(jq -c --arg k "$1" 'getpath($k | split("."))' "$team" 2>/dev/null) && [ -n "$v" ] && [ "$v" != null ] \
+    || { bash "$CONFIG" get --personal ".$1 | $f" 2>/dev/null; return; }   # a null in the shared file names none
   bash "$ACCEPT" meet "$1" 2>/dev/null
   a=$(bash "$ACCEPT" value "$1" 2>/dev/null) || a=''
   if [ -n "$a" ] && [ "$a" = "$v" ]; then
-    bash "$CONFIG" get ".$1 | $f" 2>/dev/null; return
+    _own_value "$v" "$f" || bash "$CONFIG" get --personal ".$1 | $f" 2>/dev/null; return
   fi
+  # The line names the shared file's directory: run anywhere, it accepts there and nowhere else.
+  yes="on the person's yes: bash $(q "$ACCEPT") --root $(q "${team%/.claude/highness.json}") accept $1"
   if [ -n "$a" ] && out=$(printf '%s' "$a" | jq -er "$f" 2>/dev/null) && [ -n "$out" ]; then
-    printf '%s: %s in %s is not accepted yet, so the last accepted one runs; on the person'"'"'s yes: bash %s accept %s\n' \
-      "$OWN_MAP" "$1" "$team" "$ACCEPT" "$1" >&2
+    printf '%s: %s in %s is not accepted yet, so the last accepted one runs; %s\n' "$OWN_MAP" "$1" "$team" "$yes" >&2
     printf '%s\n' "$out"; return 0
   fi
   if out=$(bash "$CONFIG" get --personal ".$1 | $f" 2>/dev/null); then
-    printf '%s: %s in %s is not accepted yet, so your own runs; on the person'"'"'s yes: bash %s accept %s\n' \
-      "$OWN_MAP" "$1" "$team" "$ACCEPT" "$1" >&2
+    printf '%s: %s in %s is not accepted yet, so your own runs; %s\n' "$OWN_MAP" "$1" "$team" "$yes" >&2
     printf '%s\n' "$out"; return 0
   fi
-  printf '%s: %s in %s is not accepted yet, so none runs; on the person'"'"'s yes: bash %s accept %s\n' \
-    "$OWN_MAP" "$1" "$team" "$ACCEPT" "$1" >&2
+  printf '%s: %s in %s is not accepted yet, so none runs; %s\n' "$OWN_MAP" "$1" "$team" "$yes" >&2
   return 1
+}
+_own_value() { # <json> <filter>: what the filter keeps of it, an empty value too; exit 1 when nothing
+  printf '%s' "$1" | jq -r "[$2 | select(. != null)] | if length == 0 then error(\"unset\") else .[] end" 2>/dev/null
 }
 own_template() { own_key "$OWN_MAP.commands.$1"; } # <verb>
 q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }

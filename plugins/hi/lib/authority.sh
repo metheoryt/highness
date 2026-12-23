@@ -43,10 +43,13 @@
 #     on_green is listed under `ignored`, and while the person's own file has no crew.merge (either
 #     value is their answer), one line says what to add: `unnamed` for an umbrella, `unmerged` for
 #     any other file;
+#   - a never in the repo's file, an umbrella's included, or in the local file holds over every merge
+#     rung, whosever list it is in (highness#612);
 #   - a clone's own file (a team file that is not an umbrella's) may only narrow: a rung of the
 #     base's id takes a lower degree (and its why and held) from it; a new rung only at pick or
 #     person; its probes never run. Anything wider is listed under `ignored`. A repo must not
-#     grant itself rights.
+#     grant itself rights. The local file (.claude/highness.local.json) narrows the same way; beside
+#     the file of an umbrella the person names, its list comes first.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -74,37 +77,45 @@ JQ_DEFS='
 
 # The effective list (see the header).
 effective() {
-  local user team='' trusted=0 base='' src=default clone='' merge mrung how='' rc cmerge='' lost='' unmerged=''
+  local user team lf trusted=0 base='' src=default clone='' merge mrung how='' rc cmerge='' gfile='' never='' lost='' unmerged='' f m list
   user=${HIGHNESS_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/highness/config.json}
-  team=$(bash "$CONFIG" files 2>/dev/null | sed -n 1p)
-  [ "$team" != "$user" ] || team=''
+  # The two files by name: the first line of `config.sh files` is either of them (highness#612).
+  team=$(bash "$CONFIG" team 2>/dev/null | sed -n 1p) || team=''
+  lf=$(bash "$CONFIG" local 2>/dev/null) || lf=''
   if [ -n "$team" ]; then
     how=$(bash "$CONFIG" trusted 2>/dev/null); rc=$?
     [ "$rc" = 0 ] && trusted=1
     [ "$rc" = 3 ] || how=''
   fi
-  if [ -n "$team" ] && [ "$trusted" = 1 ] \
+  if [ "$trusted" = 1 ] && [ -n "$lf" ] \
+      && base=$(jq -ce '.authority | select(type == "array")' "$lf" 2>/dev/null); then src=local
+  elif [ "$trusted" = 1 ] \
       && base=$(jq -ce '.authority | select(type == "array")' "$team" 2>/dev/null); then src=team
   elif base=$(bash "$CONFIG" get --personal '.authority | select(type == "array") | tojson' 2>/dev/null) && [ -n "$base" ]; then src=personal
   else base=$(jq -c . "$DEFAULT" 2>/dev/null) || base='[]'; src=default
   fi
-  if [ -n "$team" ] && [ "$trusted" = 0 ]; then
-    clone=$(jq -ce '.authority | select(type == "array")' "$team" 2>/dev/null) || clone=''
+  if [ "$trusted" = 0 ]; then merge=$(bash "$CONFIG" get --personal '.crew.merge' 2>/dev/null) || merge=never
+  else merge=$(bash "$CONFIG" get '.crew.merge' 2>/dev/null) || merge=never
   fi
-  if [ -n "$team" ] && [ "$trusted" = 0 ]; then
-    merge=$(bash "$CONFIG" get --personal '.crew.merge' 2>/dev/null) || merge=never
-    cmerge=$(jq -r '.crew.merge | select(. != null)' "$team" 2>/dev/null) || cmerge=''
-    # Its never lowers the person's value, and a bad value is refused; its on_green counts for nothing.
-    case "$cmerge" in ''|on_green) ;; *) merge=$cmerge ;; esac
-    [ "$cmerge" = on_green ] && [ "$merge" != on_green ] \
-      && printf '%s' "$base" | jq -e 'any(.[]; type == "object" and .id == "merge") | not' >/dev/null 2>&1 || cmerge=''
-  else
-    merge=$(bash "$CONFIG" get '.crew.merge' 2>/dev/null) || merge=never
-  fi
-  [ -z "$clone" ] || lost='the authority list'
+  # What these two say themselves. A never holds over every other value and rung; where they only
+  # narrow, a bad value is refused and an on_green counts for nothing.
+  for f in "$lf" "$team"; do
+    [ -n "$f" ] || continue
+    m=$(jq -r '.crew.merge | select(. != null)' "$f" 2>/dev/null) || m=''
+    [ "$m" != never ] || never=$f
+    [ "$trusted" = 0 ] || continue
+    case "$m" in ''|never) ;; on_green) gfile=$f ;; *) merge=$m ;; esac
+    list=$(jq -ce --arg f "$f" '.authority | select(type == "array") | [{file: $f, list: .}]' "$f" 2>/dev/null) || continue
+    clone=$(printf '%s%s' "$clone" "$list" | jq -sc add)
+    [ "$f" != "$team" ] || lost='the authority list'
+  done
+  case "$merge" in on_green) [ -z "$never" ] || merge=never ;; esac
+  # An on_green that counts for nothing is said, unless a merge rung or a never has the word.
+  [ -z "$gfile" ] || [ -n "$never" ] || [ "$merge" = on_green ] \
+    || ! printf '%s' "$base" | jq -e 'any(.[]; type == "object" and .id == "merge") | not' >/dev/null 2>&1 || cmerge=on_green
   if [ -n "$cmerge" ] && ! bash "$CONFIG" has --personal '.crew.merge' >/dev/null 2>&1; then
-    if [ -n "$how" ]; then lost="${lost:+$lost and }crew.merge on_green"
-    else unmerged="crew.merge on_green in $team grants nothing: a repo's own file may only set never; if you want its workers to merge their own pull requests, set \"crew\": {\"merge\": \"on_green\"} under repos[\"<owner>/<repo>\"] (or at the top level, for every repo) in $user; \"never\" there ends this line"
+    if [ -n "$how" ] && [ "$gfile" = "$team" ]; then lost="${lost:+$lost and }crew.merge on_green"
+    else unmerged="crew.merge on_green in $gfile grants nothing: a repo's own file may only set never; if you want its workers to merge their own pull requests, set \"crew\": {\"merge\": \"on_green\"} under repos[\"<owner>/<repo>\"] (or at the top level, for every repo) in $user; \"never\" there ends this line"
     fi
   fi
   [ -n "$lost" ] || how=''
@@ -114,15 +125,15 @@ effective() {
     *) mrung="{\"id\":\"merge\",\"can\":\"merge the pull request\",\"degree\":$(printf '%s' "$merge" | jq -Rc .),\"why\":\"crew.merge\",\"held\":null,\"error\":\"crew.merge '$merge' is not never or on_green\"}" ;;
   esac
   jq -nc --argjson base "$base" --arg src "$src" --argjson clone "${clone:-null}" --argjson m "$mrung" \
-     --arg cfile "$team" --arg how "$how" --arg lost "$lost" --arg cmerge "$cmerge" --arg unmerged "$unmerged" "$JQ_DEFS"'
-    ([$base | bad($src)] + (if $clone == null then [] else [$clone | bad("repo file")] end)
+     --arg cfile "$team" --arg gfile "$gfile" --arg never "$never" --arg how "$how" --arg lost "$lost" --arg cmerge "$cmerge" --arg unmerged "$unmerged" "$JQ_DEFS"'
+    ([$base | bad($src)] + [($clone // [])[].list | bad("repo file")]
      + (if $m.error then [$m.error] else [] end)) as $errors
     | [$base[] | select(type == "object") | . + {source: $src}] as $b
     | ($b + (if any($b[]; .id == "merge") then []
              else [$m | del(.error) + {source: "crew.merge", probe: "{{PROBE}} merge", match: "(gh pr|glab mr) merge"}] end)) as $b
-    | reduce (($clone // [])[] | select(type == "object" and (.degree | deg) != null)) as $c
+    | reduce (($clone // [])[] | .file as $cf | .list[] | select(type == "object" and (.degree | deg) != null) | . + {_file: $cf}) as $c
         ({rungs: $b, ignored: (if $cmerge == "" then [] else
-            ["\($cfile): crew.merge \($cmerge): a repo'"'"'s own file may only set never"] end)};
+            ["\($gfile): crew.merge \($cmerge): a repo'"'"'s own file may only set never"] end)};
          ($c.id // null) as $id
          | (if $id == null then null else [.rungs[] | select(.id == $id)][0] end) as $have
          | if $have != null then
@@ -130,11 +141,13 @@ effective() {
                .rungs |= map(if .id == $id then . + {degree: $c.degree, source: "repo"}
                  + ($c | {why, held} | with_entries(select(.value != null))) else . end)
              elif ($c.degree | deg) > ($have.degree | deg) then
-               .ignored += ["\($cfile): rung \($id) asks \($c.degree), wider than \($have.degree): a repo'"'"'s own file may only narrow"]
+               .ignored += ["\($c._file): rung \($id) asks \($c.degree), wider than \($have.degree): a repo'"'"'s own file may only narrow"]
              else . end
-           elif ($c.degree | deg) <= 1 then .rungs += [$c | del(.probe) + {source: "repo"}]
-           else .ignored += ["\($cfile): new rung \"\($c.can)\" at \($c.degree): a repo'"'"'s own file may add a rung only at pick or person"]
+           elif ($c.degree | deg) <= 1 then .rungs += [$c | del(.probe, ._file) + {source: "repo"}]
+           else .ignored += ["\($c._file): new rung \"\($c.can)\" at \($c.degree): a repo'"'"'s own file may add a rung only at pick or person"]
            end)
+    | (if $never == "" then . else .rungs |= map(if .id == "merge" and .degree != "person"
+         then . + {degree: "person", source: "repo", why: "crew.merge is never in \($never)", held: null} else . end) end)
     | {set: ($src != "default" or $clone != null), rungs, ignored, errors: $errors,
        unnamed: (if $how == "" then null else "\($lost) in \($cfile) grants nothing: \($how)" end),
        unmerged: (if $unmerged == "" then null else $unmerged end)}'

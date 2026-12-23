@@ -142,6 +142,29 @@ printf '{"crew":{"merge":"never"}}' >"$T/clone/.claude/highness.json"
 check 'clone: its never lowers the person'"'"'s on_green' "$(cd "$T/clone" && bash "$A" merge)" person
 printf '{"crew":{"merge":"sometimes"}}' >"$T/clone/.claude/highness.json"
 if out=$(cd "$T/clone" && bash "$A" merge 2>&1); then no 'clone: a bad crew.merge is refused'; else has 'clone: a bad crew.merge is refused' "$out" "'sometimes' is not never or on_green"; fi
+# A repo's never holds whatever else is configured (highness#612): beside the person's local file, and
+# over a merge rung of their own list.
+LF="$T/clone/.claude/highness.local.json"
+printf '{"crew":{"merge":"never"},"authority":[{"id":"money","can":"money","degree":"person","why":"never here"}]}' >"$T/clone/.claude/highness.json"
+printf '{"docs":{"conventions":"x"}}' >"$LF"
+check 'clone: a local file does not hide its never' "$(cd "$T/clone" && bash "$A" merge)" person
+check 'clone: nor its narrowing rungs' "$(cd "$T/clone" && bash "$A" list | jq -r '.rungs[] | select(.id == "money") | .why')" 'never here'
+printf '{"crew":{"merge":"on_green"}}' >"$LF"
+check 'clone: a local on_green does not lift its never' "$(cd "$T/clone" && bash "$A" merge)" person
+rm -f "$LF"
+uc '{"crew":{"merge":"on_green"},"authority":[{"id":"merge","can":"merge","degree":"alone","why":"mine"}]}'
+check 'clone: its never lowers the merge rung of the person'"'"'s list' "$(cd "$T/clone" && bash "$A" list | jq -c '.rungs[] | select(.id == "merge") | [.degree, .source, .why]')" \
+  "[\"person\",\"repo\",\"crew.merge is never in $T/clone/.claude/highness.json\"]"
+# The local file still narrows, as it did, and still grants nothing in a clone.
+printf '{}' >"$T/clone/.claude/highness.json"
+printf '{"crew":{"merge":"never"}}' >"$LF"
+check 'clone: a local never lowers it too' "$(cd "$T/clone" && bash "$A" merge)" person
+printf '{"authority":[{"id":"merge","can":"merge","degree":"pick"}]}' >"$LF"
+check 'clone: a local rung still narrows' "$(cd "$T/clone" && bash "$A" merge)" pick
+uc '{}'
+printf '{"crew":{"merge":"on_green"}}' >"$LF"
+check 'clone: a local on_green still grants nothing, and is listed' "$(cd "$T/clone" && bash "$A" merge)|$(cd "$T/clone" && bash "$A" list | jq -r '.ignored[0]' | grep -c 'highness.local.json: crew.merge on_green')" 'person|1'
+rm -f "$LF"
 rm -f "$HIGHNESS_CONFIG"
 # A clone cannot widen past the person's own list either.
 printf '{"authority":[{"id":"merge","can":"merge","degree":"alone"}]}' >"$T/clone/.claude/highness.json"
@@ -186,6 +209,17 @@ if (cd "$T/clone" && bash "$HERE/../lib/config.sh" trusted); then no 'config.sh 
 check 'umbrella: its list widens' "$(cd "$U/kid" && bash "$A" merge)" alone
 check 'umbrella: from --root too' "$(cd "$T" && bash "$A" --root "$U" merge)" alone
 has 'umbrella: a child clone spec has the alone line' "$(cd "$U/kid" && bash "$C" spec --key ABC-1 --title T 2>&1)" '- Yours to decide: the code.'
+
+# A local file beside a named umbrella's file: the umbrella's list still counts, and its never holds
+# over a local on_green and over any merge rung (highness#612).
+printf '{"docs":{"conventions":"x"}}' >"$U/.claude/highness.local.json"
+check 'named umbrella: a local file does not hide its list' "$(cd "$U/kid" && bash "$A" list | jq -c '[(.rungs[] | select(.id == "code") | .degree), (.rungs[] | select(.id == "merge") | .degree)]')" '["alone","alone"]'
+printf '{"crew":{"merge":"never"}}' >"$U/.claude/highness.json"
+printf '{"crew":{"merge":"on_green"}}' >"$U/.claude/highness.local.json"
+check 'named umbrella: its never holds over a local on_green' "$(cd "$U/kid" && bash "$A" merge)" person
+rm -f "$U/.claude/highness.local.json"
+uc "{\"umbrellas\":[\"$U\"],\"authority\":[{\"id\":\"merge\",\"can\":\"merge\",\"degree\":\"alone\"}]}"
+check 'named umbrella: its never holds over the person'"'"'s merge rung' "$(cd "$U/kid" && bash "$A" merge)" person
 
 # --- check: stubbed probes, both directions, unchecked, failed
 uc '{"authority":[

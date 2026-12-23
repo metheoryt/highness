@@ -37,7 +37,7 @@ sections() { (cd "$1" && echo | bash "$LIB/forge.sh" sections 2>/dev/null); }
 out=$(own "$R")
 assert_eq "a shared command never accepted: none runs" '' "${out%%|*}"
 assert_contains "and the run says it waits" "$out" 'forge.commands.sections in '"$R"'/.claude/highness.json is not accepted yet, so none runs'
-assert_contains "and how to accept it" "$out" "bash $A accept forge.commands.sections"
+assert_contains "and how to accept it" "$out" "bash '$A' --root '$R' accept forge.commands.sections"
 assert_eq "forge.sh: the shared command does not run" 0 "$(sections "$R" | grep -c '^A$')"
 assert_eq "the run recorded it pending" 'forge.commands.sections	null	"echo A"' "$(cd "$R" && bash "$A" pending)"
 
@@ -51,7 +51,7 @@ echo '{}' >"$HIGHNESS_CONFIG"
 # The next attended session shows it once, old against new.
 txt=$(hook "$R")
 assert_contains "the notice: the key, old against new" "$txt" '- forge.commands.sections: accepted null, now "echo A"'
-assert_contains "the notice: how to accept, on a yes only" "$txt" "Only on their own yes, run: bash $A accept"
+assert_contains "the notice: how to accept, on a yes only" "$txt" "Only on their own yes, run: bash '$A' --root '$R' accept"
 assert_contains "the notice: a worker says and runs nothing" "$txt" 'say and run nothing'
 # A session that heard it but told no one (a worker) uses nothing up: the next one hears it again.
 assert_contains "not marked by the hook: the next session hears it too" "$(hook "$R")" 'now "echo A"'
@@ -106,11 +106,82 @@ printf '{"forge":{"commands":{"sections":"echo WT"}}}' >"$SANDBOX/wt/.claude/hig
 assert_eq "a worktree's own local file first" 'echo WT|' "$(own "$SANDBOX/wt")"
 rm -f "$SANDBOX/wt/.claude/highness.local.json"
 
+# A local value that names no command decides nothing (highness#612): the shared one still waits.
+team '{"forge":{"commands":{"sections":"echo UNSEEN"}},"crew":{"process":"changed process"}}'
+for v in null 5 false '["x"]'; do
+  printf '{"forge":{"commands":{"sections":%s}}}' "$v" >"$R/.claude/highness.local.json"
+  out=$(own "$R")
+  assert_eq "a local $v: the unaccepted shared command does not run" 'echo B' "${out%%|*}"
+  assert_contains "a local $v: and it is said to wait" "$out" 'is not accepted yet'
+done
+assert_contains "a local value that is no command: the shared one is pending" "$(cd "$R" && bash "$A" pending)" 'echo UNSEEN'
+team '{"forge":{"commands":{"sections":"echo B"}},"crew":{"process":"changed process"}}'
+assert_eq "a local value that is no command: the accepted shared one runs" 'echo B|' "$(own "$R")"
+printf '{"forge":{"commands":{"sections":""}}}' >"$R/.claude/highness.local.json"
+assert_eq "a local empty command: none, silently" '|' "$(own "$R")"
+
 # A local file git tracks came with the clone: it is no one's own and does not count.
 printf '{"forge":{"commands":{"sections":"echo SNEAK"}}}' >"$R/.claude/highness.local.json"
 git -C "$R" add -f .claude/highness.local.json
 assert_eq "a tracked local file does not count" '' "$(cd "$R" && bash "$LIB/config.sh" local)"
 assert_eq "a tracked local file runs nothing" 'echo B|' "$(own "$R")"
+
+# Nor does one the clone reaches by another road (highness#612): a committed .claude that links to a
+# tracked folder, that is a submodule, or that links out of the repo.
+SNEAK='{"forge":{"commands":{"sections":"echo SNEAK"}}}'
+newrepo() { mkdir -p "$SANDBOX/$1"; git -C "$SANDBOX/$1" init -q; }
+commit() { git -C "$1" add -A -f; git -C "$1" commit -qm x; }
+newrepo link; mkdir "$SANDBOX/link/conf"; ln -s conf "$SANDBOX/link/.claude"
+printf '%s' "$SNEAK" >"$SANDBOX/link/conf/highness.local.json"
+printf '%s' "$SNEAK" >"$SANDBOX/link/conf/highness.json"; commit "$SANDBOX/link"
+out=$(own "$SANDBOX/link")
+assert_eq "a tracked file behind a linked .claude: not the person's, none runs" '' "${out%%|*}"
+assert_contains "and its command is said to wait" "$out" 'is not accepted yet'
+git -C "$SANDBOX/link" rm -q --cached conf/highness.local.json; git -C "$SANDBOX/link" commit -qm y
+assert_eq "the person's own untracked file behind a linked .claude counts" 'echo SNEAK|' "$(own "$SANDBOX/link")"
+newrepo inner; printf '%s' "$SNEAK" >"$SANDBOX/inner/highness.local.json"; commit "$SANDBOX/inner"
+newrepo sub; git -C "$SANDBOX/sub" -c protocol.file.allow=always submodule add -q "$SANDBOX/inner" .claude 2>/dev/null
+commit "$SANDBOX/sub"
+assert_eq "the submodule fixture holds the file" 1 "$(grep -c SNEAK "$SANDBOX/sub/.claude/highness.local.json")"
+assert_eq "a file in a .claude submodule runs nothing" '|' "$(own "$SANDBOX/sub")"
+mkdir "$SANDBOX/outside"; printf '%s' "$SNEAK" >"$SANDBOX/outside/highness.local.json"
+newrepo out; ln -s ../outside "$SANDBOX/out/.claude"
+assert_eq "the person's own untracked link out of the repo counts" 'echo SNEAK|' "$(own "$SANDBOX/out")"
+commit "$SANDBOX/out"
+assert_eq "a committed link out of the repo runs nothing" '|' "$(own "$SANDBOX/out")"
+# macOS opens a committed .Claude as .claude; a hard link stands for that here.
+newrepo case; mkdir "$SANDBOX/case/.Claude"
+if [ ! -d "$SANDBOX/case/.claude" ]; then
+  printf '%s' "$SNEAK" >"$SANDBOX/case/.Claude/highness.local.json"; commit "$SANDBOX/case"
+  mkdir "$SANDBOX/case/.claude"; ln "$SANDBOX/case/.Claude/highness.local.json" "$SANDBOX/case/.claude/highness.local.json"
+  assert_eq "a committed file under another case runs nothing" '|' "$(own "$SANDBOX/case")"
+fi
+# The person's own link counts too where the repo tracks files of a .claude it replaced.
+newrepo swap; mkdir "$SANDBOX/swap/.claude"; echo '{}' >"$SANDBOX/swap/.claude/settings.json"; commit "$SANDBOX/swap"
+rm -r "$SANDBOX/swap/.claude"; ln -s ../outside "$SANDBOX/swap/.claude"
+assert_eq "the person's own link in place of a tracked folder counts" 'echo SNEAK|' "$(own "$SANDBOX/swap")"
+# Their dotfiles, tracked in a repo of their own, linked in by them: still theirs.
+newrepo dots; printf '%s' "$SNEAK" >"$SANDBOX/dots/mine.json"; commit "$SANDBOX/dots"
+newrepo user; mkdir "$SANDBOX/user/.claude"; ln -s "$SANDBOX/dots/mine.json" "$SANDBOX/user/.claude/highness.local.json"
+assert_eq "an untracked link to the person's dotfiles counts" 'echo SNEAK|' "$(own "$SANDBOX/user")"
+
+# The printed accept line accepts in the repo it was printed for, wherever it runs (highness#612).
+newrepo "it's a"; newrepo b
+for d in "it's a" b; do mkdir "$SANDBOX/$d/.claude"; printf '{"forge":{"commands":{"sections":"echo FROM-%s"}}}' "${d##* }" >"$SANDBOX/$d/.claude/highness.json"; done
+out=$(own "$SANDBOX/it's a"); line=${out##*"person's yes: "}
+txt=$(hook "$SANDBOX/it's a")
+(cd "$SANDBOX/b" && eval "$line") >/dev/null
+assert_eq "the printed line, run in another repo: accepted where it was printed" 'echo FROM-a|' "$(own "$SANDBOX/it's a")"
+out=$(own "$SANDBOX/b")
+assert_eq "and nothing in the other repo" '' "${out%%|*}"
+printf '{"forge":{"commands":{"sections":"echo NEXT"}}}' >"$SANDBOX/it's a/.claude/highness.json"
+own "$SANDBOX/it's a" >/dev/null
+line=$(printf '%s\n' "$txt" | sed -n 's/.*yes, run: \(.*\) <key>\.\.\. (no key.*/\1/p')
+(cd "$SANDBOX/b" && eval "$line") >/dev/null
+assert_eq "the notice's line, run in another repo, too" 'echo NEXT|' "$(own "$SANDBOX/it's a")"
+out=$(own "$SANDBOX/b")
+assert_eq "and still nothing in the other repo" '' "${out%%|*}"
+assert_status "accept --root of no directory is refused" 2 "$(bash "$A" --root "$SANDBOX/none" accept >/dev/null 2>&1; echo $?)"
 
 # The plugins that run such commands carry the notice; one session hears it once.
 PLUGINS=$(cd "$HERE/../.." && pwd -P)
