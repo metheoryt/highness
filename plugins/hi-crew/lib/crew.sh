@@ -2260,15 +2260,22 @@ spec_ideas() {
 }
 
 # spec_clone <root> <KEY> <facts: workspace, repo, pr>: the clone a spec is for (ticket_clone), else the
-# one the key names in the umbrella at the root, else the cwd's when that umbrella lists it. Exit 1: not
-# known at a root with no clones, whose own file says it all. 2: not known in an umbrella.
+# one the key names in the umbrella at the root, else the cwd's when it is one of that umbrella's (a
+# clone with no origin too, which umbrella.sh repos leaves out). Exit 1: not known at a root that lists
+# no clones, whose own file says it all. 2: not known in an umbrella.
 spec_clone() {
-  local d
+  local d home
   ticket_clone "$3" "$1" && return 0
+  home=$(cd "$1" && bash "$HERE/umbrella.sh" home 2>/dev/null) || return 1
   (cd "$1" && bash "$HERE/umbrella.sh" resolve --issue "${2%-*}#${2##*-}" 2>/dev/null) && return 0
-  d=$(git rev-parse --git-common-dir 2>/dev/null) && d=$(cd "$d" && pwd -P) && d=${d%/.git} \
-    && (cd "$1" && bash "$HERE/umbrella.sh" repos --paths 2>/dev/null) | grep -Fx -- "$d" >/dev/null && { git rev-parse --show-toplevel; return 0; }
-  [ -z "$(cd "$1" && bash "$HERE/umbrella.sh" repos --paths 2>/dev/null)" ] && return 1
+  d=$(git rev-parse --git-common-dir 2>/dev/null) && [ -n "$d" ] && d=$(cd "$d" && pwd -P) && d=${d%/.git} || d=''
+  case "$d" in
+    '') ;;
+    "$home"/*) git rev-parse --show-toplevel; return 0 ;;
+    *) (cd "$1" && bash "$HERE/umbrella.sh" repos --paths 2>/dev/null) | grep -Fx -- "$d" >/dev/null \
+         && { git rev-parse --show-toplevel; return 0; } ;;
+  esac
+  grep -E '^[[:space:]]*[^#[:space:]]' "$home/repos.txt" >/dev/null 2>&1 || return 1
   return 2
 }
 

@@ -215,8 +215,9 @@ has 'umbrella: a child clone spec has the alone line' "$(cd "$U/kid" && bash "$C
 kidf() { mkdir -p "$U/kid/.claude"; printf '%s' "$1" >"$U/kid/.claude/highness.json"; }
 kspec() { (cd "$1" && shift && bash "$C" spec --title T --no-profile --root "$U" "$@" 2>"$T/spec.err"); }
 printf '{"crew":{"merge":"on_green"}}' >"$U/.claude/highness.json"
-git -C "$U/kid" remote add origin git@forge.example:acme/kid.git
 kidf '{"crew":{"merge":"never"}}'
+has 'umbrella root: the never of a clone with no origin holds' "$(kspec "$U/kid" --key A-1)" '- Never merge.'
+git -C "$U/kid" remote add origin git@forge.example:acme/kid.git
 has 'umbrella root: the never of the clone it is run from holds' "$(kspec "$U/kid" --key A-1)" '- Never merge.'
 has 'umbrella root: of the clone --repo names' "$(kspec "$T" --key A-1 --repo "path:$U/kid")" '- Never merge.'
 has 'umbrella root: of the clone the key names' "$(kspec "$T" --key kid-1)" '- Never merge.'

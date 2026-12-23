@@ -40,6 +40,10 @@ lighter. The **keeper of the department's order** watches the work: where agents
 again though the head never saw it, and which rules no longer pay. Both only propose; the head
 changes the rules until they hand that over. (metheoryt, 2026-12-23; not built: #601)
 
+What an agent must not do, it has no key to: a barrier stands at the door, not behind its back (see
+*Lock*). (metheoryt, 2026-12-23) Limits stay in code and mechanisms stay tools; how to work well is a
+short question at the right moment rather than a longer rule. (metheoryt, 2026-12-23)
+
 How to read it: each rule ends with the test that holds it (`<test file>::<the assertion's
 name>`), or `Held by: nothing`. A test marked `(wording)` only reads a prompt's or a skill's text,
 not what an agent does with it. A login and a date mark what a person decided; `not built: #N`
@@ -53,7 +57,7 @@ Which plugin carries a term matters only for its skills and hooks, since every p
 of `lib/`; each plugin works alone (highness#457, metheoryt, 2026-12-21). `hi`: Blind design,
 Domain model, the review of a pull request and its brief. `hi-space`: Workspace, and the launcher
 Orca's worktree hooks call. `hi-guard`: Guard. `hi-crew`: Worker, Coordinator, Register and its
-Entry, Direction, Goal, Inbox, Pointer to work, Recurring job, Channel, Capacity, Authority list, Ask,
+Entry, Direction, Goal, Small items, Pointer to work, Inbox, Recurring job, Channel, Capacity, Authority list, Ask,
 Decision, Irreversible action, Report, Rise, Feedback, Finding, Pulse, Setup row, Status line; and the launcher too, so a worker
 never needs `hi-space`. `hi-threads`: Thread.
 
@@ -78,6 +82,7 @@ down; they misjudge their own speed and competence with a tool. (metheoryt, 2026
 
 - `person` is the reserved top of the parent chain, never an entry. `plugins/hi-crew/tests/register_test.sh::person is not an entry id`
 - A repo's committed file cannot set where the person's preferences live. `plugins/hi-crew/tests/prefs_test.sh::a repo file setting preferences is ignored`
+- highness has users beside its owner, a team among them: before a part goes, their use of it is checked. (metheoryt, 2026-12-23) Held by: nothing.
 
 ## Agent
 A model at work in a session: no intent and no interests of its own. Every other term exists to
@@ -110,6 +115,11 @@ Code: `config.sh` (`root`, `trusted`), `umbrella.sh`.
 
 - The work never merges across contexts; the one thing that leaves one is a feedback issue about highness, carrying nothing of it. Held by: nothing.
 - An umbrella counts only when the person names it. `plugins/hi-crew/tests/authority_test.sh::unnamed umbrella: its list widens nothing`
+- A context is one folder: what lies in it belongs to it, what lies outside does not. One repository alone is its own context; a worktree kept elsewhere belongs through the clone it was made from; a repository used in two contexts has a clone in each and follows each one's settings. (metheoryt, 2026-12-24) Held by: nothing; not built: #615.
+- A root says whose it is: `own` (a change concerns the person only), `member` (the agent proposes no change to what the team shares) or `team` (a change for the team is a pull request); unset reads as `member`. (metheoryt, 2026-12-24) Held by: nothing; not built: #615.
+- A context is made from a list of repositories, cloned fresh into its folder; the person's older clones are neither moved nor changed, and local files they pick are copied by a script that shows no contents. (metheoryt, 2026-12-24) Held by: nothing; not built: #618.
+- Nothing works across machines: no shared view and no messages between them. (metheoryt, 2026-12-24) Held by: nothing.
+- Several contexts may come to live on one machine, as isolated as on several, so nothing new assumes one root per machine. (metheoryt, 2026-12-24) Held by: nothing.
 
 ## Config
 A context's settings as data: the person's own file (`~/.config/highness/config.json`, with
@@ -125,6 +135,9 @@ forgotten. (metheoryt, 2026-12-22)
 - A local file in the repo that git does not track overrides the shared one with the person's own values, which never ask; one git tracks came with the clone and does not count. (metheoryt, 2026-12-20; untracked instead of git-ignored, metheoryt, 2026-12-22) `plugins/hi-crew/tests/accept_test.sh::the local file wins, silently`, `plugins/hi-crew/tests/accept_test.sh::the main checkout's local file counts in a worktree`, `plugins/hi-crew/tests/accept_test.sh::a tracked local file does not count`, `plugins/hi-crew/tests/accept_test.sh::a tracked file behind a linked .claude: not the person's, none runs`, `plugins/hi-crew/tests/accept_test.sh::a file in a .claude submodule runs nothing`
 - A `crew.merge: never` in the shared file holds over the person's own value, their local file and any merge rung (highness#612). `plugins/hi-crew/tests/authority_test.sh::clone: a local file does not hide its never`, `plugins/hi-crew/tests/authority_test.sh::named umbrella: its never holds over the person's merge rung`
 - A repo's own `never`, and its narrower rungs, hold when its ticket is started from an umbrella; which clone it is not being known, merging is a person's (highness#616). `plugins/hi-crew/tests/authority_test.sh::umbrella root: of the clone --repo names`, `plugins/hi-crew/tests/authority_test.sh::umbrella root: the clone is not known: a person merges`, `plugins/hi-crew/tests/crew_watch_test.sh::the clone's own never: an approval wakes the coordinator`
+- Each setting has one home of two, the context's root or the person's own file, and one table says which; nothing is read from a clone, a local file or an overlay by owner. This ends the reading order above. (metheoryt, 2026-12-24) Held by: nothing; not built: #615.
+- A root is trusted once, by the person naming it; then its commands run without being accepted one by one, and a root they have not named runs none. (metheoryt, 2026-12-24) Held by: nothing; not built: #615.
+- The root's settings are read from its main checkout, never from a workspace of it. (metheoryt, 2026-12-24) Held by: nothing; not built: #615.
 
 ## Register
 A context's store of what is being done: one **entry** per moving part. Finished entries leave it
@@ -139,6 +152,9 @@ Fact: one JSON file per entry under `$STATE/register/`; an object over 128 KiB g
 - A finished entry leaves the register; its finishing decision carries it as facts. `plugins/hi-crew/tests/register_test.sh::the decision: kind, entry, state, its own fields, the entry as facts`
 - An entry is not finished or removed while another names it as parent. `plugins/hi-crew/tests/register_test.sh::finish: refused while another entry names it as parent`
 - A record of the register is a direction, a goal or a pointer to work; nothing else. (metheoryt, 2026-12-20; the direction added by the two levels of work, metheoryt, 2026-12-20, #448) `plugins/hi-crew/tests/pointer_kind_test.sh::every old entry is a pointer`, `plugins/hi-crew/tests/pointer_kind_test.sh::the old word given is stored as pointer`, `plugins/hi-crew/tests/register_test.sh::a channel is no record of the register` (a recurring job is a pointer whose source is its runs, stored under that source's name, `recurring-job`; metheoryt, 2026-12-22)
+- The register is the one list of begun work and finds it by itself: uncommitted changes, unmerged branches, workspaces and open pull requests that went quiet with no entry get one, and nothing else about them is touched. (metheoryt, 2026-12-23) Held by: nothing; not built: #595.
+- It says whether it is complete: how many entries are open, how many are held back, when the last sweep ran and what it could not read. (metheoryt, 2026-12-23) Held by: nothing; not built: #595.
+- What was decided, what is left and what confirms it live in the ticket, when the work has one; the register keeps the link, the due and who works on it. A worker needs a tracker, any of the supported; the rest works without one. (metheoryt, 2026-12-23) Held by: nothing.
 
 ## Entry
 The register's record of one **moving part**: anything that does work or waits for it and must
@@ -194,19 +210,21 @@ States: open → driven ⇄ parked → done | dropped.
 - A dropped goal carries its reason. `plugins/hi-crew/tests/goal_test.sh::drop needs a reason`
 - A goal another entry names as parent is neither done nor dropped. `plugins/hi-crew/tests/goal_test.sh::a goal that is the parent of another entry is not done`
 - Any number of goals may be driven: driven and parked mark the person's focus, and driving one never warns about a count. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/goal_test.sh::driving a third says nothing`, `plugins/hi-crew/tests/goal_test.sh::five driven at once`
+- A goal's plan is an ordered list of links, and the order of its work is written nowhere else; a script shows a closed ticket still in it, an open one it lacks, and a ticket whose "after" contradicts it. (metheoryt, 2026-12-24) Held by: nothing; not built: #595.
 
-## Inbox
+## Small items
 The direction "settle small items", parent the person: where a pointer to work lands until it
 joins a goal. It stays the one direction every box has until the map exists.
+Not: "inbox" (its id in the register, and its name here before the person had an inbox of their own).
 Code: `register.sh` (made on first use).
 
-- The register makes the inbox on first use, a direction. `plugins/hi-crew/tests/register_test.sh::first use creates the inbox, a direction`
-- The inbox is never closed. `plugins/hi-crew/tests/goal_test.sh::the inbox is never closed`
+- The register makes it on first use, a direction. `plugins/hi-crew/tests/register_test.sh::first use creates the inbox, a direction`
+- It is never closed. `plugins/hi-crew/tests/goal_test.sh::the inbox is never closed`
 
 ## Pointer to work
 A record of work that lives elsewhere (a ticket, a PR, a session, a worker's work), whose state is
 read where it lives; the register keeps only what the source cannot give, the goal it serves and
-its due (metheoryt, 2026-12-20). Its parent is the inbox until it joins a goal. One kind, its
+its due (metheoryt, 2026-12-20). Its parent is *Small items* until it joins a goal. One kind, its
 sources told apart by what it carries: a **ticket** has the ticket's `key` and the way to its
 worker; **linked work** has `refs` and no `key`, work in a ticket or a PR linked to a goal with no
 worker on it; a **loose end** has `source: turns` and the session it came from, made by the reader
@@ -230,7 +248,7 @@ States: open → done | dropped | joined (its ticket took over) | closed (a tick
 - A closed ticket whose GitHub issue stays open leaves no label saying it is worked on, unless another worker has it; a ticket its worker never took is left as it was. `plugins/hi-crew/tests/close_label_test.sh::no tracker set: in-progress is off, the other labels stay`, `plugins/hi-crew/tests/close_label_test.sh::another open ticket names the issue: the label stays`, `plugins/hi-crew/tests/close_label_test.sh::a ticket its worker never took: left as it was`
 - When a worker starts on linked work, the ticket takes its goal and refs. `plugins/hi-crew/tests/goal_refs_test.sh::the ticket takes the goal and the refs`
 - A parent named in a record is a live goal, never another ticket. `plugins/hi-crew/tests/goal_link_test.sh::another ticket`, `plugins/hi-crew/tests/goal_link_test.sh::a done goal`
-- Nobody owes a report on a loose end; undecided, it still rises from the inbox. `plugins/hi-crew/tests/turns_test.sh::nobody owes a report on a loose end; undecided it still rises from the inbox`
+- Nobody owes a report on a loose end; undecided, it still rises from *Small items*. `plugins/hi-crew/tests/turns_test.sh::nobody owes a report on a loose end; undecided it still rises from the inbox`
 - A loose end that names a ticket or a PR lives with it: the reader writes its refs in full, so the live check finishes it. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/turns_test.sh::a short name is kept in full, so the live check can read it`
 - A ref already closed or merged when the loose end is written is left out: what is named after landed work is not settled by it. `plugins/hi-crew/tests/turns_test.sh::work named after a merged PR carries no ref: the live check must not finish it`
 - The other loose ends are gone through by the sweep, a recurring job per project: what is done leaves, real work becomes a ticket, what only the person can do stays for them, and the rest goes to the log after 7 days, where it can be got back. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/sweep_test.sh::done with evidence: it leaves`, `plugins/hi-crew/tests/sweep_test.sh::real work is filed and leaves`, `plugins/hi-crew/tests/sweep_test.sh::what waits on the person stays, with what they have to do`, `plugins/hi-crew/tests/sweep_test.sh::the next sends an old unclear one to the log`, `plugins/hi-crew/tests/sweep_test.sh::one unclear look does not drop what waited on the person`, `plugins/hi-crew/tests/sweep_test.sh::back: on the register again, open, where it was`
@@ -239,6 +257,7 @@ States: open → done | dropped | joined (its ticket took over) | closed (a tick
 - What the sweep reads is data: its model can only read, the script does every write, and the text of people with no rights in a repo is not shown to it. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/sweep_test.sh::it reads files and runs one command, the lookups`, `plugins/hi-crew/tests/sweep_test.sh::a comment by someone with no rights is not shown`
 - A loose end the sweep leaves to the person takes the open ticket that carries it as its ref; one that waits for a ticket never does, since that ticket closing would finish it unread. `plugins/hi-crew/tests/sweep_test.sh::what only the person can do stays, and lives with the ticket that has it`, `plugins/hi-crew/tests/sweep_test.sh::what waits for a ticket, or is unclear, does not: the ticket closing would finish it unread`
 - The sweep writes to a public repo only when the person allowed it, and never what names a private one. `plugins/hi-crew/tests/sweep_test.sh::not filed without --public: it waits on the person, with the title`, `plugins/hi-crew/tests/sweep_test.sh::never one that names a private repo`
+- What is overdue and only the person can settle comes to their inbox, a few at a time, each with a recommendation; unanswered it comes back at growing intervals, and silence never closes it. This ends the seven days above. (metheoryt, 2026-12-23) Held by: nothing; not built: #595.
 - The number of loose ends has no cap. (metheoryt, 2026-12-22) Held by: nothing.
 
 ## Idea
@@ -264,6 +283,7 @@ Leans on: the tracker. (metheoryt, 2026-12-22)
 - A coordinating session with nothing to do but wait on its workers offers an open idea to talk through. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/ideas_test.sh::start: a coordinator only waiting offers one idea` (wording), `plugins/hi-crew/tests/ideas_test.sh::list: oldest-updated first`
 - An idea never rises as undecided: it is no debt, and is brought back when work touches it, not on a clock. (metheoryt, 2026-12-21) `plugins/hi-crew/tests/ideas_test.sh::sections: an idea is never due work`, `plugins/hi-crew/tests/ideas_test.sh::candidates: an idea never starts on its own`, `plugins/hi-crew/tests/autostart_take_test.sh::default candidates, no tracker set: an idea never starts on its own`
 - On the person's request, the open ideas of the repos they work in are gathered, grouped by theme and talked through, each ending in a decision (it becomes work, a ticket or a step in a goal's plan; merges with another; stays; or closes) written back to the tracker. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/ideas_test.sh::umbrella: each listed clone's ideas, with its repo`, `plugins/hi/tests/design_test.sh::ideas: grouped by theme` (wording), `plugins/hi/tests/design_test.sh::ideas: each ends in one of four decisions` (wording), `plugins/hi/tests/design_test.sh::ideas: written back before the next theme` (wording), `plugins/hi-crew/tests/ideas_test.sh::unlabel: the label taken off`, `plugins/hi-crew/tests/ideas_test.sh::close: --github move done closes it, with no tracker set`
+- Once a week a fresh agent is given an occasion for ideas (an oddity in our own data, what others tried and failed at, a constraint taken away, another field); at most three reach the person, checked against what exists. (metheoryt, 2026-12-23) Held by: nothing; not built: #601.
 
 ## Recurring job
 A pointer to work whose source is its runs (metheoryt, 2026-12-22): it runs on a schedule, its due
@@ -286,6 +306,10 @@ Fact: a failed run's report keeps the last 20 lines of output, at most 4000 byte
 - A person's edits to the job's entry stay. `plugins/hi-crew/tests/job_test.sh::the due a person set stays`
 - A job runs only while a person was the last to edit it. Held by: nothing.
 - highness recommends jobs and adds one only on the person's yes, to their own config; a no is kept, and not asked again. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/jobs_test.sh::recommended: missing, with the job to add`, `plugins/hi-crew/tests/jobs_test.sh::a no is kept`, `plugins/hi-crew/tests/setup_test.sh::job:sweep: missing, offered`
+- A run is done when a check of a source its worker cannot write says so, not by its own exit; only that moves its due. (metheoryt, 2026-12-23) Held by: nothing; not built: #603.
+- An agent repairs a failure first; the person gets one item, only when the due still passes. This ends "at the person at once" above. (metheoryt, 2026-12-23) Held by: nothing; not built: #603.
+- Each job has a date for "is it still needed?": above its floor of real use the date moves on silently, below it the person is asked once. (metheoryt, 2026-12-23) Held by: nothing; not built: #603.
+- highness recommends no jobs of its own. (metheoryt, 2026-12-23) Held by: nothing; not built: #603.
 
 ## Channel
 A source the world reaches the agents through (mail, chat, the tracker, the web): how it is heard,
@@ -307,6 +331,11 @@ Fact: a read asks for one hour more than it has seen, so an item that reaches it
 - Every pulse says of each channel what was read and how new its newest item is, or its error with the last known value and its age, for as long as it lasts; what it found is shown, never risen. (metheoryt, 2026-12-21; the last known value, metheoryt, 2026-12-22) `plugins/hi-crew/tests/channel_pulse_test.sh::one line of what was read`, `plugins/hi-crew/tests/channel_pulse_test.sh::an old newest item: stale, never quiet`, `plugins/hi-crew/tests/channel_pulse_test.sh::a channel that cannot be read shows its last known value, on every pulse (1)`
 - A read that failed, or a pulse not acknowledged, moves no place: the same is read again. `plugins/hi-crew/tests/channel_pulse_test.sh::not acked: the same again`, `plugins/hi-crew/tests/channel_pulse_test.sh::an ack of a failed pass moves nothing`, `plugins/hi-crew/tests/channel_pulse_test.sh::and its place was kept`
 - A channel is set by the person, in their own file or that of an umbrella they name, never by a clone's file. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/channel_pulse_test.sh::a clone's committed file sets no channel`, `plugins/hi-crew/tests/channel_pulse_test.sh::a named umbrella's: nothing runs before the person accepts it`
+- Each chat is a line of its own: the goal it belongs to, and an end (the goal's, a date, or always); once the goal is closed its chat is no longer read. (metheoryt, 2026-12-23) Held by: nothing; not built: #606.
+- What is addressed to the person goes to their inbox by a script, with no model and no coordinator: who, their words, a link. One item a chat, with no notification; it closes when the person has answered there. (metheoryt, 2026-12-23) Held by: nothing; not built: #606.
+- The rest of a goal's chat is summarised and kept with the goal, whether or not a session leads it; whoever takes the goal up next reads it. (metheoryt, 2026-12-24) Held by: nothing; not built: #606.
+- A chat's text, its access and its summary stay with the agents and accounts of its organization. (metheoryt, 2026-12-23) Held by: nothing; not built: #606.
+- Nobody answers in the person's name without their word. (metheoryt, 2026-12-23) Held by: nothing; not built: #606.
 
 ## Worker
 An agent session highness starts on one entry (a ticket, a review task), in its own workspace,
@@ -329,7 +358,7 @@ Fact: the autostart fills at most 3 slots by default (`crew.autostart.max_active
 - A start cut off while its workspace is being made or set up leaves it to the next one the same way: the workspace carries the start's mark, and until Orca says whether it was made, nothing is started. `plugins/hi-crew/tests/start_setup_killed_test.sh::killed at setup, watch first: no: one worker in that workspace`, `plugins/hi-crew/tests/start_setup_killed_test.sh::killed at made, watch first: watch: one worker in that workspace`, `plugins/hi-crew/tests/start_setup_killed_test.sh::Orca silent: nothing started`, `plugins/hi-crew/tests/start_setup_killed_test.sh::a workspace a person made on the branch: left alone`
 - When it cannot be told whether a worker exists, nothing is started, and that is said. `plugins/hi-crew/tests/start_test.sh::Orca silent: nothing started`, `plugins/hi-crew/tests/start_test.sh::a Run Orca does not know: an empty list is no answer`, `plugins/hi-crew/tests/start_failed_not_test.sh::worker-read silent`, `plugins/hi-crew/tests/start_watch_test.sh::an entry of [{broken]: get 2, not started, not overwritten`
 - An unattended start needs a coordinator and a free slot, and only the person's file turns it on. `plugins/hi-crew/tests/autostart_test.sh::no coordinator: nothing starts`, `plugins/hi-crew/tests/autostart_test.sh::full slots: nothing more starts`, `plugins/hi-crew/tests/autostart_test.sh::a repo file cannot turn it on`
-- An unattended start is only on a step of a live goal's plan or on a small item within the inbox's budget; a parked goal starts nothing, and the code checks it, not the agent that sets the label. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/autostart_test.sh::a ticket linked to a parked goal does not start; a driven goal's and the inbox's do`, `plugins/hi-crew/tests/autostart_test.sh::its goal driven: the ticket starts on the next pass`, `plugins/hi-crew/tests/autostart_test.sh::a ticket under the inbox starts only within its budget`, `plugins/hi-crew/tests/autostart_test.sh::over the budget: no try spent`
+- An unattended start is only on a step of a live goal's plan or on a small item within the budget of *Small items*; a parked goal starts nothing, and the code checks it, not the agent that sets the label. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/autostart_test.sh::a ticket linked to a parked goal does not start; a driven goal's and the inbox's do`, `plugins/hi-crew/tests/autostart_test.sh::its goal driven: the ticket starts on the next pass`, `plugins/hi-crew/tests/autostart_test.sh::a ticket under the inbox starts only within its budget`, `plugins/hi-crew/tests/autostart_test.sh::over the budget: no try spent`
 - An unattended start that fails, or is cut off midway, is told to the coordinator, once. `plugins/hi-crew/tests/autostart_test.sh::failed start: the coordinator is told, with the reason`, `plugins/hi-crew/tests/autostart_test.sh::a start cut off midway: told once; one still running is left`
 - A ticket autostart holds back for a reason of its own, an untrusted repo among them, is named to the person with that reason until it is gone. `plugins/hi-crew/tests/autostart_loads_test.sh::untrusted: the pulse hears, with the command`, `plugins/hi-crew/tests/autostart_loads_test.sh::trusted: the pulse says nothing more`
 - A labelled ticket the candidates command says cannot start here (a repo it does not cover) is never started and is named to the person with that reason, until the label or the cause is gone. (metheoryt, 2026-12-17) `plugins/hi-crew/tests/autostart_skip_test.sh::a skip row: the pulse hears, with the reason`, `plugins/hi-crew/tests/autostart_skip_test.sh::a skip row: no try spent`, `plugins/hi-crew/tests/autostart_skip_test.sh::the cause gone: it starts`, `plugins/hi-crew/tests/autostart_skip_test.sh::the label gone: nothing left to say`
@@ -348,13 +377,18 @@ Fact: the autostart fills at most 3 slots by default (`crew.autostart.max_active
 - A worker lost while its question waits is named to the coordinator once, with the question, and resumed once that is answered. `plugins/hi-crew/tests/restart_test.sh::the coordinator is told once`, `plugins/hi-crew/tests/restart_test.sh::answered: resumed, once`
 - A worker Orca still calls running, whose workspace a restart left with no agent, is as lost. `plugins/hi-crew/tests/restart_test.sh::an orphaned worker Orca calls live: resumed, once`
 - The pulse offers to resume only what the watch leaves to the person: a loss the watch takes is offered once the watch has settled it (its `told` file) or cannot take it. Held by: nothing
+- The timer pass alone moves work: per ticket it takes the next missing step (start, resume, deliver, close out) from the ticket's record, Orca and the forge, and running it again does no harm. No session has to be open. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- A worker with a question writes it to a file of its ticket and ends its turn; the answer wakes it. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- After the merge a script closes the ticket and removes the workspace, when the worker has reported and nothing would be lost; only what the person must do reaches them. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- "Stopped" is a finished result, equal to done: the task contradicts itself, or something is missing. A report names the workarounds used. (metheoryt, 2026-12-23) Held by: nothing; not built: #581.
+- The pass places an unattended worker on an account that has room; one of another organization only when the repository's list allows it. (metheoryt, 2026-12-23) Held by: nothing; not built: #604.
 
 ## Coordinator
 A session that relays between workers and the person, starts workers and answers their asks with
 the person's words. It is a recurring job under the person, due a day after a **batch** (the messages that
 woke it) it has not reported, and never depends on a live tab.
-Work is to move with no coordinator session at all, and what waits for the person is to be kept in an
-inbox of theirs that any session can show and answer (metheoryt, 2026-12-23); not built: #581.
+Work is to move with no coordinator session at all (see *Worker*, *Inbox*); then the coordinator is a
+place to read and answer, not a part work waits for (metheoryt, 2026-12-23); not built: #581.
 Code: `crew.sh` (`relay`, `batch-report`, `stranded`, `deliver`), `restored.sh` (a session brought back after a crash), `events.sh` (what the watch tells it).
 Makes up for: a person cannot watch several workers at once. (metheoryt, 2026-12-22)
 Leans on: Orca. (metheoryt, 2026-12-22)
@@ -384,6 +418,8 @@ Fact: agents may run while used% < 100 − reserve × (time left / window length
 - No figure means hold. `plugins/hi-crew/tests/budget_test.sh::the endpoint failing, no cache: hold`
 - When the plan's usage endpoint does not answer, a start is judged by the figures a small turn on the same account reports then, before any older figure. `plugins/hi-crew/tests/budget_test.sh::429 throughout, the turn at the reserve: hold, over an older figure with room`
 - A pause stops only workers, never the person's own session. `plugins/hi-crew/tests/hold_test.sh::a session of the person (no record): untouched`
+- The person opens the limits with one phrase that always has an end; then the usual reserve, 15% of a fresh window, comes back by itself. (metheoryt, 2026-12-23) Held by: nothing; not built: #604.
+- An unknown figure stops nothing by itself: it is reckoned from the last one, and one worker goes on. This ends "no figure means hold". (metheoryt, 2026-12-23) Held by: nothing; not built: #604.
 
 ## Authority list
 A context's list of **rungs** (kinds of work or decision), ordered from atomic work up to strategy,
@@ -399,6 +435,9 @@ Makes up for: a person cannot review every decision; an agent cannot be trusted 
 - A clone's own file may only narrow the list. `plugins/hi-crew/tests/authority_test.sh::clone: a new alone rung is ignored`, `plugins/hi-crew/tests/authority_test.sh::clone: narrowing a default rung is honoured`
 - A rung moves only by the person's word, with the evidence attached, and can move back. Held by: nothing.
 - The person can take a more manual or a freer way of working whenever they feel the need, in either direction. (metheoryt, 2026-12-23) Held by: nothing; today each rung is moved by hand.
+- The list is read live before each decision, so a change reaches a worker already at work. (metheoryt, 2026-12-23) Held by: nothing; not built: #583.
+- One word of the person's turns everything to asking, and one turns it back. (metheoryt, 2026-12-23) Held by: nothing; not built: #583.
+- highness offers to move at most one rung at a time, on what the person's yes changed there and what was undone; agreement alone is no ground. (metheoryt, 2026-12-23) Held by: nothing; not built: #583.
 
 ## Ask
 An agent's question to the person, always as a **trade-off**: the real options, what each loses,
@@ -415,6 +454,26 @@ Leans on: Orca. (metheoryt, 2026-12-22)
 - A worker's ask is written to the log when it is asked, not only with its answer. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/ticket_reports_test.sh::ask: written to the log when it is asked, unanswered`, `plugins/hi-crew/tests/ticket_reports_test.sh::ask: written once, across looks`
 - An ask is put in the person's terms: what they see and pay if the choice is wrong, the agent's uncertainty in the first person, and what a wrong choice would look like; it is short. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/crew_test.sh::ask: loses says what the person will see and pay`, `plugins/hi-crew/tests/crew_test.sh::ask: the agent's doubt, first person, one sentence`, `plugins/hi-crew/tests/crew_test.sh::ask: what a wrong choice would look like`, `plugins/hi-crew/tests/crew_test.sh::ask: short, and why`
 - How much an agent takes on is read first from the person's questions; a note of where they are strong is only a start, weighed against the record of their corrections. (metheoryt, 2026-12-20) Held by: nothing; not built: #502.
+- One sieve stands before every fork, whoever brings it: the list, then "would another answer from this person change what happens?"; a no is settled by the agent and shows among what was decided without them. (metheoryt, 2026-12-23) Held by: nothing; not built: #609.
+- A fork has one form, in one file: what it is about from zero, the options, what each loses, the rule, the advice, where the independent look disagreed. (metheoryt, 2026-12-23) Held by: nothing; not built: #609.
+- The agent asks when a wrong guess is about to get expensive, not when the question comes up; until then it goes on by its guess, written down. (metheoryt, 2026-12-24) Held by: nothing; not built: #609.
+
+## Inbox
+What waits for the person in one context: a listing of the **items** that have no answer, never a
+second store. An item is a file of what it belongs to (a ticket's question, a prepared step waiting for
+a yes, a final report that leaves them something, an overdue entry, words addressed to them in a chat).
+It is addressed to the person, and an answer to the post, never to a session.
+Not: the direction *Small items*, which the code still calls `inbox`. Code: none yet.
+Makes up for: a person is not there when the question comes up; a session that holds a question can die.
+Leans on: Orca (the mail that wakes a worker).
+
+- Any session of the context shows how many items wait and can take the answer; the session where the person answers first says where it disagrees with the recommendation, and nothing when it agrees. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- The person learns of an item from a count in every session's status line and one desktop notification. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- An item reads cold: options, what each loses, a recommendation, the doubt, whether it can be undone, and what happens with no answer; a script refuses one without them. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- A question with no answer for a day: what can be undone goes ahead as recommended and is logged as decided without the person; the rest, and all that the authority list keeps for the person even when it can be undone, is parked and frees its worker's slot. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- At five waiting items no new ticket starts; what runs goes on. Only workers' questions and prepared steps waiting for a yes count toward the five. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- The inbox and its cap belong to a context, not to a machine. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- A yes to what cannot be undone counts only as the person's own words in a session of theirs, checked against its transcript, for the exact script and commit. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
 
 ## Decision
 What the person settled. In force it lives in one place: a rung's in the authority list, a goal's in its
@@ -422,6 +481,7 @@ plan. As made, the log keeps when and why, as a `decision` record.
 Code: `register.sh` (`log`), `goal.sh`.
 
 - An entry's state is the last decision naming one. `plugins/hi-crew/tests/register_test.sh::state: the last decision naming one`
+- What an agent decided without the person is logged with its rung and its undo, and one view shows it by rung: asked, decided without them, later undone. (metheoryt, 2026-12-23) Held by: nothing; not built: #583.
 
 ## Irreversible action
 One that cannot be undone: a merge into what others use that no revert takes back, a message in the
@@ -438,7 +498,19 @@ Makes up for: an agent follows a rule in text only probably and shares its mista
 - With no different Claude model to be had inside the plan, the person sees "not independently checked" and why; the check never spends beyond the plan and never blocks the ask or the yes. `plugins/hi-crew/tests/action_check_test.sh::Fable not in the plan: said, no call`, `plugins/hi-crew/tests/action_check_test.sh::an objection does not stop the yes`
 - Figures that could not be read are said as that, never as a plan with no room. Only a model's own weekly window may be judged by an earlier figure: at most 30 minutes old and under 80%. `plugins/hi-crew/tests/action_check_test.sh::no usage figures: said, no call`, `plugins/hi-crew/tests/action_check_test.sh::the endpoint does not answer, the plan has room: reviewed`, `tests/account_health_test.sh::30 minutes old: still used`
 
+## Lock
+A barrier at a **door** (a place an agent can reach: a server, the forge, a cluster, a store of
+copies): the key, right or protected branch that is missing, so the agent could not pass even if it
+tried. It does not help against a mistake behind a door that is open on purpose; a tested copy does.
+Code: none yet.
+Makes up for: an agent follows a rule in text only probably.
+
+- Setup shows each open door, what an agent can do through it with no person present, and the lock on offer. (metheoryt, 2026-12-23) Held by: nothing; not built: #614.
+- A lock is put in only on the person's yes; an open door they accept is not raised again until it changes. (metheoryt, 2026-12-23) Held by: nothing; not built: #614.
+- Commands are not judged: no list of dangerous ones, no judge, no sandbox. (metheoryt, 2026-12-23) Held by: nothing; not built: #614.
+
 ## Guard
+Being replaced by *Lock* (metheoryt, 2026-12-23); not built: #614. The rules below hold the code until then.
 Hard limits on every shell command in every session, from a hook, whatever the prompt says:
 privilege escalation and secrets are denied, and team or personal deny patterns add up.
 Code: `guard.sh`, `denials.sh`.
@@ -454,6 +526,7 @@ Code: none of its own.
 Makes up for: an agent follows the letter of a check over its intent. (metheoryt, 2026-12-22)
 
 - A change to what judges the work is at veto or person by default. Held by: nothing.
+- Every session starts with a **standing text** of at most five lines instead of skills on testing and debugging: a change in behaviour leaves a test seen failing without it, or the report says why not; a document for others goes through a fresh reader; the research store is read before searching outside. (metheoryt, 2026-12-23) Held by: nothing; not built: #610.
 
 ## Log
 A context's append-only history: **reports**, **decisions** as made, and the person's
@@ -527,9 +600,21 @@ Fact: two of two planted contradictions were found, and none in a session that k
 - Every answer is logged; four weeks after its first finding, a kind accepted less than half the time goes off, and the pulse says so. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/findings_test.sh::the answer is a decision in the log, in their words`, `plugins/hi-crew/tests/findings_test.sh::after them, under half accepted: off`, `plugins/hi-crew/tests/findings_test.sh::and the pulse says so`
 - "N tickets closed, the plan not updated" is no finding: a goal running to plan would trip it. (metheoryt, 2026-12-22) Held by: nothing.
 
+## Weekly look
+One pass a week over the traces of the work (denials, repeated tool errors, reverts, the person's
+corrections), read by an agent that did not do it. It is the two posts of the opening at work: the
+keeper of order over the department, the assistant over the person's effort. It only proposes.
+Not: a *Look* at one change, or a retro (which it replaces). Code: none yet.
+Makes up for: rules pile up and nobody asks which no longer pay; the agent that did the work does not see where it stumbled.
+
+- Seen twice in separate work, a fault becomes a ticket with one small change; the same count is run again after it, and what did not help is undone. (metheoryt, 2026-12-23) Held by: nothing; not built: #601.
+- At most three rules a week are proposed for removal, and one thing that would spare the person effort; a rule against a rare, costly failure is never proposed because nothing happened. (metheoryt, 2026-12-23) Held by: nothing; not built: #601.
+- A new rule names what it displaces, so the body of rules does not grow. (metheoryt, 2026-12-23) Held by: nothing; not built: #601.
+- A new mechanism ships as the smallest version that counts its own use, with the date or count at which it is looked at again; it is not extended before that. (metheoryt, 2026-12-23) Held by: nothing; not built: #601.
+
 ## Pulse
 What waits on the person, grouped by goal: driven goals first, then directions past their bar,
-the other goals and directions, the inbox last; under each, its tickets, linked work and what rose. Built fresh at
+the other goals and directions, *Small items* last; under each, its tickets, linked work and what rose. Built fresh at
 every read and never stored, like every **view** (the status line, an entry's state).
 Not: "agenda". Code: `crew.sh` (`groups`, `sections`), `digest.jq`.
 Makes up for: a person cannot hold in mind everything that waits on them, and does not notice what
@@ -538,6 +623,8 @@ Leans on: the forge, the tracker, Orca. (metheoryt, 2026-12-22)
 
 - A direction past its bar ranks right after the driven goals. `plugins/hi-crew/tests/groups_test.sh::a report past its bar ranks it after the driven`
 - A source that fails shows as an error, not as nothing. `plugins/hi-crew/tests/crew_test.sh::sections: a failing source shows as an error`
+- Asked what to take up now, highness names one thing by a fixed rule the person picks, never by a model's opinion: by default what would miss its due by waiting, then the live goal that stood longest without them. (metheoryt, 2026-12-23) Held by: nothing; not built: #600.
+- The pulse stays as the overview, for when the person wants to see everything. (metheoryt, 2026-12-23) Held by: nothing; not built: #600.
 
 ## Status line
 One segment in every session: how old the last rise check is, red once stale, and the parallel work
@@ -567,6 +654,9 @@ Fact: Claude Code updated a plugin 88 seconds after the first message of an open
 - A session start tells a fault once, and never a recommendation; it reads a saved result and does not wait for a check. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/setup_check_test.sh::told once: no later session says it`, `plugins/hi-crew/tests/setup_check_test.sh::a recommendation stays in the pulse`, `plugins/hi-crew/tests/setup_check_test.sh::and it does not wait for the check`
 - A no holds until the cause changes; a release is no new cause. `plugins/hi-crew/tests/setup_check_test.sh::a new cause asks again`, `plugins/hi-crew/tests/setup_check_test.sh::a release is no new cause`
 - A session whose plugins were updated under it is told, by the tab itself. `plugins/hi-crew/tests/setup_check_test.sh::updated: the person is told both versions`
+- Setup repairs by itself what a command can close, after one consent on the machine, and logs each repair with its undo. This ends the yes per fault above. (metheoryt, 2026-12-23) Held by: nothing; not built: #608.
+- What was switched off on purpose stays off. (metheoryt, 2026-12-23) Held by: nothing; not built: #608.
+- What only the person can do comes to their inbox once, with exact steps, and closes when the check passes. (metheoryt, 2026-12-23) Held by: nothing; not built: #608.
 
 ## Workspace
 A separate working tree for one piece of work (an Orca workspace, else a git worktree), so work in
@@ -581,8 +671,22 @@ Leans on: git worktrees, Orca. (metheoryt, 2026-12-22)
 - A broken workspace (its folder lost `.git`) is never safe, and removing it clears only git's record: the folder stays, and no other verb drops the record. `plugins/hi-space/tests/wt_broken_test.sh::remove: file stays`, `plugins/hi-space/tests/wt_broken_test.sh::another removal: the broken record stays`
 - No verb puts work in a broken workspace: create, dispatch and land refuse it and name the repair and the removal; find still says where it is, with a warning. `plugins/hi-space/tests/wt_broken_test.sh::create: no row handed out`, `plugins/hi-space/tests/wt_broken_test.sh::dispatch: no session started`, `plugins/hi-space/tests/wt_broken_test.sh::land inside another checkout: no tests run`
 - A new session opens where its first write lands: a worker in a workspace of the repo it changes; a session for the person in the same directory as the session that spawns it, in a terminal of its own, making its own workspace when it later edits. (metheoryt, 2026-12-22) `plugins/hi-space/tests/wt_dispatch_test.sh::main checkout, new session: a new terminal`, `plugins/hi-space/tests/wt_dispatch_test.sh::main checkout, new session: nothing typed into the live session there` (in part: which directory the spawning session passes is the worktrees skill's text, not tested; the worker half is the workspace dispatch)
+- A workspace whose work has landed goes by itself within a day, whatever made it; one that holds unlanded work, unknown ignored files or a session stays. (metheoryt, 2026-12-23) Held by: nothing; not built: #607.
+- Unlanded and forgotten, it comes up as a piece of work past its due, never as a question about a folder. (metheoryt, 2026-12-23) Held by: nothing; not built: #607.
+
+## Return
+Coming back to a piece of work by a few words: what it was about, what was decided, what is left, the
+next step, what changed since, in at most eight lines, put together at that moment and never stored.
+Not: "resume" (a worker's). Code: none yet.
+Makes up for: a person loses context when interrupted and forgets which session holds what.
+Leans on: Claude Code (its transcripts), Orca, the tracker, the forge.
+
+- What the tracker, the forge and git say wins over what a conversation said, and a claim nothing confirms is marked. (metheoryt, 2026-12-23) Held by: nothing; not built: #596.
+- The work goes on right there; the last line resumes the old conversation instead. (metheoryt, 2026-12-23) Held by: nothing; not built: #596.
+- An entry holds every session its work ran through. (metheoryt, 2026-12-23) Held by: nothing; not built: #596.
 
 ## Thread
+Being replaced by *Return* (metheoryt, 2026-12-23); not built: #596. The rules below hold the code until a week of both shows the return no worse.
 One line of work across sessions on a box (a task, a fix, a question, an idea), with what is left
 in it and who it waits on, kept in a per-machine **journal** brought up to date after every turn.
 Code: `threads.sh`, `threads-read.sh`.
@@ -606,6 +710,8 @@ Leans on: Claude Code subagents. (metheoryt, 2026-12-22)
 - The design phase never sees the proposal. `plugins/hi/tests/reflect_test.sh::the design phase refuses a proposal` (wording)
 - Nor does the search: what carries the idea is left out by the script that asks the tracker. `plugins/hi/tests/reflect_test.sh::the search refuses the idea` (wording), `plugins/hi-crew/tests/tracker_test.sh::github search: --not by key, number and URL`
 - A search never ends in a bare "no": it names the places searched and those it could not look at. `plugins/hi/tests/reflect_test.sh::what could not be searched is said` (wording)
+- When the agent agrees with the verdict and the work can be undone, it takes the better design and logs one line; the person gets what is costly to undo, what the list keeps for them and what the agent disagrees with. The verdict on an idea of their own always comes back to them. (metheoryt, 2026-12-23) Held by: nothing; not built: #609.
+- `/hi:rebuild` is a mode of `/hi:reflect`. (metheoryt, 2026-12-23) Held by: nothing; not built: #609.
 
 ## Domain model
 This file's kind: a repo's terms, their states and the rules with the test that holds each, found
