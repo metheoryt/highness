@@ -120,6 +120,11 @@
 #                                     coordinator hears only of a resume that refused or needs a
 #                                     person, of a ticket lost again within an hour of one, and of
 #                                     a lost worker's question that waits for the person
+#   crew.sh close-out                 the watch's own (lib/closeout.sh), only with `crew.close_out` true in
+#                                     the person's own file: each ticket whose PR merged and whose
+#                                     worker reported is closed in the tracker where its PR closes it,
+#                                     its workspace released, its report told to the coordinator, and
+#                                     its facts closed. Safe to repeat, and beside a chat doing the same
 #   crew.sh restored                  SessionStart(resume) hook, payload on stdin: a coordinator's
 #                                     session brought back after a crash gets its Run on the terminal
 #                                     it has now and, only when its last turn was cut off or a message
@@ -1410,7 +1415,8 @@ cmd_close() {
     keyfile "$1" >/dev/null && [ -f "$DIR/starting/$1.making" ] || die "no open facts for $1"
     rm -f "$DIR/starting/$1.making"; return 0
   }
-  printf '%s' "$t" | jq -e '.retro_at' >/dev/null 2>&1 || printf 'crew: %s closed without a retro (lib/retro.sh, reference/retro.md)\n' "$1" >&2
+  close_same "$1" || die "close: $1 is another start of the ticket now; nothing closed"
+  [ -n "${CLOSE_OF:-}" ] || printf '%s' "$t" | jq -e '.retro_at' >/dev/null 2>&1 || printf 'crew: %s closed without a retro (lib/retro.sh, reference/retro.md)\n' "$1" >&2
   # register.sh finish: the closed decision with the facts as they are, then the entry leaves the
   # register (reference/register.md, "Finished entries leave the register"). An hi older than
   # finish would only answer with its usage line, so say what to do instead.
@@ -1441,9 +1447,24 @@ cmd_close() {
     "$DIR/watch/$1.linked" "$DIR/watch/$1.board" "$DIR/watch/$1.unread" "$DIR/watch/$1.skipped"
   rm -rf "$DIR/watch/$1.slept" "$DIR/watch/$1.lost" "$DIR/starting/$1.left" "$DIR/starting/$1.making"
   idle_ticket "$1" "$t" "$(printf '%s' "$pr" | jq -r '.state? // empty' 2>/dev/null)"
-  # Last, so a close cut off anywhere before it can be run again (highness#541).
-  reg finish "$1" '{"crew":"closed","state":"closed"}' || exit 1
+  # Last, so a close cut off anywhere before it can be run again (highness#541). Under the start's lock:
+  # another session may have closed the ticket meanwhile, which is all this one wanted, or started it again.
+  local rc=0
+  start_lock "$1" || exit 1
+  if ! close_same "$1"; then rc=1; warn "close: $1 is another start of the ticket now; its facts stay open"
+  elif reg get "$1" >/dev/null 2>&1; then reg finish "$1" '{"crew":"closed","state":"closed"}' || rc=1; fi
+  start_unlock "$1"
+  [ "$rc" -eq 0 ] || exit 1
+  rm -f "$DIR/watch/$1.closeout"
   return 0
+}
+# close_same <KEY>: with CLOSE_OF, "<dispatch> <created_at>" (the watch's close-out), whether the ticket is
+# still that start of it, or closed already.
+close_same() {
+  local t
+  [ -n "${CLOSE_OF:-}" ] || return 0
+  t=$(reg get "$1" 2>/dev/null) || return 0
+  [ "$(printf '%s' "$t" | jq -r 'select((.starting | type) != "object") | "\(.dispatch // "") \(.created_at // "")"')" = "$CLOSE_OF" ]
 }
 
 # github_ticket <facts> <root> <named>: ticket_route, for a ticket in GitHub Issues only; exit 1 for
@@ -1467,6 +1488,31 @@ active_labels() { # <dir>
   printf '%s\n' "$names"
 }
 
+# issue_active <issue json>: the labels it carries that say it is worked on, one per line (after
+# github_ticket, as ROUTE_DIR's config names them).
+issue_active() {
+  printf '%s' "$1" | jq -r --argjson n "$(active_labels "$ROUTE_DIR")" '($n | map(ascii_downcase)) as $n
+    | .labels[] | select(ascii_downcase as $l | $n | index([$l]))'
+}
+
+# issue_held <KEY> <facts> <issue json>: the other worker that has the issue now: a lock comment later than
+# this ticket's start, or an open ticket that names it. Exit 1 when the register cannot be read.
+issue_held() {
+  local held l
+  held=$(printf '%s' "$3" | jq -r --argjson t "$2" --arg p "$TAKE_PREFIX" --arg ws "$(printf '%s' "$2" | jq -r "$WS_PATH" | sed 's#.*/##')" '
+    [.comments[] | select(.created > ($t.created_at // ""))
+     | .body | capture("^[^\n]*\($p) for workspace (?<w>[^,\n]*), dispatch (?<d>[A-Za-z0-9_]+)")] | last // empty
+    | select(.w != $ws and (.d as $d | [$t.dispatch, ($t.resumed // [] | .[]?)] | index([$d]) | not))
+    | "workspace \(.w)"')
+  if [ -z "$held" ]; then
+    l=$(reg list --kind pointer 2>/dev/null) || return 1
+    held=$(printf '%s\n' "$l" | jq -rs --arg k "$1" --argjson i "$(printf '%s' "$3" | jq -c '{url}')" "$REFS"'
+      ($i | names | full_refs) as $full
+      | [.[] | select(has("key") and .key != $k and meets(refs($full); $full)) | .key] | first // empty')
+  fi
+  printf '%s' "$held"
+}
+
 # idle_ticket <KEY> <facts> <PR state>: the ticket is settled and its GitHub issue stays open (a live
 # proof, a later stage): nobody works on it now, so the labels tracker.statuses maps to active come
 # off ("in-progress" when it maps none), and no other label. Run before the facts are closed, so it can run again. Left as
@@ -1484,25 +1530,13 @@ idle_ticket() {
     printf '%s: %s\n' "$may" "$(printf '%s\n' "$cur" | tail -1)" >&2; return 0
   fi
   [ "$(printf '%s' "$cur" | jq -r .role)" != done ] || return 0
-  names=$(active_labels "$ROUTE_DIR")
-  names=$(printf '%s' "$cur" | jq -r --argjson n "$names" '($n | map(ascii_downcase)) as $n
-    | .labels[] | select(ascii_downcase as $l | $n | index([$l]))')
+  names=$(issue_active "$cur")
   if [ -n "$names" ]; then
     case "$3" in
       open) printf 'crew: %s: its PR is still open: the issue keeps its label\n' "$key" >&2; return 0 ;;
       '') [ -z "$(fact "$t" pr)" ] || { printf "%s: its PR's state could not be read\n" "$may" >&2; return 0; } ;;
     esac
-    held=$(printf '%s' "$cur" | jq -r --argjson t "$t" --arg p "$TAKE_PREFIX" --arg ws "$(printf '%s' "$t" | jq -r "$WS_PATH" | sed 's#.*/##')" '
-      [.comments[] | select(.created > ($t.created_at // ""))
-       | .body | capture("^[^\n]*\($p) for workspace (?<w>[^,\n]*), dispatch (?<d>[A-Za-z0-9_]+)")] | last // empty
-      | select(.w != $ws and (.d as $d | [$t.dispatch, ($t.resumed // [] | .[]?)] | index([$d]) | not))
-      | "workspace \(.w)"')
-    if [ -z "$held" ]; then
-      l=$(reg list --kind pointer 2>/dev/null) || { printf '%s: the register could not be read\n' "$may" >&2; return 0; }
-      held=$(printf '%s\n' "$l" | jq -rs --arg k "$key" --argjson i "$(printf '%s' "$cur" | jq -c '{url}')" "$REFS"'
-        ($i | names | full_refs) as $full
-        | [.[] | select(has("key") and .key != $k and meets(refs($full); $full)) | .key] | first // empty')
-    fi
+    held=$(issue_held "$key" "$t" "$cur") || { printf '%s: the register could not be read\n' "$may" >&2; return 0; }
     [ -z "$held" ] || { printf 'crew: %s: %s has the issue now: it keeps its label\n' "$key" "$held" >&2; return 0; }
     while IFS= read -r l; do
       if cur=$(route_tracker unlabel "$key" "$l" 2>&1 </dev/null); then off="$off${off:+, }$l"
@@ -1535,7 +1569,12 @@ cmd_release() {
   [ "$st" = merged ] || { printf 'crew: %s: %s is %s, not merged: its workspace stays\n' "$1" "$pr" "$st" >&2; return 3; }
   [ -f "$WT_SH" ] || die "release needs wt.sh, not found at $WT_SH"
   bash "$WT_SH" --repo "$ws" remove-if-safe "$ws" </dev/null; rc=$?
-  [ "$rc" -eq 0 ] && cmd_get "$1" >/dev/null 2>&1 && (cmd_record "$1" "$(jq -cn --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{released_at: $at}')")
+  # Only onto an entry still open: another session may close the ticket right now, and a plain record
+  # would open it again.
+  if [ "$rc" -eq 0 ] && start_lock "$1"; then
+    ! reg get "$1" >/dev/null 2>&1 || jq -cn --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{released_at: $at}' | reg add "$1" -
+    start_unlock "$1"
+  fi
   return "$rc"
 }
 
@@ -3612,6 +3651,9 @@ cmd_watch() {
   timed "$limit" runs_unheld </dev/null || :
   # The workers lost without reporting (lib/lost.sh): resumed by a runner of its own, detached.
   lost_tick || :
+  # The tickets that merged and whose worker reported (lib/closeout.sh): closed out by a runner of its
+  # own, detached. Off by default, and then it costs one config read.
+  closeout_tick || :
   # Last, with the PR states just read: start labelled tickets into free slots (off by default).
   cmd_autostart >/dev/null 2>&1 || :
   # The recurring background jobs (lib/jobs.sh): one due job that fits the budget starts, detached.
@@ -3622,6 +3664,19 @@ cmd_watch() {
   ev_prune
   # Then what runs now, for the status line's ⚙️.
   slots_stamp >/dev/null 2>&1 || :
+}
+
+# watch_detach <foreground> <subcommand>: crew.sh <subcommand>, detached from the look, which its automation
+# ends (as jobs.sh start does); in the foreground when <foreground> is not empty.
+watch_detach() {
+  if [ -n "$1" ]; then bash "$HERE/crew.sh" "$2"
+  elif command -v setsid >/dev/null 2>&1; then
+    setsid nohup bash "$HERE/crew.sh" "$2" </dev/null >/dev/null 2>&1 &
+  else
+    set -m 2>/dev/null
+    nohup bash "$HERE/crew.sh" "$2" </dev/null >/dev/null 2>&1 &
+    set +m 2>/dev/null
+  fi
 }
 
 PROMPT_MARK="$HERE/prompt-mark.sh"
@@ -5651,6 +5706,7 @@ cmd_dispatch() {
 . "$HERE/runs.sh"
 . "$HERE/start.sh"
 . "$HERE/lost.sh"
+. "$HERE/closeout.sh"
 . "$HERE/replace.sh"
 . "$HERE/restored.sh"
 
@@ -5669,6 +5725,7 @@ case "$sub" in
   deliver) cmd_deliver "$@" ;;
   resume) cmd_resume "$@" ;;
   resume-lost) cmd_resume_lost ;;
+  close-out) cmd_close_out ;;
   worker-at) cmd_worker_at "$@" ;;
   restored) cmd_restored "$@"; exit 0 ;;
   unheld) need_jq; runs_unheld ;;

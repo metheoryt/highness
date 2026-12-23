@@ -1,5 +1,7 @@
 # The close-step retro
 
+A ticket the watch closed out (`closed out after its merge`, with `crew.close_out` on) owes no retro.
+
 The coordinator runs this in its own session when a ticket is settled (its PR merged or closed,
 or the worker reported `already done:`), before `crew.sh close <KEY>`. It takes a few minutes of
 the coordinator's own turn: no headless job, no timer, no other account. Its purpose is to find
