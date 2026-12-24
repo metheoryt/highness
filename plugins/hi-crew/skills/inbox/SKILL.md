@@ -53,6 +53,9 @@ does (they keep it in their own config) and stop.
 prepared steps that ran. Show it in its order and as short: what left its ticket or plan first, each with its way
 back, then the changes outside a pull request, then the merges by goal, and always the ones with nothing written down. When it
 says there are more than one can follow, say that first and offer `bash "$C" authority ask-all on` (agents ask about
-everything; `off` is the way back); run either only on the user's word. When the user wants one taken back,
+everything; `off` is the way back); run either only on the user's word.
+
+Then `bash "$C" authority offer`: when it prints a kind of decision to move, put it to them with its reasons, as a question. On
+their word alone: `authority offer yes <id>`, then make the change it prints in their own list (one a team shares is only proposed there, the way that file is changed), or `authority offer no <id>`. When the user wants one taken back,
 run its way back yourself when this session may, checking first that what it changed is still as it was left; else
 give it to the ticket's worker. Then `bash "$C" inbox undone <id> '<how>'`.

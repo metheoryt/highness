@@ -172,8 +172,8 @@ the team process below moves them at merge.
   "on": "<the id of the answered item>" or "authority: <the id of the kind of decision, from authority now>",
   "departs": "<what in it is not what the ticket or the plan says, and why; empty when nothing is>", "back": "<the
   exact way back: the command, or the value to put back>"}`. A merge's line speaks for its whole pull request: `departs`
-  names every choice in it that left the ticket or the plan. Refused: do not do it yet. Once taken back, or never
-  done: `{{CREW}} inbox undone <id> '<how>'`.
+  names every choice in it that left the ticket or the plan. Refused: do not do it yet. Once taken back:
+  `{{CREW}} inbox undone <id> '<how>'`; when it was never done, the same with `--not-done` at the end.
 {{/ITEMS}}
 {{#TICKET}}
 {{!}}- Everything you post under the person's account (PR replies, ticket comments) starts with
