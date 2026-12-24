@@ -112,7 +112,13 @@ write a file a repo tracks is a printed proposal. A no goes where the row says; 
 - `watch missing` / `disabled` / `stale`: `bash <hi-crew lib>/crew.sh watch-install` (the crew.sh
   next to the hi-crew the `plugin:hi-crew` row found). `stale`: the automation runs a crew.sh
   from another install, its script is gone, or an older highness installed it and it would stop with
-  the Claude config dir it came from; the same command settles each.
+  the Claude config dir it came from, or it has stood still: Orca skips its runs
+  (`skipped_unavailable`: its checkout was removed from Orca or added again) or no look came for
+  over an hour. The same command settles each; it binds the automation again, so run it from a
+  checkout added to Orca. A row about runs or looks clears only at the next look (about 10
+  minutes), so it may still show right after the fix. Right after the computer slept, or Orca was
+  closed, `no look since` can be only that: run `rows` again after a look before offering it. One
+  that stays means the look itself fails: `orca automations runs --id <id>` says how.
 - `board missing <labels>`: the workspace board lacks a column hi moves workspaces to (In
   progress, Review queue); `wt.sh
   board` skips a move to a missing one, so a workspace waiting on the person never shows it.

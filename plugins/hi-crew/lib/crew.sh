@@ -394,7 +394,11 @@
 #                                     recurring job `hi-crew-watch` (hi-crew/reference/job.md).
 #                                     Run by the Orca automation below, from its precheck, which then
 #                                     exits 1 so no agent ever starts
-#   crew.sh watch-install [<cron>]    create or update that automation (default every 10 minutes)
+#   crew.sh watch-install [<cron>]    create or update that automation (default every 10 minutes),
+#                                     bound to the checkout it was on (bound anew, which mends one
+#                                     removed from Orca and added again), else to the main checkout
+#                                     of the cwd's repo; with neither known to Orca it writes the
+#                                     precheck and fails
 #   crew.sh autostart [--dry-run]     start ready tickets that carry the opt-in label into free
 #                                     slots, under a coordinator's Run (the watch runs it, detached, as
 #                                     it does `budget-pass`, hold.sh pass on that account,
@@ -543,6 +547,8 @@
 #                                       orchestration  on | off            Orca's orchestration CLI answers
 #                                       orca-skill     ok | missing        Orca's orchestration skill installed
 #                                       watch          ok | stale | disabled | missing | unknown
+#                                                                          (stale also: Orca skips its
+#                                                                          runs, or no look in an hour)
 #                                       crew.agent     set | default | unset   (default: set to null on purpose)
 #                                       crew.model     set | default | unset | wrong (no start takes it)
 #                                       crew.effort    set | default | unset | wrong (no start takes it)
@@ -4065,26 +4071,78 @@ precheck_runs() { # <precheck command> <self>
 
 WATCH_NAME='hi-crew watch'
 
+# Whether Orca has a workspace at this path: what `automations edit --workspace path:…` can bind to.
+orca_knows() { # <orca> <dir>
+  "$1" worktree show --worktree "path:$2" --json </dev/null 2>/dev/null \
+    | jq -e '.ok == true and .result.worktree != null' >/dev/null 2>&1
+}
+
+# The main checkout of the cwd's repo: a watch bound to a linked worktree dies with it.
+main_checkout() {
+  local g
+  g=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+  case "$g" in */.git) printf '%s\n' "${g%/.git}" ;; *) return 1 ;; esac
+}
+
+# watch_silent <automation json>: why a watch whose automation reads right does not run (highness#605);
+# exit 1 when nothing says so. A checkout removed from Orca and added again gets a new repo id: Orca
+# records one run as skipped_unavailable and makes no more. Whatever else stops it shows as no look:
+# the watch stamps each one (rise-check.sh), and before its first one the automation's age serves. The
+# limit is an hour, more for a watch whose stale-after says it runs rarely. The time, not the age: a
+# fault once told is keyed by these words (setup-check.sh).
+watch_silent() {
+  local O id at='' after='' now
+  O=$(orca_cmd)
+  id=$(printf '%s' "$1" | jq -r '.id // empty')
+  if [ -n "$id" ] && [ "$("$O" automations runs --id "$id" --limit 1 --json 2>/dev/null </dev/null \
+      | jq -r '.result.runs[0].status // empty' 2>/dev/null)" = skipped_unavailable ]; then
+    printf 'Orca skips its runs (skipped_unavailable): %s, which it is bound to, was removed from Orca or added again\n' \
+      "$(printf '%s' "$1" | jq -r '.runContext.path // "the checkout"')"
+    return 0
+  fi
+  if [ -f "$DIR/rise-check" ]; then { read -r at; read -r after; } 2>/dev/null <"$DIR/rise-check"; fi
+  case "$at" in ''|*[!0-9]*) at=$(printf '%s' "$1" | jq -r '(.createdAt | numbers) / 1000 | floor' 2>/dev/null) ;; esac
+  case "$at" in ''|*[!0-9]*) return 1 ;; esac
+  case "$after" in ''|*[!0-9]*) after=0 ;; esac
+  [ "$after" -ge 3600 ] || after=3600
+  now=${HI_NOW:-$(date +%s)}
+  [ $((now - at)) -gt "$after" ] || return 1
+  printf 'no look since %s\n' "$(jq -rn --argjson t "$at" '$t | todate')"
+}
+
 cmd_watch_install() {
   need_jq
-  local every=${1:-'*/10 * * * *'} O self pre agent id
+  local every=${1:-'*/10 * * * *'} O self pre agent a id bound='' target='' here
   O=$(orca_cmd); self=$(stable_self)
   case "$self" in *\'*|*\"*) die "cannot quote the path $self" ;; esac
   pre=$(watch_precheck "$self")
   agent=$(bash "$CONFIG" get '.crew.agent') || agent=claude
-  id=$("$O" automations list --json 2>/dev/null \
-    | jq -r --arg n "$WATCH_NAME" '[.result.automations[]? | select(.name == $n) | .id][0] // empty')
+  a=$("$O" automations list --json 2>/dev/null \
+    | jq -c --arg n "$WATCH_NAME" '[.result.automations[]? | select(.name == $n)][0] // empty')
+  id=$(printf '%s' "$a" | jq -r '.id // empty')
+  # A folder workspace is not a path to `worktree show`: its binding is left as it is.
+  bound=$(printf '%s' "$a" | jq -r 'if (.workspaceId // "") | startswith("folder:") then "" else .runContext.path // "" end')
+  # Bound again on an edit too: to its own checkout, which may be under a new repo id (highness#605);
+  # when Orca no longer has that one, or there is no automation yet, to the one this is run from.
+  if [ -n "$bound" ] && orca_knows "$O" "$bound"; then target=$bound
+  elif here=$(main_checkout) && orca_knows "$O" "$here"; then target=$here
+  fi
   if [ -n "$id" ]; then
-    "$O" automations edit "$id" --trigger "$every" --precheck "$pre" --precheck-timeout 600 --enabled --json >/dev/null \
+    "$O" automations edit "$id" --trigger "$every" --precheck "$pre" --precheck-timeout 600 --enabled \
+      ${target:+--workspace} ${target:+"path:$target"} --json >/dev/null \
       || die 'could not update the watch automation'
+    [ -n "$target" ] || [ -z "$bound" ] \
+      || die "updated its precheck, but the watch stays bound to $bound, which Orca does not have: run watch-install from a checkout added to Orca"
     echo "updated: $WATCH_NAME ($id), $every"
   else
     "$O" automations create --name "$WATCH_NAME" --trigger "$every" --provider "$agent" \
       --prompt 'Nothing to do: hi-crew watch runs in the precheck, which never lets a run start. Stop.' \
-      --precheck "$pre" --precheck-timeout 600 --enabled --json >/dev/null \
+      --precheck "$pre" --precheck-timeout 600 --enabled \
+      ${target:+--workspace} ${target:+"path:$target"} --json >/dev/null \
       || die 'could not create the watch automation'
     echo "created: $WATCH_NAME, $every"
   fi
+  [ -z "$target" ] || echo "bound to $target; a stale watch row clears at its next look"
 }
 
 # One line of an Orca error, for a status row's detail.
@@ -4126,6 +4184,8 @@ cmd_setup_status() {
       printf 'watch\tstale\tits precheck does not run %s\n' "$self"
     elif config_dir_tail "$self" >/dev/null && case "$pre" in "p='"*) false ;; esac; then
       printf 'watch\tstale\tit stops if the Claude config dir it was installed from is removed (installed by an older highness)\n'
+    elif v=$(watch_silent "$a"); then
+      printf 'watch\tstale\t%s\n' "$v"
     else
       printf 'watch\tok\t%s\n' "$(printf '%s' "$a" | jq -r '.rrule // ""')"
     fi
