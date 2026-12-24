@@ -233,7 +233,7 @@ ask_file() {
   local text add
   text=$(inbox_text "$5")
   if [ -z "$(fact "$5" by_file)" ]; then
-    add=$(jq -nc --arg t "$text$NL${NL}[item $3]" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{by_file: true, asked_at: $at, asked_text: $t}')
+    add=$(jq -nc --arg d "$(fact "$2" dispatch)" --arg t "$text$NL${NL}[item $3]" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{by_file: true, asker: $d, asked_at: $at, asked_text: $t}')
     case "$4" in
       "$DIR"/actions/*) act_note "$4" "$(jq -c --argjson a "$add" '{asked_at: $a.asked_at, item: (.item + $a)}' "$4")" ;;
       *) inbox_set "$4" ". + $add" ;;

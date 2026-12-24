@@ -42,7 +42,7 @@ inbox_merge() {
     case "$f" in
       "$DIR"/answers/*) a=$(jq -c 'select(.mail == true and .status == "delivered") | {id, key, ask, at: .delivered_at, to, body}' "$f") ;;
       *) a=$(jq -c '(.item // .) as $i | select($i.by_file == true and $i.closed == null)
-          | {id, key: (.ticket // .key), at: .asked_at, title: $i.title, body: $i.asked_text}' "$f") ;;
+          | {id, key: (.ticket // .key), at: .asked_at, title: $i.title, body: $i.asked_text, asker: $i.asker}' "$f") ;;
     esac || { warn "$f cannot be read, so what waits for the person is not known"; return 1; }
     q="$q$a$NL"
   done <<EOT
@@ -57,7 +57,7 @@ EOT
           | {id, item_ticket: .key, run_id: $f.run, created_at: .at, body}
             + (if ($all | length) >= 500 and $from > $m.at then {unsure: true} else {} end)
             + (if .ask then {type: "status", thread_id: .ask, dispatch: ""}
-               else {type: "question", thread_id: .id, subject: .title, dispatch: ($sent[.id].to // $f.dispatch // "")} end)]'
+               else {type: "question", thread_id: .id, subject: .title, asker, dispatch: ($sent[.id].to // $f.dispatch // "")} end)]'
 }
 
 # inbox_message <KEY> <id>: that item as the message an answer goes to, read from its file alone; exit 1 when it is
@@ -101,7 +101,7 @@ ask_drop() {
 answers_again() {
   local f key
   for f in "$DIR"/answers/*.jsonl; do
-    [ -f "$f" ] && jq -se 'any(.[]; .mail == true and .status == "kept")' "$f" >/dev/null 2>&1 || continue
+    [ -f "$f" ] && jq -se 'any(.[]; (.mail == true or .retry == true) and .status == "kept")' "$f" >/dev/null 2>&1 || continue
     key=${f##*/}; key=${key%.jsonl}
     cmd_get --last "$key" >/dev/null 2>&1 && deliver "$key" >/dev/null 2>&1 </dev/null
   done
@@ -190,7 +190,10 @@ inbox_cmd_answer() {
     [ -n "$msg" ] || die "inbox answer: $id was asked through Orca, and its message is not found there"
   fi
   [ -n "$again" ] || ! said=$(answer_said "$key" "$id" "$msg") || answer_twice "$said"
-  said=$(jq -r '(.closed // .item.closed // empty) | "\(.at): \(.how)"' "$f"); [ -z "$said" ] || answer_twice "$said"
+  said=$(jq -r '(.closed // .item.closed // empty) | "\(.at): \(.how)"' "$f")
+  # Answered in Orca is an answer all the same, so it can be given anew.
+  case "$again$said" in --again*': answered in Orca') said='' ;; esac
+  [ -z "$said" ] || answer_twice "$said"
   [ "$kind" != step ] || [ "$(jq -r .status "$f")" = prepared ] || answer_twice "$(act_said "$f")"
   if ! cmd_get --last "$key" >/dev/null 2>&1; then
     [ "$kind" = report ] || die "inbox answer: $key is closed, so no worker waits for this"
@@ -203,7 +206,7 @@ inbox_cmd_answer() {
   if [ "$kind" = question ]; then it=$(answer_points "$it" "$f") || exit 2; fi
   if [ "$kind" = step ] && [ -z "$head" ]; then
     # Asked through Orca, its question there is what the no answers. As a choice it is told to the next worker.
-    msg=$(act_ask "$key" "$id"); [ -n "$msg" ] || msg=$id
+    msg=$(inbox_arrived "$id" | cut -f1); [ -n "$msg" ] || msg=$id
     it=$(printf '%s' "$it" | jq -c --arg q "The prepared step $id: $(jq -r .item.title "$f")" '. + {points: [{question: $q, recommended: null, took: "own", picked: null, reply: (.reply // .body)}]}') || exit 2
   fi
   tmp=$(mktemp "${TMPDIR:-/tmp}/hi-crew-answer.XXXXXX") || die 'inbox answer: no temp file'
@@ -225,7 +228,7 @@ answer_points() {
       elif ($g | type) != "array" or ($g != [] and ($g | length) != ($p | length)) then {no: "it has \($p | length) points, in this order: \([$p[].question] | join(" | ")). Give each its own"}
       elif $g == [] and ($r.reply // "") == "" then {no: "no points, and no reply that takes every recommendation"}
       else [range($p | length) as $n | $p[$n] as $q | ($g[$n] // {}) as $a
-          | $a + {question: $q.question, options: $q.options, recommended: $q.recommended}] as $all
+          | (if ($a.took // "option") == "option" then {took: "option", picked: $q.recommended} else {} end) + ($a | with_entries(select(.value != null))) + {question: $q.question, options: $q.options, recommended: $q.recommended}] as $all
         | ([$all[] | select((.took // "option") == "option") | . as $a | (.picked // .recommended) as $k | select(any($a.options[]; (.name | nm) == ($k | nm)) | not) | "\"\($k)\" is no option of \"\(.question)\""][0]) as $bad
         | if $bad then {no: "\($bad); their own answer is took: \"own\""} else $r + {points: $all} end end') && [ -n "$out" ] || die 'inbox answer: the reply file could not be read'
   [ -z "$(fact "$out" no)" ] || die "inbox answer: nothing sent: $(fact "$out" no)"

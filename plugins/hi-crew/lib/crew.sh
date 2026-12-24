@@ -1802,7 +1802,7 @@ cmd_relay() {
   # The reply, the ask and the body (an action's whole output) go to jq and Orca through pipes,
   # never as arguments: see cmd_record.
   line=$(jq -nc --slurpfile r <(printf '%s' "$reply") --slurpfile a <(printf '%s' "$ask") --arg key "$key" --arg n "$$" \
-      --rawfile sent <(printf '%s' "$body") --argjson said "$said" --arg aid "$aid" --arg prev "$prev" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+      --rawfile sent <(printf '%s' "$body") --argjson said "$said" --arg retry "${ANSWERING:-}" --arg aid "$aid" --arg prev "$prev" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
     $r[0] as $r | $a[0] as $a
     | ($a.payload // "{}" | fromjson? // {}) as $p
     | ($a.body // $p.question // $a.subject // "") as $q | "\($a.id)-\($now)-\($n)" as $answer
@@ -1822,7 +1822,7 @@ cmd_relay() {
        question: (if $a.id == $aid then "the person\u0027s yes to action \($aid)" else ($q | split("\n")[0] // "") end), ask_body: $q, body: $sent, choices: $choices, status: "kept"}
       + (if $aid != "" then {action: $aid} else {} end) + (if $said != null then {said: $said} else {} end)
       # An item goes as mail; what a choice of its option allows, when it can be undone (lib/answer.sh).
-      + (if $a.item_ticket then {mail: true} else {} end)
+      + (if $a.item_ticket then {mail: true} else {} end) + (if $retry != "" then {retry: true} else {} end)
       + (if $a.undoable and any($choices[]; .took == "option") then {allows: true} else {} end)') || die 'relay: could not build the answer'
   if [ -n "$aid" ]; then
     act_approve "$key" "$aid" "$ahead" "$line" || die "relay: action $aid was not run; nothing sent"

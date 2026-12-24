@@ -41,9 +41,15 @@ has 'the choice is recorded, with the item'"'"'s own options' "$(bash "$C" choic
 has 'a second answer: refused, with the first' "$out" 'it was answered already'; has 'what it was' "$out" ': A. Take A'; has 'its exit' "$out" 'rc 3'
 check 'and nothing is sent' "$(cat "$T/sent")" ''
 has 'on their word, a second one after all' "$(elsewhere answer "$id" --again "$T/reply2")" 'again, supersedes'
+has 'the worker is told the first no longer holds' "$(cat "$T/sent")" 'This replaces their answer of'
 has 'with the options of the item' "$(bash "$C" choices K-1 | tail -1)" '"loses":"a table"'
 new; ask; out=$(elsewhere answer "$id" "$T/reply" & elsewhere answer "$id" "$T/reply2"; wait)
 check 'two sessions at once: one answer goes' "$(grep -c 'dispatch:ctx_a' "$T/sent") $(printf '%s\n' "$out" | grep -c 'answered already')" '1 1'
+new; ask; echo '{"body":"A","points":[{"picked":"A","reply":"A"}]}' >"$T/bare"; elsewhere answer "$id" "$T/bare" >/dev/null
+check 'a pick that does not say it is an option is one' "$(bash "$C" choices K-1 | jq -r .took)" option
+new; ask; elsewhere answer "$id" "$T/reply" >/dev/null; jq '.title = "Next"' "$T/q.json" >"$T/next.json"; sleep 1; bash "$C" ask K-1 "$T/next.json" >/dev/null 2>&1
+echo ctx_a >"$T/dead"; : >"$T/sent"; bash "$C" record K-1 '{"dispatch":"ctx_b"}' >/dev/null 2>&1
+check 'it acted on an answer and asked anew before it was lost: that answer is not sent again' "$(grep -c 'dispatch:ctx_b' "$T/sent")" 0
 new; ask; jq '.points[0].picked = "C"' "$T/reply" >"$T/reply3"
 has 'an option it does not have' "$(elsewhere answer "$id" "$T/reply3")" 'is no option of'
 check 'then it still waits' "$(count)" '📥 1 sign'
@@ -76,7 +82,11 @@ echo '--- asked by a worker that began before'
 new; bash "$C" record K-1 '{"asks":""}'; bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; check "it still asks through Orca" "$(cat "$T/orca_ask")" asked
 id=$(id_of question)
 jq -nc --arg b "Which store$(printf '\n\n')[item $id]" '[{id: "msg_0", run_id: "run_a", type: "question", thread_id: "msg_0", created_at: "2026-01-01T00:00:00Z", body: $b, payload: "{\"dispatchId\":\"ctx_a\"}"}]' >"$T/messages"
-: >"$T/sent"; elsewhere answer "$id" "$T/reply" >/dev/null; has 'answered from a session that does not hold the Run: as mail' "$(cat "$T/sent")" 'dispatch:ctx_a'
+: >"$T/refuse"; elsewhere answer "$id" "$T/reply" >/dev/null; rm "$T/refuse"; bash "$C" watch >/dev/null 2>&1; has 'Orca did not take that one: the watch sends it too' "$(cat "$T/sent")" 'dispatch:ctx_a'
+jq -c '.[0] as $q | . + [{id: "msg_r", run_id: "run_a", type: "status", thread_id: "msg_0", created_at: "2026-01-01T01:00:00Z", body: "A"}]' "$T/messages" >"$T/m2"; rm "$T/state/crew/answers/K-1.jsonl"; mv "$T/m2" "$T/messages"; bash "$C" inbox sweep
+has 'answered in Orca alone: a second answer still goes' "$(elsewhere answer "$id" --again "$T/reply2")" 'relayed K-1 B'
+rm "$T/state/crew/answers/K-1.jsonl"; jq -c '.[:1]' "$T/messages" >"$T/m2"; mv "$T/m2" "$T/messages"; jq -c 'del(.closed)' "$T/state/crew/inbox/K-1/$id.json" >"$T/m2"; mv "$T/m2" "$T/state/crew/inbox/K-1/$id.json"
+: >"$T/sent"; elsewhere answer "$id" --again "$T/reply" >/dev/null; has 'answered from a session that does not hold the Run: as mail' "$(cat "$T/sent")" 'dispatch:ctx_a'
 
 echo '--- a step that cannot be undone'
 export CLAUDE_CODE_SESSION_ID=s-1 CLAUDE_CONFIG_DIR="$T/acct"; mkdir -p "$T/acct/projects/p"; J="$T/acct/projects/p/s-1.jsonl"
@@ -108,6 +118,7 @@ through() { jq -nc --arg b "$1" '[{id: "msg_0", run_id: "run_a", type: "question
 step; jq 'del(.item.by_file)' "$T/state/crew/actions/K-1/$a.json" >"$T/m" && cp "$T/m" "$T/state/crew/actions/K-1/$a.json"; through "Drop it?$(printf '\n\n')[item $a]"
 elsewhere answer "$a" "$T/no" >/dev/null; check 'a no to one asked through Orca answers its question there' "$(jq -r .ask "$T/state/crew/answers/K-1.jsonl")" msg_0
 step; b=$(bash "$C" action K-1 "$T/step.sh" "$T/it.json"); through "The verdict? approve: action $a. comment: action $b."
+elsewhere answer "$b" "$T/no" >/dev/null; check 'a no to one step leaves a question over several open' "$(jq -r .ask "$T/state/crew/answers/K-1.jsonl")" "$b"
 shows "$(bash "$C" action-show K-1 "$a")"; shows "$(bash "$C" action-show K-1 "$b")"
 jq -nc '{type: "user", uuid: "u-3", message: {role: "user", content: [{type: "tool_result", content: "answered"}]}, toolUseResult: {questions: [], answers: {"The verdict?": "Approve (Recommended)"}}}' >>"$J"
 echo '{"body":"approve","points":[{"question":"The verdict?","took":"option","picked":"approve","reply":"Approve (Recommended)"}]}' >"$T/verdict"
