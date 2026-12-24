@@ -27,6 +27,10 @@ fresh; a=$(bash "$C" action K-1 "$T/step.sh" "$T/it.json")
 jq -nc --arg b "May I run $a?" '[{id: "msg_s", run_id: "run_a", type: "question", thread_id: "msg_s", created_at: "2026-01-01T00:00:00Z", body: $b, payload: "{\"dispatchId\":\"ctx_a\"}"}]' >"$T/messages"
 sweep; sweep; check "a step asked about with Orca's own ask: one item, one notification" "$(count) $(notes)" '📥 1 sign 1'
 bash "$C" relay K-1 --id msg_s "$T/reply" >/dev/null 2>&1; check 'and the no to it closes it' "$(count)" ''
+fresh; a=$(bash "$C" action K-1 "$T/step.sh" "$T/it.json"); box settled "$a" 'not needed'
+jq -nc --arg b "$a is gone, may I go on?" '[{id: "msg_s", run_id: "run_a", type: "question", thread_id: "msg_s", created_at: "2026-01-01T00:00:00Z", body: $b, payload: "{\"dispatchId\":\"ctx_a\"}"},
+  {id: "msg_n", run_id: "run_a", type: "question", thread_id: "msg_n", created_at: "2026-01-01T00:00:00Z", body: "whose?", payload: "{}"}]' >"$T/messages"
+sweep; check 'a question that only mentions a settled step is its own; one of no known worker is not taken' "$(count)" '📥 1 talk'
 
 echo '--- a report'
 fresh; echo '{"left":" "}' >"$T/r0.json"

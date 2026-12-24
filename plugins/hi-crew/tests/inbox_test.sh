@@ -28,6 +28,7 @@ check 'Orca took it and its answer was lost: found there, not asked twice' "$? $
 fresh; bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1
 jq -c '. + [{id: "msg_r", run_id: "run_a", type: "status", thread_id: "msg_0", created_at: "2026-01-01T01:00:00Z", body: "Take A"}]' "$T/messages" >"$T/m2" && mv "$T/m2" "$T/messages"
 sweep; check "answered with Orca's own reply: gone at the next look" "$(count)" ''
+bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; check 'and the same command after it asks no one again' "$? $(asked)" '2 1'
 fresh; bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; box settled "$(id_of question)" 'dropped'
 bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; check 'the same question after it was settled: asked anew' "$(asked) $(count)" '2 📥 1 sign'
 bash "$C" relay K-1 --id msg_1 "$T/reply" >/dev/null 2>&1

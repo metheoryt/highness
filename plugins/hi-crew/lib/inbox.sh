@@ -186,8 +186,8 @@ cmd_ask() {
     it=$(inbox_form ask question "$2") || exit 2
     # The same words again after the first was closed (settled, or with its ticket) are a new question.
     n=''
-    while id="q-$(event_id "$key$NL$it$n")"; f="$DIR/inbox/$key/$id.json"; [ -f "$f" ] && jq -e '.closed != null' "$f" >/dev/null; do n="$n$NL"; done
-    ! inbox_answered "$key" "$id" || die "ask: $id was answered already, no one asked: say in the text what is still open"
+    while id="q-$(event_id "$key$NL$it$n")"; f="$DIR/inbox/$key/$id.json"; [ -f "$f" ] && jq -e '.closed != null and .closed.how != "answered in Orca"' "$f" >/dev/null; do n="$n$NL"; done
+    ! inbox_answered "$key" "$id" && { [ ! -f "$f" ] || jq -e '.closed == null' "$f" >/dev/null; } || die "ask: $id was answered already, no one asked: say in the text what is still open"
     # A minute's answer to what can be undone is to sign; all else is talked over.
     [ -f "$f" ] || printf '%s' "$it" | jq -c --arg id "$id" --arg k "$key" --arg r "$(inbox_place "$(facts_root "$facts")")" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
       {title, text, undoable, depends_on, takes, points: [.points[] | {question, options, recommended, doubt, shows}]}
@@ -207,7 +207,7 @@ cmd_ask() {
   # The record's lock, for a step: a yes may be written to it meanwhile.
   if [ -n "$step" ]; then act_note "$f" "{\"asked_at\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
   else inbox_set "$f" ".asked_at //= \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\""; fi || warn "ask: $id was asked, but that could not be noted in $f"
-  printf 'asked %s: once nothing is left that does not depend on it, end your turn; the answer wakes you\n' "$id"
+  printf 'asked %s: unless Orca printed the answer above, end your turn once nothing is left that does not depend on it; the answer wakes you\n' "$id"
 }
 # inbox_arrived <id>: the question in Orca that names the item, its id; nothing when there is none, or none can be read.
 inbox_arrived() { ev_mail | jq -r --arg i "$1" "$JQ_ITEM"'[.[] | select((.type == "question" or .type == "decision_gate") and (.body | item_of) == $i) | .id] | first // empty' 2>/dev/null; }
@@ -406,13 +406,15 @@ inbox_strays() {
     key=$(fact "$t" key); d=$(fact "$t" dispatch); now=$(worker_dispatch "$t" </dev/null) || now=$d
     [ -n "$d$now" ] || continue
     printf '%s' "$1" | jq -c --arg d "$d" --arg now "$now" "$JQ_ANSWER$JQ_ITEM"'. as $m | .[]
-        | select((.type == "question" or .type == "decision_gate") and .dispatch != null and (.dispatch == $d or .dispatch == $now))
+        | select((.type == "question" or .type == "decision_gate") and (.dispatch // "") != "" and (.dispatch == $d or .dispatch == $now))
         | . as $q | . + {item: (.body | item_of), answered: any($m[]; answers($q))}' \
       | while IFS= read -r q; do
         id=$(fact "$q" item); [ -n "$id" ] || id="o-$(fact "$q" id)"
-        # Sent with a prepared step's id and no more: it asks about that step, which is the item.
+        # Sent with the id of a step that waits, and no more: it asks about that step, which is the item (noted as
+        # its `ask`, so it stays the step's after the run). A step that ran or was settled is only mentioned.
         for step in "$(act_dir "$key")"/*.json; do
-          [ -f "$step" ] && [ -z "$(fact "$q" item)" ] && jq -e '.item != null' "$step" >/dev/null || continue
+          [ -f "$step" ] && [ -z "$(fact "$q" item)" ] && jq -e --arg q "$(fact "$q" id)" '.item != null and (.ask == $q
+            or (.ask == null and .item.closed == null and (.status == "prepared" or .status == "running")))' "$step" >/dev/null || continue
           f=${step##*/}; f=${f%.json}
           ! printf '%s' "$q" | jq -e --arg i "$f" '.body // "" | contains($i)' >/dev/null || id=$f
         done
@@ -429,7 +431,7 @@ inbox_strays() {
         fi
         f="$(act_dir "$key")/$id.json"
         if [ -f "$f" ]; then
-          [ -n "$(jq -r '.asked_at // empty' "$f")" ] || act_note "$f" "{\"asked_at\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
+          [ -n "$(jq -r '.asked_at // empty' "$f")" ] || act_note "$f" "$(jq -nc --arg q "$(fact "$q" id)" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{asked_at: $at, ask: $q}')"
           continue
         fi
         [ -z "$(fact "$q" item)" ] && [ ! -e "$DIR/inbox/$key/$id.json" ] && ! inbox_answered "$key" "$(fact "$q" id)" \
@@ -441,7 +443,7 @@ inbox_strays() {
       done
     # A task's worker (a review) reports to the session that started it, as its guide says.
     [ "$(printf '%s' "$t" | jq -r '.worker_kind // "ticket"')" = ticket ] || continue
-    q=$(printf '%s' "$1" | jq -c --arg d "$d" --arg now "$now" '[.[] | select(.type == "worker_done" and .dispatch != null and (.dispatch == $d or .dispatch == $now))]
+    q=$(printf '%s' "$1" | jq -c --arg d "$d" --arg now "$now" '[.[] | select(.type == "worker_done" and (.dispatch // "") != "" and (.dispatch == $d or .dispatch == $now))]
       | max_by(.created_at) | select(. != null) | {subject: (.subject // ""), body: (.body // ""), dispatch}')
     [ -z "$q" ] || inbox_unfiled "$t" "$(fact "$q" dispatch)" "$q"</dev/null || warn "inbox: $key: its report could not be kept"
   done

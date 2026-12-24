@@ -81,7 +81,7 @@ out=$(bash "$R" gather proj-7)
 has 'signals: the failed tool call' "$out" $'error\t2026-01-01T10:00:05.000Z\tBash\trm -rf build\thook error: denied by rule'
 has 'signals: the ask' "$out" $'ask\t\tBash\torca orchestration ask'
 has 'signals: an ask through the inbox' "$out" "crew.sh' ask K-1 q.json"
-has 'signals: the interrupt'"$out" 'interrupt'
+has 'signals: the interrupt' "$out" 'interrupt'
 has 'signals: the stall' "$out" $'stall\t2026-01-01T10:01:00.000Z\t\t\t40 min'
 has 'denials of the session kept' "$out" '"by":"hi-guard"'
 case "$out" in *'"/elsewhere"'*) no 'denials of other sessions dropped' ;; *) ok 'denials of other sessions dropped' ;; esac

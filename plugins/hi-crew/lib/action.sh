@@ -39,7 +39,7 @@
 #   {id, key, workspace, head, pr, sha256, prepared_at, by (the Claude session that did), ran_head,
 #    check: null | {head, at, and one of: ran, rc | model, objects, why | none},
 #    status: prepared | running | applied | failed | refused | interrupted | settled (never run: why, in reason),
-#    item: what the person reads, asked_at (lib/inbox.sh; crew.inbox on),
+#    item: what the person reads, asked_at, ask (the message, sent through Orca alone) (lib/inbox.sh; crew.inbox on),
 #    approved: {head, at}, answer, pid, rc, ran_at, reason, tail, delivered}
 # head is where it was prepared; approved the person's yes: the head it named (ran_head too) and
 # when. answer is that yes as answers.sh keeps it, without the outcome. delivered: absent while the
