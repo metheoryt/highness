@@ -701,7 +701,7 @@ Leans on: the forge, the tracker, Orca. (metheoryt, 2026-12-22)
 ## Status line
 One segment in every session: how old the last rise check is, red once stale, and the parallel work
 now. An **urgent notification** goes to the desktop for two facts only: the checker itself stale,
-and a direction past its bar. With `crew.inbox` on, each new item of the *Inbox* sends one too.
+and a direction past its bar.
 Code: `rise-check.sh`.
 Makes up for: a checker that stopped looks the same as one that found nothing. (metheoryt, 2026-12-22)
 
