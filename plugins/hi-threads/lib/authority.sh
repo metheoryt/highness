@@ -3,12 +3,14 @@
 # config, followed by the worker spec and the watch, and checked against the enforcers.
 #
 #   authority.sh [--root R] list              the effective list, one JSON object: {set, rungs,
-#                                             ignored, errors, unnamed, unmerged}. set: a list is
-#                                             configured (not only highness's default)
+#                                             ignored, errors, unnamed, unmerged, ask_all}. set: a
+#                                             list is configured (not only highness's default)
 #   authority.sh [--root R] merge             the merge rung's degree; exit 2 when the list or
 #                                             crew.merge is invalid (said on stderr)
 #   authority.sh [--root R] ask               the Asking lines of the worker spec; with no list
 #                                             set, exactly the sentence the spec always had
+#   authority.sh [--root R] ids               the rungs an agent decides now, `<id> (<degree>), …`
+#   authority.sh [--root R] ask-all-file      where "ask about everything" (below) is kept
 #   authority.sh [--root R] check [--repo D] [--json|--section]
 #                                             the list for chat, every probe run in D (default the
 #                                             cwd): allowed or blocked, both mismatch directions,
@@ -56,6 +58,11 @@
 #   - the --clone's own files narrow that way whoever's the root is: its shared file as it is in D and
 #     in its main checkout (a branch cut before a never does not lift it), and its local file. Its
 #     never holds; its on_green says nothing.
+#
+# Over all of it, last: "ask about everything" (highness#583), the person's one word for a place of
+# work (`crew.sh authority ask-all on|off`). While it is on, every rung at alone or veto reads as pick
+# for every reader, and keeps what it was in `was`; `ask_all` is since when. It is a file in the
+# person's own state, $STATE/crew/ask-all/, never in a list: a list may be a team's.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -90,6 +97,15 @@ common_dir() { # <dir>; nothing when it is in no git repo
   (cd "$1" 2>/dev/null && c=$(git rev-parse --git-common-dir 2>/dev/null) && [ -n "$c" ] && cd "$c" 2>/dev/null && pwd -P)
 }
 
+# ask_all_file: where the person's "ask about everything" is kept for the root's place of work (the
+# umbrella above its clone, else its main checkout), so every clone and workspace of it reads one file.
+ask_all_file() {
+  local place
+  place=$( . "$HERE/threads-read.sh"; th_project "$ROOT")
+  printf '%s/crew/ask-all/%s.json\n' "${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}" \
+    "$(printf '%s' "$place" | cksum | cut -d' ' -f1)"
+}
+
 # The clone's own files, one per line. None when it is the root's own repo, whose file the root has
 # already read, and never its umbrella's.
 clone_files() {
@@ -106,7 +122,7 @@ clone_files() {
 
 # The effective list (see the header).
 effective() {
-  local user team lf trusted=0 base='' src=default clone='' merge mrung how='' rc cmerge='' gfile='' never='' lost='' unmerged='' f m list files i=0
+  local user team lf trusted=0 base='' src=default clone='' merge mrung how='' rc cmerge='' gfile='' never='' lost='' unmerged='' f m list files i=0 all=''
   user=${HIGHNESS_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/highness/config.json}
   # The two files by name: the first line of `config.sh files` is either of them (highness#612).
   team=$(bash "$CONFIG" team 2>/dev/null | sed -n 1p) || team=''
@@ -156,7 +172,10 @@ effective() {
     on_green) mrung='{"id":"merge","can":"merge the pull request","degree":"alone","why":"crew.merge is on_green","held":null}' ;;
     *) mrung="{\"id\":\"merge\",\"can\":\"merge the pull request\",\"degree\":$(printf '%s' "$merge" | jq -Rc .),\"why\":\"crew.merge\",\"held\":null,\"error\":\"crew.merge '$merge' is not never or on_green\"}" ;;
   esac
-  jq -nc --argjson base "$base" --arg src "$src" --argjson clone "${clone:-null}" --argjson m "$mrung" \
+  # The file being there is the word: one that does not read still says "ask".
+  f=$(ask_all_file)
+  [ ! -e "$f" ] || { all=$(jq -r '.at // empty' "$f" 2>/dev/null) && [ -n "$all" ] || all='a time not known'; }
+  jq -nc --arg all "$all" --argjson base "$base" --arg src "$src" --argjson clone "${clone:-null}" --argjson m "$mrung" \
      --arg cfile "$team" --arg gfile "$gfile" --arg never "$never" --arg how "$how" --arg lost "$lost" --arg cmerge "$cmerge" --arg unmerged "$unmerged" "$JQ_DEFS"'
     ([$base | bad($src)] + [($clone // [])[].list | bad("repo file")]
      + (if $m.error then [$m.error] else [] end)) as $errors
@@ -183,7 +202,9 @@ effective() {
          then . + {degree: "person", source: "repo", why: "crew.merge is never in \($never)", held: null} else . end) end)
     | {set: ($src != "default" or $clone != null), rungs, ignored, errors: $errors,
        unnamed: (if $how == "" then null else "\($lost) in \($cfile) grants nothing: \($how)" end),
-       unmerged: (if $unmerged == "" then null else $unmerged end)}'
+       unmerged: (if $unmerged == "" then null else $unmerged end),
+       ask_all: (if $all == "" then null else $all end)}
+    | if .ask_all == null then . else .rungs |= map(if (.degree | deg) >= 2 then . + {was: .degree, degree: "pick"} else . end) end'
 }
 
 # Greedy word wrap of stdin at $WIDTH, continuation lines indented by two spaces.
@@ -215,17 +236,23 @@ cmd_ask() {
     def join_with($c): if length <= 1 then (.[0] // "")
       elif length == 2 then "\(.[0]) \($c) \(.[1])"
       else (.[:-1] | join(", ")) + ", \($c) " + .[-1] end;
-    .set as $set | [.rungs[] | select(.id != "merge")] as $r
+    .set as $set | .ask_all as $all | [.rungs[] | select(.id != "merge")] as $r
     | ([$r[] | select(.degree == "pick") | .can]) as $pick
     | ([$r[] | select(.degree == "person") | .can]) as $person
     | ([$r[] | select(.degree == "alone") | .can]) as $alone
     | ([$r[] | select(.degree == "veto") | .can]) as $veto
-    | (if ($pick | length) > 0 then "- Ask when the decision is a person'"'"'s: \($pick | join_with("or"))." else empty end),
+    | (if $all then "- The person has turned everything to asking, since \($all). Go on with the work the ticket names, on your branch, but take no decision of your own: each choice you would have made and told of afterwards, and each change outside your branch, is an ask first. \"Everything else: decide\" does not hold until they turn it back." else empty end),
+      (if ($pick | length) > 0 then "- Ask when the decision is a person'"'"'s: \($pick | join_with("or"))." else empty end),
       (if $set and ($person | length) > 0 then "- Never do these yourself, and never ask to: they are a person'"'"'s own: \($person | join_with("or"))." else empty end),
       (if $set and ($alone | length) > 0 then "- Yours to decide: \($alone | join_with("and"))." else empty end),
       (if $set and ($veto | length) > 0 then "- Yours to do, then to say in the pull request what you did, so a person can reverse it: \($veto | join_with("and"))." else empty end),
       (if $set then "- When something outside blocks you on a decision the list above gives you (a hook, a permission rule, a forge right), do not work around it and do not quietly give up: ask it as a conflict, naming the decision and what blocked it, so a person fixes the list or the block." else empty end)' \
     | wrap
+}
+
+# Nothing while "ask about everything" is on.
+cmd_ids() {
+  effective | jq -r '[.rungs[] | select((.degree == "alone" or .degree == "veto") and (.id | type) == "string") | "\(.id) (\(.degree))"] | join(", ")'
 }
 
 # One rung's probe: allowed | blocked | failed: <why> | unchecked.
@@ -258,7 +285,9 @@ cmd_check() {
   CLONE=$(cd "$repo" && pwd -P)
   e=$(effective)
   urow='(.unnamed // empty | {section: "authority", group: "you",
-          title: "what this umbrella lets agents do is not in force", next: .})'
+          title: "what this umbrella lets agents do is not in force", next: .}),
+        (.ask_all // empty | {section: "authority", group: "later",
+          title: "agents ask about everything here, on your word, since \(.)", next: "back to the list: crew.sh authority ask-all off"})'
   if [ "$fmt" = section ] && [ "$(printf '%s' "$e" | jq -r .set)" != true ]; then
     printf '%s' "$e" | jq -c "$urow"; return 0
   fi
@@ -268,10 +297,11 @@ cmd_check() {
     r=$(printf '%s' "$e" | jq -c ".rungs[$i]"); i=$((i + 1))
     res=$(run_probe "$r" "$repo")
     rows="$rows$(printf '%s' "$r" | jq -c --arg res "$res" '
-      (.degree | {"person": 0, "pick": 1, "veto": 2, "alone": 3}[.] // 0) as $d
+      # The enforcers are set for the list itself, not for the "ask about everything" over it.
+      (.was // .degree) as $deg | ($deg | {"person": 0, "pick": 1, "veto": 2, "alone": 3}[.] // 0) as $d
       | . + {result: $res,
-             mismatch: (if $d >= 2 and $res == "blocked" then "the list gives it to the agent (\(.degree)), the enforcer blocks it"
-                        elif $d <= 1 and $res == "allowed" then "the list reserves it (\(.degree)), the enforcer permits it"
+             mismatch: (if $d >= 2 and $res == "blocked" then "the list gives it to the agent (\($deg)), the enforcer blocks it"
+                        elif $d <= 1 and $res == "allowed" then "the list reserves it (\($deg)), the enforcer permits it"
                         else null end)}')
 "
   done
@@ -291,8 +321,9 @@ cmd_check() {
       slug=$(git -C "$repo" config --get remote.origin.url 2>/dev/null) || slug='no origin'
       printf 'Authority list at %s (%s). Probes ran in %s (%s).\n' "$ROOT" \
         "$(printf '%s' "$e" | jq -r 'if .set then "declared" else "none declared: highness'"'"'s default and crew.merge" end')" "$repo" "$slug"
+      printf '%s' "$e" | jq -r '.ask_all // empty | "\nAsk about everything is on, since \(.): agents ask first about what the list gives them. Back to the list: crew.sh authority ask-all off"'
       printf '%s' "$rows" | jq -r '
-        "\n\(.id // "-")  \(.degree)  \(.can)  [\(.source)]",
+        "\n\(.id // "-")  \(.degree)\(if .was then " (in the list: \(.was))" else "" end)  \(.can)  [\(.source)]",
         "  why: \(.why // "-")",
         "  held: \(if .held then .held else "no: simply not reached yet" end)",
         "  probe: \(.result)\(if .mismatch then "  MISMATCH: " + .mismatch else "" end)"'
@@ -303,7 +334,7 @@ cmd_check() {
 
 cmd_conflicts() {
   local e; e=$(effective)
-  jq -c --argjson rungs "$(printf '%s' "$e" | jq -c '[.rungs[] | select((.degree == "alone" or .degree == "veto") and (.match | type) == "string" and .match != "")]')" '
+  jq -c --argjson rungs "$(printf '%s' "$e" | jq -c '[.rungs[] | .degree = (.was // .degree) | select((.degree == "alone" or .degree == "veto") and (.match | type) == "string" and .match != "")]')" '
     select(type == "object") | . as $d
     | ($d.command // $d.path // $d.input // "" | tostring) as $t
     | $rungs[] | select(. as $r | try ($t | test($r.match)) catch false)
@@ -314,6 +345,8 @@ case "${1:-}" in
   list) cmd_list ;;
   merge) cmd_merge ;;
   ask) cmd_ask ;;
+  ids) cmd_ids ;;
+  ask-all-file) ask_all_file ;;
   check) shift; cmd_check "$@" ;;
   conflicts) cmd_conflicts ;;
   *) sed -n '2,/^set -uo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2 ;;

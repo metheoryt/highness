@@ -178,6 +178,7 @@ ASK_FORM='The file, one JSON object, written for someone who has not followed th
  "undoable": true (what cannot be undone goes as a prepared step: crew.sh action, then ask <KEY> --action <id>),
  "depends_on": ["<ticket, pull request, file or item it rests on>"] ([]: only its own ticket),
  "points": [{"question": "<what to decide>",
+   "rung": "<optional: the id of the kind of decision in the authority list>",
    "options": [{"name": "", "loses": "<what it gives up>", "leans_on": "<the rule it follows, or no rule: <what> vs <what>>"}, …two at least],
    "recommended": "<an option'"'"'s name>",
    "doubt": "<what you are unsure of>",
@@ -204,7 +205,7 @@ cmd_ask() {
     ! inbox_answered "$key" "$id" && { [ ! -f "$f" ] || jq -e '.closed == null' "$f" >/dev/null; } || die "ask: $id was answered already, no one asked: say in the text what is still open"
     # A minute's answer to what can be undone is to sign; all else is talked over.
     [ -f "$f" ] || printf '%s' "$it" | jq -c --arg id "$id" --arg k "$key" --arg r "$(inbox_place "$(facts_root "$facts")")" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
-      {title, text, undoable, depends_on, takes, points: [.points[] | {question, options, recommended, doubt, shows}]}
+      {title, text, undoable, depends_on, takes, points: [.points[] | {question, options, recommended, doubt, shows} + (if (.rung | type) == "string" and .rung != "" then {rung} else {} end)]}
       + {id: $id, kind: "question", ticket: $k, root: $r, at: $at, folder: (if .takes == "minute" and .undoable then "sign" else "talk" end)}' \
       | inbox_write "$f" || die "ask: could not keep the question in $f; no one asked"
     it=$(cat "$f")
@@ -260,7 +261,7 @@ cmd_inbox() {
     case "$1" in
       --count) count=1; shift ;;
       --root) root=${2:-}; [ -d "$root" ] || die "inbox: not a directory: '$root'"; shift 2 ;;
-      *) die "usage: inbox [--count] [--root <dir>] | show <id> | answer <id> [--head <sha> | --again] <reply-file> | did <KEY> <file.json> | undone <id> '<how>' | done [--since <when>] | move <id> talk|sign | seen <id> | settled <id> '<how>' | report <KEY> <file.json>" ;;
+      *) die "usage: inbox [--count] [--root <dir>] | show <id> | answer <id> [--head <sha> | --again] <reply-file> | did <KEY> <file.json> | undone <id> '<how>' | done [--since <when>] [--all] | move <id> talk|sign | seen <id> | settled <id> '<how>' | report <KEY> <file.json>" ;;
     esac
   done
   if [ -n "$count" ]; then inbox_on || return 0; else inbox_need inbox; fi

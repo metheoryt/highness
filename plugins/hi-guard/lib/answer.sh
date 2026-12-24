@@ -11,11 +11,14 @@
 #                     Kept in answers.sh first, then mailed to the ticket's current Dispatch; that takes no Run.
 #                     A worker that is gone gets it with its next Dispatch. Exit 3, nothing sent: it was
 #                     answered already; says what and when. --again: a question's second answer, on the person's word
-#   crew.sh inbox did <KEY> <file.json>    before a change outside a pull request: {what, where, on, back}.
-#                                Prints its id
+#   crew.sh inbox did <KEY> <file.json>    before a change outside a pull request, and before the worker merges its
+#                                own: {what, where, on, departs, back}. On its own authority it names the rung's id,
+#                                and is refused when the authority list, read now, leaves that to the person. Prints
+#                                its id
 #   crew.sh inbox undone <id> '<how>'      that change was taken back, or never made
-#   crew.sh inbox done [--since <when>] [--root <dir>]   those changes and the prepared steps that ran, newest
-#                                first, for one place of work. <when>: 3d, 12h, or a UTC date or time
+#   crew.sh inbox done [--since <when>] [--root <dir>] [--all]   what was decided and changed without the person, in
+#                                one place of work (done.jq): what left its ticket or plan first, each with its way
+#                                back, the merges counted by goal. <when>: 3d, 12h, or a UTC date or time (7d)
 #
 # A question asked by a worker that started with crew.inbox on (its ticket's facts have asks: "file") is only a
 # file: `by_file` in it, `asked_at` and `asked_text`. inbox_merge gives it, and the answer sent to it, to every
@@ -231,7 +234,7 @@ answer_points() {
       elif ($g | type) != "array" or ($g != [] and ($g | length) != ($p | length)) then {no: "it has \($p | length) points, in this order: \([$p[].question] | join(" | ")). Give each its own"}
       elif $g == [] and ($r.reply // "") == "" then {no: "no points, and no reply that takes every recommendation"}
       else [range($p | length) as $n | $p[$n] as $q | ($g[$n] // {}) as $a
-          | $a + (if $a.took == null and $a.picked != null then {took: "option"} else {} end) + {question: $q.question, options: $q.options, recommended: $q.recommended}] as $all
+          | $a + (if $a.took == null and $a.picked != null then {took: "option"} else {} end) + {question: $q.question, options: $q.options, recommended: $q.recommended} + (if $q.rung then {rung: $q.rung} else {} end)] as $all
         | ([$all[] | select((.took // "option") == "option") | . as $a | (.picked // .recommended) as $k | select(any($a.options[]; (.name | nm) == ($k | nm)) | not) | "\"\($k)\" is no option of \"\(.question)\""][0]) as $bad
         # Never guessed: their words beside no pick may well say none of them.
         | (first($all[] | select((.took // "option") == "option" and .picked == null and (.reply // "") != "") | .question) // null) as $mute
@@ -250,15 +253,34 @@ answer_finding() { # <id> <reply json>
   bash "$HERE/findings.sh" answer "$1" "$a" "$w"
 }
 
-# --- what was changed on an answer
+# --- what was decided and changed without the person
 
 DID_FORM='{"what": "<the change, one line>",
- "where": "<the file, service or data it touches, and the machine>",
- "on": "<the id of the item whose answer allows it>, or authority: <the line of your Asking list that gives it to you>",
+ "where": "<the file, service or data it touches, and the machine; for a merge the pull request>",
+ "on": "<the id of the item whose answer allows it>, or authority: <the id of the kind of decision, from crew.sh authority now <KEY>>",
+ "departs": "<what in it is not what the ticket or the plan says, and why; \"\" when nothing is>",
  "back": "<the exact way back: the command, or the value to put back, tried where that costs nothing>"}'
 
+# did_rung <facts> <what it names>: the rung of the list, read now, that gives this to the agent. Dies when it is the
+# person's. Nothing for words that name no rung: a worker started before highness#583 writes its line of the list.
+did_rung() {
+  local root list out
+  root=$(facts_root "$1")
+  list=$(bash "$HERE/authority.sh" --root "$root" --clone "$(ticket_clone "$1" "$root")" list) && [ -n "$list" ] \
+    || die 'inbox did: the authority list could not be read, so do not do it yet: ask'
+  out=$(printf '%s' "$list" | jq -c --arg n "$2" '([.rungs[] | select(.id == $n)][0]) as $r
+    | if .errors != [] then {no: "the authority list has an error (\(.errors | join("; ")))"}
+      elif .ask_all then {no: "the person has turned everything to asking, since \(.ask_all)"}
+      elif $r == null then {known: ([.rungs[] | select(.degree == "alone" or .degree == "veto") | .id | strings] | join(", "))}
+      elif $r.degree == "alone" or $r.degree == "veto" then {rung: $n}
+      else {no: "\($n) is not yours now (\($r.degree))"} end') || die 'inbox did: the authority list could not be read, so do not do it yet: ask'
+  [ -z "$(fact "$out" no)" ] || die "inbox did: not written down, so do not do it: $(fact "$out" no). Ask"
+  [ -n "$(fact "$out" rung)" ] || warn "inbox did: \"$2\" is no id of the authority list, so this is kept under no kind. Yours now: $(fact "$out" known)"
+  fact "$out" rung
+}
+
 inbox_cmd_did() {
-  local it lacks on f id facts
+  local it lacks on f id facts rung=''
   [ $# -eq 2 ] || die "usage: inbox did <KEY> <file.json>, before the change: $DID_FORM"
   facts=$(inbox_facts 'inbox did' "$1") || exit 2
   [ -f "$2" ] && it=$(jq -ce 'select(type == "object")' "$2" 2>/dev/null) || die "inbox did: not a JSON object: $2"
@@ -266,7 +288,10 @@ inbox_cmd_did() {
   [ -z "$lacks" ] || die "inbox did: not written down, so do not make the change yet. $2 lacks: $(printf '%s' "$lacks" | tr '\n' ' ')$NL$DID_FORM"
   on=$(fact "$it" on)
   case "$on" in
-    authority:*[A-Za-z]*) ;;
+    authority:*[A-Za-z]*)
+      rung=$(did_rung "$facts" "$(printf '%s' "${on#authority:}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')") || exit 2
+      [ -z "$rung" ] || printf '%s' "$it" | jq -e '.departs | type == "string"' >/dev/null \
+        || die "inbox did: not written down, so do not do it yet. $2 lacks: departs, \"\" when nothing in it left the ticket or the plan$NL$DID_FORM" ;;
     *) f=$(inbox_file 'inbox did' "$on") || exit 2
       [ "$(jq -r '.ticket // .key // empty' "$f")" = "$1" ] || die "inbox did: $on is no item of $1"
       jq -e '.item == null' "$f" >/dev/null || die "inbox did: $on is a prepared step: a yes runs it, and lets you do nothing yourself"
@@ -274,7 +299,8 @@ inbox_cmd_did() {
   esac
   id="d-$(event_id "$1$NL$it$NL$(date +%s)$$")"
   printf '%s' "$it" | jq -c --arg id "$id" --arg k "$1" --arg d "$(fact "$facts" dispatch)" --arg r "$(inbox_place "$(facts_root "$facts")")" \
-    '{kind: "report", crew: "did", entry: $k, id: $id, did: .what, where, on, back, root: $r, dispatch: $d}' | reg log append - || die 'inbox did: the log could not be written, so do not make the change yet'
+    --arg g "$rung" --arg p "$(fact "$facts" pr)" '{kind: "report", crew: "did", entry: $k, id: $id, did: .what, where, on, back, root: $r, dispatch: $d}
+      + (if $g != "" then {rung: $g} else {} end) + (if .departs then {departs} else {} end) + (if $p != "" then {pr: $p} else {} end)' | reg log append - || die 'inbox did: the log could not be written, so do not make the change yet'
   printf '%s\n' "$id"
 }
 
@@ -287,33 +313,30 @@ inbox_cmd_undone() {
 }
 
 inbox_cmd_done() {
-  local since='' root='' f on=() log
+  local since=7d root='' all='' f on=() steps=() log facts places
   while [ $# -gt 0 ]; do
     case "$1" in
       --since) since=${2:-}; [ -n "$since" ] || die 'inbox done: --since 3d, 12h, or a UTC date'; shift 2 ;;
       --root) root=${2:-}; [ -d "$root" ] || die "inbox done: not a directory: '$root'"; shift 2 ;;
-      *) die 'usage: inbox done [--since <when>] [--root <dir>]' ;;
+      --all) all=1; shift ;;
+      *) die 'usage: inbox done [--since <when>] [--root <dir>] [--all]' ;;
     esac
   done
-  since=$(jq -nr --arg s "$since" 'if $s == "" then "" elif $s | test("^[0-9]+[mhd]$") then (now - ($s[:-1] | tonumber) * {m: 60, h: 3600, d: 86400}[$s[-1:]] | floor | todate)
+  since=$(jq -nr --arg s "$since" 'if $s | test("^[0-9]+[mhd]$") then (now - ($s[:-1] | tonumber) * {m: 60, h: 3600, d: 86400}[$s[-1:]] | floor | todate)
     elif $s | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}") then $s else "?" end')
   [ "$since" != '?' ] || die 'inbox done: --since takes 3d, 12h, or a UTC date (2026-12-24)'
   root=$(inbox_place "${root:-$PWD}")
   log=$(reg log read --kind report) || die 'inbox done: the log could not be read'
   for f in "$DIR"/answers/*.jsonl; do [ ! -f "$f" ] || on+=("$f"); done
-  { printf '%s\n' "$log" | jq -c 'select(.crew == "did" or .crew == "undone")'
-    for f in "$DIR"/actions/*/*.json; do [ ! -f "$f" ] || jq -c 'select(.item != null and .approved != null) | {crew: "step"} + .' "$f"; done
-  } | jq -rs --arg r "$root" --arg s "$since" --slurpfile a <([ ${#on[@]} -eq 0 ] || cat "${on[@]}") "$JQ_ITEM"'
-    def one: tostring | gsub("[[:cntrl:]]+"; " ");
-    . as $all | [ .[] | select(.crew != "undone") | . as $c | (.root // .item.root // "") as $p | select($p == $r or $p == "")
-      | (.approved.at // .at) as $at | select($at >= $s)
-      | ([$all[] | select(.crew == "undone" and .change == $c.id)] | last) as $u
-      | {at: $at, id, text: (if .crew == "step"
-          then ["\(.key)  a prepared step: \(.item.title | one)  (\({applied: "it ran", failed: "it FAILED", running: "it runs now", refused: "it was NOT run", interrupted: "outcome unknown"}[.status] // .status))",
-            "on: your yes to it", "way back: \(if .item.back then .item.back | one elif .item.undoable then "not written down; what ran: crew.sh action-show \(.key) \(.id)" else "none, it cannot be undone" end)"]
-          else ["\(.entry)  \(.did | one)", "where: \(.where | one)",
-            "on: \(.on | one)\(([$a[] | select(.key == $c.entry and .status != "superseded" and (.ask == $c.on or .action == $c.on or (.ask_body | item_of) == $c.on))] | last) as $w
-              | if $w then " (\($w.question | one | .[:120]) → \([$w.choices[] | .picked // .reply // "their own answer" | one] | join(", ") | .[:200]))" else "" end)",
-            "way back: \(.back | one)"] end + (if $u then ["TAKEN BACK \($u.at[:16] | sub("T"; " ")): \($u.did | one)"] else [] end))} ]
-    | sort_by(.at) | reverse | if length == 0 then "nothing was changed outside a pull request" else .[] | "\(.at[:16] | sub("T"; " "))  \(.id)  \(.text | join("\n    "))" end'
+  for f in "$DIR"/actions/*/*.json; do [ ! -f "$f" ] || steps+=("$f"); done
+  facts=$(facts_ever) || die 'inbox done: the tickets could not be read'
+  # Each root a ticket was started from, with its place of work: asked of git once a root.
+  places=$(printf '%s\n' "$facts" | jq -r '.root // empty' | sort -u | while IFS= read -r f; do
+    jq -nc --arg r "$f" --arg p "$(inbox_place "$f" </dev/null)" '{($r): $p}'
+  done | jq -sc 'add // {}')
+  jq -rn --arg root "$root" --arg since "$since" --arg all "$all" --argjson cap 10 --argjson places "$places" \
+    --slurpfile log <(printf '%s\n' "$log" | jq -c 'select(.crew == "did" or .crew == "undone" or ((.result | type) == "string" and (.result | startswith("PR merged: "))))') \
+    --slurpfile facts <(printf '%s\n' "$facts" | jq -c '{key, root, parent, merges}') \
+    --slurpfile steps <([ ${#steps[@]} -eq 0 ] || jq -c 'select(.item != null and .approved != null)' "${steps[@]}") \
+    --slurpfile answers <([ ${#on[@]} -eq 0 ] || cat "${on[@]}") -f "$HERE/done.jq" || die 'inbox done: the log could not be read'
 }

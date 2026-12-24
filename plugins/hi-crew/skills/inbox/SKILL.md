@@ -1,6 +1,6 @@
 ---
 name: inbox
-description: Show what waits for the person as files (workers' questions, prepared steps, what reports left, findings) and take their answer in this session, whichever session started the worker and whether or not it is still open; also list what agents changed on their answers, each with its way back. Only with `crew.inbox` true in the person's own config. Use when the user asks "what waits for me", "what's in my inbox", "let's go through the inbox", "what did you change on my word", «что меня ждёт», «разберём входящие», «ответить на вопросы воркеров», «что сделали без меня», or picks an item by its id.
+description: Show what waits for the person as files (workers' questions, prepared steps, what reports left, findings) and take their answer in this session, whichever session started the worker and whether or not it is still open; also list what agents decided and changed without them, each with its way back, and turn "ask me about everything" on or off. Only with `crew.inbox` true in the person's own config. Use when the user asks "what waits for me", "what's in my inbox", "let's go through the inbox", "what did you change on my word", "what did you decide without me", "ask me about everything", «спрашивай обо всём», «что меня ждёт», «разберём входящие», «ответить на вопросы воркеров», «что сделали без меня», or picks an item by its id.
 ---
 
 # hi-crew:inbox
@@ -47,9 +47,12 @@ does (they keep it in their own config) and stop.
 
 `bash "$C" inbox move <id> talk|sign` puts an item in the other folder, on their word.
 
-## What was changed on their answers
+## What was decided and changed without them
 
-`bash "$C" inbox done [--since 3d]`: every change an agent wrote down before making it outside a pull request, and every
-prepared step that ran, newest first: what, where, on which answer, the way back. When the user wants one taken back,
+`bash "$C" inbox done [--since 7d] [--all]`: what agents decided on their own authority or changed on an answer, and the
+prepared steps that ran. Show it in its order and as short: what left its ticket or plan first, each with its way
+back, then the changes outside a pull request, then the merges by goal, and always the ones with nothing written down. When it
+says there are more than one can follow, say that first and offer `bash "$C" authority ask-all on` (agents ask about
+everything; `off` is the way back); run either only on the user's word. When the user wants one taken back,
 run its way back yourself when this session may, checking first that what it changed is still as it was left; else
 give it to the ticket's worker. Then `bash "$C" inbox undone <id> '<how>'`.

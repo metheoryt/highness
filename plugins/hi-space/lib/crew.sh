@@ -540,6 +540,11 @@
 #                                     the context's authority list for chat, every probe run in D
 #                                     (default the cwd), mismatches both ways, `unchecked` rungs;
 #                                     exit 1 on a mismatch. lib/authority.sh check
+#   crew.sh authority now <KEY>       the merge and Asking lines of that ticket's worker, as the list
+#                                     is now: a worker reads them before it decides or merges
+#   crew.sh authority ask-all [--root R] on|off
+#                                     the person's word: agents ask about everything the list gives
+#                                     them, in the place of work R (default the cwd) is in, and back
 #   crew.sh sections --ack           take the last `sections` pass as read: the next one marks
 #                                     against it
 #   crew.sh orphaned                  open tickets whose workspace an Orca restart left with only
@@ -2245,6 +2250,44 @@ spec_rules() {
   [ -z "${HIGHNESS_STATE:-}" ] || R_CREW="HIGHNESS_STATE=$(q "$HIGHNESS_STATE") $R_CREW"
   R_INBOX=$(! inbox_on || echo 1)
   R_MERGE=$merge R_ASK=$ask
+}
+
+# authority now <KEY>: the merge line and the Asking lines of that ticket's spec, as the list is at this moment
+# (highness#583). A worker reads them before a decision and before it merges. Nothing on stdout, exit 2, when they
+# cannot be read: the spec says to ask then.
+cmd_authority_now() {
+  [ $# -eq 1 ] || die 'usage: authority now <KEY>'
+  need_jq
+  local facts root clone ids
+  facts=$(cmd_get --last "$1" 2>/dev/null) || die "authority now: no open facts for $1: ask, and merge nothing"
+  root=$(facts_root "$facts"); clone=$(ticket_clone "$facts" "$root")
+  spec_rules "$root" "$clone" "$([ -n "$clone" ] || echo 1)"
+  printf 'The authority list for %s, as it is now:\n- %s\n%s\n' "$1" "$R_MERGE" "$R_ASK"
+  inbox_on || return 0
+  ids=$(bash "$HERE/authority.sh" --root "$root" --clone "$clone" ids)
+  printf -- '- What you may decide yourself, by id (inbox did, "authority: <id>"): %s\n' "${ids:-nothing now}"
+}
+
+# authority ask-all [--root R] on|off: the person's one word, and back (lib/authority.sh). Never a worker's.
+cmd_ask_all() {
+  local root='' f place
+  if [ "${1:-}" = --root ]; then root=${2:-}; shift 2; fi
+  case "$#${1:-}" in 1on|1off) ;; *) die 'usage: authority ask-all [--root R] on|off' ;; esac
+  need_jq
+  ! own_worker || die "authority ask-all: this session is a worker's, and who decides is the person's own word"
+  root=${root:-$(derive_root)}
+  f=$(bash "$HERE/authority.sh" --root "$root" ask-all-file) || exit 2
+  place=$(inbox_place "$root")
+  if [ "$1" = on ]; then
+    [ ! -e "$f" ] || { printf 'on already, in %s\n' "$place"; return 0; }
+    jq -nc --arg r "$place" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{root: $r, at: $at}' | inbox_write "$f" || die "authority ask-all: could not write $f: nothing changed"
+    printf 'on: in %s agents ask about everything the list gave them. One at work hears it at its next decision, one started before highness#583 at its next resume or compaction. Back: crew.sh authority ask-all off\n' "$place"
+  else
+    [ -e "$f" ] || { printf 'off already, in %s\n' "$place"; return 0; }
+    rm -f "$f" && [ ! -e "$f" ] || die "authority ask-all: could not remove $f: still on"
+    printf 'off: in %s the authority list decides again\n' "$place"
+  fi
+  jq -nc --arg w "$1" --arg r "$place" '{kind: "decision", crew: "ask-all", word: $w, root: $r}' | reg log append - || warn 'authority ask-all: done, but the log could not be written'
 }
 
 # spec_render: the worker spec from the template, its placeholders replaced in a fixed order by awk
@@ -6051,7 +6094,8 @@ case "$sub" in
   prompts) cmd_prompts ;;
   states) cmd_states ;;
   sections) cmd_sections "$@" ;;
-  authority) r=''; if [ "${1:-}" = --root ]; then r=${2:-}; shift 2; fi
+  authority) case "${1:-}" in now) shift; cmd_authority_now "$@"; exit ;; ask-all) shift; cmd_ask_all "$@"; exit ;; esac
+    r=''; if [ "${1:-}" = --root ]; then r=${2:-}; shift 2; fi
     exec bash "$HERE/authority.sh" --root "${r:-$(derive_root)}" check --repo "$PWD" "$@" ;;
   orca) orca_cmd ;;
   orphaned) cmd_orphaned ;;

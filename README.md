@@ -271,7 +271,7 @@ missing. No item brings a desktop notification: the count in your status line (b
 crew.sh inbox                       # what waits in this place of work, by folder: to sign, to talk over
 crew.sh inbox show <id>             # one item whole, and the command that answers it
 crew.sh inbox answer <id> <file>    # your answer, from any session
-crew.sh inbox done --since 3d       # what was changed on your answers, each with its way back
+crew.sh inbox done                  # the week's decisions and changes made without you, each with its way back
 crew.sh inbox move <id> talk|sign   # the other folder
 crew.sh inbox seen <id>             # you have read what a report left
 crew.sh inbox settled <id> '<how>'  # you answered in the worker's own chat, or said no to a step
@@ -285,8 +285,15 @@ cannot be undone counts only as your own last words in that session, after it sh
 the transcript. A question may not offer such a thing as an option at all.
 
 An answer that picks an option lets the worker do that option, and only that, without asking again. Before each change
-outside a pull request it writes down what, where, on which answer and the exact way back (`crew.sh inbox did`), which
-`inbox done` lists. A deep review's worker still asks for its verdict through the session that started it, and a
+outside a pull request, and before it merges its own, it writes down what, where, on which answer or which kind of
+decision your authority list gives it, what in it left the ticket or the plan, and the exact way back (`crew.sh inbox
+did`). It is refused when the list, read at that moment, leaves that kind to you.
+
+`inbox done [--since 7d] [--all]` shows it for one place of work: what left its ticket or plan first, then what was
+changed outside a pull request, then the merges counted by goal, a merged pull request nobody wrote a line about named
+as that. It shows ten changes at most; when there are more, its first lines say so and how to have agents ask first
+(Authority, below). `--all` lists every one. It sees only the pull requests of hi-crew's tickets, and only what
+the worker wrote. A deep review's worker still asks for its verdict through the session that started it, and a
 worker started before this keeps asking the way it began.
 
 An item leaves the list once it is answered, its step has run,
@@ -999,6 +1006,13 @@ against the enforcers (hi-guard, Claude Code permissions, the forge); it enforce
   mismatches and failed probes (section `authority`, probed in the root's repo), and the rights of an
   umbrella you have not named; nothing when all agree, or no list is set. The retro lists the worker's denials that hit inside an `alone` or
   `veto` rung.
+- **Read live.** A worker's brief holds a copy of the merge line and the asks. Before a decision, and before it merges, the
+  worker runs `crew.sh authority now <KEY>`, which prints them as they are at that moment, so a rung you move reaches a
+  worker already at work. When it cannot be read, the worker asks and merges nothing.
+- **Ask about everything.** `crew.sh authority ask-all on` has agents ask first about everything the list gives them
+  (each `alone` and `veto` rung reads as `pick`), in the place of work you run it in; `off` gives it back. It is kept in
+  your own state on this machine, never in a list, so nobody else's agents change. A worker's session cannot turn it. The
+  check and the pulse say while it is on.
 
 Three shapes, in the person's own config (or an umbrella's file):
 

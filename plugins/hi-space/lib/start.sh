@@ -228,11 +228,15 @@ EOF
 # start_note <KEY> <receipt> [<more facts>]: the worker goes into the facts: its dispatch and task,
 # the workspace and branch when the start had not named them, the dispatch it replaces (resume).
 start_note() {
-  local t ws='' branch='' more=${3:-}
+  local t ws='' branch='' more=${3:-} root who=person
   [ -n "$more" ] || more='{}'
   t=$(start_raw "$1") || t='{}'
   # Its questions are files alone (answer.sh). One started before that keeps asking the way it began.
-  if inbox_on; then more=$(printf '%s' "$more" | jq -c '. + {asks: "file"}')
+  # `merges`: who merges its pull request, so `inbox done` can tell a merge no one wrote down (done.jq).
+  if inbox_on; then
+    root=$(facts_root "$t")
+    case "$(bash "$HERE/authority.sh" --root "$root" --clone "$(ticket_clone "$t" "$root")" merge 2>/dev/null)" in alone|veto) who=agent ;; esac
+    more=$(printf '%s' "$more" | jq -c --arg m "$who" '. + {asks: "file", merges: $m}')
   elif [ -n "$(fact "$t" asks)" ]; then more=$(printf '%s' "$more" | jq -c '. + {asks: ""}'); fi
   if [ -z "$(printf '%s' "$t" | jq -r '.workspace // empty')" ]; then
     ws=$(printf '%s' "$2" | jq -r '.result.workspace // empty'); ws=${ws#*::}
