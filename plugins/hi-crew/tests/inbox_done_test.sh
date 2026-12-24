@@ -45,12 +45,12 @@ box answer "$(id_of question)" "$T/reply" >/dev/null; has 'an answer under its k
 echo '--- what counts as the line of a merge'
 cp "$HIGHNESS_CONFIG" "$T/list.json"; fresh; cp "$T/list.json" "$HIGHNESS_CONFIG"; for n in 1 2 5 6; do work "$n" inbox; done; work 12 inbox
 did 1 deploy "app, from $(pr 1)" '' >/dev/null; w=$(did 2 merge "$(pr 2)" ''); box undone "$w" 'not merged after all' >/dev/null
-did 5 'the old words' "$(pr 5)" '' >/dev/null 2>&1; r=$(did 6 merge "$(pr 6)" ''); sleep 1; for n in 1 12 2 5 6; do merged "$n" agent; done; sleep 1; box undone "$r" 'reverted' >/dev/null
+did 5 'the old words' "$(pr 5): squash" '' >/dev/null 2>&1; r=$(did 6 merge "$(pr 6)" ''); sleep 1; for n in 1 12 2 5 6; do merged "$n" agent; done; sleep 1; box undone "$r" 'reverted' >/dev/null
 out=$(done_); has 'a change that names the pull request is still a change' "$out" "where: app, from $(pr 1)"
 hasnt 'a merge taken back after it is still written' "$out" "$(pr 6)"
 has 'and no line of its merge; a line withdrawn before the merge is none either' "$out" "NOTHING WRITTEN DOWN on 3: $(pr 1) $(pr 12) $(pr 2)"
 hasnt 'a merge written under no rung is written' "$out" "$(pr 5)"
-did 2 merge "$(pr 21) (squash)" '' >/dev/null; has 'a merge the watch has not seen is pointed to' "$(done_)" 'merged as the ticket and the plan say, each with its way back: --all'
+did 2 merge "$(pr 21) (squash)" '' >/dev/null; has 'the lines not withdrawn are counted and pointed to' "$(done_)" '2 merges written down as the ticket and the plan say, each with its way back: --all'
 has 'the line of another pull request, on the same ticket, is not its own' "$(done_)" 'NOTHING WRITTEN DOWN on 3'
 log "$(jq -nc --arg p "$(pr 12)" '{kind: "report", crew: "watch", entry: "K-12", did: "the PR was merged", result: "PR merged: \($p)", confirmed_by: "forge", at: "2020-01-01T00:00:00Z"}')"
 has 'a merge told of again at its close is not of this week' "$(done_)" "NOTHING WRITTEN DOWN on 2: $(pr 1) $(pr 2)"

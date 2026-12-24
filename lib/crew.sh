@@ -2278,9 +2278,10 @@ cmd_ask_all() {
   need_jq
   # own_worker reads a Claude transcript; a worker on another agent is known by standing in an open ticket's workspace.
   place=${ORCA_WORKTREE_ID:-}
-  ! own_worker && ! reg list | jq -e -n --arg o "${place#*::}" --arg d "$(git rev-parse --show-toplevel 2>/dev/null)" \
-      "[inputs | select(has(\"key\")) | ($WS_PATH) | select(. != \"\" and (. == \$o or . == \$d))] != []" >/dev/null \
-    || die "authority ask-all: this session is a worker's, or stands in a worker's workspace, and who decides is the person's own word: run it elsewhere"
+  place=$(reg list | jq -rn --arg o "${place#*::}/" --arg d "$(pwd -P)/" \
+      "[inputs | select(has(\"key\")) | ($WS_PATH) + \"/\" | . as \$w | select(. != \"/\" and ((\$o | startswith(\$w)) or (\$d | startswith(\$w))))] | length") \
+    || die 'authority ask-all: the tickets could not be read, so it is not known whether this is a worker: nothing changed'
+  ! own_worker && [ "$place" = 0 ] || die "authority ask-all: this session is a worker's, or stands in a worker's workspace, and who decides is the person's own word: run it elsewhere"
   root=${root:-$(derive_root)}
   f=$(bash "$HERE/authority.sh" --root "$root" ask-all-file) || exit 2
   place=$(inbox_place "$root")
@@ -2391,7 +2392,7 @@ decided() {
 # A context that cannot be read leaves the old spec to bind, and says so.
 rules_now() {
   local out d=''
-  out=$(spec_rules "$2" "${4:-}"; [ "$3" = TASK ] || { d=$(decided "$1"); [ -z "$d" ] || printf '%s\n\n' "$d"; }
+  out=$(spec_rules "$2" "${4:-}" "$([ -n "${4:-}" ] || echo 1)"; [ "$3" = TASK ] || { d=$(decided "$1"); [ -z "$d" ] || printf '%s\n\n' "$d"; }
     printf '## The rules as they are now\n\nThey replace the same rules and the Asking part in the spec you started from.\n\n'
     MODE=$3 KEY=$1 RULES=1 spec_render) || { warn "resume: $1: the current rules could not be read; its first spec binds as it was"; return 0; }
   printf '%s\n\n' "$out"
@@ -2628,7 +2629,7 @@ reentry_closed() {
 }
 
 reentry_worker() { # <facts json> <closed | ''>
-  local key title kind spec pr rules
+  local key title kind spec pr rules clone
   key=$(printf '%s' "$1" | jq -r .key)
   title=$(printf '%s' "$1" | jq -r '.title // "" | gsub("\\s+"; " ") | .[:200]')
   kind=$(printf '%s' "$1" | jq -r '.worker_kind // "ticket"')
@@ -2645,7 +2646,8 @@ reentry_worker() { # <facts json> <closed | ''>
          elif .at != null then " (as Orca said at \(.at | todate); not read now)"
          else " (as recorded at your start; not read from Orca)" end))'
   # In a subshell: a root or an authority list that cannot be read leaves the lines above.
-  rules=$(spec_rules "$(facts_root "$1")" "$(ticket_clone "$1" "$(facts_root "$1")")"; MODE=$(spec_mode "$1") KEY=$key PR=$pr RULES=1 spec_render
+  clone=$(ticket_clone "$1" "$(facts_root "$1")") || clone=''
+  rules=$(spec_rules "$(facts_root "$1")" "$clone" "$([ -n "$clone" ] || echo 1)"; MODE=$(spec_mode "$1") KEY=$key PR=$pr RULES=1 spec_render
     [ "$kind" != ticket ] || [ -z "$(decided "$key")" ] \
       || printf -- '\nThe person already decided some points on this ticket; never ask them again: `%s choices %s`\n' "$R_CREW" "$key") || return 0
   printf '\nThese rules bind you, as they are now:\n\n%s\n' "$rules"
