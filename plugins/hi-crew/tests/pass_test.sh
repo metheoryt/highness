@@ -53,7 +53,15 @@ t 2700; check 'then taken back' "$(held_by run_a)" term_p2
 alone '.crew.autostart.run = "run_a"'; t 0; : >"$T/down"; t 700; rm "$T/down"; check 'Orca down: nothing is taken' "$(panes)" 0
 t 90000; check 'time with no look does not count' "$(panes)" 0
 
+# --- two places whose tabs stand in one clone
+alone; look; H=$(pane); echo '{"root": "'"$T"'/other", "run": "run_o", "handle": "term_o", "mine": true}' >"$S/pass/other.json"
+jq -nc '{ok: true, result: {terminals: [{handle: "term_o", title: "highness: holds a Run, safe to close"}]}}' >"$T/terms"
+rm -f "$T/live/$H" "$T/closed"; look; hasnt "another place's tab is left alone" "$(cat "$T/closed" 2>/dev/null)" term_o
+
 # --- cut off midway, or refused
+alone '.crew.autostart.run = "run_a"'; t 0; : >"$T/shell.term_p1"; HI_PASS_START=0 t 300; HI_PASS_START=0 t 700
+check 'the tab opened and nothing ran in it: closed' "$(cat "$T/closed")" term_p1
+t 710; check 'and tried at the next look, with no new wait' "$(held_by run_a) $(panes)" 'term_p2 2'
 alone; : >"$T/nobind"; look
 check 'Orca did not bind it: the tab is closed again' "$(cat "$T/closed")" term_p1
 check 'said to nobody yet' "$(stands)" ''

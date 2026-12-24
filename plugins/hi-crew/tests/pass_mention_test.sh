@@ -19,5 +19,11 @@ mail 2026-01-01T10:00:00Z w1 worker_done; mail 2026-01-01T11:00:00Z e1 escalatio
 has 'a call for help after a report: an item' "$(stands)" 'H-1: its worker needs someone'
 mail 2026-01-01T12:00:00Z w2 worker_done; bash "$C" stand-sweep; check 'its report since: gone' "$(stands)" ''
 
+# A report with no pull request: the close-out goes on from it, or it is an item.
+r() { alone; [ -z "$2" ] || on "$2"; hold; R=$(prun); tkt H-2 "$R" open; bash "$C" record H-2 "{\"pr\":\"\",\"unattended\":$1}"; msg w3 worker_done "$R" ctx_H-2 'already done'; bash "$C" watch; }
+r null ''; has 'started before the setting: an item' "$(stands)" 'H-2: its worker reported with no pull request'
+r true 'del(.crew.close_out)'; has 'no close-out: an item' "$(stands)" 'H-2: its worker reported with no pull request'
+r true ''; hasnt 'closed out by the watch: none' "$(stands)" 'reported with no pull request, and nothing'
+
 [ "$fail" = 0 ] && echo 'pass_mention: all passed'
 exit $fail

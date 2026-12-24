@@ -52,7 +52,7 @@ none 40; filed; conf "{}"; out; check 'with the setting off: as before' "$(state
 
 none 41; filed; bash "$C" record "$K" '{"unattended":null}'; out; check 'started before the watch held its Run: left to the person' "$(facts) $(place)" 'open there'
 none 42; filed; rm -rf "$T/ws"; echo 'none ctx_a' >"$S/watch/$K.closeout"; out; check 'cut off after its workspace was removed: finished by the next' "$(facts)" closed
-none 43; filed; rm -rf "$T/ws"; out; check 'removed by hand, its repo not known here: not closed on a guess' "$(facts)" open
+none 43; filed; rm -rf "$T/ws"; out; check 'removed by hand: not closed on a guess' "$(facts)" open
 none 44; filed; out; echo '[{"createdAt":"2099-01-01T00:00:00Z","body":"waits for a key","author":{"login":"x"}}]' >"$T/comments"
 bash "$C" stand-sweep; check 'its issue says since what it waits for: the item is gone' "$(items)" ''
 

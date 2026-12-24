@@ -598,7 +598,7 @@ cmd_start() {
   fields=$(printf '%s' "$extra" | jq -c --arg t "$title" --arg r "$repo" --arg p "$parent" --arg root "$root" --arg run "$run" \
       --arg w "$ws" --arg b "$([ -z "$ws" ] || git -C "$ws" branch --show-current 2>/dev/null)" \
       --arg a "$AGENT" --arg m "$MODEL" --arg e "$EFFORT" --arg s "$DIR/specs/$key.md" --arg left "$left" \
-      --arg un "$(! pass_is "$run" || echo yes)" '
+      --arg un "$(! pass_on || echo yes)" '
     if type != "object" then error("no object") else . end
     | . + {title: $t, repo: $r, root: $root, run: $run, agent: $a, model: $m, effort: $e, spec: $s}
       + (if $p != "" then {parent: $p} else {} end) + (if $w != "" then {workspace: $w, branch: $b} else {workspace: null, branch: null} end)

@@ -27,7 +27,7 @@ alone; look; R=$(prun)
 tkt P-1 "$R" open; tkt P-2 "$R" open; tkt P-3 "$R" open; echo '{"state":"open","people":0,"approvals":[]}' | tee "$T/pr/P-1" "$T/pr/P-2" >"$T/pr/P-3"; look
 echo '{"state":"open","people":2,"approvals":[]}' >"$T/pr/P-1"; echo '{"state":"closed","people":0,"approvals":[]}' >"$T/pr/P-2"; echo '{"state":"merged","people":0,"approvals":[]}' >"$T/pr/P-3"
 hook PreToolUse P-3 '{"tool_name":"Bash"}'; hook Notification P-3 '{"notification_type":"permission_prompt"}'
-MSG_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ) msg e1 escalation "$R" ctx_P-3 'I cannot go on'; msg e2 escalation "$R" ctx_P-2 'which key?'; msg n1 worker_done "$R" ctx_P-1 'all good'; look
+msg e1 escalation "$R" ctx_P-3 'I cannot go on'; msg e2 escalation "$R" ctx_P-2 'which key?'; msg n1 worker_done "$R" ctx_P-1 'all good'; look
 S1=$(stands)
 has "people's words: an item" "$S1" 'P-1: 2 new comment(s) from people'
 has 'a pull request closed unmerged: an item' "$S1" 'P-2: PR closed'
@@ -37,15 +37,21 @@ hasnt 'a merge: the log alone' "$S1" 'PR merged'; has 'which has it' "$(log)" "P
 hasnt 'a report: the log alone' "$S1" 'its worker reported'; has 'which has it' "$(log)" 'its worker reported'
 check 'no message is sent to a Run no session reads' "$(cat "$T/sent")" ''
 N=$(stands | grep -c .)
-echo '{"state":"open","people":3,"approvals":[]}' >"$T/pr/P-1"; sleep 1; hook UserPromptSubmit P-3 '{}'; look
+echo '{"state":"open","people":3,"approvals":[]}' >"$T/pr/P-1"; hook UserPromptSubmit P-3 '{}'; look
 check 'more words on the same pull request: the same item, with the newest' "$(stands | grep 'P-1')" 'P-1: 1 new comment(s) from people'
 hasnt 'the dialog answered: gone' "$(stands)" 'permission dialog'
-hasnt 'the worker goes on in a new turn: its call for help is gone' "$(stands)" 'P-3: its worker needs someone'
-check 'nothing else changed' "$(stands | grep -c .)" "$((N - 2))"
+has 'a new turn alone, which the watch may have started, ends no call for help' "$(stands)" 'P-3: its worker needs someone'
+check 'nothing else changed' "$(stands | grep -c .)" "$((N - 1))"
 box seen "$(id_of P-1)" >/dev/null; hasnt 'seen: gone' "$(stands)" 'P-1'
 echo '{"state":"open","people":4,"approvals":[]}' >"$T/pr/P-1"; look; has 'and there again when there is more' "$(stands)" 'P-1: 1 new'
 : >"$T/down"; bash "$C" stand-sweep; rm "$T/down"; has 'Orca down: what cannot be read stays' "$(stands)" 'P-2: its worker needs someone'
 bash "$C" close P-2 >/dev/null 2>&1; hasnt 'its ticket closed: gone' "$(stands)" 'P-2'
+
+# --- reviews: each word its own item, gone when it is answered
+alone; look; R=$(prun); tkt V-1 "$R" open; v() { echo "{\"state\":\"open\",\"approvals\":$1,\"rerequested\":$2}" >"$T/pr/V-1"; look; }
+v '["b"]' '[]'; v '[]' '["a"]'; has 'a review asked again: an item' "$(stands)" 'V-1: review re-requested from a'
+has 'and an approval that was lost: another' "$(stands)" 'V-1: approval by b no longer counts'
+v '["b"]' '[]'; hasnt 'reviewed and approved again: both gone' "$(stands)" 'review re-requested from a'; hasnt 'and' "$(stands)" 'no longer counts'
 
 [ "$fail" = 0 ] && echo 'pass_items: all passed'
 exit $fail
