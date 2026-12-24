@@ -12,9 +12,9 @@ def day: .[:16] | sub("T"; " ");
 def said: type == "string" and test("\\S");
 def here($p): $p == $root or $p == "";
 def item_of: [(. // "") | capture("\\[item (?<i>[A-Za-z0-9_-]+)\\]\\s*$") | .i] | first;
-# The line of a merge: the merge rung, or one that says "merge" of the pull request itself and of nothing else (a
-# list's own rung for a public repo, an answer that said to merge, an older brief's words).
-def merges: .rung == "merge" or ((.pr // "") != "" and .pr == (.where | tostring | gsub("^\\s+|[\\s/]+$"; "")) and (.did | tostring | test("\\bmerg"; "i")));
+# The line of a merge: the merge rung, or one whose place is the pull request and nothing else (a list's own rung
+# for a public repo, an answer that said to merge, an older brief's words).
+def merges: .rung == "merge" or ((.pr // "") != "" and .pr == (.where | tostring | gsub("^\\s+|[\\s/]+$"; "")));
 def rung: .rung // (if (.on | tostring | startswith("authority:")) then "other" else null end);
 
 # A key's last copy is its own: the open one, else the last closed (facts_ever).
@@ -40,15 +40,17 @@ def rung: .rung // (if (.on | tostring | startswith("authority:")) then "other" 
    + [$steps[] | select(.approved.at >= $since and here(.item.root // "")) | step]
    | sort_by(.at) | reverse | sort_by(.departs | not)) as $changes
 | [$changes[] | select(.own)] as $own
-# A pull request that merged: seen by the watch, once, whatever it was told of twice.
-| [$log[] | select((.result | type) == "string" and (.result | startswith("PR merged: ")) and .at >= $since and here(place(.entry // "")))
+# A pull request that merged: once, at the first report of it (a close repeats the watch's, maybe weeks later).
+| [$log[] | select((.result | type) == "string" and (.result | startswith("PR merged: ")) and here(place(.entry // "")))
     | {at, key: .entry, merges, pr: (.result | ltrimstr("PR merged: "))}]
-  | group_by(.pr) | map((map(select(.merges)) | first) // .[0]) as $merged
-| [$log[] | select(.crew == "did" and merges) | .pr // .where] as $written
+  | group_by(.pr) | map(sort_by(.at) | .[0] + {merges: ([.[].merges | strings] | first)} | select(.at >= $since)) as $merged
+| [$log[] | select(.crew == "did" and merges) | {pr: (.pr // .where), off: $undone[.id // ""].at}] as $written
+# A line withdrawn before the merge speaks for nothing; one taken back after it still tells of it.
 | ([$merged[] | . as $m | . + {goal: goal(.key), how: (
-      if any($written[]; . == $m.pr) then "written"
-      elif .merges == "person" or any($steps[]; .key == $m.key and .status == "applied" and (.id as $i | $merging | index($i))) then "person"
-      elif .merges == null then "unasked" else "silent" end)}]) as $merged
+      if any($written[]; .pr == $m.pr and (.off == null or .off > $m.at)) then "written"
+      elif any($steps[]; .key == $m.key and .status == "applied" and (.id as $i | $merging | index($i))) then "yes"
+      elif .merges == "person" then "person"
+      elif .merges == null then "unknown" else "silent" end)}]) as $merged
 | [$answers[] | select(.status != "superseded" and .at >= $since and here(place(.key)))] as $asked
 | [$did[] | rung | select(. != null)] as $rungs
 | def by: group_by(.) | map({n: length, r: .[0]}) | sort_by(-.n) | map("\(.r) \(.n)") | join(", ");
@@ -67,8 +69,9 @@ def rung: .rung // (if (.on | tostring | startswith("authority:")) then "other" 
         | def n($h): [$g[] | select(.how == $h)] | length;
           "  \(.[0].goal): \(length)"
           + (n("silent") | if . > 0 then ", NOTHING WRITTEN DOWN on \(.): \([$g[] | select(.how == "silent") | .pr] | join(" "))" else "" end)
-          + (n("person") | if . > 0 then ", \(.) on a person\u0027s word" else "" end)
-          + (n("unasked") | if . > 0 then ", \(.) whose worker was not asked to write it down" else "" end)),
+          + (n("yes") | if . > 0 then ", \(.) on a person\u0027s yes" else "" end)
+          + (n("person") | if . > 0 then ", \(.) with no line where the list has a person merge" else "" end)
+          + (n("unknown") | if . > 0 then ", \(.) with no line and no word on who merges there" else "" end)),
       (if $all == "" and any($merged[]; .how == "written") then "  each with its way back: --all" else empty end) end),
     (if $all == "" then empty else
       ([$did[] | select(merges and (.departs | said | not))] | sort_by(.at) | reverse) as $plain

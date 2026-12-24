@@ -168,7 +168,7 @@ the team process below moves them at merge.
 {{!}}- Before each change you make outside a pull request (a setting, data, a service, another repo's tracker), on an
   answer or on your own authority, and before you merge your own pull request, write it down, one line each, so
   the person can find it and take it back: `{{CREW}} inbox did {{KEY}} <file.json>`,
-  `{"what": "", "where": "<file, service or data, and the machine; for a merge the pull request>",
+  `{"what": "", "where": "<file, service or data, and the machine; for a merge the pull request's url alone>",
   "on": "<the id of the answered item>" or "authority: <the id of the kind of decision, from authority now>",
   "departs": "<what in it is not what the ticket or the plan says, and why; empty when nothing is>", "back": "<the
   exact way back: the command, or the value to put back>"}`. A merge's line speaks for its whole pull request: `departs`

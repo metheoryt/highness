@@ -1457,8 +1457,8 @@ cmd_close() {
   # result when the forge says so (pr_read: now, else when it was last read); else none to confirm.
   pr=$(pr_read "$t") || pr=null
   close_same "$1" || die "close: $1 is another start of the ticket now; nothing closed"
-  who=coordinator; ! worker_merges "$t" || who=worker
-  ticket_report "$1" "$(jq -cn --slurpfile n <(printf '%s' "$pr") --arg who "$(merge_who "$t" "$who")" --arg pr "$(printf '%s' "$t" | jq -r '.pr // ""')" '
+  who=$(merge_who "$t" "$(merge_right "$t")")
+  ticket_report "$1" "$(jq -cn --slurpfile n <(printf '%s' "$pr") --arg who "$who" --arg pr "$(printf '%s' "$t" | jq -r '.pr // ""')" '
     ($n[0] // {} | if type == "object" then .state // "" else "" end) as $s
     | {crew: "close", did: "closed"}
       + (if $pr != "" and ($s == "merged" or $s == "closed") then {result: "PR \($s): \($pr)", confirmed_by: "forge"} else {} end)
@@ -3075,15 +3075,14 @@ changes() { # <before> <after> <approval goes to: worker | coordinator>
         else empty end))'
 }
 
-# worker_merges <facts>: exit 0 when the worker merges its own pull request, as the authority list is now.
-worker_merges() {
-  case "$(bash "$HERE/authority.sh" --root "$(facts_root "$1")" --clone "$(ticket_clone "$1" "$(facts_root "$1")")" merge 2>/dev/null)" in alone|veto) return 0 ;; esac
-  return 1
-}
-# merge_who <facts> <worker | coordinator>: agent or person; nothing where the worker does not write its decisions down.
+# merge_right <facts>: the degree of the merge rung for that ticket, as the authority list is now; nothing when it
+# cannot be read.
+merge_right() { bash "$HERE/authority.sh" --root "$(facts_root "$1")" --clone "$(ticket_clone "$1" "$(facts_root "$1")")" merge 2>/dev/null || true; }
+# merge_who <facts> <merge_right>: whom the list lets merge, agent or person; nothing when it could not be read, or
+# where the worker does not write its decisions down.
 merge_who() {
   [ "$(fact "$1" asks)" = file ] || return 0
-  if [ "$2" = worker ]; then echo agent; else echo person; fi
+  case "$2" in alone|veto) echo agent ;; '') ;; *) echo person ;; esac
 }
 
 # The reports a ticket's dues get from two PR states (reference/register.md, "Log record"), one
@@ -3091,7 +3090,7 @@ merge_who() {
 # look), merged or closed; CI failed (the rule `changes` wakes the worker by: a failure new, or on
 # a new head); else a new head, a push, so a ticket being worked on does not fall behind its dues.
 #
-# A merge seen says who merges on that ticket at that moment, `merges: "agent"|"person"`, where the worker writes
+# A merge seen says whom the list lets merge on that ticket at that moment, `merges: "agent"|"person"`, where the worker writes
 # its decisions down (`asks: file`): `inbox done` tells by it a merge no one wrote down (done.jq, highness#583).
 forge_reports() { # <before | null> <after> <pr url> <agent | person | "">
   jq -cn --slurpfile a <(printf '%s' "$1") --slurpfile b <(printf '%s' "$2") --arg pr "$3" --arg who "${4:-}" '
@@ -3674,8 +3673,8 @@ watch_ticket() {
   # An approval is the worker's when it merges its own PR (the authority list's merge rung at
   # alone or veto; with no list, crew.merge on_green), else a person's. An invalid list or
   # crew.merge reads as a person's: the watch never dies on it.
-  ap=coordinator; ! worker_merges "$t" || ap=worker
-  who=$(merge_who "$t" "$ap")
+  who=$(merge_right "$t"); case "$who" in alone|veto) ap=worker ;; *) ap=coordinator ;; esac
+  who=$(merge_who "$t" "$who")
   if [ -f "$snap" ] && [ -n "$held" ]; then
     # What was seen is this note and the change: a look cut off before the new note sees the same.
     # An event that could not be kept leaves the note as it is, so the next look sees it again.

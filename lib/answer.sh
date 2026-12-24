@@ -256,7 +256,7 @@ answer_finding() { # <id> <reply json>
 # --- what was decided and changed without the person
 
 DID_FORM='{"what": "<the change, one line>",
- "where": "<the file, service or data it touches, and the machine; for a merge the pull request>",
+ "where": "<the file, service or data it touches, and the machine; for a merge the pull request'"'"'s url and nothing else>",
  "on": "<the id of the item whose answer allows it>, or authority: <the id of the kind of decision, from crew.sh authority now <KEY>>",
  "departs": "<what in it is not what the ticket or the plan says, and why; \"\" when nothing is>",
  "back": "<the exact way back: the command, or the value to put back, tried where that costs nothing>"}'
@@ -313,7 +313,7 @@ inbox_cmd_undone() {
 }
 
 inbox_cmd_done() {
-  local since=7d root='' all='' f on=() steps=() merging=() log facts places
+  local since=7d root='' all='' f n on=() steps=() merging=() log facts places
   while [ $# -gt 0 ]; do
     case "$1" in
       --since) since=${2:-}; [ -n "$since" ] || die 'inbox done: --since 3d, 12h, or a UTC date'; shift 2 ;;
@@ -328,10 +328,13 @@ inbox_cmd_done() {
   root=$(inbox_place "${root:-$PWD}")
   log=$(reg log read --kind report) || die 'inbox done: the log could not be read'
   for f in "$DIR"/answers/*.jsonl; do [ ! -f "$f" ] || on+=("$f"); done
-  # The steps whose script merges a pull request: what such a step merged, it merged on the person's yes.
+  # The steps whose script merges the ticket's own pull request (by its number, or by none, which is the branch's):
+  # what such a step merged, it merged on the person's yes.
   for f in "$DIR"/actions/*/*.json; do
     [ -f "$f" ] || continue
-    steps+=("$f"); ! grep -E '(pr|mr) +merge|/merge([^a-z]|$)' "${f%.json}.sh" >/dev/null 2>&1 || merging+=("$(basename "$f" .json)")
+    steps+=("$f"); grep -E '(pr|mr) +merge|/merge' "${f%.json}.sh" >/dev/null 2>&1 || continue
+    n=$(jq -r '.pr // "" | split("/") | last // "" | select(test("^[0-9]+$"))' "$f"); [ -n "$n" ] || continue
+    ! awk -v n="$n" '/(pr|mr) +merge|(pulls|merge_requests)\/[0-9]+\/merge/ && (!/[0-9]/ || $0 ~ "(^|[^0-9])" n "([^0-9]|$)") { y = 1 } END { exit !y }' "${f%.json}.sh" || merging+=("$(basename "$f" .json)")
   done
   facts=$(facts_ever) || die 'inbox done: the tickets could not be read'
   # Each root a ticket was started from, with its place of work: asked of git once a root.
