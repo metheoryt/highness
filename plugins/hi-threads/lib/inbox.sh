@@ -87,7 +87,8 @@ inbox_set() { jq -c "$2" "$1" | inbox_write "$1"; } # <file> <jq update>
 
 # JQ_ITEM: the item a question's text is about: the one its last line names, which `ask` writes. Any other id in it
 # is only mentioned: what a text without that line is about is never guessed, since a wrong guess loses a step.
-JQ_ITEM='def item_of: [(. // "") | capture("\\[item (?<i>[A-Za-z0-9_-]+)\\]\\s*$") | .i] | first;'
+JQ_ITEM='def item_of: [(. // "") | capture("\\[item (?<i>[A-Za-z0-9_-]+)\\]\\s*$") | .i] | first;
+  def settled($gone): .id as $id | (.body | item_of) as $i | any($gone[]; . == $id or . == $i);'   # a message, by inbox_gone
 
 # inbox_answered <KEY> <id>: the person answered the question about that item (or that message), through relay.
 inbox_answered() {
@@ -96,7 +97,7 @@ inbox_answered() {
 }
 
 # inbox_gone [<KEY>]: the ids of its questions and steps (every ticket's without it) that need no answer any
-# more though none was sent (settled), and of their messages, a JSON array: what ask_open (lost.sh) and `asks` leave out.
+# more though none was sent (settled), and of their messages, a JSON array: whoever looks for open questions in Orca leaves them out.
 inbox_gone() {
   local f all=()
   for f in "$DIR/inbox"/${1:-*}/*.json "$DIR/actions"/${1:-*}/*.json; do [ ! -f "$f" ] || all+=("$f"); done

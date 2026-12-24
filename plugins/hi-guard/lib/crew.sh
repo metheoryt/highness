@@ -1995,7 +1995,7 @@ cmd_asks() {
     | $m[]
     | select(.type == "question" or .type == "decision_gate" or .type == "escalation")
     | select(.id as $id | $answered | index($id) | not)
-    | select(.id as $id | (.body | item_of) as $i | any($gone[]; . == $id or . == $i) | not)
+    | select(settled($gone) | not)
     | select(.type != "escalation" or
         (. as $e | [ $m[] | select(.type == "worker_done" and .dispatch == $e.dispatch
                                    and .created_at > $e.created_at) ] | length == 0
@@ -2300,7 +2300,7 @@ decided() {
   done
   # A question settled with no relay (lib/inbox.sh): how, in the words given then.
   for f in "$DIR/inbox/$1"/*.json; do
-    [ ! -f "$f" ] || jq -r 'select(.kind == "question" and .closed != null and .closed.settled) | "- \(.title) → settled with no answer sent: \(.closed.how | gsub("\\s+"; " "))"' "$f"
+    [ ! -f "$f" ] || jq -r 'select(.kind == "question" and .closed != null and .closed.settled) | "- \(.title) → settled with no answer sent: \(.closed.how | gsub("\\s+"; " ")). Unless that is the person deciding it, ask anew if it still matters"' "$f"
   done)
   [ -n "$c$a" ] || return 0
   printf '## Already decided\n\nThe person already settled this on this ticket. It binds you: never ask it again. Only a new fact\nthat changes one of these makes a new question, which names the decision it reopens. The whole asks:\n`%s choices %s`; an action: `%s action-show %s <id>`.\n\n' \
@@ -3851,7 +3851,7 @@ slept_error() {
 # pass through, and a later sleep is a new error. --delivery immediate refuses a worker that is
 # working, held or settled by then, where the default would queue the text.
 slept_continue() {
-  local t=$1 key run ws real d show pane tr id m handle out code n="cut off by the computer's sleep" c
+  local t=$1 key run ws real d show pane tr id m gone handle out code n="cut off by the computer's sleep" c
   key=$(printf '%s' "$t" | jq -r .key); run=$(printf '%s' "$t" | jq -r '.run // empty')
   ws=$(printf '%s' "$t" | jq -r "$WS_PATH")
   [ -n "$ws" ] && real=$(cd "$ws" 2>/dev/null && pwd -P) && d=$(worker_dispatch "$t") || return 0
@@ -3878,9 +3878,10 @@ slept_continue() {
   [ -z "$pane" ] || ! screen_waits "$(orca_cmd)" "$pane" >/dev/null || return 0   # the account question: Orca does not report it
   ! bash "$HERE/hold.sh" held | cut -f1 | grep -xF -e "$ws" -e "$real" >/dev/null || return 0
   m=$(inbox) || return 0
-  printf '%s' "$m" | jq -e --arg d "$d" "$JQ_ANSWER"'
+  gone=$(inbox_gone "$key") && [ -n "$gone" ] || gone='[]'
+  printf '%s' "$m" | jq -e --arg d "$d" --argjson gone "$gone" "$JQ_ANSWER$JQ_ITEM"'
     . as $m | [$m[] | select(.thread_id != null and .thread_id != .id and (orca_release | not)) | .thread_id] as $answered
-    | all($m[]; .dispatch != $d or (.id as $i | $answered | index($i)) != null
+    | all($m[]; .dispatch != $d or (.id as $i | $answered | index($i)) != null or settled($gone)
         or (.type != "question" and .type != "decision_gate"
             and (.type != "escalation" or ((.payload // "{}" | fromjson? // {}) | (.stopReason // "") != ""))))' >/dev/null 2>&1 || return 0
   mkdir -p "$DIR/watch/$key.slept" && mkdir "$c" 2>/dev/null && : >"$c/claimed" || return 0

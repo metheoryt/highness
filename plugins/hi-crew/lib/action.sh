@@ -578,10 +578,10 @@ cmd_stranded() {
     dispatch_live "$d" && continue
     # Only the kept replies' ids, through a pipe: their bodies can be any size.
     printf '%s' "$m" | jq -c --arg d "$d" --arg key "$key" --arg ws "$ws" --arg s "$sess" \
-        --slurpfile k <(printf '%s' "$kept" | jq -c 'map(.ask)') --slurpfile mine <(printf '%s' "$mine") "$JQ_ANSWER"'
+        --slurpfile k <(printf '%s' "$kept" | jq -c 'map(.ask)') --slurpfile mine <(printf '%s' "$mine") --slurpfile gone <(inbox_gone "$key") "$JQ_ANSWER$JQ_ITEM"'
       . as $m
       | $k[0] as $k | $mine[0] as $mine
-      | $m[] | select((.type == "question" or .type == "decision_gate") and .dispatch == $d)
+      | $m[] | select((.type == "question" or .type == "decision_gate") and .dispatch == $d and (settled($gone[0] // []) | not))
       | select(.id as $id | $k | index($id) | not)
       | . as $q
       | ([ $m[] | select(answers($q)) | .created_at ] | min) as $ans

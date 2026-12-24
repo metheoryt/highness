@@ -89,8 +89,7 @@ ask_open() {
   gone=$(inbox_gone "$(fact "$1" key)") && [ -n "$gone" ] || return 1
   printf '%s' "$3" | jq -r --arg d "$2" --argjson kept "$kept" --argjson gone "$gone" "$JQ_ANSWER$JQ_ITEM"'
     . as $m | [$m[] | select(.dispatch == $d and (.type == "question" or .type == "decision_gate")) | . as $q
-      | select((any($m[]; answers($q)) or ($kept | index($q.id)) != null
-          or ((.body | item_of) as $i | any($gone[]; . == $i or . == $q.id))) | not)
+      | select((any($m[]; answers($q)) or ($kept | index($q.id)) != null or settled($gone)) | not)
       | "\((.body // .subject // "") | split("\n")[0] | .[:300]) (ask \(.id))"] | join("; ")' 2>/dev/null || return 1
 }
 

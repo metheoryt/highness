@@ -30,8 +30,11 @@ jq -c '. + [{id: "msg_r", run_id: "run_a", type: "status", thread_id: "msg_0", c
 sweep; check "answered with Orca's own reply: gone at the next look" "$(count)" ''
 bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; check 'and the same command after it asks no one again' "$? $(asked)" '2 1'
 fresh; bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; has 'an open question is among the asks' "$(bash "$C" asks 2>/dev/null)" msg_0
+sed 's/"state":"running","stage":"running"/"state":"failed","stage":"settled"/' "$T/bin/orca" >"$T/bin/orca3"; chmod +x "$T/bin/orca3"
+stranded() { ORCA_CLI_COMMAND="$T/bin/orca3" bash "$C" stranded 2>/dev/null | jq -r .what; }
+check 'its worker gone: it is stranded' "$(stranded)" unanswered
 box settled "$(id_of question)" 'dropped'
-check 'a settled one is not' "$(bash "$C" asks 2>/dev/null)" ''
+check 'a settled one is not, nor stranded' "$(bash "$C" asks 2>/dev/null)$(stranded)" ''
 has 'the next worker reads how it was settled' "$(bash "$C" spec --key K-1 --title T --root "$T/root" --repo "path:$T/ws" --no-profile 2>/dev/null)" 'Which store → settled with no answer sent: dropped'
 bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; check 'the same question after it was settled: asked anew' "$(asked) $(count)" '2 📥 1 sign'
 bash "$C" relay K-1 --id msg_1 "$T/reply" >/dev/null 2>&1
