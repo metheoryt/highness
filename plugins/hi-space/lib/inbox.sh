@@ -28,13 +28,12 @@
 #   $DIR/inbox/<KEY>/<id>.json     a question (q-…; o-…: one asked through Orca alone) or a report (r-…)
 #   $DIR/actions/<KEY>/<id>.json   a step is its action (action.sh), what the person reads in `.item`
 #   $DIR/inbox/.findings/<id>.json only where a finding (findings.sh) belongs and its folder
-#   $DIR/inbox/.told/<id>          its desktop notification was sent
 # Nothing says "open": that is computed at every read (inbox_open). A question or a step is closed by an
 # answer in answers.sh to a text that names its id, a step also by its run; the ticket's close settles
 # both. A report waits, whatever became of its ticket, until `seen`. A finding is what findings.sh says.
 #
 # Three kinds are to come, each with its own ticket (an overdue entry, a chat, setup): a kind says what
-# it must have in INBOX_LACKS and what closes it in inbox_open; a chat is never notified.
+# it must have in INBOX_LACKS and what closes it in inbox_open.
 
 inbox_on() { [ "$(bash "$CONFIG" get --user '.crew.inbox' 2>/dev/null)" = true ]; }
 inbox_need() { inbox_on || die "$1: crew.inbox is not true in your own highness config${2:+: $2}"; }
@@ -153,28 +152,11 @@ inbox_text() { # <item json>
   printf '%s' "$1" | jq -r --arg check "$check" "$INBOX_TEXT"
 }
 
-# inbox_notify <item json>: one desktop notification, never repeated; a chat gets none. With no command for it
-# here, or one that failed, it is tried again at the watch's next look, and the count says it meanwhile.
-inbox_notify() {
-  local id t="$DIR/inbox/.told" rc
-  id=$(fact "$1" id)
-  [ "$(fact "$1" kind)" != chat ] && [ -n "$id" ] || return 0
-  mkdir -p "$t" && ( set -C; : >"$t/$id" ) 2>/dev/null || return 0
-  timed "${HI_NOTIFY_LIMIT:-10}" bash "$HERE/rise-check.sh" notify \
-    "highness: $([ "$(fact "$1" folder)" = talk ] && echo 'to talk over' || echo 'to sign')" \
-    "$(printf '%s' "$1" | jq -r '[.ticket, .title] | map(select(. != null)) | join(": ") | gsub("[[:cntrl:]]+"; " ") | .[:200]')" >/dev/null 2>&1 </dev/null
-  rc=$?
-  # Cut off at the limit it may have been shown: not repeated.
-  [ "$rc" -eq 0 ] || [ "$rc" -eq 124 ] || rm -f "$t/$id"
-  return 0
-}
-
-# inbox_new <item json, whole>: keep it and notify; kept already: nothing. Exit 1: it could not be kept.
+# inbox_new <item json, whole>: keep it; kept already: nothing. Exit 1: it could not be kept.
 inbox_new() {
   local f; f="$DIR/inbox/$(fact "$1" ticket)/$(fact "$1" id).json"
   [ ! -e "$f" ] || return 0
-  printf '%s\n' "$1" | inbox_write "$f" || return 1
-  printf '%s' "$1" | jq -e '.closed != null' >/dev/null || inbox_notify "$1"
+  printf '%s\n' "$1" | inbox_write "$f"
 }
 
 # inbox_facts <what> <KEY>: the open ticket's facts, asked of no one.
@@ -206,7 +188,6 @@ cmd_ask() {
   fi
   # Kept, so it waits for the person whatever Orca does next. For a worker at work Orca's ask returns at once;
   # one that already reported it holds until the answer, which is then in what it prints.
-  inbox_notify "$it"
   sent=$(inbox_arrived "$id" | cut -f2)
   [ -n "$step" ] || [ "$sent" != answered ] || die "ask: $id was answered already, no one asked: say in the text what is still open"
   # A step answered in Orca alone still waits (inbox_strays), so it is asked about again.
@@ -391,26 +372,19 @@ inbox_finding() {
   [ ! -e "$f" ] || return 0
   root=$(cmd_list --last | jq -r --arg g "${g:-inbox}" 'select((.parent // "inbox") == $g) | .root // empty' | sed -n 1p)
   [ -z "$root" ] || root=$(inbox_place "$root")
-  jq -nc --arg id "$id" --arg r "$root" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{id: $id, kind: "finding", root: $r, at: $at, folder: "sign"}' | inbox_write "$f" || return 1
-  inbox_notify "$(printf '%s' "$1" | jq -c '{id: .finding, kind: "finding", folder: "sign", title: .what}')"
+  jq -nc --arg id "$id" --arg r "$root" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{id: $id, kind: "finding", root: $r, at: $at, folder: "sign"}' | inbox_write "$f"
 }
 
 # sweep: the watch's part, at each look: a finding that no longer holds loses its file, a question
-# or a report sent through Orca alone is listed all the same, and what was not notified is.
+# or a report sent through Orca alone is listed all the same.
 inbox_cmd_sweep() {
-  local f id open msgs it now=${HI_NOW:-$(date +%s)}
+  local f id open msgs
   set -- "$DIR"/inbox/.findings/*.json
   if [ -f "$1" ] && open=$(bash "$HERE/findings.sh" list --open); then
     open="$NL$(printf '%s\n' "$open" | jq -r .finding)$NL"
     for f in "$@"; do id=${f##*/}; case "$open" in *"$NL${id%.json}$NL"*) ;; *) rm -f "$f" ;; esac; done
   fi
   if msgs=$(inbox) && [ -n "$msgs" ]; then inbox_strays "$msgs"; fi
-  inbox_open | while IFS= read -r it; do
-    [ ! -e "$DIR/inbox/.told/$(fact "$it" id)" ] || continue
-    # A step is prepared, then checked, then asked about: its question notifies. One never asked about, later.
-    ! printf '%s' "$it" | jq -e --argjson now "$now" '.kind == "step" and .asked_at == null and $now - (.at | fromdateiso8601) < 1800' >/dev/null || continue
-    it=$(printf '%s\n' "$it" | inbox_full); [ -z "$it" ] || inbox_notify "$it"
-  done
 }
 
 # inbox_strays <messages>: what the tickets' workers sent through Orca alone: a question no one answered that

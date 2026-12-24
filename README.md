@@ -265,7 +265,7 @@ your own config, what waits for you is also kept as files, listed in one place:
 Four things become items: a worker's question, a step prepared for your yes, what a final report leaves
 you, and a finding about the work. Each is written before anyone is told of it, reads without the chat it came from, says
 whether it can be undone and what it rests on; one that lacks this is turned back to the worker with what is
-missing. Each brings one desktop notification (`notify-send`, else `osascript`), never repeated.
+missing. No item brings a desktop notification: the count in your status line (below) is what tells you.
 
 ```sh
 crew.sh inbox                       # what waits in this place of work, by folder: to sign, to talk over

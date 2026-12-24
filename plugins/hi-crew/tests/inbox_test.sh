@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A worker's question as an item (_inbox.sh): asked once, counted, notified, answered, refused when thin, its folder.
+# A worker's question as an item (_inbox.sh): asked once, counted, answered, refused when thin, its folder.
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_inbox.sh"
 
 echo '--- a question'
@@ -11,9 +11,8 @@ check 'not in another one' "$(count "$T/other")" ''
 has 'listed to sign: a minute, and it can be undone' "$(box --root "$T/root")" "to sign (1)$(printf '\n')"
 has 'Orca has the same text, which names the item' "$(jq -r '.[0].body' "$T/messages")" "[item $id]"
 has 'the text has what each option loses' "$(jq -r '.[0].body' "$T/messages")" 'loses: a table'
-check 'notified once' "$(cat "$T/notified")" 'highness: to sign | K-1: Which store'
 bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; sweep
-check 'the same command again, and a look: asked once, notified once' "$(asked) $(notes)" '1 1'
+check 'the same command again, and a look: asked once, nothing sent to a desktop' "$(asked) $(notes)" '1 0'
 has 'show: the item and what answers it' "$(box show "$id")" 'crew.sh relay K-1 --id msg_0'
 bash "$C" relay K-1 --id msg_0 "$T/reply" >/dev/null 2>&1
 check 'answered by relay: gone from the count' "$(count)" ''
@@ -59,7 +58,7 @@ lacks 'no doubt' 'del(.points[0].doubt)' '- point 1: doubt'
 echo '{"left":"run it"}' >"$T/bad.json"
 has 'a report that leaves something and does not say what it is about' "$(box report K-1 "$T/bad.json")" '- text:'
 has 'a step with no word for the person' "$(bash "$C" action K-1 "$T/step.sh" 2>&1)" '{title, text, undoable, depends_on}'
-check 'nothing kept, no one asked or notified' "$(count) $(asked) $(notes)" ' 0 0'
+check 'nothing kept, no one asked' "$(count) $(asked)" ' 0'
 
 echo '--- the folder'
 jq '.takes = "talk"' "$T/q.json" >"$T/q2.json"; jq '.undoable = false' "$T/q.json" >"$T/q3.json"
@@ -67,8 +66,5 @@ bash "$C" ask K-1 "$T/q2.json" >/dev/null; bash "$C" ask K-1 "$T/q3.json" >/dev/
 check 'a talk, and a minute that cannot be undone: to talk over' "$(count)" '📥 2 talk'
 box move "$(id_of question)" sign; check 'one word moves an item' "$(count)" '📥 1 sign 1 talk'
 bash "$C" close K-1 >/dev/null 2>&1; check "the ticket's close settles its questions" "$(count)" ''
-
-echo '--- no command for a notification'
-fresh; : >"$T/nonotify"; bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; check 'the count alone' "$(count) $(notes)" '📥 1 sign 0'
 
 exit "$fail"
