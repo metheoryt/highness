@@ -87,6 +87,29 @@ rm -f "$STAMP"
 jq -c '.createdAt = 1799990000000' "$AUTO" >"$AUTO.new" && mv "$AUTO.new" "$AUTO"
 assert_eq 'never looked, installed hours ago: stale' stale "$(state)"
 
+# An automation made after the last look: the old stamp is not about it.
+looked 1799000000
+jq -c '.createdAt = 1799999900000' "$AUTO" >"$AUTO.new" && mv "$AUTO.new" "$AUTO"
+assert_eq 'installed just now, a stamp from before it: ok' ok "$(state)"
+jq -c 'del(.createdAt)' "$AUTO" >"$AUTO.new" && mv "$AUTO.new" "$AUTO"
+
+# A watch set to run every 4 hours is not silent between two runs; a sleep's long gap or the
+# catch-up after it is not its period.
+runs() { # <scheduled second, newest first>…
+  local s; for s in "$@"; do printf '{"status":"skipped_precheck","scheduledFor":%s000}\n' "$s"; done \
+    | jq -sc '{ok:true,result:{runs:.}}' >"$RUNS"; }
+runs 1799990000 1799975600 1799961200; looked 1799990000
+assert_eq 'every 4 hours, last look 2h46 ago: ok' ok "$(state)"
+runs 1799996000 1799967200 1799966600; looked 1799990000
+assert_eq 'every 10 minutes, a sleep in between: stale after an hour' stale "$(state)"
+
+# The same checkout removed and added again a second time is a new fault, so a told or declined
+# one is not the same words.
+printf '{"ok":true,"result":{"runs":[{"status":"skipped_unavailable","scheduledFor":1799990000000}]}}\n' >"$RUNS"
+first=$(watch_row)
+printf '{"ok":true,"result":{"runs":[{"status":"skipped_unavailable","scheduledFor":1799999000000}]}}\n' >"$RUNS"
+assert_eq 'a second dead binding reads differently' differs "$([ "$first" = "$(watch_row)" ] && echo same || echo differs)"
+
 # --- the repair: the checkout removed and added again, same path
 looked 1799000000; last_run skipped_unavailable; : >"$LOG"
 out=$(in_dir "$O" watch-install)
@@ -108,6 +131,18 @@ assert_status 'neither known: fails' 2 "$rc"
 assert_contains 'and says what stays bound' "$out" "$O"
 assert_eq 'the precheck is written all the same' 1 "$(edits)"
 assert_not_contains 'without a binding' "$(cat "$LOG")" '--workspace'
+
+# --- the schedule and a folder workspace are the person's: kept unless asked
+known "$R" "$O"; : >"$LOG"
+in_dir "$R" watch-install >/dev/null
+assert_not_contains 'no cron given: the edit keeps the schedule' "$(cat "$LOG")" '--trigger'
+: >"$LOG"; in_dir "$R" watch-install '0 */4 * * *' >/dev/null
+assert_contains 'a cron given: set' "$(cat "$LOG")" '--trigger 0 */4 * * *'
+jq -c '.workspaceId = "folder:f1"' "$AUTO" >"$AUTO.new" && mv "$AUTO.new" "$AUTO"; : >"$LOG"
+in_dir "$O" watch-install >/dev/null; rc=$?
+assert_status 'bound to a folder workspace: updated' 0 "$rc"
+assert_not_contains 'and left where it is' "$(cat "$LOG")" '--workspace'
+jq -c 'del(.workspaceId)' "$AUTO" >"$AUTO.new" && mv "$AUTO.new" "$AUTO"
 
 # --- the pulse: its setup check carries the line (highness#515)
 cat >"$SHIM/claude" <<SH

@@ -394,7 +394,8 @@
 #                                     recurring job `hi-crew-watch` (hi-crew/reference/job.md).
 #                                     Run by the Orca automation below, from its precheck, which then
 #                                     exits 1 so no agent ever starts
-#   crew.sh watch-install [<cron>]    create or update that automation (default every 10 minutes),
+#   crew.sh watch-install [<cron>]    create or update that automation (a new one: every 10 minutes
+#                                     by default; an existing one keeps its schedule unless given),
 #                                     bound to the checkout it was on (bound anew, which mends one
 #                                     removed from Orca and added again), else to the main checkout
 #                                     of the cwd's repo; with neither known to Orca it writes the
@@ -4087,24 +4088,32 @@ main_checkout() {
 # watch_silent <automation json>: why a watch whose automation reads right does not run (highness#605);
 # exit 1 when nothing says so. A checkout removed from Orca and added again gets a new repo id: Orca
 # records one run as skipped_unavailable and makes no more. Whatever else stops it shows as no look:
-# the watch stamps each one (rise-check.sh), and before its first one the automation's age serves. The
-# limit is an hour, more for a watch whose stale-after says it runs rarely. The time, not the age: a
-# fault once told is keyed by these words (setup-check.sh).
+# the watch stamps each one (rise-check.sh); an automation made since, or before its first stamp, is
+# judged by its own age. The limit is an hour, more for a watch whose stale-after or schedule says it
+# runs rarely: twice the shortest gap between its last runs (a sleep makes one gap long, not all).
+# The times, not the age: a fault once told is keyed by these words (setup-check.sh).
 watch_silent() {
-  local O id at='' after='' now
+  local O id at='' after='' now made runs='' period
   O=$(orca_cmd)
   id=$(printf '%s' "$1" | jq -r '.id // empty')
-  if [ -n "$id" ] && [ "$("$O" automations runs --id "$id" --limit 1 --json 2>/dev/null </dev/null \
-      | jq -r '.result.runs[0].status // empty' 2>/dev/null)" = skipped_unavailable ]; then
-    printf 'Orca skips its runs (skipped_unavailable): %s, which it is bound to, was removed from Orca or added again\n' \
+  [ -z "$id" ] || runs=$("$O" automations runs --id "$id" --limit 3 --json 2>/dev/null </dev/null)
+  if [ "$(printf '%s' "$runs" | jq -r '.result.runs[0].status // empty' 2>/dev/null)" = skipped_unavailable ]; then
+    printf 'Orca skips its runs (skipped_unavailable)%s: %s, which it is bound to, was removed from Orca or added again\n' \
+      "$(printf '%s' "$runs" | jq -r '.result.runs[0].scheduledFor | numbers | " since \(. / 1000 | floor | todate)"' 2>/dev/null)" \
       "$(printf '%s' "$1" | jq -r '.runContext.path // "the checkout"')"
     return 0
   fi
   if [ -f "$DIR/rise-check" ]; then { read -r at; read -r after; } 2>/dev/null <"$DIR/rise-check"; fi
-  case "$at" in ''|*[!0-9]*) at=$(printf '%s' "$1" | jq -r '(.createdAt | numbers) / 1000 | floor' 2>/dev/null) ;; esac
-  case "$at" in ''|*[!0-9]*) return 1 ;; esac
+  case "$at" in ''|*[!0-9]*) at=0 ;; esac
+  made=$(printf '%s' "$1" | jq -r '(.createdAt | numbers) / 1000 | floor' 2>/dev/null)
+  case "$made" in ''|*[!0-9]*) ;; *) [ "$made" -le "$at" ] || at=$made ;; esac
+  [ "$at" -gt 0 ] || return 1
   case "$after" in ''|*[!0-9]*) after=0 ;; esac
   [ "$after" -ge 3600 ] || after=3600
+  period=$(printf '%s' "$runs" | jq -r '[.result.runs[]?.scheduledFor | numbers] as $t
+    | [range(1; $t | length) as $i | $t[$i - 1] - $t[$i] | select(. > 0)] | (min // 0) / 1000 | floor' 2>/dev/null)
+  case "$period" in ''|*[!0-9]*) period=0 ;; esac
+  [ "$after" -ge $((period * 2)) ] || after=$((period * 2))
   now=${HI_NOW:-$(date +%s)}
   [ $((now - at)) -gt "$after" ] || return 1
   printf 'no look since %s\n' "$(jq -rn --argjson t "$at" '$t | todate')"
@@ -4112,7 +4121,7 @@ watch_silent() {
 
 cmd_watch_install() {
   need_jq
-  local every=${1:-'*/10 * * * *'} O self pre agent a id bound='' target='' here
+  local every=${1:-'*/10 * * * *'} given=${1:-} O self pre agent a id bound='' target='' here folder=''
   O=$(orca_cmd); self=$(stable_self)
   case "$self" in *\'*|*\"*) die "cannot quote the path $self" ;; esac
   pre=$(watch_precheck "$self")
@@ -4121,14 +4130,18 @@ cmd_watch_install() {
     | jq -c --arg n "$WATCH_NAME" '[.result.automations[]? | select(.name == $n)][0] // empty')
   id=$(printf '%s' "$a" | jq -r '.id // empty')
   # A folder workspace is not a path to `worktree show`: its binding is left as it is.
-  bound=$(printf '%s' "$a" | jq -r 'if (.workspaceId // "") | startswith("folder:") then "" else .runContext.path // "" end')
+  case "$(printf '%s' "$a" | jq -r '.workspaceId // ""')" in folder:*) folder=1 ;; esac
+  [ -n "$folder" ] || bound=$(printf '%s' "$a" | jq -r '.runContext.path // ""')
   # Bound again on an edit too: to its own checkout, which may be under a new repo id (highness#605);
   # when Orca no longer has that one, or there is no automation yet, to the one this is run from.
-  if [ -n "$bound" ] && orca_knows "$O" "$bound"; then target=$bound
+  if [ -n "$folder" ]; then :
+  elif [ -n "$bound" ] && orca_knows "$O" "$bound"; then target=$bound
   elif here=$(main_checkout) && orca_knows "$O" "$here"; then target=$here
   fi
   if [ -n "$id" ]; then
-    "$O" automations edit "$id" --trigger "$every" --precheck "$pre" --precheck-timeout 600 --enabled \
+    # The schedule is the person's: an edit changes it only when one is given.
+    [ -n "$given" ] || every='its schedule kept'
+    "$O" automations edit "$id" ${given:+--trigger} ${given:+"$given"} --precheck "$pre" --precheck-timeout 600 --enabled \
       ${target:+--workspace} ${target:+"path:$target"} --json >/dev/null \
       || die 'could not update the watch automation'
     [ -n "$target" ] || [ -z "$bound" ] \
