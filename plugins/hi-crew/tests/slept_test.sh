@@ -113,6 +113,9 @@ msg() { # <id> <type> <thread> <payload> [<body>]
 }
 Q=$(msg q1 question q1 '{"dispatchId":"ctx_1"}')
 start; err e1; FAKE_INBOX=$Q watch; quiet 'an open ask'
+start; err e1; mkdir -p "$HIGHNESS_STATE/crew/inbox/S-1"; echo '{"id":"o-q1","ask":"q1","kind":"question","closed":{"how":"in its session"}}' >"$HIGHNESS_STATE/crew/inbox/S-1/o-q1.json"
+FAKE_INBOX=$Q watch; check 'one settled in the inbox is no wait' "$(told)" 1; rm -r "$HIGHNESS_STATE/crew/inbox"
+start; err e1
 FAKE_INBOX="$Q,$(msg n1 status q1 '' 'Decide it yourself and say what you chose when you report.')" watch; quiet "an ask Orca released without the person's answer"
 FAKE_INBOX="$Q,$(msg r1 status q1 '' yes)" watch; check 'an answered ask is no wait' "$(told)" 1
 start; err e1; FAKE_INBOX=$(msg g1 decision_gate g1 '{"dispatchId":"ctx_1"}') watch; quiet 'an open decision gate'

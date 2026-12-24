@@ -84,6 +84,11 @@
 #                                     exact commands; the coordinator shows it verbatim with the
 #                                     HEAD now and runs it with relay --action --head
 #                                     (lib/action.sh)
+#   crew.sh ask <KEY> <file.json> | ask <KEY> --action <id>
+#   crew.sh inbox [--count] [--root <dir>] | show | move | seen | settled | report
+#                                     with `crew.inbox` true in the person's own file: a worker's question,
+#                                     prepared step or report as a file that waits for the person, and
+#                                     the listing of them (lib/inbox.sh)
 #   crew.sh action-check <KEY> <id> [--run <command>]
 #                                     the independent check of a prepared step, by the worker before
 #                                     it asks: a command that runs, else a review by another Claude
@@ -1479,6 +1484,7 @@ close_entry() {
   rm -f "$DIR/watch/$1.json" "$DIR/watch/$1.prompt" "$DIR/watch/$1.tool" "$DIR/watch/$1.waits" \
     "$DIR/watch/$1.linked" "$DIR/watch/$1.board" "$DIR/watch/$1.unread" "$DIR/watch/$1.skipped"
   rm -rf "$DIR/watch/$1.slept" "$DIR/watch/$1.lost" "$DIR/starting/$1.left" "$DIR/starting/$1.making"
+  inbox_ticket_closed "$1"
   # Last, so a close cut off anywhere before it can be run again (highness#541).
   reg finish "$1" '{"crew":"closed","state":"closed"}' || return 1
   rm -f "$DIR/watch/$1.closeout"
@@ -1825,8 +1831,10 @@ act_ask() {
   id=$(jq -r '.answer.ask // empty' "$(act_meta "$1" "$2")" 2>/dev/null)
   [ -z "$id" ] || { printf '%s\n' "$id"; return 0; }
   m=$(inbox) || m='[]'
-  printf '%s' "${m:-[]}" | jq -r --arg a "$2" "$JQ_ANSWER"'. as $m | map(select((.type == "question" or .type == "decision_gate")
-      and ((.body // "") + (.payload // "") | contains($a)))) | map(select(. as $q | any($m[]; answers($q)) | not))
+  # The action's own question (lib/inbox.sh) comes before any that names it: another may only rest on it.
+  printf '%s' "${m:-[]}" | jq -r --arg a "$2" "$JQ_ANSWER$JQ_ITEM"'. as $m | map(select(.type == "question" or .type == "decision_gate"))
+    | map(select((.body | item_of) == $a)) as $own
+    | (if $own != [] then $own else map(select((.body | item_of) == null and ((.body // "") + (.payload // "") | contains($a)))) end) | map(select(. as $q | any($m[]; answers($q)) | not))
     | sort_by(.created_at) | reverse | .[].id' \
     | while IFS= read -r id; do   # read to the end: a break would kill jq, and the id be printed too
         [ -z "$got$(ans_of "$1" "$id")$(relayed_last "$1" 'select(.ask == $v) | .at' "$id")" ] || continue
@@ -1973,11 +1981,13 @@ inbox() { # [<runs json array>] (default: the open tickets' Runs)
 
 cmd_asks() {
   need_jq
-  local m resumed rows open line d; m=$(inbox) || exit $?
+  local m resumed rows open line d gone; m=$(inbox) || exit $?
   # The Dispatches `resume` replaced: their escalation (the worker lost) is handled.
   resumed=$(cmd_list | jq -sc 'map(.resumed // []) | add // []') || resumed='[]'
   # Each row: id, type, run, dispatch, created_at, stopReason, terminal handle, first line.
-  rows=$(printf '%s' "$m" | jq -r --slurpfile resumed <(printf '%s' "$resumed") "$JQ_ANSWER"'
+  # A question settled in the inbox (lib/inbox.sh) needs no answer any more.
+  gone=$(inbox_gone) && [ -n "$gone" ] || gone='[]'
+  rows=$(printf '%s' "$m" | jq -r --argjson gone "$gone" --slurpfile resumed <(printf '%s' "$resumed") "$JQ_ANSWER$JQ_ITEM"'
     $resumed[0] as $resumed
     | . as $m
     | [ $m[] | select(.thread_id != null and .thread_id != .id and (orca_release | not))
@@ -1985,6 +1995,7 @@ cmd_asks() {
     | $m[]
     | select(.type == "question" or .type == "decision_gate" or .type == "escalation")
     | select(.id as $id | $answered | index($id) | not)
+    | select(settled($gone) | not)
     | select(.type != "escalation" or
         (. as $e | [ $m[] | select(.type == "worker_done" and .dispatch == $e.dispatch
                                    and .created_at > $e.created_at) ] | length == 0
@@ -2174,10 +2185,10 @@ cmd_reports() {
 }
 
 # spec_rules <root> [<clone>] [<unknown>]: what the template's rules take from the context, into
-# R_MERGE, R_ASK, R_MARKER, R_PREFS, R_LOOK and R_CREW. The ticket's clone may only narrow the merge and Asking
+# R_MERGE, R_ASK, R_MARKER, R_PREFS, R_LOOK, R_CREW and R_INBOX. The ticket's clone may only narrow the merge and Asking
 # lines (highness#616); with <unknown> set merging is a person's, since a ban of the clone's could not
 # be looked for. Dies on an invalid authority list or crew.merge.
-R_MERGE='' R_ASK='' R_MARKER='' R_PREFS='' R_LOOK='' R_CREW=''
+R_MERGE='' R_ASK='' R_MARKER='' R_PREFS='' R_LOOK='' R_CREW='' R_INBOX=''
 spec_rules() {
   local root=$1 clone=${2:-}
   # The merge line and the Asking lines come from the context's authority list (lib/authority.sh):
@@ -2204,6 +2215,7 @@ spec_rules() {
   # reads them; a state dir set by HIGHNESS_STATE is carried, since the worker's shell may not have it.
   R_CREW="bash $(q "$HERE/crew.sh")"
   [ -z "${HIGHNESS_STATE:-}" ] || R_CREW="HIGHNESS_STATE=$(q "$HIGHNESS_STATE") $R_CREW"
+  R_INBOX=$(! inbox_on || echo 1)
   R_MERGE=$merge R_ASK=$ask
 }
 
@@ -2211,12 +2223,13 @@ spec_rules() {
 # with literal strings (no regex, no &), from the environment and spec_rules' variables.
 # {{#FRESH}}…{{/FRESH}}, {{#HANDOVER}}…{{/HANDOVER}} and {{#TASK}}…{{/TASK}} (each on a line of its
 # own, never nested) keep only the mode's own blocks: a handover replaces the fresh-ticket steps,
-# never contradicts them. {{#TICKET}} blocks are FRESH and HANDOVER's shared ones.
+# never contradicts them. {{#TICKET}} blocks are FRESH and HANDOVER's shared ones. With `crew.inbox` on
+# (lib/inbox.sh) {{#INBOX}} replaces {{#ORCA}}, but in a task's spec, and {{#ITEMS}} replaces {{#FAILED}} in all.
 # RULES=1 prints only the rules a session must never work without: the bullets marked {{!}} and the
 # Asking part. So what a compaction or a resume restates is the template's own text, never a second
 # copy of it.
 spec_render() {
-  PREFS=$R_PREFS ASK=$R_ASK MARKER=$R_MARKER MERGE=$R_MERGE LOOK=$R_LOOK CREW=$R_CREW awk '
+  PREFS=$R_PREFS ASK=$R_ASK MARKER=$R_MARKER MERGE=$R_MERGE LOOK=$R_LOOK CREW=$R_CREW INBOX=$R_INBOX awk '
     function rep(s, ph, val,   out, i) {
       out = ""
       while ((i = index(s, ph)) > 0) { out = out substr(s, 1, i - 1) val; s = substr(s, i + length(ph)) }
@@ -2224,7 +2237,9 @@ spec_render() {
     }
     function block(s, open) { return substr(s, 1, 3) == (open ? "{{#" : "{{/") && substr(s, length(s) - 1) == "}}" }
     block($0, 1) { n = substr($0, 4, length($0) - 5)
-      skip = !(n == ENVIRON["MODE"] || (n == "TICKET" && ENVIRON["MODE"] != "TASK")); next }
+      on = ENVIRON["INBOX"] != ""; asks = on && ENVIRON["MODE"] != "TASK"
+      skip = !(n == ENVIRON["MODE"] || (n == "TICKET" && ENVIRON["MODE"] != "TASK") || (n == "INBOX" && asks) || (n == "ORCA" && !asks) ||
+        (n == "ITEMS" && on) || (n == "FAILED" && !on)); next }
     block($0, 0) { skip = 0; next }
     skip { next }
     { line = $0
@@ -2276,11 +2291,16 @@ decided() {
   a=$(for f in "$(act_dir "$1")"/*.json; do
     [ -f "$f" ] || continue
     jq -r 'select(.status != "prepared")
-      | "- Action \(.id), approved \((.approved.at // .ran_at // .prepared_at)[:10]): "
+      | if .status == "settled" then "- Action \(.id), never approved and never run, settled as: \(.reason | gsub("\\s+"; " ")). Unless that is the person saying no, prepare a new one if it is still needed"
+        else "- Action \(.id), approved \((.approved.at // .ran_at // .prepared_at)[:10]): "
         + ({applied: "it ran and succeeded; never prepare it again",
             running: "it runs now, its outcome comes to you",
             interrupted: "its outcome is unknown: check what it did before anything else"}[.status]
-           // "it did not go through (\(.status)): still needed, prepare a new one and ask for that one")' "$f"
+           // "it did not go through (\(.status)): still needed, prepare a new one and ask for that one") end' "$f"
+  done
+  # A question settled with no relay (lib/inbox.sh): how, in the words given then.
+  for f in "$DIR/inbox/$1"/*.json; do
+    [ ! -f "$f" ] || jq -r 'select(.kind == "question" and .closed != null and .closed.settled) | "- \(.title) → settled with no answer sent: \(.closed.how | gsub("\\s+"; " ")). Unless that is the person deciding it, ask anew if it still matters"' "$f"
   done)
   [ -n "$c$a" ] || return 0
   printf '## Already decided\n\nThe person already settled this on this ticket. It binds you: never ask it again. Only a new fact\nthat changes one of these makes a new question, which names the decision it reopens. The whole asks:\n`%s choices %s`; an action: `%s action-show %s <id>`.\n\n' \
@@ -3699,6 +3719,8 @@ cmd_watch() {
   watch_tickets
   # A finding about how the work goes (lib/findings.sh): at most one a day comes to the person.
   step finding_tell </dev/null || :
+  # What waits for the person as files (lib/inbox.sh): off by default, and then it costs one config read.
+  ! inbox_on || step inbox_cmd_sweep </dev/null || :
   # The budget hold (lib/hold.sh): pause the autostarted workers of an account over the person's
   # reserve, resume them when it is back. Detached: a resume types into a worker or relaunches it, so
   # it is never cut off midway. Only with autostart on, or while a worker is held.
@@ -3829,7 +3851,7 @@ slept_error() {
 # pass through, and a later sleep is a new error. --delivery immediate refuses a worker that is
 # working, held or settled by then, where the default would queue the text.
 slept_continue() {
-  local t=$1 key run ws real d show pane tr id m handle out code n="cut off by the computer's sleep" c
+  local t=$1 key run ws real d show pane tr id m gone handle out code n="cut off by the computer's sleep" c
   key=$(printf '%s' "$t" | jq -r .key); run=$(printf '%s' "$t" | jq -r '.run // empty')
   ws=$(printf '%s' "$t" | jq -r "$WS_PATH")
   [ -n "$ws" ] && real=$(cd "$ws" 2>/dev/null && pwd -P) && d=$(worker_dispatch "$t") || return 0
@@ -3856,9 +3878,10 @@ slept_continue() {
   [ -z "$pane" ] || ! screen_waits "$(orca_cmd)" "$pane" >/dev/null || return 0   # the account question: Orca does not report it
   ! bash "$HERE/hold.sh" held | cut -f1 | grep -xF -e "$ws" -e "$real" >/dev/null || return 0
   m=$(inbox) || return 0
-  printf '%s' "$m" | jq -e --arg d "$d" "$JQ_ANSWER"'
+  gone=$(inbox_gone "$key") && [ -n "$gone" ] || gone='[]'
+  printf '%s' "$m" | jq -e --arg d "$d" --argjson gone "$gone" "$JQ_ANSWER$JQ_ITEM"'
     . as $m | [$m[] | select(.thread_id != null and .thread_id != .id and (orca_release | not)) | .thread_id] as $answered
-    | all($m[]; .dispatch != $d or (.id as $i | $answered | index($i)) != null
+    | all($m[]; .dispatch != $d or (.id as $i | $answered | index($i)) != null or settled($gone)
         or (.type != "question" and .type != "decision_gate"
             and (.type != "escalation" or ((.payload // "{}" | fromjson? // {}) | (.stopReason // "") != ""))))' >/dev/null 2>&1 || return 0
   mkdir -p "$DIR/watch/$key.slept" && mkdir "$c" 2>/dev/null && : >"$c/claimed" || return 0
@@ -5914,6 +5937,7 @@ cmd_dispatch() {
 }
 
 . "$HERE/action.sh"
+. "$HERE/inbox.sh"
 . "$HERE/look.sh"
 . "$HERE/answers.sh"
 . "$HERE/events.sh"
@@ -5931,6 +5955,8 @@ hi_state_format || exit 2
 sub=${1:-}; [ $# -gt 0 ] && shift
 case "$sub" in
   dir) printf '%s\n' "$DIR" ;;
+  ask) cmd_ask "$@" ;;
+  inbox) cmd_inbox "$@" ;;
   action) cmd_action "$@" ;;
   action-show) cmd_action_show "$@" ;;
   action-check) cmd_action_check "$@" ;;

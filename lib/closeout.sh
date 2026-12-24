@@ -113,6 +113,7 @@ closeout_ticket() {
   closeout_same || return 0
   closeout_place || { printf 'place %s\n' "$d0" >>"$note"; return 0; }
   closeout_same || return 0
+  inbox_closeout "$rep" || { closeout_again 'what it leaves for the person could not be kept'; return 0; }
   closeout_tell "$rep" || { closeout_again "$WHY"; return 0; }
   (CLOSE_OF="$d0 $made" cmd_close "$key") || ! closeout_same || closeout_again 'its facts could not be closed'
 }
@@ -145,6 +146,10 @@ closeout_open() {
     [ -f "$f" ] || continue
     # One prepared before this start of the ticket is history.
     x=$(jq -r --arg m "$made" "select((.prepared_at // \"\") >= \$m) | select(.status == \"prepared\" or $act_unsettled) | .id" "$f") || return 1
+    # With crew.inbox on, the person's no to a step is the relayed answer to its question.
+    [ -z "$x" ] || ! jq -e '.status == "prepared" and .item != null' "$f" >/dev/null || ! inbox_answered "$key" "$x" || continue
+    [ -z "$x" ] || ! jq -e '.status == "prepared" and .item != null' "$f" >/dev/null \
+      || { printf 'the step %s it prepared waits for a yes or a no (crew.sh inbox show %s)\n' "$x" "$x"; return 0; }
     [ -z "$x" ] || { printf 'the step %s it prepared was not run, or its outcome was not told (crew.sh action-show %s %s)\n' "$x" "$key" "$x"; return 0; }
   done
 }

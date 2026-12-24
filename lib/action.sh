@@ -15,9 +15,12 @@
 # moves HEAD); a head that moved after the show runs nothing and keeps the action prepared, to be
 # shown again with the new commits named.
 #
-#   crew.sh action <KEY> <script-file>   store the script as a new action of <KEY>, at the
+#   crew.sh action <KEY> <script-file> [<file.json>]
+#                                        store the script as a new action of <KEY>, at the
 #                                        workspace's HEAD; prints its id. Write-once: the stored
-#                                        copy is read-only and its sha256 is checked before a run
+#                                        copy is read-only and its sha256 is checked before a run.
+#                                        <file.json>: what the person reads of it, wanted when
+#                                        `crew.inbox` is on, and only then (lib/inbox.sh)
 #   crew.sh action-show <KEY> [<id>]     with <id>: the action, the workspace's HEAD now (to pass
 #                                        to relay --head) and the commits since it was prepared,
 #                                        then the script verbatim after a `---` line. Changes
@@ -35,7 +38,8 @@
 # Store: $DIR/actions/<KEY>/<id>.sh (the script), <id>.json.out (its output) and <id>.json:
 #   {id, key, workspace, head, pr, sha256, prepared_at, by (the Claude session that did), ran_head,
 #    check: null | {head, at, and one of: ran, rc | model, objects, why | none},
-#    status: prepared | running | applied | failed | refused | interrupted,
+#    status: prepared | running | applied | failed | refused | interrupted | settled (never run: why, in reason),
+#    item: what the person reads, asked_at (lib/inbox.sh; crew.inbox on),
 #    approved: {head, at}, answer, pid, rc, ran_at, reason, tail, delivered}
 # head is where it was prepared; approved the person's yes: the head it named (ran_head too) and
 # when. answer is that yes as answers.sh keeps it, without the outcome. delivered: absent while the
@@ -72,7 +76,11 @@ act_set() { # <meta file> <json to merge>; it can carry a run's output: through 
 }
 
 cmd_action() {
-  [ $# -eq 2 ] || die 'usage: action <KEY> <script-file>'
+  local item=null
+  if [ $# -ge 2 ] && inbox_on; then
+    [ $# -eq 3 ] || die 'action: crew.inbox is on, so a step comes with what the person reads of it: action <KEY> <script-file> <file.json>, a JSON object {title, text, undoable, depends_on} (lib/inbox.sh). Then ask for the yes with: ask <KEY> --action <id>'
+    need_jq; item=$(inbox_form action step "$3") || exit 2
+  else [ $# -eq 2 ] || die 'usage: action <KEY> <script-file>'; fi
   need_jq
   local key=$1 src=$2 facts ws head pr id d
   keyfile "$key" >/dev/null || exit 2
@@ -84,12 +92,13 @@ cmd_action() {
   head=$(git -C "$ws" rev-parse HEAD 2>/dev/null) || die "action: cannot read HEAD in $ws"
   pr=$(printf '%s' "$facts" | jq -r '.pr // empty')
   d=$(act_dir "$key"); mkdir -p "$d" || die "action: cannot write $d"
+  [ "$item" = null ] || item=$(printf '%s' "$item" | jq -c --arg r "$(inbox_place "$(facts_root "$facts")")" '{title, text, undoable, depends_on, root: $r, folder: "sign"}')
   id="a$(date -u +%Y%m%d%H%M%S)-$$"
   [ ! -e "$d/$id.sh" ] || die "action: $id exists"
   cp "$src" "$d/$id.sh" && chmod a-w "$d/$id.sh" || die "action: cannot store the script"
   jq -n --arg id "$id" --arg key "$key" --arg ws "$ws" --arg head "$head" --arg pr "$pr" \
-    --arg sha "$(act_sha "$d/$id.sh")" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg by "${CLAUDE_CODE_SESSION_ID:-}" \
-    '{id: $id, key: $key, workspace: $ws, head: $head, pr: $pr, sha256: $sha, prepared_at: $now, by: $by, status: "prepared"}' \
+    --arg sha "$(act_sha "$d/$id.sh")" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg by "${CLAUDE_CODE_SESSION_ID:-}" --argjson item "$item" \
+    '{id: $id, key: $key, workspace: $ws, head: $head, pr: $pr, sha256: $sha, prepared_at: $now, by: $by, status: "prepared"} + (if $item == null then {} else {item: $item} end)' \
     >"$d/$id.json" || die "action: cannot write $d/$id.json"
   printf '%s\n' "$id"
 }
@@ -569,10 +578,10 @@ cmd_stranded() {
     dispatch_live "$d" && continue
     # Only the kept replies' ids, through a pipe: their bodies can be any size.
     printf '%s' "$m" | jq -c --arg d "$d" --arg key "$key" --arg ws "$ws" --arg s "$sess" \
-        --slurpfile k <(printf '%s' "$kept" | jq -c 'map(.ask)') --slurpfile mine <(printf '%s' "$mine") "$JQ_ANSWER"'
+        --slurpfile k <(printf '%s' "$kept" | jq -c 'map(.ask)') --slurpfile mine <(printf '%s' "$mine") --slurpfile gone <(inbox_gone "$key") "$JQ_ANSWER$JQ_ITEM"'
       . as $m
       | $k[0] as $k | $mine[0] as $mine
-      | $m[] | select((.type == "question" or .type == "decision_gate") and .dispatch == $d)
+      | $m[] | select((.type == "question" or .type == "decision_gate") and .dispatch == $d and (settled($gone[0] // []) | not))
       | select(.id as $id | $k | index($id) | not)
       | . as $q
       | ([ $m[] | select(answers($q)) | .created_at ] | min) as $ans

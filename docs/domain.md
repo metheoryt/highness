@@ -389,9 +389,9 @@ Fact: the autostart fills at most 3 slots by default (`crew.autostart.max_active
 - A worker Orca still calls running, whose workspace a restart left with no agent, is as lost. `plugins/hi-crew/tests/restart_test.sh::an orphaned worker Orca calls live: resumed, once`
 - The pulse offers to resume only what the watch leaves to the person: a loss the watch takes is offered once the watch has settled it (its `told` file) or cannot take it. Held by: nothing
 - The timer pass alone moves work: per ticket it takes the next missing step (start, resume, deliver, close out) from the ticket's record, Orca and the forge, and running it again does no harm. No session has to be open. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
-- A worker with a question writes it to a file of its ticket and ends its turn; the answer wakes it. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- A worker with a question writes it to a file of its ticket and ends its turn; the answer wakes it. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/inbox_test.sh::Orca refuses: said, kept`, `plugins/hi-crew/tests/inbox_off_test.sh::on: the spec asks through the file` (in part: only with the person's own `crew.inbox` on, and the coordinator still carries the answer; the rest not built: #581)
 - After the merge a script closes the ticket and removes the workspace, when the worker has reported and nothing would be lost; only what the person must do reaches them. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
-- "Stopped" is a finished result, equal to done: the task contradicts itself, or something is missing. A report names the workarounds used. (metheoryt, 2026-12-23) Held by: nothing; not built: #581.
+- "Stopped" is a finished result, equal to done: the task contradicts itself, or something is missing. A report names the workarounds used. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/inbox_off_test.sh::on: stopped is a finished result` (in part: only with `crew.inbox` on, and it is the worker spec's text)
 - The pass places an unattended worker on an account that has room; one of another organization only when the repository's list allows it. (metheoryt, 2026-12-23) Held by: nothing; not built: #604.
 
 ## Coordinator
@@ -495,19 +495,26 @@ finished proposal or a prepared step; a minute, or several in one answer), **to 
 topic with its materials gathered) and **once a week** (one sheet from the *Weekly look*). An item is a file of what it belongs to (a ticket's question, a prepared step waiting for
 a yes, a final report that leaves them something, an overdue entry, words addressed to them in a chat).
 It is addressed to the person, and an answer to the post, never to a session.
-Not: the direction *Small items*, which the code still calls `inbox`. Code: none yet.
+Not: the direction *Small items*, which the code still calls `inbox`.
+Built so far, only with `crew.inbox` true in the person's own config: a question, a prepared step, a final
+report and a finding, in the first two folders. Code: `inbox.sh` (`ask`, `inbox`), `action.sh` (a step is its own item).
 Makes up for: a person is not there when the question comes up; a session that holds a question can die.
 Leans on: Orca (the mail that wakes a worker).
 
 - Any session of the context shows how many items wait, may offer the ones to sign while the agents are busy, and can take the answer; the session where the person answers first says where it disagrees with the recommendation, and nothing when it agrees. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
-- The person learns of an item from a count in every session's status line and one desktop notification. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
-- An item reads cold: options, what each loses, a recommendation, the doubt, whether it can be undone, and what it depends on; a script refuses one without them. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- The person learns of an item from a count in every session's status line and one desktop notification. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/inbox_test.sh::counted, in its place of work`, `plugins/hi-crew/tests/inbox_test.sh::the same command again, and a look: asked once, notified once` (in part: the person adds the count to their status line)
+- An item leaves the list by what closes its kind: an answer, a step run or refused, a report seen, a finding answered or gone. `plugins/hi-crew/tests/inbox_test.sh::answered by relay: gone from the count`, `plugins/hi-crew/tests/inbox_kinds_test.sh::a yes runs it: gone`, `plugins/hi-crew/tests/inbox_kinds_test.sh::a no: gone, and never run`, `plugins/hi-crew/tests/inbox_kinds_test.sh::seen: gone`, `plugins/hi-crew/tests/inbox_kinds_test.sh::answered: gone`
+- An answer given in Orca alone, with no relay, closes a question but never a step: no script can tell a yes there from a no, and an approved step would be lost. `plugins/hi-crew/tests/inbox_test.sh::answered with Orca's own reply: gone at the next look`, `plugins/hi-crew/tests/inbox_closeout_test.sh::an answer given in Orca alone holds it still: no script knows if it was a yes`
+- What a worker sent through Orca alone is listed all the same, whole. `plugins/hi-crew/tests/inbox_kinds_test.sh::a question and a report that were not filed: listed, notified once each`
+- A report's item outlives its ticket. `plugins/hi-crew/tests/inbox_kinds_test.sh::it outlives its ticket`
+- Without the person's own setting nothing of it is there, and a repo's file cannot turn it on. `plugins/hi-crew/tests/inbox_off_test.sh::off: the watch keeps and notifies nothing`, `plugins/hi-crew/tests/inbox_off_test.sh::a repo's file does not turn it on`
+- An item reads cold: options, what each loses, a recommendation, the doubt, whether it can be undone, and what it depends on; a script refuses one without them. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/inbox_test.sh::nothing kept, no one asked or notified`, `plugins/hi-crew/tests/inbox_test.sh::what an option loses`
 - Silence means one thing in each folder: what is to be signed or talked over waits, however long, and is never done; what the weekly sheet holds goes to the archive when the next one comes. What proceeds without a word stands in the log, with its hour and its undo. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
 - A waiting item frees its worker's slot: a talk at once, one to sign after a day. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
-- A script picks the folder from the agent's answers (a minute or a talk, can it be undone, what the list says); one word of the person's moves an item. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- A script picks the folder from the agent's answers (a minute or a talk, can it be undone, what the list says); one word of the person's moves an item. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/inbox_test.sh::a talk, and a minute that cannot be undone: to talk over`, `plugins/hi-crew/tests/inbox_test.sh::one word moves an item` (in part: what the list says is not read yet: #581)
 - The person alone chooses when to sit down to a talk, and which; its materials are ready, and on opening the agent looks only at what has changed. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
 - At five waiting items no new ticket starts; what runs goes on. Only workers' questions and prepared steps waiting for a yes count toward the five. Two talks waiting on one goal stop new tickets of that goal alone. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
-- The inbox and its cap belong to a context, not to a machine. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
+- The inbox and its cap belong to a context, not to a machine. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/inbox_test.sh::not in another one` (in part: the cap is not built: #581)
 - A yes to what cannot be undone counts only as the person's own words in a session of theirs, checked against its transcript, for the exact script and commit. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
 
 ## Decision
@@ -657,6 +664,7 @@ Fact: two of two planted contradictions were found, and none in a session that k
 - Words older than the plan or the decision are not against it. `plugins/hi-crew/tests/findings_test.sh::words older than the plan are not against it`
 - It comes to the person by itself, at most one a day; the pulse shows every open one until it is answered. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/findings_test.sh::one a day`, `plugins/hi-crew/tests/findings_tell_test.sh::told, it stays in the pulse, under its goal`
 - It goes to the live session that coordinates its goal's tickets, the one the person typed in last; with none, to the session that holds autostart's Run; with none, to nobody. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/findings_tell_test.sh::taken on the next look, once, by the session the person typed in last`, `plugins/hi-crew/tests/findings_tell_test.sh::autostart's session once it is there`, `plugins/hi-crew/tests/findings_tell_test.sh::nobody live: nobody is told, the pulse has it`
+- With `crew.inbox` on, the day's one is an item of the *Inbox* too, whether or not a session is live. `plugins/hi-crew/tests/inbox_kinds_test.sh::listed in the place of its goal's tickets, with no session open`
 - A goal misses two reports in a row, or three or more open tickets stand still for three days: found with no model. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/findings_test.sh::two missed: a goal at work, once; no parked goal, no direction`, `plugins/hi-crew/tests/findings_test.sh::three tickets, three days: said, loose ends not counted`
 - A declined one is not proposed again until a side changes: the plan's words, or something the person said after the answer. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/findings_test.sh::the same work goes on, in other words: nothing`, `plugins/hi-crew/tests/findings_test.sh::the plan changed since: proposed again`, `plugins/hi-crew/tests/findings_test.sh::the person decided anew since: proposed again`
 - A plan never changes without the person's yes; the yes is kept, and shown, until the change is made. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/findings_test.sh::the pulse still shows it` (in part: that no session edits a plan unasked is not tested)
@@ -693,7 +701,7 @@ Leans on: the forge, the tracker, Orca. (metheoryt, 2026-12-22)
 ## Status line
 One segment in every session: how old the last rise check is, red once stale, and the parallel work
 now. An **urgent notification** goes to the desktop for two facts only: the checker itself stale,
-and a direction past its bar.
+and a direction past its bar. With `crew.inbox` on, each new item of the *Inbox* sends one too.
 Code: `rise-check.sh`.
 Makes up for: a checker that stopped looks the same as one that found nothing. (metheoryt, 2026-12-22)
 

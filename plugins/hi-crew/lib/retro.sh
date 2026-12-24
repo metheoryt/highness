@@ -164,7 +164,7 @@ signals() { # <transcript>...
          | select(type == "object" and .type == "tool_result" and .is_error == true)
          | ($use[.tool_use_id] // {name: "?", what: ""}) as $u
          | [$t, "error", ($ts // ""), $u.name, $u.what, (.content | text | short(240))] ] | .[0:$n][]),
-      ([ $use[] | select(.name == "AskUserQuestion" or (.name == "Bash" and (.what | test("orchestration (ask|send .*escalation)"))))
+      ([ $use[] | select(.name == "AskUserQuestion" or (.name == "Bash" and (.what | test("orchestration (ask|send .*escalation)|crew\\.sh.? ask "))))
          | [.t, "ask", "", .name, .what, ""] ] | .[0:$n][]),
       ([ $all[] | select(.type == "user") | ._t as $t | .timestamp as $ts | (.message.content | text)
          | select(test("\\[Request interrupted")) | [$t, "interrupt", ($ts // ""), "", "", short(120)] ] | .[0:$n][]),

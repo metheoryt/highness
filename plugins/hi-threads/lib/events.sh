@@ -298,7 +298,9 @@ finding_tell() {
   bash "$f" check || return 0
   one=$(bash "$f" next) && [ -n "$one" ] || return 0
   id=$(printf '%s' "$one" | jq -r .finding)
-  run=$(goal_run "$(printf '%s' "$one" | jq -r .goal)") || return 0
+  # With crew.inbox on it waits for the person as an item, session or not, and that is today's.
+  if inbox_on; then inbox_finding "$one" || return 0; fi
+  run=$(goal_run "$(printf '%s' "$one" | jq -r .goal)") || { ! inbox_on || bash "$f" told "$id" inbox; return 0; }
   printf '%s' "$one" | jq -c --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg r "$run" '
     {at: $at, round: false, subject: "a finding about the work: \(.goal)",
      body: ("hi-crew finding: \(.what). Proposed: \(.fix)\nTell the person in one line, with the proposal; on their yes or no only: crew.sh findings answer \(.finding) yes|no (the start skill says how). "

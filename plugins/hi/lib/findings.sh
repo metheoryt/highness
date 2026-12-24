@@ -187,7 +187,7 @@ cmd_answer() {
   printf '%s' "$f" | jq -c --arg a "$2" --arg r "${3:-}" '{kind: "decision", crew: "finding-answer", finding, type, about, answer: $a}
     + (if $r != "" then {reply: $r} else {} end)' | write
   # Still on its way to a session (events.sh): not any more.
-  rm -f "$STATE/crew/watch/due/finding-$1.json"
+  rm -f "$STATE/crew/watch/due/finding-$1.json" "$STATE/crew/inbox/.findings/$1.json"
 }
 
 cmd_done() {

@@ -253,6 +253,41 @@ in `crew.sh events`. No retro is run. A pass that is cut off is finished by the 
 
 Only your own file turns it on: a repo's file cannot.
 
+### What waits for you
+
+By default a worker's question lives in Orca's mail until a coordinator chat shows it to you. With this in
+your own config, what waits for you is also kept as files, listed in one place:
+
+```json
+{"crew": {"inbox": true}}
+```
+
+Four things become items: a worker's question, a step prepared for your yes, what a final report leaves
+you, and a finding about the work. Each is written before anyone is told of it, reads without the chat it came from, says
+whether it can be undone and what it rests on; one that lacks this is turned back to the worker with what is
+missing. Each brings one desktop notification (`notify-send`, else `osascript`), never repeated.
+
+```sh
+crew.sh inbox                       # what waits in this place of work, by folder: to sign, to talk over
+crew.sh inbox show <id>             # one item whole, and the command that answers it
+crew.sh inbox move <id> talk|sign   # the other folder
+crew.sh inbox seen <id>             # you have read what a report left
+crew.sh inbox settled <id> '<how>'  # you answered in the worker's own chat, or said no to a step
+```
+
+An item leaves the list once it is answered (a question or a step through the coordinator, as before), its step has run,
+its report is seen or its finding is answered. A closed ticket takes its questions and steps with it; what its report
+left stays. For the count in every session, add a line to your statusline command, run in the session's
+directory:
+
+```sh
+waits=$(bash <marketplace clone>/plugins/hi-crew/lib/crew.sh inbox --count 2>/dev/null)  # e.g. 📥 2 sign 1 talk
+```
+
+It prints nothing when nothing waits. The place of work is the umbrella above the clone, else the clone's main
+checkout. The files stay in the state directory (`~/.local/state/highness/crew/inbox`): their text can be
+private. Only your own file turns it on: a repo's file cannot.
+
 ### When everything stops at once
 
 Orca reopens the coordinator's tab with its chat, and a hook gives that session its Run back in the new

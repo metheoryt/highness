@@ -350,11 +350,19 @@ so no retro.
   sent and the action is still prepared: run `action-show` again and ask the user in one line
   whether the yes stands with the commits it names; on a yes, relay again with the new `--head`.
   On a no, relay without `--action`.
+- **An ask that ends in `[item <id>]`** (the person's own config has `crew.inbox` true): the same question is a file
+  in their inbox. Show and relay it as above; the relay closes the item. When they settled it without a
+  relay (in the worker's own session, or a no to a step that no open question asks about: it holds the ticket's close-out until then): `bash "$C" inbox settled <id> '<how>'`.
+  Once they have read what a report left them: `bash "$C" inbox seen <id>` (`bash "$C" inbox` lists the ids).
+  Move an item only on their word: `bash "$C" inbox move <id> talk|sign`.
 - **`worker_done`**: show the outcome, the PR link, what is left for a person. Record what became
   known (`bash "$C" record <KEY> '{"pr":"<url>","head":"<sha>"}'`).
   A subject starting `already done:` means the worker found the work landed already and opened
   no PR: show its evidence, and offer to close the ticket (if the worker left it open) and
   `bash "$C" close <KEY>`.
+  A subject starting `stopped:` means the task contradicts itself or lacks something: the outcome is `succeeded`,
+  but the ticket is not done. Show what the worker found, ask what to change, and never close the
+  ticket for it: on their answer correct the ticket and offer the worker a round.
 - **A `status` from the watch** (body starts `hi-crew watch:`; the subject is `<KEY>: <what>`):
   a PR merged or closed, people commented, a person approved it, an approval stopped counting, or
   a review was re-requested from a person (by anyone, a bot included). A CI failure and review
