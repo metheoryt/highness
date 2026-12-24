@@ -2314,12 +2314,17 @@ cmd_offer() {
       printf '%s' "$o" | jq -c --arg w "$w" --arg r "$place" '{kind: "decision", crew: "offer", word: $w, rung: .id, to, why, root: $r}' | reg log append - \
         || die 'authority offer: the log could not be written: nothing changed'
       if [ "$w" = no ]; then printf 'no: %s stays as it is, and its record starts again now\n' "$2"
-      else printf 'yes: now set "degree": "%s" on "%s" in the authority list it comes from (%s). Nothing has moved until then\n' \
-        "$(fact "$o" to)" "$2" "$(printf '%s' "$list" | jq -r --arg i "$2" '[.rungs[] | select(.id == $i)][0].source')"; fi ;;
+      else
+        w=$(printf '%s' "$list" | jq -r --arg i "$2" '[.rungs[] | select(.id == $i)][0].source')
+        printf 'yes: nothing has moved yet. Now set "degree": "%s" on "%s" in the authority list' "$(fact "$o" to)" "$2"
+        # A list of one's own replaces the shipped one whole, so one rung alone would drop every other ask.
+        case "$w" in default|crew.merge) printf ': it is not in a list of your own (%s), so put the whole list there first, as `authority` in your own config: bash %s --root %s list | jq .rungs\n' "$w" "$(q "$HERE/authority.sh")" "$(q "$place")" ;;
+          *) printf ' it comes from (%s)\n' "$w" ;; esac
+      fi ;;
     *)
       [ -n "$o" ] || return 0
-      printf '%s' "$o" | jq -r --arg s "$w" '(if .to == "pick" then "ask you first again about: \(.can)?" else "let agents do it and tell you after: \(.can)?" end) as $q
-        | "your yes or no: crew.sh authority offer yes|no \(.id)" as $n
+      printf '%s' "$o" | jq -r --arg s "$w" --arg r "$(q "$place")" '(if .to == "pick" then "ask you first again about: \(.can)?" else "let agents do it and tell you after: \(.can)?" end) as $q
+        | "your yes or no: crew.sh authority offer --root \($r) yes|no \(.id)" as $n
         | if $s == "" then "\($q)\n  \(.why)\n  \($n)" else {section: "authority", group: "later", title: "\($q) \(.why)", next: $n} | tojson end' ;;
   esac
 }

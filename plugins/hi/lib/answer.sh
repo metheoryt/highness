@@ -15,7 +15,7 @@
 #                                own: {what, where, on, departs, back}. On its own authority it names the rung's id,
 #                                and is refused when the authority list, read now, leaves that to the person. Prints
 #                                its id
-#   crew.sh inbox undone <id> '<how>'      that change was taken back, or never made
+#   crew.sh inbox undone <id> '<how>' [--not-done]   that change was taken back, or never made
 #   crew.sh inbox done [--since <when>] [--root <dir>] [--all]   what was decided and changed without the person, in
 #                                one place of work (done.jq): what left its ticket or plan first, each with its way
 #                                back, the merges counted by goal. <when>: 3d, 12h, or a UTC date or time (7d)
@@ -305,11 +305,12 @@ inbox_cmd_did() {
 }
 
 inbox_cmd_undone() {
-  local e
-  [ $# -eq 2 ] && [ -n "$2" ] || die "usage: inbox undone <id> '<how>'"
+  local e never=''
+  [ "${3:-}" != --not-done ] || { never=1; set -- "$1" "$2"; }
+  [ $# -eq 2 ] && [ -n "$2" ] || die "usage: inbox undone <id> '<how>' [--not-done]"
   e=$(reg log read --kind report | jq -r --arg i "$1" 'select(.crew == "did" and .id == $i) | .entry' | sed -n 1p)
   [ -n "$e" ] || die "inbox undone: no change $1 (crew.sh inbox done)"
-  jq -nc --arg k "$e" --arg i "$1" --arg h "$2" '{kind: "report", crew: "undone", entry: $k, change: $i, did: $h}' | reg log append -
+  jq -nc --arg k "$e" --arg i "$1" --arg h "$2" --arg n "$never" '{kind: "report", crew: "undone", entry: $k, change: $i, did: $h} + (if $n != "" then {not_done: true} else {} end)' | reg log append -
 }
 
 inbox_cmd_done() {
@@ -330,13 +331,14 @@ inbox_cmd_done() {
 }
 
 # record_jq <file.jq> <place of work> [<more jq options>…]: that file over what was asked, answered, decided without
-# the person and merged ($log, $facts, $steps, $answers, $places, $root; done.jq says what each holds).
+# the person and merged ($log, $facts, $steps, $answers, $settled, $places, $root; done.jq says what each holds).
 record_jq() {
-  local prog=$1 root=$2 f on=() steps=() log facts places
+  local prog=$1 root=$2 f on=() steps=() asks=() log facts places
   shift 2
   log=$(reg log read --kind report && reg log read --kind decision | jq -c 'select(.crew == "offer")') || return 1
   for f in "$DIR"/answers/*.jsonl; do [ ! -f "$f" ] || on+=("$f"); done
   for f in "$DIR"/actions/*/*.json; do [ ! -f "$f" ] || steps+=("$f"); done
+  for f in "$DIR"/inbox/*/q-*.json; do [ ! -f "$f" ] || asks+=("$f"); done
   facts=$(facts_ever) || return 1
   # Each root a ticket was started from, with its place of work: asked of git once a root.
   places=$(printf '%s\n' "$facts" | jq -r '.root // empty' | sort -u | while IFS= read -r f; do
@@ -346,5 +348,6 @@ record_jq() {
     --slurpfile log <(printf '%s\n' "$log" | jq -c 'select(.crew == "did" or .crew == "undone" or .crew == "offer" or ((.result | type) == "string" and (.result | startswith("PR merged: "))))') \
     --slurpfile facts <(printf '%s\n' "$facts" | jq -c '{key, root, parent, model}') \
     --slurpfile steps <([ ${#steps[@]} -eq 0 ] || jq -c 'select(.item != null and .approved != null)' "${steps[@]}") \
-    --slurpfile answers <([ ${#on[@]} -eq 0 ] || cat "${on[@]}") -f "$prog"
+    --slurpfile answers <([ ${#on[@]} -eq 0 ] || cat "${on[@]}") \
+    --slurpfile settled <([ ${#asks[@]} -eq 0 ] || jq -c 'select(.closed.settled == true) | {key: (.ticket // .key), at: .closed.at, rungs: [.points[]?.rung // empty]}' "${asks[@]}") -f "$prog"
 }

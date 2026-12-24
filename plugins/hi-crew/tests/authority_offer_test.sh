@@ -21,7 +21,7 @@ start; check 'no record: nothing' "$(offer)" ''
 for n in 1 2 3 4 5 6 7 8 9; do ans store "$n" $((45 - n)) 300; done; check 'agreement alone: nothing' "$(offer)" ''
 start; earned store; out=$(offer)
 has 'a kind that only waited, and whose changes stood: offered' "$out" 'let agents do it and tell you after: the store?'
-has 'on what' "$out" 'asked 5 times, and the work waited 5 hours'; has 'what stood' "$out" '3 changes made on those answers have stood three weeks'
+has 'on what' "$out" 'asked 5 times, and the work waited 5 hours'; has 'what stood' "$out" '3 things done on those answers have stood three weeks'
 check 'the pulse shows it, once' "$(offer --section | jq -r '"\(.section) \(.group)"')" 'authority later'
 has 'through its sections' "$(cd "$T/root" && bash "$C" sections 2>/dev/null)" 'let agents do it and tell you after: the store?'
 earned logs 3000; out=$(offer); has 'two earn it: the one that waited longer' "$out" 'the logs?'; hasnt 'one at a time' "$out" 'the store'
@@ -31,9 +31,17 @@ start; earned store 5; check 'it delays nobody: nothing' "$(offer)" ''
 start; earned money; check 'held on purpose: never' "$(offer)" ''
 start; for n in 1 2 3 4 5; do ans store "$n" 10 300; done; for n in 1 2 3; do done_on "d-$n" "q-store-$n" 9; done; check 'not yet three weeks: nothing' "$(offer)" ''
 start; earned store; bash "$C" record K-1 '{"model":"old"}'; ticket K-2 "$T/root" ctx_a; bash "$C" record K-2 '{"model":"new"}'; ans store 9 2 300 A K-2; check 'another model since: the record starts again' "$(offer)" ''
+start; earned store; ans store 7 70 300 B; has 'one that changed it more than eight weeks ago does not bar it for good' "$(offer)" 'the store?'
+start; for n in 1 2 3; do ticket "K-1$n" "$T/root" ctx_a; ans store "$n" 40 300 A "K-1$n"; ans store "9$n" 39 300 A "K-1$n"
+  log "$(jq -nc --arg k "K-1$n" --arg a "$(at 30)" '{kind: "report", crew: "watch", entry: $k, did: "the PR was merged", result: "PR merged: https://forge/\($k)", at: $a}')"; done
+has 'a merged pull request is what came of an answer too' "$(offer)" 'the store?'
+mkdir -p "$T/state/crew/inbox/K-1"; jq -nc --arg a "$(at 3)" '{id: "q-1", kind: "question", ticket: "K-1", points: [{question: "?", rung: "store"}], closed: {at: $a, how: "in chat", settled: true}}' >"$T/state/crew/inbox/K-1/q-1.json"
+check 'one answered in chat, its words not known: nothing' "$(offer)" ''
 
 echo '--- back to asking'
-start; done_on d-1 'authority: deploy' 5 deploy; check 'nothing taken back: nothing' "$(offer)" ''
+start; done_on d-9 'authority: deploy' 5 deploy; bash "$C" inbox undone d-9 'never ran' --not-done; check 'written down and never done is no miss' "$(offer)" ''
+start; done_on d-9 'authority: deploy' 5 deploy; undo d-9 2; ticket K-2 "$T/root" ctx_a; bash "$C" record K-2 '{"model":"small"}'; done_on d-10 'authority: deploy' 1 deploy K-2; has 'a miss counts whatever model worked since' "$(offer)" 'deploy?'
+start; done_on d-1 'authority: deploy' 5 deploy K-2; check 'nothing taken back: nothing' "$(offer)" ''
 undo d-1 2; earned store; out=$(offer); has 'one taken back: offered, before any freeing' "$out" 'ask you first again about: deploy?'; has 'and which' "$out" 'change d-1'
 
 echo '--- the word'
@@ -49,6 +57,8 @@ check 'another place of work: none of it' "$(bash "$C" authority offer --root "$
 jq '.crew.inbox = false' "$HIGHNESS_CONFIG" >"$T/c.json"; cp "$T/c.json" "$HIGHNESS_CONFIG"; check 'the inbox off: nothing' "$(offer)" ''
 
 echo '--- the shipped list'
+start; echo '{"crew":{"inbox":true}}' >"$HIGHNESS_CONFIG"; earned file-ticket; has 'the command names its place of work' "$(offer)" "offer --root '$T/root' yes|no file-ticket"
+has 'no list of their own: the whole list goes there first' "$(offer yes file-ticket)" 'put the whole list there first'
 echo '{}' >"$HIGHNESS_CONFIG"
 has 'what judges the work: done, then said' "$(bash "$C" spec --key K-1 --title T --root "$T/root" --repo "path:$T/ws" --no-profile 2>/dev/null | tr '\n' ' ' | tr -s ' ')" 'so a person can reverse it: a change to what judges the work'
 exit "$fail"

@@ -1015,10 +1015,10 @@ against the enforcers (hi-guard, Claude Code permissions, the forge); it enforce
   your own state on this machine, never in a list, so nobody else's agents change. A worker's session cannot turn it. The
   check and the pulse say while it is on.
 - **An offer to move a kind.** With `crew.inbox` on, the pulse shows at most one, and `crew.sh authority offer` prints it.
-  Back to asking: a kind agents decide, after something they decided under it was taken back. To agents: a kind you are asked about, when
-  you answered five times or more, the first three weeks ago, never otherwise than was recommended, the work typically waited
-  an hour or more, and three changes made on those answers have stood three weeks with none taken back. Agreement alone offers
-  nothing. A kind with `held` set, or at `person`, is never offered. `offer yes <id>` keeps your word and prints what to change in the list, `offer no <id>`
+  It looks at the last eight weeks. Back to asking: a kind agents decide, after something they decided under it was taken back. To agents:
+  a kind you are asked about, when you answered five times or more, the first three weeks ago, never otherwise than was recommended
+  (an answer given in the worker's own chat bars it, since its words are not kept), the work typically waited an hour or more, and three things
+  done on those answers, changes or merged pull requests, have stood three weeks with none taken back. Agreement alone offers nothing. A kind with `held` set, or at `person`, is never offered. `offer yes <id>` keeps your word and prints what to change in the list, `offer no <id>`
   leaves it. Either way that kind's record starts again, as it does with another model. It counts only
   the answers and decisions that name their kind, which workers do since 0.1.152.
 

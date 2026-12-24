@@ -15,7 +15,8 @@ def item_of: [(. // "") | capture("\\[item (?<i>[A-Za-z0-9_-]+)\\]\\s*$") | .i] 
 # The line of a merge: the merge rung, or one whose place opens with the pull request's url (a list's own rung
 # for a public repo, an answer that said to merge, an older brief's words).
 def bare: tostring | gsub("^\\s+|[\\s/]+$"; "");
-def merges: (.pr // "" | bare) as $p
+# A line written before highness#583 has no `pr`: its place then says it.
+def merges: (.pr // ([.where | tostring | scan("^\\s*https?://[^\\s()<>,;]+/(?:pull|pull-requests|merge_requests)/[0-9]+")][0]) // "" | bare) as $p
   | .rung == "merge" or ($p != "" and (.where | bare | startswith($p) and (.[($p | length):] | test("^[0-9]") | not)));
 def rung: .rung // (if (.on | tostring | startswith("authority:")) then "other" else null end);
 
@@ -24,7 +25,7 @@ def rung: .rung // (if (.on | tostring | startswith("authority:")) then "other" 
 | def goal($k): $t[$k].parent // "inbox";
   def place($k): $t[$k].root as $r | if $r == null then "" else $places[$r] // $r end;
   ([$log[] | select(.crew == "undone")] | map({(.change): .}) | add // {}) as $undone
-| def taken: $undone[.id // ""] | if . then "TAKEN BACK \(.at | day): \(.did | one)" else empty end;
+| def taken: $undone[.id // ""] | if . then "\(if .not_done then "NOT DONE" else "TAKEN BACK" end) \(.at | day): \(.did | one)" else empty end;
   def on: .on as $on | .entry as $k
     | ([$answers[] | select(.key == $k and .status != "superseded" and (.ask == $on or .action == $on or (.ask_body | item_of) == $on))] | last) as $w
     | "\($on | one)\(if $w then " (\($w.question | one | .[:120]) → \([$w.choices[] | .picked // .reply // "their own answer" | one] | join(", ") | .[:200]))" else "" end)";
