@@ -2276,9 +2276,11 @@ cmd_ask_all() {
   if [ "${1:-}" = --root ]; then root=${2:-}; shift 2; fi
   case "$#${1:-}" in 1on|1off) ;; *) die 'usage: authority ask-all [--root R] on|off' ;; esac
   need_jq
-  # own_worker reads a Claude transcript; a worker on another agent is known by its terminal.
-  ! own_worker && ! facts_ever | jq -e -n --arg h "${ORCA_TERMINAL_HANDLE:-}" '[inputs | select($h != "" and .terminal == $h)] != []' >/dev/null \
-    || die "authority ask-all: this session is a worker's, and who decides is the person's own word"
+  # own_worker reads a Claude transcript; a worker on another agent is known by standing in an open ticket's workspace.
+  place=${ORCA_WORKTREE_ID:-}
+  ! own_worker && ! reg list | jq -e -n --arg o "${place#*::}" --arg d "$(git rev-parse --show-toplevel 2>/dev/null)" \
+      "[inputs | select(has(\"key\")) | ($WS_PATH) | select(. != \"\" and (. == \$o or . == \$d))] != []" >/dev/null \
+    || die "authority ask-all: this session is a worker's, or stands in a worker's workspace, and who decides is the person's own word: run it elsewhere"
   root=${root:-$(derive_root)}
   f=$(bash "$HERE/authority.sh" --root "$root" ask-all-file) || exit 2
   place=$(inbox_place "$root")

@@ -53,8 +53,8 @@ echo '{"type":"user","message":{"content":"You are working inside Orca, a multi-
 has 'on: refused' "$(CLAUDE_CONFIG_DIR="$T/claude" CLAUDE_CODE_SESSION_ID=s1 all on)" "a worker's"; check 'nothing turned' "$(rungs)" '["alone","veto","pick","person"]'
 all on >/dev/null
 has 'off: refused' "$(CLAUDE_CONFIG_DIR="$T/claude" CLAUDE_CODE_SESSION_ID=s1 all off)" "a worker's"; check 'still on' "$(rungs)" '["pick","pick","pick","person"]'
-bash "$C" record K-1 '{"terminal":"term_w"}'
-has 'off, from the terminal of a worker of any agent: refused' "$(ORCA_TERMINAL_HANDLE=term_w all off)" "a worker's"
+has "off, from a ticket's workspace, whatever agent works in it: refused" "$(cd "$T/ws" && all off)" "a worker's"
+has 'off, from a terminal Orca opened there: refused' "$(ORCA_WORKTREE_ID="r::$T/ws" all off)" "a worker's"; check 'on after both' "$(rungs)" '["pick","pick","pick","person"]'
 all off >/dev/null
 
 echo '--- the spec'
