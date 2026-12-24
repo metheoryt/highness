@@ -542,6 +542,9 @@
 #                                     exit 1 on a mismatch. lib/authority.sh check
 #   crew.sh authority now <KEY>       the merge and Asking lines of that ticket's worker, as the list
 #                                     is now: a worker reads them before it decides or merges
+#   crew.sh authority offer [--root R] [--section | yes <id> | no <id>]
+#                                     the one kind of decision whose record says to move it, if any
+#                                     (offer.jq), and the person's word on it; the list is theirs to change
 #   crew.sh authority ask-all [--root R] on|off
 #                                     the person's word: agents ask about everything the list gives
 #                                     them, in the place of work R (default the cwd) is in, and back
@@ -2276,12 +2279,7 @@ cmd_ask_all() {
   if [ "${1:-}" = --root ]; then root=${2:-}; shift 2; fi
   case "$#${1:-}" in 1on|1off) ;; *) die 'usage: authority ask-all [--root R] on|off' ;; esac
   need_jq
-  # own_worker reads a Claude transcript; a worker on another agent is known by standing in an open ticket's workspace.
-  place=${ORCA_WORKTREE_ID:-}
-  place=$(reg list | jq -rn --arg o "${place#*::}/" --arg d "$(pwd -P)/" \
-      "[inputs | select(has(\"key\")) | ($WS_PATH) + \"/\" | . as \$w | select(. != \"/\" and ((\$o | startswith(\$w)) or (\$d | startswith(\$w))))] | length") \
-    || die 'authority ask-all: the tickets could not be read, so it is not known whether this is a worker: nothing changed'
-  ! own_worker && [ "$place" = 0 ] || die "authority ask-all: this session is a worker's, or stands in a worker's workspace, and who decides is the person's own word: run it elsewhere"
+  not_worker 'authority ask-all'
   root=${root:-$(derive_root)}
   f=$(bash "$HERE/authority.sh" --root "$root" ask-all-file) || exit 2
   place=$(inbox_place "$root")
@@ -2295,6 +2293,45 @@ cmd_ask_all() {
     printf 'off: in %s the authority list decides again\n' "$place"
   fi
   jq -nc --arg w "$1" --arg r "$place" '{kind: "decision", crew: "ask-all", word: $w, root: $r}' | reg log append - || warn 'authority ask-all: done, but the log could not be written'
+}
+
+# authority offer [--root R] [--section | yes <id> | no <id>]: the one kind of decision whose record says it should
+# move (offer.jq), or nothing. A yes or a no is the person's word, kept in the log, and the record of that kind starts
+# again from it. Neither writes the list: a yes prints the change, made in the file the rung comes from.
+cmd_offer() {
+  local root='' place list o w=''
+  if [ "${1:-}" = --root ]; then root=${2:-}; shift 2; fi
+  case "$#${1:-}" in 0|1--section|2yes|2no) ;; *) die 'usage: authority offer [--root R] [--section | yes <id> | no <id>]' ;; esac
+  need_jq
+  inbox_on || return 0
+  root=${root:-$(derive_root)}; place=$(inbox_place "$root"); w=${1:-}
+  list=$(bash "$HERE/authority.sh" --root "$root" list) && [ -n "$list" ] || die 'authority offer: the authority list could not be read'
+  o=$(record_jq "$HERE/offer.jq" "$place" -c --argjson list "$list" --argjson now "${HI_NOW:-$(date +%s)}") || die 'authority offer: the record could not be read'
+  case "$w" in
+    yes|no)
+      not_worker 'authority offer'
+      [ -n "$o" ] && [ "$(fact "$o" id)" = "$2" ] || die "authority offer: $2 is not what is offered now$([ -z "$o" ] || printf ': %s is' "$(fact "$o" id)")"
+      printf '%s' "$o" | jq -c --arg w "$w" --arg r "$place" '{kind: "decision", crew: "offer", word: $w, rung: .id, to, why, root: $r}' | reg log append - \
+        || die 'authority offer: the log could not be written: nothing changed'
+      if [ "$w" = no ]; then printf 'no: %s stays as it is, and its record starts again now\n' "$2"
+      else printf 'yes: now set "degree": "%s" on "%s" in the authority list it comes from (%s). Nothing has moved until then\n' \
+        "$(fact "$o" to)" "$2" "$(printf '%s' "$list" | jq -r --arg i "$2" '[.rungs[] | select(.id == $i)][0].source')"; fi ;;
+    *)
+      [ -n "$o" ] || return 0
+      printf '%s' "$o" | jq -r --arg s "$w" '(if .to == "pick" then "ask you first again about: \(.can)?" else "let agents do it and tell you after: \(.can)?" end) as $q
+        | "your yes or no: crew.sh authority offer yes|no \(.id)" as $n
+        | if $s == "" then "\($q)\n  \(.why)\n  \($n)" else {section: "authority", group: "later", title: "\($q) \(.why)", next: $n} | tojson end' ;;
+  esac
+}
+
+# not_worker <command>: dies in a worker's session, where nothing typed is the person's own word.
+not_worker() {
+  local place=${ORCA_WORKTREE_ID:-}
+  # own_worker reads a Claude transcript; a worker on another agent is known by standing in an open ticket's workspace.
+  place=$(reg list | jq -rn --arg o "${place#*::}/" --arg d "$(pwd -P)/" \
+      "[inputs | select(has(\"key\")) | ($WS_PATH) + \"/\" | . as \$w | select(. != \"/\" and ((\$o | startswith(\$w)) or (\$d | startswith(\$w))))] | length") \
+    || die "$1: the tickets could not be read, so it is not known whether this is a worker: nothing changed"
+  ! own_worker && [ "$place" = 0 ] || die "$1: this session is a worker's, or stands in a worker's workspace, and who decides is the person's own word: run it elsewhere"
 }
 
 # spec_render: the worker spec from the template, its placeholders replaced in a fixed order by awk
@@ -3504,6 +3541,8 @@ sections_raw() {
   # Where the context's authority list and its enforcers disagree (lib/authority.sh), probed in the
   # root's repo: nothing when no list is declared or nothing disagrees.
   bash "$HERE/authority.sh" --root "$root" check --section 2>/dev/null
+  # At most one kind of decision whose record says it should move (offer.jq).
+  (cmd_offer --root "$root" --section) 2>/dev/null
   # The person's repeated choices still to confirm as preferences (lib/prefs.sh pending), each with
   # its evidence and the layers this context offers: nothing when none is pending.
   bash "$HERE/prefs.sh" --root "$root" pending --section 2>/dev/null
@@ -6116,7 +6155,7 @@ case "$sub" in
   prompts) cmd_prompts ;;
   states) cmd_states ;;
   sections) cmd_sections "$@" ;;
-  authority) case "${1:-}" in now) shift; cmd_authority_now "$@"; exit ;; ask-all) shift; cmd_ask_all "$@"; exit ;; esac
+  authority) case "${1:-}" in now) shift; cmd_authority_now "$@"; exit ;; ask-all) shift; cmd_ask_all "$@"; exit ;; offer) shift; cmd_offer "$@"; exit ;; esac
     r=''; if [ "${1:-}" = --root ]; then r=${2:-}; shift 2; fi
     exec bash "$HERE/authority.sh" --root "${r:-$(derive_root)}" check --repo "$PWD" "$@" ;;
   orca) orca_cmd ;;

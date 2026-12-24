@@ -1,6 +1,6 @@
 {
   "name": "hi",
-  "version": "0.1.152",
+  "version": "0.1.153",
   "description": "Design rounds of proposals, the need behind an idea with what already meets it and a blind second design before building, a rebuild from simple parts, two methods for building (the root cause before a fix, the test first), documents that read in short sittings with a fresh-reader test, sourced research, a repo's domain model, and pull request reviews and briefs. Install it for the craft of designing, building, writing and reviewing. Hooks: at session start (the commands a shared config names that wait for your yes, a setup fault told once) and when an update replaces the plugins under an open session (one line).",
   "license": "MIT"
 }
