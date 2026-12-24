@@ -21,13 +21,24 @@ check 'the workspace stays: that is an item' "$(facts) $(place) $(count)" 'close
 
 git -C "$T/ws" init -q 2>/dev/null || { mkdir -p "$T/ws"; git -C "$T/ws" init -q; }
 git -C "$T/ws" -c user.name=t -c user.email=t@t commit -q --allow-empty -m one
-setup 4; [ -d "$T/ws/.git" ] || git -C "$T/ws" init -q
+setup 4; box report "$K" "$T/none.json" >/dev/null; [ -d "$T/ws/.git" ] || git -C "$T/ws" init -q
 git -C "$T/ws" -c user.name=t -c user.email=t@t commit -q --allow-empty -m two
 a=$(bash "$C" action "$K" "$T/step.sh" "$T/it.json"); pass
 check 'a prepared step no one answered holds the close-out' "$(facts)" open
 jq --arg a "$a" --arg b "May I run $a?" '. + [{id: "q1", run_id: "run_a", type: "question", thread_id: "q1", created_at: "2026-01-01T00:00:00Z", body: $b, payload: "{\"dispatchId\":\"ctx_a\"}"},
   {id: "q2", run_id: "run_a", type: "status", thread_id: "q1", created_at: "2026-01-01T01:00:00Z", body: "no"}]' "$T/inbox" >"$T/i2" && mv "$T/i2" "$T/inbox"
 box sweep; pass
-check 'a no given in Orca does not' "$(facts) $(bash "$C" action-show "$K" 2>/dev/null | cut -f2)" 'closed prepared'
+check 'an answer given in Orca alone holds it still: no script knows if it was a yes' "$(facts) $(count)" 'open 📥 1 sign'
+box settled "$a" 'they said no'; pass
+check 'settled: the ticket is closed out' "$(facts) $(bash "$C" action-show "$K" 2>/dev/null | cut -f2)" 'closed settled'
+
+setup 5; box report "$K" "$T/none.json" >/dev/null
+jq '. + [{id: "q1", run_id: "run_a", type: "question", thread_id: "q1", created_at: "2026-01-01T00:00:00Z", body: "A or B?", payload: "{\"dispatchId\":\"ctx_a\"}"}]' "$T/inbox" >"$T/i2" && mv "$T/i2" "$T/inbox"
+# It was asked while its worker was at work.
+sed 's/"stage":"settled"/"stage":"running"/' "$T/bin/orca" >"$T/bin/orca-live"; chmod +x "$T/bin/orca-live"
+echo running >"$T/dstate"; ORCA_CLI_COMMAND="$T/bin/orca-live" box sweep; echo succeeded >"$T/dstate"; pass
+check 'a question no one answered holds it' "$(facts) $(count)" 'open 📥 1 talk'
+box settled o-q1 'answered in its session'; pass
+check 'one settled does not' "$(facts)" closed
 
 exit "$fail"

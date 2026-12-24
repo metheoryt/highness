@@ -80,14 +80,17 @@ lost_reported() {
 }
 
 # ask_open <facts json> <dispatch> <messages>: the questions that Dispatch asked and no one answered, in one
-# line; one whose answer relay keeps is answered. Exit 1 when that cannot be read.
+# line; one whose answer relay keeps is answered, and one settled in the inbox (inbox.sh) needs none. Exit 1
+# when that cannot be read.
 ask_open() {
-  local kept='[]' f
+  local kept='[]' gone f
   f=$(ans_file "$(fact "$1" key)")
   [ ! -f "$f" ] || kept=$(jq -sc 'map(select(.status != "superseded") | .ask)' "$f") || return 1
-  printf '%s' "$3" | jq -r --arg d "$2" --argjson kept "$kept" "$JQ_ANSWER"'
+  gone=$(inbox_gone "$(fact "$1" key)") && [ -n "$gone" ] || return 1
+  printf '%s' "$3" | jq -r --arg d "$2" --argjson kept "$kept" --argjson gone "$gone" "$JQ_ANSWER$JQ_ITEM"'
     . as $m | [$m[] | select(.dispatch == $d and (.type == "question" or .type == "decision_gate")) | . as $q
-      | select((any($m[]; answers($q)) or ($kept | index($q.id)) != null) | not)
+      | select((any($m[]; answers($q)) or ($kept | index($q.id)) != null
+          or ((.body | item_of) as $i | any($gone[]; . == $i or . == $q.id))) | not)
       | "\((.body // .subject // "") | split("\n")[0] | .[:300]) (ask \(.id))"] | join("; ")' 2>/dev/null || return 1
 }
 

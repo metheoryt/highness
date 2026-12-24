@@ -146,9 +146,8 @@ closeout_open() {
     [ -f "$f" ] || continue
     # One prepared before this start of the ticket is history.
     x=$(jq -r --arg m "$made" "select((.prepared_at // \"\") >= \$m) | select(.status == \"prepared\" or $act_unsettled) | .id" "$f") || return 1
-    # With crew.inbox on, the person's no to a step is the answer to its question.
-    [ -z "$x" ] || ! jq -e '.status == "prepared" and .item != null' "$f" >/dev/null \
-      || { jq -e '.item.closed == null' "$f" >/dev/null && ! inbox_answered "$key" "$x"; } || continue
+    # With crew.inbox on, the person's no to a step is the relayed answer to its question.
+    [ -z "$x" ] || ! jq -e '.status == "prepared" and .item != null' "$f" >/dev/null || ! inbox_answered "$key" "$x" || continue
     [ -z "$x" ] || { printf 'the step %s it prepared was not run, or its outcome was not told (crew.sh action-show %s %s)\n' "$x" "$key" "$x"; return 0; }
   done
 }

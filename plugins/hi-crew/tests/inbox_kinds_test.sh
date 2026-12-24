@@ -37,6 +37,13 @@ fresh; a=$(bash "$C" action K-1 "$T/step.sh" "$T/it.json")
 jq -nc --arg b "May I run $a?" '[{id: "msg_s", run_id: "run_a", type: "question", thread_id: "msg_s", created_at: "2026-01-01T00:00:00Z", body: $b, payload: "{\"dispatchId\":\"ctx_a\"}"}]' >"$T/messages"
 sweep; sweep; check "a step asked about with Orca's own ask: one item, one notification" "$(count) $(notes)" '📥 1 sign 1'
 bash "$C" relay K-1 --id msg_s "$T/reply" >/dev/null 2>&1; check 'and the no to it closes it' "$(count)" ''
+fresh; a=$(bash "$C" action K-1 "$T/step.sh" "$T/it.json"); bash "$C" ask K-1 --action "$a" >/dev/null 2>&1
+jq -c --arg b "While $a waits, may I do X?" '. + [{id: "msg_t", run_id: "run_a", type: "question", thread_id: "msg_t", created_at: "2026-01-02T00:00:00Z", body: $b, payload: "{\"dispatchId\":\"ctx_a\"}"}]' "$T/messages" >"$T/m2" && mv "$T/m2" "$T/messages"
+sweep; check 'a later question that names a step already asked about is an item of its own' "$(count)" '📥 1 sign 1 talk'
+bash "$C" relay K-1 --id msg_t "$T/reply" >/dev/null 2>&1; check 'its answer leaves the step' "$(count)" '📥 1 sign'
+jq -c 'map(if .id == "msg_t" then .id = "msg_u" | .thread_id = "msg_u" else . end)' "$T/messages" >"$T/m2" && mv "$T/m2" "$T/messages"
+bash "$C" relay K-1 --action "$a" --head "$(git -C "$T/ws" rev-parse HEAD)" "$T/reply" >/dev/null 2>&1
+check 'and the yes to the step answers its own question' "$(jq -r '.answer.ask' "$T/state/crew/actions/K-1/$a.json")" msg_0
 fresh; a=$(bash "$C" action K-1 "$T/step.sh" "$T/it.json"); box settled "$a" 'not needed'
 jq -nc --arg b "$a is gone, may I go on?" '[{id: "msg_s", run_id: "run_a", type: "question", thread_id: "msg_s", created_at: "2026-01-01T00:00:00Z", body: $b, payload: "{\"dispatchId\":\"ctx_a\"}"},
   {id: "msg_n", run_id: "run_a", type: "question", thread_id: "msg_n", created_at: "2026-01-01T00:00:00Z", body: "whose?", payload: "{}"}]' >"$T/messages"

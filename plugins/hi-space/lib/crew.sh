@@ -1827,13 +1827,15 @@ cmd_relay() {
 # act_ask <KEY> <action id>: what a yes to that action answers: the ask of the yes it has, else the
 # newest question that names it and has no answer yet, else the action's id. A question from a worker gone since counts: its answer goes to the next one.
 act_ask() {
-  local m id got=''
+  local m id s got=''
   id=$(jq -r '.answer.ask // empty' "$(act_meta "$1" "$2")" 2>/dev/null)
   [ -z "$id" ] || { printf '%s\n' "$id"; return 0; }
   m=$(inbox) || m='[]'
-  # A question that says which item it is about (lib/inbox.sh) may name the action as what it rests on.
-  printf '%s' "${m:-[]}" | jq -r --arg a "$2" "$JQ_ANSWER$JQ_ITEM"'. as $m | map(select((.type == "question" or .type == "decision_gate")
-      and ((.body | item_of) as $i | if $i then $i == $a else ((.body // "") + (.payload // "") | contains($a)) end))) | map(select(. as $q | any($m[]; answers($q)) | not))
+  # The question known as the action's own (lib/inbox.sh) comes before any that names it: another may only rest on it.
+  s=$(jq -r '.ask // empty' "$(act_meta "$1" "$2")" 2>/dev/null)
+  printf '%s' "${m:-[]}" | jq -r --arg a "$2" --arg s "$s" "$JQ_ANSWER$JQ_ITEM"'. as $m | map(select(.type == "question" or .type == "decision_gate"))
+    | map(select((.body | item_of) == $a or .id == $s)) as $own
+    | (if $own != [] then $own else map(select((.body | item_of) == null and ((.body // "") + (.payload // "") | contains($a)))) end) | map(select(. as $q | any($m[]; answers($q)) | not))
     | sort_by(.created_at) | reverse | .[].id' \
     | while IFS= read -r id; do   # read to the end: a break would kill jq, and the id be printed too
         [ -z "$got$(ans_of "$1" "$id")$(relayed_last "$1" 'select(.ask == $v) | .at' "$id")" ] || continue
