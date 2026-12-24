@@ -2305,7 +2305,8 @@ cmd_offer() {
   need_jq
   inbox_on || return 0
   root=${root:-$(derive_root)}; place=$(inbox_place "$root"); w=${1:-}
-  list=$(bash "$HERE/authority.sh" --root "$root" list) && [ -n "$list" ] || die 'authority offer: the authority list could not be read'
+  # The list of the place of work, as the record is: a clone inside an umbrella reads another one for itself.
+  list=$(bash "$HERE/authority.sh" --root "$place" list) && [ -n "$list" ] || die 'authority offer: the authority list could not be read'
   o=$(record_jq "$HERE/offer.jq" "$place" -c --argjson list "$list" --argjson now "${HI_NOW:-$(date +%s)}") || die 'authority offer: the record could not be read'
   case "$w" in
     yes|no)
@@ -2319,6 +2320,7 @@ cmd_offer() {
         printf 'yes: nothing has moved yet. Now set "degree": "%s" on "%s" in the authority list' "$(fact "$o" to)" "$2"
         # A list of one's own replaces the shipped one whole, so one rung alone would drop every other ask.
         case "$w" in default|crew.merge) printf ': it is not in a list of your own (%s), so put the whole list there first, as `authority` in your own config, under repos."<owner>/<repo>" when it is for this repo alone: bash %s --root %s list | jq '"'"'[.rungs[] | select(.source != "crew.merge" or .id == "%s")]'"'"'\n' "$w" "$(q "$HERE/authority.sh")" "$(q "$place")" "$2" ;;
+          team) printf ' %s shares (.claude/highness.json). It holds for everyone who works there, so propose the change the way that file is changed; a yes here is one person'"'"'s\n' "$place" ;;
           *) printf ' it comes from (%s)\n' "$w" ;; esac
       fi ;;
     *)

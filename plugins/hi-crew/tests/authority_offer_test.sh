@@ -58,6 +58,14 @@ check 'while everything is asked: no offer' "$(offer)" ''; bash "$C" authority a
 check 'another place of work: none of it' "$(bash "$C" authority offer --root "$T/other")" ''
 jq '.crew.inbox = false' "$HIGHNESS_CONFIG" >"$T/c.json"; cp "$T/c.json" "$HIGHNESS_CONFIG"; check 'the inbox off: nothing' "$(offer)" ''
 
+echo "--- a list others share, or a repo's own"
+start; mkdir -p "$T/root/.claude"; : >"$T/root/repos.txt"; jq -nc --argjson l "$LIST" '{authority: $l}' >"$T/root/.claude/highness.json"
+jq -nc --arg u "$T/root" '{umbrellas: [$u], crew: {inbox: true, pr_state: "echo {}"}}' >"$HIGHNESS_CONFIG"; earned store
+has 'a shared list: proposed there, not changed on one word' "$(offer yes store)" 'It holds for everyone who works there, so propose the change'
+start; earned store; mkdir -p "$T/root/sub"; has 'from inside the place of work: its list' "$(bash "$C" authority offer --root "$T/root/sub" 2>&1)" 'the store?'
+start; jq -nc '{authority: [{id: "tables", can: "the tables", degree: "pick"}]}' >"$T/root/.claude/highness.json"; earned tables
+check "a kind the repo's own file holds back: nothing" "$(offer)" ''; rm -rf "$T/root/.claude" "$T/root/sub" "$T/root/repos.txt"
+
 echo '--- the shipped list'
 start; echo '{"crew":{"inbox":true}}' >"$HIGHNESS_CONFIG"; earned file-ticket; has 'the command names its place of work' "$(offer)" "offer --root '$T/root' yes|no file-ticket"
 has 'no list of their own: the whole list goes there first' "$(offer yes file-ticket)" 'put the whole list there first'

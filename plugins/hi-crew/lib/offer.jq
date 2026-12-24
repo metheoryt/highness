@@ -37,7 +37,7 @@ def span: if . >= 172800 then "\(. / 86400 | floor) days" elif . >= 7200 then "\
         [$did[] | select(.rung == $id and .off != null and .off.at > $from)] as $back
         | select($back != [])
         | {order: 0, weight: ($back | length), id, can, to: "pick", why: "\($back | length) decided without you and taken back, the last \($back | max_by(.off.at) | "\(.off.at[:10]): \(.did | tostring | gsub("[[:cntrl:]]+"; " ") | .[:120])")"}
-      elif .degree == "pick" then
+      elif .degree == "pick" and .source != "repo" then   # a repo's own file may only narrow, so nothing there can free it
         ([$asked[] | select(.rung == $id)] | max_by(.at) | if . then model(.key) else "" end) as $m
         | [$asked[] | select(.rung == $id and .at > $from and model(.key) == $m)] as $a
         | ([$a[].ids[]] | unique) as $ids
