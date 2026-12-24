@@ -4089,10 +4089,11 @@ main_checkout() {
 # exit 1 when nothing says so. A checkout removed from Orca and added again gets a new repo id: Orca
 # records one run as skipped_unavailable and makes no more. Whatever else stops it shows as no look:
 # the watch stamps each one (rise-check.sh); an automation made since, or before its first stamp, is
-# judged from its creation. No schedule is guessed, Orca says it: silent is a watch Orca last ran
-# over the limit after the last look, or one whose next run is over the limit late. The limit is an
-# hour, more where the stamp's stale-after says so. The time of the last look, not its age: a fault
-# once told is keyed by these words (setup-check.sh).
+# judged from its creation. The limit is an hour, more where the stamp's stale-after says so. A watch
+# set to run every few minutes is silent once its last look is older than that. On any other schedule
+# none is guessed, Orca says it: silent is a watch Orca last ran over the limit after the last look,
+# or one whose next run is over the limit late. The time of the last look, not its age: a fault once
+# told is keyed by these words (setup-check.sh).
 watch_silent() {
   local O id at='' after='' now made runs=''
   O=$(orca_cmd)
@@ -4112,9 +4113,9 @@ watch_silent() {
   case "$after" in ''|*[!0-9]*) after=0 ;; esac
   [ "$after" -ge 3600 ] || after=3600
   now=${HI_NOW:-$(date +%s)}
-  # An automation that names no next run is judged by the age of the last look alone.
+  # Every N minutes, or an automation that names no next run: the age of the last look alone.
   printf '%s' "$1" | jq -e --argjson at "$at" --argjson lim "$after" --argjson now "$now" '
-    if (.nextRunAt | type) != "number" then $now - $at > $lim
+    if (.nextRunAt | type) != "number" or ((.rrule // "") | test("^\\*(/[0-9]+)? \\* \\* \\* \\*$")) then $now - $at > $lim
     else ((.lastRunAt | numbers) // 0) / 1000 - $at > $lim or $now - .nextRunAt / 1000 > $lim end' >/dev/null 2>&1 || return 1
   printf 'no look since %s\n' "$(jq -rn --argjson t "$at" '$t | todate')"
 }
