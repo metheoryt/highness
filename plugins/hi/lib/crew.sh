@@ -2289,7 +2289,7 @@ decided() {
       | "- Action \(.id), approved \((.approved.at // .ran_at // .prepared_at)[:10]): "
         + ({applied: "it ran and succeeded; never prepare it again",
             running: "it runs now, its outcome comes to you",
-            declined: "they said no (\(.reason)): never prepare it again unasked",
+            settled: "never run, settled without an answer to its question (\(.reason)): unless that is the person saying no, prepare a new one if it is still needed",
             interrupted: "its outcome is unknown: check what it did before anything else"}[.status]
            // "it did not go through (\(.status)): still needed, prepare a new one and ask for that one")' "$f"
   done)

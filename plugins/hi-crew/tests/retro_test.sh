@@ -68,6 +68,7 @@ cat >"$TR" <<'EOF'
 {"type":"assistant","timestamp":"2026-01-01T10:00:00.000Z","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"rm -rf build"}}]}}
 {"type":"user","timestamp":"2026-01-01T10:00:05.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"hook error: denied by rule"}]}}
 {"type":"assistant","timestamp":"2026-01-01T10:01:00.000Z","message":{"content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"orca orchestration ask --question x"}}]}}
+{"type":"assistant","timestamp":"2026-01-01T10:01:00.000Z","message":{"content":[{"type":"tool_use","id":"t3","name":"Bash","input":{"command":"bash '/p/crew.sh' ask K-1 q.json"}}]}}
 {"type":"user","timestamp":"2026-01-01T10:41:00.000Z","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}
 EOF
 bash "$C" record proj-7 "{\"transcript\":\"$TR\"}"
@@ -79,7 +80,8 @@ bash "$C" choice proj-7 '{"question":"q","took":"own","reply":"r"}'
 out=$(bash "$R" gather proj-7)
 has 'signals: the failed tool call' "$out" $'error\t2026-01-01T10:00:05.000Z\tBash\trm -rf build\thook error: denied by rule'
 has 'signals: the ask' "$out" $'ask\t\tBash\torca orchestration ask'
-has 'signals: the interrupt' "$out" 'interrupt'
+has 'signals: an ask through the inbox' "$out" "crew.sh' ask K-1 q.json"
+has 'signals: the interrupt'"$out" 'interrupt'
 has 'signals: the stall' "$out" $'stall\t2026-01-01T10:01:00.000Z\t\t\t40 min'
 has 'denials of the session kept' "$out" '"by":"hi-guard"'
 case "$out" in *'"/elsewhere"'*) no 'denials of other sessions dropped' ;; *) ok 'denials of other sessions dropped' ;; esac

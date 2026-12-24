@@ -18,7 +18,15 @@ has 'a no is not asked again' "$(bash "$C" ask K-1 --action "$a" 2>&1)" 'was ans
 fresh; a=$(bash "$C" action K-1 "$T/step.sh" "$T/it.json")
 HI_NOW=$(($(date +%s) + 3600)) bash "$C" inbox sweep; check 'never asked about: notified all the same, later' "$(notes)" 1
 box settled "$a" 'they said no'
-check 'a no in chat: declined, not run after' "$(count) $(bash "$C" action-show K-1 | cut -f2)" ' declined'
+check 'a no in chat: settled, not run after' "$(count) $(bash "$C" action-show K-1 | cut -f2)" ' settled'
+fresh; a=$(bash "$C" action K-1 "$T/step.sh" "$T/it.json")
+jq --arg a "$a" '.depends_on = [$a]' "$T/q.json" >"$T/q4.json"; bash "$C" ask K-1 "$T/q4.json" >/dev/null 2>&1
+bash "$C" relay K-1 --id msg_0 "$T/reply" >/dev/null 2>&1
+check 'an answer to a question that rests on a step leaves the step' "$(count) $(id_of step)" "📥 1 sign $a"
+fresh; a=$(bash "$C" action K-1 "$T/step.sh" "$T/it.json")
+jq -nc --arg b "May I run $a?" '[{id: "msg_s", run_id: "run_a", type: "question", thread_id: "msg_s", created_at: "2026-01-01T00:00:00Z", body: $b, payload: "{\"dispatchId\":\"ctx_a\"}"}]' >"$T/messages"
+sweep; sweep; check "a step asked about with Orca's own ask: one item, one notification" "$(count) $(notes)" '📥 1 sign 1'
+bash "$C" relay K-1 --id msg_s "$T/reply" >/dev/null 2>&1; check 'and the no to it closes it' "$(count)" ''
 
 echo '--- a report'
 fresh; echo '{"left":" "}' >"$T/r0.json"

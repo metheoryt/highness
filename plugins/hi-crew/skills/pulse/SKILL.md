@@ -293,7 +293,8 @@ Inside each goal, one short list, most urgent first, each item with its next ste
    backlog) only as a count per section ("and 12 in the backlog"), listed when the person asks.
 3. **Done since last time** — merged or closed, and reports whose subject starts `already done:`
    (the worker found the work landed and opened no PR; show its evidence); propose closing the
-   facts. The sections' `done` items go here too, the threads the check just closed among them.
+   facts. A report whose subject starts `stopped:` is not done: it goes under "Waiting on you", with what the
+   task contradicts or lacks. The sections' `done` items go here too, the threads the check just closed among them.
 
 Within each section, the items with a `mark` come first, each tagged with one word (`new`,
 `changed`), so a long list reads from the top of what moved. A count says how many moved ("and 12 in

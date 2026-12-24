@@ -360,6 +360,9 @@ so no retro.
   A subject starting `already done:` means the worker found the work landed already and opened
   no PR: show its evidence, and offer to close the ticket (if the worker left it open) and
   `bash "$C" close <KEY>`.
+  A subject starting `stopped:` means the task contradicts itself or lacks something: the outcome is `succeeded`,
+  but the ticket is not done. Show what the worker found, ask what to change, and never close the
+  ticket for it: on their answer correct the ticket and offer the worker a round.
 - **A `status` from the watch** (body starts `hi-crew watch:`; the subject is `<KEY>: <what>`):
   a PR merged or closed, people commented, a person approved it, an approval stopped counting, or
   a review was re-requested from a person (by anyone, a bot included). A CI failure and review

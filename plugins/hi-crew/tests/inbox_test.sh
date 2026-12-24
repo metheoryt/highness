@@ -25,6 +25,18 @@ check 'kept: counted' "$(count)" '📥 1 sign'
 rm "$T/refuse"; : >"$T/mute"; bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1
 check 'Orca took it and its answer was lost: found there, not asked twice' "$? $(asked)" '0 1'
 
+fresh; bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1
+jq -c '. + [{id: "msg_r", run_id: "run_a", type: "status", thread_id: "msg_0", created_at: "2026-01-01T01:00:00Z", body: "Take A"}]' "$T/messages" >"$T/m2" && mv "$T/m2" "$T/messages"
+sweep; check "answered with Orca's own reply: gone at the next look" "$(count)" ''
+fresh; bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; box settled "$(id_of question)" 'dropped'
+bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; check 'the same question after it was settled: asked anew' "$(asked) $(count)" '2 📥 1 sign'
+bash "$C" relay K-1 --id msg_1 "$T/reply" >/dev/null 2>&1
+has 'and after its answer: said, not asked' "$(bash "$C" ask K-1 "$T/q.json" 2>&1) $(asked)" 'was answered already'
+fresh; rm "$T/state/crew/run"; bash "$C" record K-1 '{"dispatch":"ctx_old"}'
+sed 's/"orchestration worker-show")/"orchestration worker-list") jq -nc --arg w "$FAKE\/ws" "{ok: true, result: {workers: [{dispatchId: \\"ctx_a\\", liveness: \\"live\\", workspace: \\$w, worktreePath: \\$w}]}}" ;;\n  &/' "$T/bin/orca" >"$T/bin/orca2"; chmod +x "$T/bin/orca2"
+echo '[{"id":"msg_h","run_id":"run_a","type":"question","thread_id":"msg_h","created_at":"2026-01-01T00:00:00Z","body":"By hand?","payload":"{\"dispatchId\":\"ctx_a\"}"}]' >"$T/messages"
+ORCA_CLI_COMMAND="$T/bin/orca2" sweep; check 'a question of a round sent by hand is listed' "$(count)" '📥 1 talk'
+
 echo '--- refused, with what is missing'
 fresh
 lacks() { jq "$2" "$T/q.json" >"$T/bad.json"; has "$1" "$(bash "$C" ask K-1 "$T/bad.json" 2>&1)" "$3"; }
