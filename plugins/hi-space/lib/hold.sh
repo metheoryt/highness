@@ -191,6 +191,8 @@ resume_crew() {
     ''|ready) return "${st:-0}" ;;
     failed) return 1 ;;
   esac
+  # In a Run the watch holds itself no session reads its mail (pass.sh).
+  bash "$HERE/crew.sh" stand "$k" "the plan's budget is back and its worker was told to continue, but Orca did not see its turn start: a dialog on its pane may have taken the text" >/dev/null 2>&1 </dev/null && return 3
   "${HI_ORCA:-orca}" orchestration send --to "run:$run" --from "$handle" --type status \
     --subject "$k: told to continue, not seen to" \
     --body "hi-crew budget pause: the plan's budget is back and $k's worker was told to continue, but Orca did not see its turn start: a dialog on its pane may have taken the text. Look at the worker; tell it to continue only when it sits idle." \

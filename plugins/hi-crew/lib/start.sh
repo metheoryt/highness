@@ -484,28 +484,29 @@ EOF
 
 # start_mend <facts json>: one of those. Cut off anywhere, the next look goes on from what it wrote.
 start_mend() {
-  local t=$1 key id run at told
+  local t=$1 key id run at told cause=start
   ! start_alive "$t" || return 0
   key=$(printf '%s' "$t" | jq -r .key); id=$(printf '%s' "$t" | jq -r .starting.id)
+  [ -f "$AS_DIR/tried/$key" ] || cause=again
   run=$(printf '%s' "$t" | jq -r '.run // ""'); at=$(printf '%s' "$t" | jq -r '.url // .workspace // .title // .key')
   told=''
   start_settle "$key" 2>/dev/null </dev/null
   case "$ST" in
-    finished) start_counted "$key"; told="its start was cut off after its worker started; the worker, $ST_D, is recorded now and works on" ;;
-    lost) told="its start was cut off, and the worker it started ($ST_D) is gone: crew.sh resume $key continues it" ;;
+    finished) start_counted "$key"; cause=news told="its start was cut off after its worker started; the worker, $ST_D, is recorded now and works on" ;;
+    lost) cause="lost $ST_D" told="its start was cut off, and the worker it started ($ST_D) is gone: crew.sh resume $key continues it" ;;
     free) start_drop "$key" "$ST_ID" || return 0
       told="its start was cut off before a worker ran: nothing runs, start it again"
       [ ! -f "$DIR/starting/$key.left" ] || told="$told (it uses the workspace left, $(cat "$DIR/starting/$key.left"))"
-      [ -z "$ST_D" ] || told="its resume was cut off before a worker ran: crew.sh resume $key runs it again"
+      [ -z "$ST_D" ] || cause="lost $ST_D" told="its resume was cut off before a worker ran: crew.sh resume $key runs it again"
       # The watch's own resume of a lost worker, not settled yet: lost.sh tells how that one ended.
       [ -z "$ST_D" ] || [ ! -e "$DIR/watch/$key.lost/$ST_D/claimed" ] || [ -e "$DIR/watch/$key.lost/$ST_D/told" ] || told='' ;;
     unknown) [ -z "$WAIT" ] && [ "$(cat "$DIR/starting/$key.told" 2>/dev/null)" != "$id" ] || return 0
-      event "$key" "$run" "$at" "its start was cut off, and whether a worker runs is not known: $WHY" </dev/null \
+      EV_CAUSE="begun $id" event "$key" "$run" "$at" "its start was cut off, and whether a worker runs is not known: $WHY" </dev/null \
         && printf '%s\n' "$id" >"$DIR/starting/$key.told"
       return 0 ;;
   esac
   rm -f "$DIR/starting/$key.told"
-  [ -z "$told" ] || event "$key" "$run" "$at" "$told$([ ! -f "$AS_DIR/tried/$key" ] || [ "$ST" != free ] || echo " (rm $AS_DIR/tried/$key lets autostart try it again)")" '' "$(as_try "$key")" </dev/null
+  [ -z "$told" ] || EV_CAUSE=$cause event "$key" "$run" "$at" "$told$([ ! -f "$AS_DIR/tried/$key" ] || [ "$ST" != free ] || echo " (rm $AS_DIR/tried/$key lets autostart try it again)")" '' "$(as_try "$key")" </dev/null
   [ -z "$told$([ "$ST" != stopped ] || echo x)" ] || rm -f "$AS_DIR/starting/$key"
 }
 
@@ -530,7 +531,7 @@ EOF
 cmd_start() {
   need_jq
   local key='' title='' spec='' repo='' base='' parent='' extra='{}' type='' slug='' branch='' named_branch='' ws='' root='' named=1
-  local run='' handle='' model='' effort='' decided='' take=plain setup_t=420 timeout='' name dir='' fields bad sf werr wout rc place
+  local own run='' handle='' model='' effort='' decided='' take=plain setup_t=420 timeout='' name dir='' fields bad sf werr wout rc place
   local AGENT MODEL EFFORT WFLAGS WFIELD WHY SLABEL SMODEL SEFFORT LEFT='' left='' runner=''
   [ $# -gt 0 ] && case "$1" in -*) ;; *) key=$1; shift ;; esac
   while [ $# -gt 0 ]; do
@@ -564,10 +565,16 @@ cmd_start() {
   [ -z "$ws" ] || { [ -d "$ws" ] && ws=$(cd "$ws" && pwd -P); } || die "start: the workspace is not a directory: '$ws'"
   fold_old
   start_guard start "$key"
-  [ -n "$run" ] || run=$(cmd_run) || die 'start: this session has no hi-crew Run yet (crew.sh run <run_id>, /hi-crew:start step 4)'
-  [ -n "$handle" ] || handle=${ORCA_TERMINAL_HANDLE:-$(cat "$DIR/handles/$run" 2>/dev/null)}
   [ -n "$root" ] || { root=$(cmd_root); named=$(root_pinned); }
   [ -d "$root" ] || die "start: the root is not a directory: '$root'"
+  if [ -z "$run" ]; then
+    # The watch's own Run, when it holds one (pass.sh): this session hears of the ticket while it is open.
+    own=$(cmd_run) || own=''
+    if pass_under start "$root"; then [ -z "$own" ] || [ "$own" = "$run" ] || extra=$(printf '%s' "$extra" | jq -c --arg o "$own" '. + {started_from: $o}')
+    else run=$own; fi
+    [ -n "$run" ] || die 'start: this session has no hi-crew Run yet (crew.sh run <run_id>, /hi-crew:start step 4)'
+  fi
+  [ -n "$handle" ] || handle=${ORCA_TERMINAL_HANDLE:-$(cat "$DIR/handles/$run" 2>/dev/null)}
   [ -n "$decided" ] || hand_small start "$(jq -cn --arg k "$key" --arg r "$repo" '{key: $k, repo: $r}')" "$root" "$named"
   worker_config "$root" "$effort" "$model"
   [ -z "$EFFORT" ] || dir=$(repo_dir "$repo") || dir=''

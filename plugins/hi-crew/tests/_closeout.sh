@@ -43,6 +43,7 @@ SH
 # wt.sh: `unsafe` holds the code it refuses with.
 cat >"$T/bin/wt.sh" <<'SH'
 #!/bin/sh
+[ "$3" != remove ] || { rm -rf "$4"; exit; }
 [ "$3" = remove-if-safe ] || exit 0
 echo "$4" >>"$FAKE/wt.log"
 [ ! -s "$FAKE/unsafe" ] || { printf 'unsafe\t%s\twhy %s\n' "$(cat "$FAKE/unsafe")" "$(cat "$FAKE/unsafe")"; exit 3; }
@@ -57,8 +58,8 @@ printf '%s\n' "$*" >>"$FAKE/gh.log"
 case "$1 $2" in
   "pr view") jq -nc --arg c "$(cat "$FAKE/closes")" '{closingIssuesReferences: ($c | split(" ") | map(select(. != "") | {url: "https://github.com/team/proj/issues/\(.)"}))}' ;;
   "issue view") case "$*" in *stateReason*) jq -nc --arg r "$(cat "$FAKE/reason")" '{stateReason: $r}'; exit 0 ;; esac
-    jq -nc --arg n "$3" --arg s "$(cat "$FAKE/issue")" --slurpfile l "$FAKE/labels" '{number: ($n | tonumber), title: "T",
-      url: "https://github.com/team/proj/issues/\($n)", state: $s, labels: ($l[0] | map({name: .})), comments: [], assignees: [], body: ""}' ;;
+    jq -nc --arg n "$3" --arg s "$(cat "$FAKE/issue")" --slurpfile l "$FAKE/labels" --slurpfile c "$FAKE/comments" '{number: ($n | tonumber), title: "T",
+      url: "https://github.com/team/proj/issues/\($n)", state: $s, labels: ($l[0] | map({name: .})), comments: $c[0], assignees: [], body: ""}' ;;
   "issue close") echo CLOSED >"$FAKE/issue"
     [ ! -e "$FAKE/kill.gh" ] || { rm "$FAKE/kill.gh"; "$FAKE/bin/die-now"; } ;;
   "issue edit") while [ $# -gt 0 ]; do [ "$1" != --remove-label ] || rm=$2; shift; done
@@ -76,6 +77,7 @@ on() { printf '{"crew":{"close_out":true}}' >"$HIGHNESS_CONFIG"; }
 # A merged and reported ticket on issue <n>, its PR closing it; everything else at rest.
 setup() { # <KEY number>
   rm -rf "$T/state" "$T/down" "$T/norun" "$T/restart" "$T"/kill.*; mkdir -p "$S/handles" "$S/watch" "$T/ws"; on
+  echo "[]" >"$T/comments"; rm -f "$T/pr.json" "$T/noforge"
   : >"$T/sent"; : >"$T/gh.log"; : >"$T/wt.log"; : >"$T/unsafe"; : >"$T/reason"
   echo term_c >"$S/handles/run_a"; echo t_w >"$T/agents"; echo ctx_a >"$T/disp"; echo succeeded >"$T/dstate"
   echo "$1" >"$T/closes"; echo OPEN >"$T/issue"; echo '["in-progress","bug"]' >"$T/labels"; printf '%s' "$REPORT" >"$T/inbox"

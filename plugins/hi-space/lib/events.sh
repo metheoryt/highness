@@ -120,11 +120,12 @@ ev_from() {
   [ -n "$h" ] && printf '%s\n' "$h"
 }
 
-# ev_not_told <id> <event json> <in brackets after what happened> <the whole of it>: the worker's event
+# ev_not_told <id> <event json> <in brackets after what happened> <the whole of it> [<cause>]: the worker's event
 # becomes one of the coordinator's, which says why the worker may not have it. A new event, so no
 # try at it goes to the worker, and no copy the worker has settles it.
 ev_not_told() {
-  printf '%s' "$2" | jq -c --arg s "$3" --arg u "$4" '.round = false | del(.out) | .subject += " (\($s))"
+  printf '%s' "$2" | jq -c --arg s "$3" --arg u "$4" --arg c "${5:-}" '.round = false | del(.out, .cause) | .subject += " (\($s))"
+    | (if $c == "" then . else .cause = $c end)
     | .body += ". \($u)." | .lines[].what += " (\($s))"' | ev_new "$1-unseen" '' || return 1
   ev_done "$1"
 }
@@ -163,12 +164,15 @@ ev_try() {
       to=$(printf '%s' "$EV_OUT" | jq -c '.result | objects | {dispatch: .dispatchId, task: .taskId} | with_entries(select(.value != null))')
       case "$to" in ''|'{}') ;; *) (cmd_record "$key" "$to" </dev/null) ;; esac
       ev_not_told "$1" "$e" 'the worker may not have it' \
-        "The worker was sent this as a new round and may not have it: $(OC_OUT=$EV_OUT; OC_ERR=''; unseen_start)"
+        "The worker was sent this as a new round and may not have it: $(OC_OUT=$EV_OUT; OC_ERR=''; unseen_start)" \
+        "unseen $(printf '%s' "$to" | jq -r --arg d "$d" '.dispatch // $d')"
       return
     fi
   fi
+  # A Run the watch holds itself: no session waits there (pass.sh).
+  if pass_is "$run"; then pass_told "$1" "$e"; return; fi
   if [ -n "$run" ]; then to="run:$run"; h=$(ev_from "$run") || h=''
-  elif h=$(as_coordinator "$(ls -t "$DIR/handles" 2>/dev/null)"); then to="run:${h%%"$TAB"*}"; h=${h#*"$TAB"}
+  elif h=$(as_coordinator "$(chat_runs)"); then to="run:${h%%"$TAB"*}"; h=${h#*"$TAB"}
     # Only before its line is written: the line of a later try is the one it has.
     [ -n "$late" ] || ev_run "$1" "${to#run:}"
   else h=''; fi
@@ -203,13 +207,14 @@ ev_new() {
 # and wake the ticket's coordinator with it, or, given the ticket's facts, its worker (ev_try). <once>
 # says what was seen, in words that are the same when a look cut off before its note sees it again;
 # with none, each call is its own event. A caller writes its note after this, and only on exit 0.
+# EV_CAUSE before it: what the event rests on, for a Run the watch holds itself (pass.sh).
 event() {
   local id
   id=$(event_id "$1$NL${6:-$(date +%s).$$.$RANDOM.$RANDOM}")
   [ -n "$id" ] || return 1
-  jq -cn --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg k "$1" --arg r "$2" --arg p "$3" --arg w "$4" --arg f "${5:+1}" '
+  jq -cn --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg k "$1" --arg r "$2" --arg p "$3" --arg w "$4" --arg f "${5:+1}" --arg c "${EV_CAUSE:-}" '
     {at: $at, round: ($f != ""), subject: "\($k): \($w)", body: "hi-crew watch: \($w) on \($p)",
-     lines: [{key: $k, run: $r, pr: $p, what: $w}]}' | ev_new "$id" "${5:-}"
+     lines: [{key: $k, run: $r, pr: $p, what: $w}]} + (if $c == "" then {} else {cause: $c} end)' | ev_new "$id" "${5:-}"
 }
 
 # event_kept <seconds> <event's arguments>: event, cut off after so long: Orca may hang. Exit 0 also when it was

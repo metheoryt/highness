@@ -83,7 +83,7 @@ ask_tell() (
   unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID
   HI_NO_BIND=1; export HI_NO_BIND
   jq -nc --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg k "$1" --arg i "$3" --arg t "$4" --arg b "$5" --arg r "$(fact "$2" run)" \
-    --arg p "$(printf '%s' "$2" | jq -r ".pr // ($WS_PATH)")" '{at: $at, round: false, subject: "\($k) asks: \($t)",
+    --arg p "$(printf '%s' "$2" | jq -r ".pr // ($WS_PATH)")" '{at: $at, round: false, cause: "news", subject: "\($k) asks: \($t)",
       body: "hi-crew question: the worker of \($k) waits for the person. It is kept in their inbox, and any session of theirs can answer it. Show it, say first where you disagree, and answer with: crew.sh inbox answer \($i) <reply-file>\n\n\($b)\n\n[item \($i)]",
       lines: [{key: $k, run: $r, pr: $p, what: "asks (\($i)): \($t)"}]}' \
     | timed "${HI_ASK_TELL_LIMIT:-60}" ev_new "ask-$3" ''
@@ -186,7 +186,10 @@ inbox_cmd_answer() {
   kind=$(jq -r 'if .item then "step" else .kind end' "$f"); key=$(jq -r '.ticket // .key // empty' "$f")
   [ -z "$head" ] || [ "$kind" = step ] || die "inbox answer: --head is a yes to a prepared step, and $id is a $kind"
   [ -z "$again" ] || [ "$kind" = question ] || die "inbox answer: --again is a second answer to a question, and $id is a $kind"
-  case "$kind" in finding) answer_finding "$id" "$it"; return ;; esac
+  case "$kind" in
+    finding) answer_finding "$id" "$it"; return ;;
+    stand) die "inbox answer: $id is what stands still, no question: act on what it names. It goes away with its cause; once in hand: crew.sh inbox seen $id" ;;
+  esac
   msg=$id
   if [ "$kind" = question ] && ! jq -e '.by_file == true' "$f" >/dev/null; then
     msg=$(fact "$(cat "$f")" ask); [ -n "$msg" ] || msg=$(inbox_arrived "$id" | cut -f1)
