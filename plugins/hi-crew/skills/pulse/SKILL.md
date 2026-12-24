@@ -192,6 +192,10 @@ this skill" printed above, two levels up.
    by itself ("Whose loss it is", in step 3). A `lost` one is also an escalation in `asks`: show it once, by that line.
 3. **Last reports**: `bash "$C" reports` — the latest `worker_done` per dispatch. A report no
    session handled lands here; record what it names (`pr`, `head`).
+   When `bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get --user .crew.inbox` is `true`, also `bash "$C" inbox`: what
+   waits for the person as files, `to sign` and `to talk over`. An item is the same thing as the ask, step,
+   report or finding it came from: show it once, under "Waiting on you". One that only the inbox still has (a closed ticket's
+   report) is shown from `bash "$C" inbox show <id>`, which names the command that answers it.
 4. **What the watch saw**: `bash "$C" events` — PRs merged or closed (a ticket's own, or one it
    waits on: `waits_on` in its facts, said `a PR it waits on was …`, which does not settle the
    ticket: its worker merges the trunk in and carries on), CI failures, review bots'

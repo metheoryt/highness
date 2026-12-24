@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# The other kinds of item (_inbox.sh): a prepared step, a report, a finding, and what came through Orca alone.
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_inbox.sh"
+
+echo '--- a prepared step'
+fresh; a=$(bash "$C" action K-1 "$T/step.sh" "$T/it.json"); sweep
+check 'a step is to sign; not notified before its question' "$(count) $(notes)" '📥 1 sign 0'
+bash "$C" ask K-1 --action "$a" >/dev/null 2>&1; sweep
+check 'asked: one item, one notification' "$(count) $(asked) $(notes)" '📥 1 sign 1 1'
+has 'the question carries the check line' "$(jq -r '.[0].body' "$T/messages")" 'NOT INDEPENDENTLY CHECKED'
+box move "$a" talk; check 'moved' "$(count)" '📥 1 talk'; box move "$a" sign
+bash "$C" relay K-1 --action "$a" --head "$(git -C "$T/ws" rev-parse HEAD)" "$T/reply" >/dev/null 2>&1
+check 'a yes runs it: gone' "$(count) $(bash "$C" action-show K-1 | cut -f2)" ' applied'
+fresh; a=$(bash "$C" action K-1 "$T/step.sh" "$T/it.json"); bash "$C" ask K-1 --action "$a" >/dev/null 2>&1
+bash "$C" relay K-1 --id msg_0 "$T/reply" >/dev/null 2>&1
+check 'a no: gone, and never run' "$(count) $(bash "$C" action-show K-1 | cut -f2)" ' prepared'
+has 'a no is not asked again' "$(bash "$C" ask K-1 --action "$a" 2>&1)" 'was answered or run already'
+fresh; a=$(bash "$C" action K-1 "$T/step.sh" "$T/it.json")
+HI_NOW=$(($(date +%s) + 3600)) bash "$C" inbox sweep; check 'never asked about: notified all the same, later' "$(notes)" 1
+box settled "$a" 'they said no'
+check 'a no in chat: declined, not run after' "$(count) $(bash "$C" action-show K-1 | cut -f2)" ' declined'
+
+echo '--- a report'
+fresh; echo '{"left":" "}' >"$T/r0.json"
+box report K-1 "$T/r0.json" >/dev/null; check 'nothing left: nothing waits' "$(count) $(notes)" ' 0'
+jq -c '. + {left: "Run the live check."}' "$T/it.json" >"$T/r.json"
+box report K-1 "$T/r.json" >/dev/null; bash "$C" close K-1 >/dev/null 2>&1
+check 'it outlives its ticket' "$(count) $(notes)" '📥 1 sign 1'
+id=$(id_of report); has 'show: what is left' "$(box show "$id")" 'Left for you: Run the live check.'
+box seen "$id"; check 'seen: gone' "$(count)" ''
+has 'seen is for a report alone' "$(ticket K-1 "$T/root" ctx_a; bash "$C" ask K-1 "$T/q.json" >/dev/null; box seen "$(id_of question)")" 'waits for an answer'
+
+echo '--- sent through Orca alone'
+fresh
+jq -nc '[{id: "msg_x", run_id: "run_a", type: "question", thread_id: "msg_x", created_at: "2026-01-01T00:00:00Z", body: "Raw?\nmore", payload: "{\"dispatchId\":\"ctx_a\"}"},
+  {id: "msg_y", run_id: "run_a", type: "worker_done", created_at: "2026-01-02T00:00:00Z", subject: "merged", body: "Left: a check.", payload: "{\"dispatchId\":\"ctx_a\"}"}]' >"$T/messages"
+sweep; sweep
+check 'a question and a report that were not filed: listed, notified once each' "$(count) $(notes)" '📥 1 sign 1 talk 2'
+has 'the report whole' "$(box show "$(id_of report)")" 'Left: a check.'
+bash "$C" relay K-1 --id msg_x "$T/reply" >/dev/null 2>&1; check 'its answer closes the question' "$(count)" '📥 1 sign'
+box seen "$(id_of report)"; sweep; check 'a report that was seen does not come back' "$(count)" ''
+jq -c '. + [.[1] + {id: "msg_z", created_at: "2026-01-03T00:00:00Z", body: "Left: another."}]' "$T/messages" >"$T/m2" && mv "$T/m2" "$T/messages"
+sweep; has 'its next report is an item of its own' "$(box show "$(id_of report)")" 'Left: another.'
+fresh; box report K-1 "$T/r0.json" >/dev/null
+echo '[{"id":"msg_y","run_id":"run_a","type":"worker_done","created_at":"2026-01-02T00:00:00Z","subject":"merged","payload":"{\"dispatchId\":\"ctx_a\"}"}]' >"$T/messages"
+sweep; check 'a worker that said nothing is left: no item of its report' "$(count)" ''
+
+echo '--- a finding'
+fresh
+G() { bash "$HERE/../lib/goal.sh" "$@"; }
+HIGHNESS_NOW=2026-03-01T12:00:00Z G open build '{"title":"Build","done_criterion":"works","due":"9w","plan":"First the parser, then the editor."}' >/dev/null
+bash "$C" link K-1 build >/dev/null 2>&1
+jq -nc '{type: "plan", about: "build", stands: "First the parser", said: "the editor first", said_at: "2099-01-01T00:00:00Z", by: "agent", what: "the editor went first", fix: "write it down"}' \
+  | bash "$C" findings add - >/dev/null
+bash "$C" watch >/dev/null 2>&1; bash "$C" watch >/dev/null 2>&1
+has "listed in the place of its goal's tickets, with no session open" "$(box --root "$T/root")" 'finding  the editor went first'
+check 'notified once; not in another place' "$(grep -c 'editor went' "$T/notified") $(count "$T/other")" '1 '
+bash "$C" findings answer "$(id_of finding)" no >/dev/null; check 'answered: gone' "$(count)" ''
+
+exit "$fail"

@@ -84,6 +84,11 @@
 #                                     exact commands; the coordinator shows it verbatim with the
 #                                     HEAD now and runs it with relay --action --head
 #                                     (lib/action.sh)
+#   crew.sh ask <KEY> <file.json> | ask <KEY> --action <id>
+#   crew.sh inbox [--count] [--root <dir>] | show | move | seen | settled | report
+#                                     with `crew.inbox` true in the person's own file: a worker's question,
+#                                     prepared step or report as a file that waits for the person, and
+#                                     the listing of them (lib/inbox.sh)
 #   crew.sh action-check <KEY> <id> [--run <command>]
 #                                     the independent check of a prepared step, by the worker before
 #                                     it asks: a command that runs, else a review by another Claude
@@ -1479,6 +1484,7 @@ close_entry() {
   rm -f "$DIR/watch/$1.json" "$DIR/watch/$1.prompt" "$DIR/watch/$1.tool" "$DIR/watch/$1.waits" \
     "$DIR/watch/$1.linked" "$DIR/watch/$1.board" "$DIR/watch/$1.unread" "$DIR/watch/$1.skipped"
   rm -rf "$DIR/watch/$1.slept" "$DIR/watch/$1.lost" "$DIR/starting/$1.left" "$DIR/starting/$1.making"
+  inbox_ticket_closed "$1"
   # Last, so a close cut off anywhere before it can be run again (highness#541).
   reg finish "$1" '{"crew":"closed","state":"closed"}' || return 1
   rm -f "$DIR/watch/$1.closeout"
@@ -2174,10 +2180,10 @@ cmd_reports() {
 }
 
 # spec_rules <root> [<clone>] [<unknown>]: what the template's rules take from the context, into
-# R_MERGE, R_ASK, R_MARKER, R_PREFS, R_LOOK and R_CREW. The ticket's clone may only narrow the merge and Asking
+# R_MERGE, R_ASK, R_MARKER, R_PREFS, R_LOOK, R_CREW and R_INBOX. The ticket's clone may only narrow the merge and Asking
 # lines (highness#616); with <unknown> set merging is a person's, since a ban of the clone's could not
 # be looked for. Dies on an invalid authority list or crew.merge.
-R_MERGE='' R_ASK='' R_MARKER='' R_PREFS='' R_LOOK='' R_CREW=''
+R_MERGE='' R_ASK='' R_MARKER='' R_PREFS='' R_LOOK='' R_CREW='' R_INBOX=''
 spec_rules() {
   local root=$1 clone=${2:-}
   # The merge line and the Asking lines come from the context's authority list (lib/authority.sh):
@@ -2204,6 +2210,7 @@ spec_rules() {
   # reads them; a state dir set by HIGHNESS_STATE is carried, since the worker's shell may not have it.
   R_CREW="bash $(q "$HERE/crew.sh")"
   [ -z "${HIGHNESS_STATE:-}" ] || R_CREW="HIGHNESS_STATE=$(q "$HIGHNESS_STATE") $R_CREW"
+  R_INBOX=$(! inbox_on || echo 1)
   R_MERGE=$merge R_ASK=$ask
 }
 
@@ -2211,12 +2218,13 @@ spec_rules() {
 # with literal strings (no regex, no &), from the environment and spec_rules' variables.
 # {{#FRESH}}…{{/FRESH}}, {{#HANDOVER}}…{{/HANDOVER}} and {{#TASK}}…{{/TASK}} (each on a line of its
 # own, never nested) keep only the mode's own blocks: a handover replaces the fresh-ticket steps,
-# never contradicts them. {{#TICKET}} blocks are FRESH and HANDOVER's shared ones.
+# never contradicts them. {{#TICKET}} blocks are FRESH and HANDOVER's shared ones. With `crew.inbox` on
+# (lib/inbox.sh) {{#INBOX}} replaces {{#ORCA}}, but in a task's spec, and {{#STOPPED}} replaces {{#FAILED}} in all.
 # RULES=1 prints only the rules a session must never work without: the bullets marked {{!}} and the
 # Asking part. So what a compaction or a resume restates is the template's own text, never a second
 # copy of it.
 spec_render() {
-  PREFS=$R_PREFS ASK=$R_ASK MARKER=$R_MARKER MERGE=$R_MERGE LOOK=$R_LOOK CREW=$R_CREW awk '
+  PREFS=$R_PREFS ASK=$R_ASK MARKER=$R_MARKER MERGE=$R_MERGE LOOK=$R_LOOK CREW=$R_CREW INBOX=$R_INBOX awk '
     function rep(s, ph, val,   out, i) {
       out = ""
       while ((i = index(s, ph)) > 0) { out = out substr(s, 1, i - 1) val; s = substr(s, i + length(ph)) }
@@ -2224,7 +2232,9 @@ spec_render() {
     }
     function block(s, open) { return substr(s, 1, 3) == (open ? "{{#" : "{{/") && substr(s, length(s) - 1) == "}}" }
     block($0, 1) { n = substr($0, 4, length($0) - 5)
-      skip = !(n == ENVIRON["MODE"] || (n == "TICKET" && ENVIRON["MODE"] != "TASK")); next }
+      on = ENVIRON["INBOX"] != ""; asks = on && ENVIRON["MODE"] != "TASK"
+      skip = !(n == ENVIRON["MODE"] || (n == "TICKET" && ENVIRON["MODE"] != "TASK") || (n == "INBOX" && asks) || (n == "ORCA" && !asks) ||
+        (n == "STOPPED" && on) || (n == "FAILED" && !on)); next }
     block($0, 0) { skip = 0; next }
     skip { next }
     { line = $0
@@ -2279,6 +2289,7 @@ decided() {
       | "- Action \(.id), approved \((.approved.at // .ran_at // .prepared_at)[:10]): "
         + ({applied: "it ran and succeeded; never prepare it again",
             running: "it runs now, its outcome comes to you",
+            declined: "they said no (\(.reason)): never prepare it again unasked",
             interrupted: "its outcome is unknown: check what it did before anything else"}[.status]
            // "it did not go through (\(.status)): still needed, prepare a new one and ask for that one")' "$f"
   done)
@@ -3699,6 +3710,8 @@ cmd_watch() {
   watch_tickets
   # A finding about how the work goes (lib/findings.sh): at most one a day comes to the person.
   step finding_tell </dev/null || :
+  # What waits for the person as files (lib/inbox.sh): off by default, and then it costs one config read.
+  ! inbox_on || step inbox_cmd_sweep </dev/null || :
   # The budget hold (lib/hold.sh): pause the autostarted workers of an account over the person's
   # reserve, resume them when it is back. Detached: a resume types into a worker or relaunches it, so
   # it is never cut off midway. Only with autostart on, or while a worker is held.
@@ -5914,6 +5927,7 @@ cmd_dispatch() {
 }
 
 . "$HERE/action.sh"
+. "$HERE/inbox.sh"
 . "$HERE/look.sh"
 . "$HERE/answers.sh"
 . "$HERE/events.sh"
@@ -5931,6 +5945,8 @@ hi_state_format || exit 2
 sub=${1:-}; [ $# -gt 0 ] && shift
 case "$sub" in
   dir) printf '%s\n' "$DIR" ;;
+  ask) cmd_ask "$@" ;;
+  inbox) cmd_inbox "$@" ;;
   action) cmd_action "$@" ;;
   action-show) cmd_action_show "$@" ;;
   action-check) cmd_action_check "$@" ;;

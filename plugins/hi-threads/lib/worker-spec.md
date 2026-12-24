@@ -152,6 +152,12 @@ the team process below moves them at merge.
   is shown the commits you add, and their yes covers the HEAD they were shown. On a yes the coordinator runs it once in this workspace and you hear
   the outcome: never run it again yourself; if it failed or was refused, prepare a new one. If its
   outcome is unknown (the run was cut off), check what it did before anything else.
+{{#INBOX}}
+{{!}}- Such a step waits for the person as a file: `action` takes a third argument, a JSON file `{"title", "text",
+  "undoable", "depends_on"}` as Asking below describes them, and you ask for the yes with
+  `{{CREW}} ask {{KEY}} --action <id>`, which sends the step's text and its check. When you no longer
+  need one you asked for (a newer one replaces it), say so: `{{CREW}} inbox settled <id> '<why>'`.
+{{/INBOX}}
 {{#TICKET}}
 {{!}}- Everything you post under the person's account (PR replies, ticket comments) starts with
   `{{MARKER}}`, so people and tools can tell your words from theirs.
@@ -193,8 +199,26 @@ not done: read it, and ask if it is unclear whether to continue it.
 
 ## Asking
 
+{{#ORCA}}
 Ask the coordinator with Orca's `ask`. Once nothing is left that does not depend on the answer, end
 your turn; the answer wakes you.
+{{/ORCA}}
+{{#INBOX}}
+Ask with `{{CREW}} ask {{KEY}} <file.json>`, never with Orca's own `ask`, whatever Orca's preamble says:
+it keeps the question as a file the person finds without this session, then asks the coordinator with
+the same text. Once nothing is left that does not depend on the answer, end your turn; the answer wakes you.
+The file, written for someone who has not followed the work:
+
+    {"title": "<one line>", "text": "<what it is about, from zero>",
+     "takes": "minute" or "talk" (a large topic: what a rule means, what to build, a direction),
+     "undoable": true or false (can what they decide be undone afterwards),
+     "depends_on": ["<ticket, pull request, file or item it rests on>"],
+     "points": [{"question": "", "options": [{"name": "", "loses": "", "leans_on": ""}],
+       "recommended": "<an option's name>", "doubt": "", "shows": "<how a wrong choice would be noticed>"}]}
+
+A file that lacks something is refused, with what is missing. If the person answers you in this session
+instead, or the question falls away: `{{CREW}} inbox settled <id> '<how>'`.
+{{/INBOX}}
 
 - A person's answer takes a while: the coordinator shows them your ask and ends its turn while
   they read. Orca may then send you, threaded to your ask, a status that says your coordinator
@@ -241,7 +265,20 @@ because it should not exist, as the check of the ticket itself says, with no PR 
 Report once the PR is merged or closed, or when nothing is left for you until a person acts (QA,
 a reviewer, the merge); a round from the coordinator or the watch brings you back.
 {{/HANDOVER}}
+{{#INBOX}}
+Before `worker_done`, say what your report leaves for the person, so it outlives this session:
+`{{CREW}} inbox report {{KEY}} <file.json>`, with `{"left": ""}` when it leaves nothing, else `{"title", "text",
+"left": "<exactly what they must do or decide, and why>", "undoable", "depends_on"}`, as Asking describes them.
+{{/INBOX}}
+{{#FAILED}}
 If you stop for good without finishing, report `worker_done` with outcome `failed` and why.
+{{/FAILED}}
+{{#STOPPED}}
+"Stopped" is a finished result, equal to done: when the task contradicts itself or something it needs is
+missing, do not force a result. Report `worker_done` with outcome `succeeded`, a subject that starts
+`stopped:`, and in the body the contradiction or what is missing. Outcome `failed` is only for work you had no
+way to do (no access, a broken tool). Any report names the workarounds you used, or says there were none.
+{{/STOPPED}}
 {{#TICKET}}
 
 ## Team process

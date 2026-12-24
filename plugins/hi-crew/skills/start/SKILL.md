@@ -350,6 +350,11 @@ so no retro.
   sent and the action is still prepared: run `action-show` again and ask the user in one line
   whether the yes stands with the commits it names; on a yes, relay again with the new `--head`.
   On a no, relay without `--action`.
+- **An ask that ends in `[item <id>]`** (the person's own config has `crew.inbox` true): the same question is a file
+  in their inbox. Show and relay it as above; the relay closes the item. When they settled it without a
+  relay (in the worker's own session, or a no to a step nobody asked about): `bash "$C" inbox settled <id> '<how>'`.
+  Once they have read what a report left them: `bash "$C" inbox seen <id>` (`bash "$C" inbox` lists the ids).
+  Move an item only on their word: `bash "$C" inbox move <id> talk|sign`.
 - **`worker_done`**: show the outcome, the PR link, what is left for a person. Record what became
   known (`bash "$C" record <KEY> '{"pr":"<url>","head":"<sha>"}'`).
   A subject starting `already done:` means the worker found the work landed already and opened
