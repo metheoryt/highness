@@ -21,6 +21,13 @@ until_ok 'the pass gives up, and says so' grep -q 'the candidates command failed
 until_ok 'and ends' idle
 cp "$T/c0" "$HIGHNESS_CONFIG"
 
+echo '--- whether the repo is trusted is not told'
+printf '{"key":"AB-3","title":"Third","url":"https://t/AB-3","created":"2026-01-01"}\n' >"$CANDS"
+printf 'case "$*" in *trust*) sleep 600 ;; esac\n' >"$T/no-wt.sh"; bash "$C" autostart >/dev/null 2>&1; rm "$T/no-wt.sh"
+check 'nothing starts, its one try is kept' "$(starts) $(ls "$S/autostart/tried" 2>/dev/null | grep -c AB-3)" '0 0'
+has 'and that is said' "$(bash "$C" held)" 'autostart skips AB-3: whether path:'
+cp "$T/cands0" "$CANDS"
+
 echo '--- Orca answers nothing at all'
 again; hang all; n=$(reports); look
 check 'the look ends' "$(reports)" $((n + 1))

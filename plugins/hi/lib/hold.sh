@@ -79,12 +79,12 @@ held() {
   log "clear	$1	stale: not written for over $MAXAGE minutes"; rm -f "$f"; return 1
 }
 
-# mark_check <dir>: budget.sh check, cut off after HI_HOLD_CHECK_LIMIT seconds (default 200: a check that
-# has a turn refresh the figures takes up to 150). Cut off, the usage is unknown, so the flag is still
+# mark_check <dir>: budget.sh check, cut off after HI_HOLD_CHECK_LIMIT seconds (default 500: a check that
+# has a turn refresh the figures takes up to 150, after others that do the same on that account). Cut off, the usage is unknown, so the flag is still
 # written: one no longer written goes stale and stops nobody.
 mark_check() {
   local rc
-  timed "${HI_HOLD_CHECK_LIMIT:-200}" bash "$HERE/budget.sh" check "$1" 2>&1 </dev/null; rc=$?
+  timed "${HI_HOLD_CHECK_LIMIT:-500}" bash "$HERE/budget.sh" check "$1" 2>&1 </dev/null; rc=$?
   [ "$rc" -eq 124 ] || return "$rc"
   if [ "$(bash "$HERE/config.sh" get --user .crew.budget.on_unknown 2>/dev/null)" = go ]; then
     printf 'usage unknown on %s (the check did not end); go (crew.budget.on_unknown)\n' "$1"; return 0
@@ -223,8 +223,8 @@ cmd_resume() {
   return 0
 }
 
-# resume_one <marker>: its lock held. The marker goes only as it was read: the session may have been
-# stopped again since.
+# resume_one <marker>: its lock held. The marker goes only while it is of the pause that was read: the
+# session may have been stopped again since. `repoint` may have moved it to another account meanwhile.
 resume_one() {
   local m=$1 j d via rc
   j=$(cat "$m"); d=$(printf '%s' "$j" | jq -r '.config_dir // empty' 2>/dev/null) || return 0
@@ -234,7 +234,7 @@ resume_one() {
   [ "$via" != job ] || return 0  # the queue's job clears it; the queue restarts the job
   rc=0
   if [ "$via" = crew ]; then resume_crew "$j" || rc=$?; else resume_wt "$j" || rc=$?; fi
-  [ "$(cat "$m" 2>/dev/null)" = "$j" ] || { log "resumed-before	$(printf '%s' "$j" | jq -r .workspace)	stopped again since, or gone"; return 0; }
+  [ "$(jq -c 'del(.config_dir)' "$m" 2>/dev/null)" = "$(printf '%s' "$j" | jq -c 'del(.config_dir)')" ] || { log "resumed-before	$(printf '%s' "$j" | jq -r .workspace)	stopped again since, or gone"; return 0; }
   case "$rc" in
     0) rm -f "$m"; log "resumed	$(printf '%s' "$j" | jq -r .workspace)"; printf 'resumed\t%s\n' "$(printf '%s' "$j" | jq -r .workspace)" ;;
     3) rm -f "$m"; log "resume-unseen	$(printf '%s' "$j" | jq -r .workspace)" ;;

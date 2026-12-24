@@ -243,4 +243,16 @@ has '…and says unknown' "$out" "usage unknown on $T/acct: cannot say what is l
 echo '{}' >"$HIGHNESS_CONFIG"
 bash "$B" starts x "$T/acct" >/dev/null 2>&1; check 'starts: a count that is not a number is a usage error' "$?" 2
 
+# --- side by side on one account, their turns go one after another (highness#562): two would refresh one token
+mkdir -p "$T/one" "$T/turns"
+cat >"$T/turns/claude" <<'EOS'
+#!/bin/sh
+echo turn >>"$T/turned"; mkdir "$T/turning" 2>/dev/null || : >"$T/turns.together"
+sleep 1; rmdir "$T/turning" 2>/dev/null; echo ok
+EOS
+chmod +x "$T/turns/claude"
+export T
+for i in 1 2 3; do PATH="$T/turns:$PATH" HI_BUDGET_REFRESH=1 HI_BUDGET_RESPONSE=fail bash "$B" check "$T/one" >/dev/null 2>&1 & done; wait
+check 'three checks at once: their turns never overlap' "$(wc -l <"$T/turned" | tr -d ' ') $(ls "$T/turns.together" "$T/one" 2>/dev/null | grep -v :)" '3 '
+
 exit $fail

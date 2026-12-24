@@ -19,6 +19,8 @@ live 99 99; bash "$H" pass "$T/acct" >/dev/null
 [ -e "$T/acct/highness-hold" ] && ok 'the budget is still checked' || no 'the budget is not checked'
 live 20 20; bash "$H" pass "$T/acct" >/dev/null
 check 'it is not typed twice' "$(wc -l <"$T/typed" | tr -d ' ')" 1
+# The person switched the account meanwhile (hold.sh repoint).
+jq -c '.config_dir = "/another"' "$T/state/held/1.json" >"$T/m" && cp "$T/m" "$T/state/held/1.json"
 rm "$T/wt-hangs"; until_ok 'it ends: the pause is over' test ! -e "$T/state/held/1.json"
 check 'typed once' "$(wc -l <"$T/typed" | tr -d ' ')" 1
 

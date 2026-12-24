@@ -455,7 +455,7 @@ act_settle() (
     act_unlock "$m"
   fi
   jq -e "$act_unsettled or (.status == \"interrupted\" and .delivered == null)" "$m" >/dev/null || exit 4
-  if jq -e '.answer == null' "$m" >/dev/null && ! cmd_get "$key" >/dev/null 2>&1; then
+  if jq -e '.answer == null' "$m" >/dev/null && ! cmd_get --last "$key" >/dev/null 2>&1; then
     act_set "$m" '{"delivered": false}'; exit
   fi
   line=$(jq -c --rawfile o <(act_outcome "$m") '
@@ -485,11 +485,13 @@ act_tell() { # <KEY> <id>
   # The event first: once kept it is told whatever hangs, and the answer is kept already.
   event_kept "${HI_WATCH_LIMIT:-60}" "$1" "$(jq -r '.answer.run // ""' "$m" | grep . || cmd_get --any --last "$1" 2>/dev/null | jq -r '.run // empty')" \
     "$(jq -r .workspace "$m")" "$(act_said "$m")" '' "action $2"
-  deliver "$1"
+  # Cut off, it lets go of the ticket's answers, which `relay` waits for. It may have been sent then, and is
+  # sent again with the next round: told twice rather than lost.
+  timed "${HI_ACTION_TELL_LIMIT:-120}" deliver "$1" </dev/null
 }
 
 # The watch's part: settle what neither relay nor the runner did. It never runs an action. Detached from
-# the look and never cut off: an action settled and not told yet would be told to no one.
+# the look, whose end does not cut it off: an action settled and not told yet would be told to no one.
 act_tick() {
   act_pending | while IFS="$TAB" read -r key id ask; do act_alive "$(act_meta "$key" "$id")" || echo "$id"; done | grep . >/dev/null || return 0
   watch_detach bash "$HERE/crew.sh" action-sweep

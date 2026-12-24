@@ -397,8 +397,8 @@
 #   crew.sh watch-install [<cron>]    create or update that automation (default every 10 minutes)
 #   crew.sh autostart [--dry-run]     start ready tickets that carry the opt-in label into free
 #                                     slots, under a coordinator's Run (the watch runs it, detached, as
-#                                     it does `budget-pass`, hold.sh pass on that account, and
-#                                     `action-sweep`, lib/action.sh; one pass at a time; off
+#                                     it does `budget-pass`, hold.sh pass on that account,
+#                                     `action-sweep`, lib/action.sh, and `jobs-tick`, jobs.sh; one pass at a time; off
 #                                     unless crew.autostart.enabled, see "autostart" below).
 #                                     --dry-run writes no config or autostart state: the slots,
 #                                     then would-start lines, a note where a real pass would copy
@@ -771,7 +771,8 @@ ticket_small() {
   if ticket_route "$1" "$2" "$3" 2>/dev/null \
     && { [ -n "$ROUTE_GH" ] || (cd "$ROUTE_DIR" && bash "$CONFIG" get '.tracker.kind') >/dev/null 2>&1; }; then
     WHY=''
-    cur=$(route_tracker read "$key" 2>&1 </dev/null); rc=$?
+    cur=$(timed "$AS_LIMIT" route_tracker read "$key" 2>&1 </dev/null); rc=$?
+    [ "$rc" -ne 124 ] || cur="no answer within $AS_LIMIT s"
     if [ "$rc" -eq 3 ]; then cur=''   # a key that is no ticket of that tracker
     elif [ "$rc" -ne 0 ] || ! printf '%s' "$cur" | jq -e 'has("labels")' >/dev/null 2>&1; then
       WHY="whether it carries the label $SLABEL could not be read: $(printf '%s\n' "$cur" | tail -1 | sed 's/^tracker: //')"
@@ -3710,7 +3711,7 @@ cmd_watch() {
   else cmd_autostart >/dev/null 2>&1 || :; fi
   # The recurring background jobs (lib/jobs.sh): one due job that fits the budget starts. The tick asks
   # for the budget, minutes when a turn must refresh it, so it is detached too.
-  watch_detach bash "$HERE/jobs.sh" tick || :
+  watch_detach bash "$HERE/crew.sh" jobs-tick || :
   # The reader over quiet sessions (lib/turns.sh), detached, on the account autostart uses; off by
   # default, and then it costs one config read.
   bash "$HERE/turns.sh" tick "$([ "$(bash "$CONFIG" get --user .turns.enabled 2>/dev/null)" != true ] || look_account)" >/dev/null 2>&1 </dev/null || :
@@ -3741,6 +3742,13 @@ look_account() {
 
 # cmd_budget_pass: the look's budget pass, in a process of its own.
 cmd_budget_pass() { need_jq; bash "$HERE/hold.sh" pass "${HI_ACCOUNT:-$(as_account)}"; }
+
+# cmd_jobs_tick: the look's tick of the jobs, in a process of its own; a job it started is stamped for the ⚙️.
+cmd_jobs_tick() {
+  need_jq
+  bash "$HERE/jobs.sh" tick 2>/dev/null </dev/null | grep "$(printf '\tstarted\t')" >/dev/null || return 0
+  timed "${HI_WATCH_LIMIT:-60}" slots_stamp </dev/null
+}
 
 # runner_lock <lock dir>: a detached runner's lock (watch_lock), given back when this process ends. Exit 1:
 # another one is at it.
@@ -4480,7 +4488,7 @@ repo_dir() { # <repo>
   local p
   case "$1" in
     (path:*) p=${1#path:} ;;
-    (id:*|name:*) p=$("$(orca_cmd)" repo show --repo "$1" --json 2>/dev/null </dev/null \
+    (id:*|name:*) p=$(timed "$AS_LIMIT" "$(orca_cmd)" repo show --repo "$1" --json 2>/dev/null </dev/null \
         | jq -r '.result | (.repo // .) | .path // empty' 2>/dev/null) || p='' ;;
     (*) p=$1 ;;
   esac
@@ -4643,7 +4651,10 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
   # fails its Dispatch. No person is here to say yes, so the ticket waits, its one try kept, and
   # `held` asks for the yes (highness#553).
   out=$(timed "$AS_LIMIT" bash "$HERE/crew.sh" trust "$repo" ${5:+--dry-run} 2>/dev/null </dev/null)
-  if [ $? = 1 ]; then
+  rc=$?
+  # Not known, and the start would spend the one try on what may be an untrusted repo.
+  [ $rc -ne 124 ] || { as_unloaded "$key" "whether $repo is trusted was not told within $AS_LIMIT s"; return 1; }
+  if [ $rc = 1 ]; then
     as_unloaded "$key" "$repo: its main checkout is not trusted in the workers' Claude config; on the person's yes: crew.sh trust $repo --grant" untrusted
     return 1
   fi
@@ -5890,6 +5901,7 @@ case "$sub" in
   autostart) cmd_autostart "$@" ;;
   budget-pass) cmd_budget_pass ;;
   action-sweep) cmd_action_sweep ;;
+  jobs-tick) cmd_jobs_tick ;;
   take) cmd_take "$@" ;;
   usage) cmd_usage "$@" ;;
   account) need_jq; as_account ;;

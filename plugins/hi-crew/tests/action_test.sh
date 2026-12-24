@@ -163,10 +163,11 @@ done
 printf '#!/bin/sh\nwhile [ -e "%s/hung" ]; do : >"%s/hanging"; sleep 0.2; done\nexec "%s" "$@"\n' "$T" "$T" "$ORCA_CLI_COMMAND" >"$T/bin/hungorca"; chmod +x "$T/bin/hungorca"
 fresh ctx_live; a=$(bash "$C" action K-1 "$T/quick.sh"); m="$S/actions/K-1/$a.json"
 jq '. + {status: "running", ran_at: "2026-01-01T00:00:00Z"}' "$m" >"$T/m" && cp "$T/m" "$m"; touch "$T/hung"
-HI_WATCH_LIMIT=3 HI_WATCH_FOREGROUND='' ORCA_CLI_COMMAND="$T/bin/hungorca" bash "$C" watch 2>/dev/null
+HI_ACTION_TELL_LIMIT=600 HI_WATCH_LIMIT=3 HI_WATCH_FOREGROUND='' ORCA_CLI_COMMAND="$T/bin/hungorca" bash "$C" watch 2>/dev/null
 until_ok 'Orca hangs, and the look has ended: the sweep waits for it' test -e "$T/hanging"
 check 'Orca hangs: told to no one yet' "$(sent) $(cat "$T/o/told" 2>/dev/null)" '0 '
 rm "$T/hung"; until_ok 'Orca answers: the sweep ends' test ! -e "$S/watch/actions.lock"
+check 'and lets go of the answers' "$(ls -d "$S/answers/K-1.lock" 2>/dev/null)" ''
 bash "$C" watch; bash "$C" watch
 check 'Orca answers: told once, sent once, not run' "$(sent) $(wc -l <"$T/o/told" | tr -d ' ') $(ran)" '1 1 '
 
