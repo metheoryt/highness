@@ -25,5 +25,12 @@ r null ''; has 'started before the setting: an item' "$(stands)" 'H-2: its worke
 r true 'del(.crew.close_out)'; has 'no close-out: an item' "$(stands)" 'H-2: its worker reported with no pull request'
 r true ''; hasnt 'closed out by the watch: none' "$(stands)" 'reported with no pull request, and nothing'
 
+cat >"$T/view" <<'SH'
+#!/bin/sh
+echo '{"url":"https://github.com/team/proj/pull/5","state":"open"}'
+SH
+chmod +x "$T/view"; git -C "$T/ws/H-2" init -q; git -C "$T/ws/H-2" checkout -q -b b-2
+r null ".forge.commands.pr_view = \"$T/view {{BRANCH}} {{PR}}\""; hasnt 'it opened one and did not record it: no item' "$(stands)" 'reported with no pull request'
+
 [ "$fail" = 0 ] && echo 'pass_mention: all passed'
 exit $fail

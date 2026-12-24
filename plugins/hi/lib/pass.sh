@@ -18,7 +18,8 @@
 #
 #   $DIR/pass/<place>.json   {root, run, handle: its pane, mine: the pane held it at the last look, none: [first,
 #                            last look that saw nobody], take: who had held the Run last when a tab was
-#                            opened for it and is not bound yet ("-": nobody known), was: Runs Orca has no more, at: the workspace
+#                            opened for it and is not bound yet ("-": nobody known), was: Runs it held
+#                            before (Orca has no more, or crew.autostart.run names another), at: the workspace
 #                            its pane is in, when that is not the place itself}
 #   $DIR/pass/<place>.fails  one line a look that could not hold it, since the last that did
 #
@@ -114,7 +115,7 @@ pass_open() {
 pass_hold() (
   unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID
   HI_NO_BIND=1; export HI_NO_BIND
-  f=$(pass_file "$1") n=0 pool='' gone='' PANE='' AT='' WHY=''
+  f=$(pass_file "$1") n=0 pool='' PANE='' AT='' WHY=''
   mkdir -p "$DIR/pass" "$DIR/handles" "$DIR/roots" || { echo "$DIR/pass cannot be written"; exit 1; }
   until watch_lock "$f.lock"; do
     n=$((n + 1)); [ "$n" -le "${HI_PASS_WAIT:-30}" ] || { echo 'another process is taking it right now'; exit 2; }
@@ -125,7 +126,14 @@ pass_hold() (
   [ -n "$st" ] || st=$(jq -nc --arg r "$1" '{root: $r}')
   put() { st=$(printf '%s' "$st" | jq -c "$@") && printf '%s\n' "$st" | inbox_write "$f"; }
   run=$(fact "$st" run) h=$(fact "$st" handle) now=${HI_NOW:-$(date +%s)}
-  [ -n "$run" ] || { pool=$(pass_pool "$1"); run=$pool; }
+  # The Run crew.autostart.run names is this one, also when it was named later: then once nothing is open in the other.
+  pool=$(pass_pool "$1")
+  if [ -z "$run" ]; then run=$pool
+  elif [ -n "$pool" ] && [ "$pool" != "$run" ] && ! cmd_list --last | jq -se --arg r "$run" 'any(.[]; .run == $r)' >/dev/null; then
+    pass_close "$h"
+    put '.was = ((.was // []) + [.run] | unique) | .mine = false | del(.run, .handle, .none, .take)' || exit 1
+    run=$pool h=''
+  else pool=''; fi
   if [ -n "$run" ]; then
     who=$(run_holder "$run" </dev/null)
     case "${who%%"$TAB"*}" in
@@ -140,7 +148,7 @@ pass_hold() (
         put '.mine = false | del(.none, .handle, .take)'
         [ -z "$pool" ] || { echo "$run is held by a chat"; exit 3; }
         printf '%s\t%s\n' "$run" "$(printf '%s' "$who" | cut -f2)"; exit 0 ;;
-      gone) put --arg r "$run" '.was = ((.was // []) + [$r] | unique) | del(.run, .none)' || exit 1; gone=$run run='' ;;
+      gone) put --arg r "$run" '.was = ((.was // []) + [$r] | unique) | del(.run, .none)' || exit 1; run='' ;;
       none)
         # A session that took it since the last look is the last holder, though no look saw it.
         # One this look was already taking when it failed or was cut off is not waited for a second time.
@@ -178,8 +186,9 @@ pass_hold() (
   printf '%s\n' "$PANE" >"$DIR/handles/$run"
   [ -s "$DIR/roots/$run" ] || printf '%s\n' "$1" >"$DIR/roots/$run"
   put --arg r "$run" '.run = $r | .mine = true | del(.none, .take)' || { echo "$f cannot be written"; exit 1; }
-  # The tickets of a Run Orca has no more go on under this one: a lost worker is resumed in it.
-  [ -z "$gone" ] || cmd_list --last | jq -r --arg r "$gone" 'select(.run == $r) | .key' | while IFS= read -r k; do
+  # The tickets of a Run Orca has no more go on under this one, whichever look saw it gone: a lost worker is resumed in it.
+  was=$(printf '%s' "$st" | jq -c '.was // []')
+  [ "$was" = '[]' ] || cmd_list --last | jq -r --argjson w "$was" 'select(.run as $r | $w | index($r)) | .key' | while IFS= read -r k; do
     (cmd_record "$k" "$(jq -cn --arg r "$run" '{run: $r}')") >/dev/null </dev/null
   done
   printf '%s\t%s\n' "$run" "$PANE"
@@ -336,6 +345,9 @@ pass_mail() {
   local m id note key pr left=''
   # With no pull request, only the close-out goes on from a report: where it will not, that is an item.
   [ -n "$(fact "$1" pr)" ] || { [ "$(fact "$1" unattended)" = true ] && closeout_on; } || left=1
+  # One it opened and did not record: this same look finds it, after this.
+  [ -z "$left" ] || ! printf '%s' "$2" | jq -e --arg d "$(fact "$1" dispatch)" 'any(.[]; .type == "worker_done" and .dispatch == $d)' >/dev/null 2>&1 \
+    || ! find_pr "$1" >/dev/null || left=''
   key=$(fact "$1" key); note="$DIR/watch/$key.mail"
   pr=$(printf '%s' "$1" | jq -r ".pr // ($WS_PATH)")
   printf '%s' "$2" | jq -c --arg d "$(fact "$1" dispatch)" --arg left "$left" '.[] | select($d != "" and .dispatch == $d and (.id // "") != "") | (.payload // "{}" | fromjson? // {}) as $p

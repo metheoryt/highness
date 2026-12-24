@@ -39,10 +39,16 @@ H=$(pane); : >"$T/shell.$H"; look
 check 'a shell in the tab: closed, and another holds the same Run' "$(tail -1 "$T/closed") $(held_by "$R") $(panes)" "$H $(pane) $((N + 1))"
 [ "$(pane)" != "$H" ] && ok 'which is a new one' || no "still $H"
 
+# --- Orca has no such Run, and the look that saw it could make no other: a later one still moves its tickets
+R=$(prun); rm -f "$T/bound/$R"; : >"$T/nopane"; look; rm "$T/nopane"; look
+check 'its ticket is moved by the look that could' "$(bash "$C" get --last O-1 | jq -r .run)|$(held_by "$(prun)")" "$(prun)|$(pane)"
+
 # --- the Run crew.autostart.run names
+alone; look; R=$(prun); tkt O-2 "$R" open; on '.crew.autostart.run = "run_a"'; rm -f "$S/handles/run_a"; t() { HI_NOW=$((1800000000 + $1)) look; }
+t 0; t 300; t 700; check 'named after the watch had its own: not while that one has open tickets' "$(prun)" "$R"
+bash "$C" close O-2 >/dev/null 2>&1; echo term_a >"$S/handles/run_a"; t 800; t 1100; t 1500; check 'then it is the named one, and no second beside it' "$(prun) $(held_by run_a)" "run_a $(pane)"
 alone '.crew.autostart.run = "run_a"'; : >"$T/live/term_a"; look
 check 'held by a chat: left with it, and no tab is opened' "$(held_by run_a) $(panes)" 'term_a 0'
-t() { HI_NOW=$((1800000000 + $1)) look; }
 rm -f "$T/live/term_a"; t 0; check 'the chat closed: not at once, it may be coming back' "$(panes)" 0
 t 300; t 700; check 'nobody for ten minutes: this Run is taken, not a second one made' "$(prun) $(held_by run_a) $(panes)" 'run_a term_p1 1'
 : >"$T/live/term_a"; printf term_a >"$T/bound/run_a"; echo term_a >"$S/handles/run_a"; look

@@ -5211,8 +5211,8 @@ cmd_take() {
 }
 
 take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
-  local what again=''
-  [ ! -f "$AS_DIR/tried/$1" ] || again=" (rm $AS_DIR/tried/$1 to let autostart try it again)"
+  local what again='' cause=again
+  [ ! -f "$AS_DIR/tried/$1" ] || again=" (rm $AS_DIR/tried/$1 to let autostart try it again)" cause=start
   # Kept in the facts, so that a close, now or by hand later, leaves the ticket as it was (idle_ticket).
   # The start is over with it: the watch must not try this take again.
   (cmd_record "$1" "$(jq -cn --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{take_failed: $t, starting: null}')") >/dev/null
@@ -5221,9 +5221,10 @@ take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
     cmd_close "$1" 2>/dev/null
     what="could not take the ticket ($6): its worker was stopped and its facts closed; the ticket was left as it was, the workspace $5 is kept$again"
   else
+    cause="failed $2"
     what="could not take the ticket ($6), and stopping its worker was not confirmed: its facts stay open; stop it by hand (orca orchestration worker-stop --dispatch ${2:-<its dispatch>}), then crew.sh close $1"
   fi
-  event "$1" "$3" "$4" "$what"
+  EV_CAUSE=$cause event "$1" "$3" "$4" "$what"
   printf 'crew: %s: %s\n' "$1" "$what" >&2
 }
 
