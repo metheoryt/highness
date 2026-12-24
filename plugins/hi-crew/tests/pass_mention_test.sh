@@ -30,8 +30,8 @@ cat >"$T/view" <<'SH'
 echo '{"url":"https://github.com/team/proj/pull/5","state":"open"}'
 SH
 chmod +x "$T/view"; git -C "$T/ws/H-2" init -q; git -C "$T/ws/H-2" checkout -q -b b-2
-p5() { echo "{\"state\":\"$1\"}" >"$T/pr5"; }; p5 open; r null ".crew.pr_state = \"cat $T/pr5\" | .forge.commands.pr_view = \"$T/view {{BRANCH}} {{PR}}\""; hasnt 'it opened one and did not record it: no item' "$(stands)" 'reported with no pull request'
-p5 closed; r null ".crew.pr_state = \"cat $T/pr5\" | .forge.commands.pr_view = \"$T/view {{BRANCH}} {{PR}}\""; has 'one it opened is closed already: an item' "$(stands)" 'reported with no pull request'
+p5() { echo "{\"state\":\"$1\"}" >"$T/pr5"; }; p5 open; r null ".crew.pr_state = \"cat '$T/pr5'\" | .forge.commands.pr_view = \"'$T/view' {{BRANCH}} {{PR}}\""; hasnt 'it opened one and did not record it: no item' "$(stands)" 'reported with no pull request'
+p5 closed; r null ".crew.pr_state = \"cat '$T/pr5'\" | .forge.commands.pr_view = \"'$T/view' {{BRANCH}} {{PR}}\""; has 'one it opened is closed already: an item' "$(stands)" 'reported with no pull request'
 
 [ "$fail" = 0 ] && echo 'pass_mention: all passed'
 exit $fail
