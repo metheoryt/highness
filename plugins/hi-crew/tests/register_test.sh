@@ -228,6 +228,44 @@ refused 'did on feedback' log append '{"kind":"feedback","did":"x"}'
 refused 'did that is not text' log append '{"kind":"report","did":["a","b"]}'
 refused 'a result on a report that is not text' log append '{"kind":"report","result":{"ok":true}}'
 
+echo '--- an id never leads out of the register'
+# <state>/out.json and <state>/register/a/: with a slash let through, the ids below name a real file.
+mkdir -p "$T/state/register/a"; echo '{"id":"out","kind":"pointer","parent":"inbox"}' >"$T/state/out.json"
+for id in ../out a/../../out; do
+  refused "get $id" get "$id"
+  refused "state $id" state "$id"
+  refused "remove $id" remove "$id"
+  refused "finish $id" finish "$id" '{"state":"done"}'
+  refused "add $id" add "$id" '{"title":"x"}'
+  refused "$id as a parent" add T-2 "{\"kind\":\"pointer\",\"parent\":\"$id\"}"
+done
+refused 'an empty id' add '' '{"kind":"pointer","parent":"inbox"}'
+assert_eq 'the file outside is as it was' '{"id":"out","kind":"pointer","parent":"inbox"}' "$(cat "$T/state/out.json" 2>&1)"
+rm -rf "$T/state/register/a" "$T/state/out.json"
+
+echo '--- what cannot be read or written is said, and nothing is lost'
+# Each case in a state dir of its own: a damaged file would fail every later case.
+export HIGHNESS_STATE="$T/hurt"
+reg add E-1 '{"kind":"pointer","parent":"inbox","title":"kept"}'
+ln "$T/hurt/register/E-1.json" "$T/before"
+reg add E-1 '{"title":"changed"}'
+assert_eq 'an entry is replaced whole, never written in place' 'kept changed' "$(jq -r .title "$T/before") $(reg get E-1 | jq -r .title)"
+: >"$T/hurt/register/E-0.json"
+refused 'add to an entry that does not read' add E-0 '{"kind":"pointer","parent":"inbox"}'
+assert_eq 'it is not written over' '0' "$(wc -c <"$T/hurt/register/E-0.json" | tr -d ' ')"
+printf '{"kind":"poi' >"$T/hurt/register/E-0.json"
+refused 'finish of an entry that does not read' finish E-0 '{"state":"done"}'
+assert_eq 'it stays, and no decision is logged' '{"kind":"poi 0' "$(cat "$T/hurt/register/E-0.json") $(reg log read | wc -l | tr -d ' ')"
+rm "$T/hurt/register/E-0.json"
+mkdir "$T/hurt/log.jsonl"
+refused 'finish with a log that cannot be written' finish E-1 '{"state":"done"}'
+assert_eq 'the entry stays' 'changed' "$(reg get E-1 | jq -r .title)"
+rmdir "$T/hurt/log.jsonl"; printf '{"kind":"repo\n' >"$T/hurt/log.jsonl"
+refused 'list with a damaged log: no dues made up' list
+refused 'state with a damaged log' state E-1
+refused 'rises with a damaged log: never "nothing has risen"' rises
+export HIGHNESS_STATE="$T/state"
+
 echo '--- usage'
 refused 'no subcommand' ''
 refused 'an unknown subcommand' frob

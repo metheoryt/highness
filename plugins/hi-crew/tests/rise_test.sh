@@ -155,6 +155,9 @@ echo '--- the edges'
 reg add X-1 '{"kind":"pointer","parent":"inbox","created_at":"not a time"}'
 assert_eq 'times that do not parse: no rise' 'none' "$(rise 2026-03-09T00:00:00Z X-1)"
 assert_eq 'and the others still rise' 'G' "$(rise 2026-03-09T00:00:00Z G-1 | cut -d' ' -f2)"
+# Entries are read by id: A-0 comes before the rest, so an error on it would cut them all off.
+reg add A-0 '{"kind":"pointer","parent":"inbox","created_at":"not a time"}'
+assert_eq 'one that does not parse and is read first: the others still rise' 'G' "$(rise 2026-03-09T00:00:00Z G-1 | cut -d' ' -f2)"
 reg add C-1 '{"kind":"pointer","parent":"G","created_at":"2026-03-01T00:00:00Z"}'
 rm "$HIGHNESS_STATE/register/G.json"
 assert_eq 'a parent gone from the register: the chain ends at the person' '1 person null missed' "$(rise 2026-03-03T00:00:00Z C-1)"
