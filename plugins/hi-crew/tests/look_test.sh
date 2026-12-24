@@ -78,11 +78,34 @@ if git -C "$W" log -1 --remerge-diff >/dev/null 2>&1; then
 
 a.sh"
   ans "{$a1,$a2,$a3}" >/dev/null
+  git -C "$W" checkout -q main; git -C "$W" rm -q a.sh; git -C "$W" commit -qm 'gone (for (a) reason)'; git -C "$W" push -q origin main
+  git -C "$W" checkout -q work; git -C "$W" merge main >/dev/null 2>&1; git -C "$W" rm -q a.sh; lines 30 moved >"$W/c.sh"; push removed; look >/dev/null
+  has 'a file deleted on one side, changed on the other: the conflict is named' "$(cat "$S/CHANGE.diff")" 'remerge CONFLICT (modify/delete)'
+  hasnt '…with no commit message' "$(cat "$S/CHANGE.diff")" 'reason'
+  ans "{$a1,$a2,$a3}" >/dev/null
 else echo '  skip a conflict resolved by hand: an older git'; fi
 
 # --- another pull request of the same ticket starts clean
 bash "$C" record lib-3 '{"pr":"https://github.com/acme/lib/pull/8"}'; echo x >>"$W/b.sh"; push x
 if out=$(ans "{$a1}"); then no 'another pull request: the old look is not its own'; else has 'another pull request: the old look is not its own' "$out" 'was not looked at'; fi
+
+# --- the ticket of a worker started from an umbrella: its facts hold no url, the root has no tracker
+mkdir -p "$T/umb"; again; rm -rf "$T/state"; rm -f "$T/asked"
+bash "$C" record lib-3 "{\"workspace\":\"$W\",\"root\":\"$T/umb\",\"repo\":\"id:r1\",\"pr\":\"$PR\"}"
+lines 60 new >>"$W/a.sh"; push umb; out=$(look)
+has 'started from an umbrella, no url recorded: it gets the ticket' "$(cat "$S/TICKET.md")" 'The need.'
+has '…the issue of its own repo' "$(cat "$T/asked")" 'issue view 3 '
+has '…that repo named' "$(cat "$T/asked")" 'acme/lib'
+hasnt '…and nothing is said to be missing' "$out" 'Note:'
+
+# --- its copy of the tree is whole, and what is shown twice is shown once
+again; mkdir -p "$W/tests"; echo 'tests export-ignore' >"$W/.gitattributes"; lines 5 case >"$W/tests/t.sh"
+lines 60 new >>"$W/a.sh"; lines 9 word >"$W/d1.md"; cp "$W/d1.md" "$W/d2.md"; lines 40 twin >"$W/tests/z.js"; cp "$W/tests/z.js" "$W/z.js"; push whole; look >/dev/null
+has 'a file marked export-ignore is in its copy' "$(cat "$T/seen/tests/t.sh" 2>&1)" 'case 5'
+check 'a document repeated: shown once' "$(grep -c '^+word 9$' "$S/CHANGE.diff")" 1
+has '…its copy named' "$(cat "$S/CHANGE.diff")" '  d2.md'
+check 'code whose copy is a test: both shown' "$(grep -c '^+twin 40$' "$S/CHANGE.diff")" 2
+check "…and the workspace's index is as it was" "$(git -C "$W" status --porcelain)" ''
 
 # --- the spec: a worker who merges is told, nobody else sees a word of it
 git -C "$W" checkout -q main
@@ -100,6 +123,12 @@ U="$T/up"; mkdir -p "$U/.claude"; git init -q "$U"; git init -q "$U/kid"; echo k
 kid() { echo "$1" >"$U/kid/.claude/highness.json"; echo "$merge" >"$HIGHNESS_CONFIG"; bash "$C" spec --key kid-3 --title T --root "$U" --repo "path:$U/kid" --no-profile 2>/dev/null; }
 out=$(kid '{}'); has 'spec: a clone of an umbrella: told' "$out" 'NOT LOOKED AT'
 out=$(kid '{"crew":{"bots":["rabbit"]}}'); hasnt 'spec: its own review bot: no word of it' "$out" 'NOT LOOKED AT'
+out=$(kid '{"crew":{"look":false}}'); hasnt 'spec: its own crew.look false: no word of it' "$out" 'NOT LOOKED AT'
+out=$(merge='{"crew":{"merge":"on_green","look":true}}'; kid '{"crew":{"look":false}}'); hasnt '…also with true above it' "$out" 'NOT LOOKED AT'
+echo '{"crew":{"bots":["rabbit"]}}' >"$U/.claude/highness.json"
+out=$(kid '{}'); hasnt "spec: the umbrella's review bot: no word of it" "$out" 'NOT LOOKED AT'
+out=$(kid '{"crew":{"look":true}}'); has '…unless the clone asks for the look' "$out" 'NOT LOOKED AT'
+echo '{}' >"$U/.claude/highness.json"
 out=$(kid '{"crew":{"merge":"never"}}'); hasnt 'spec: its own never on merging: no word of it' "$out" 'NOT LOOKED AT'
 
 # --- a trial at a past change
