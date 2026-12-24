@@ -24,7 +24,7 @@ conf "$LIST"; bash "$C" record K-3 "$(jq -nc --arg r "$T/root" '{title: "One", r
 out=$(now K-3); has 'the clone not known: it does not merge' "$out" '- Never merge.'; has 'nor is merging among what it may decide' "$out" '<id>"): code (alone)'
 hasnt 'nor under its id' "$out" 'merge (veto)'; jq -nc '{what: "x", where: "y", on: "authority: merge", departs: "", back: "z"}' >"$T/did.json"
 has 'nor is it written down' "$(box did K-3 "$T/did.json")" 'merge is not yours now (person)'
-echo '{"state":"merged"}' >"$T/merged"; jq --arg f "$T/merged" '.crew.pr_state = "cat \($f)"' "$HIGHNESS_CONFIG" >"$T/c.json"; cp "$T/c.json" "$HIGHNESS_CONFIG"; bash "$C" close K-3 >/dev/null 2>&1
+echo '{"state":"merged"}' >"$T/merged"; jq --arg f "$T/merged" '.crew.pr_state = "cat \"\($f)\""' "$HIGHNESS_CONFIG" >"$T/c.json"; cp "$T/c.json" "$HIGHNESS_CONFIG"; bash "$C" close K-3 >/dev/null 2>&1
 check 'nor is the agent named as who merges' "$(jq -r 'select(.entry == "K-3" and .crew == "close") | "\(.result) \(.merges)"' "$T/state/log.jsonl")" 'PR merged: https://forge/o/r/pull/3 null'
 check 'no such ticket: a failure' "$(now K-9 >/dev/null; echo $?)" 2
 
@@ -53,6 +53,8 @@ echo '{"type":"user","message":{"content":"You are working inside Orca, a multi-
 has 'on: refused' "$(CLAUDE_CONFIG_DIR="$T/claude" CLAUDE_CODE_SESSION_ID=s1 all on)" "a worker's"; check 'nothing turned' "$(rungs)" '["alone","veto","pick","person"]'
 all on >/dev/null
 has 'off: refused' "$(CLAUDE_CONFIG_DIR="$T/claude" CLAUDE_CODE_SESSION_ID=s1 all off)" "a worker's"; check 'still on' "$(rungs)" '["pick","pick","pick","person"]'
+bash "$C" record K-1 '{"terminal":"term_w"}'
+has 'off, from the terminal of a worker of any agent: refused' "$(ORCA_TERMINAL_HANDLE=term_w all off)" "a worker's"
 all off >/dev/null
 
 echo '--- the spec'

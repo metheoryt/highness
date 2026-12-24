@@ -14,7 +14,8 @@ def here($p): $p == $root or $p == "";
 def item_of: [(. // "") | capture("\\[item (?<i>[A-Za-z0-9_-]+)\\]\\s*$") | .i] | first;
 # The line of a merge: the merge rung, or one whose place is the pull request and nothing else (a list's own rung
 # for a public repo, an answer that said to merge, an older brief's words).
-def merges: .rung == "merge" or ((.pr // "") != "" and .pr == (.where | tostring | gsub("^\\s+|[\\s/]+$"; "")));
+def bare: tostring | gsub("^\\s+|[\\s/]+$"; "");
+def merges: .rung == "merge" or ((.pr // "") != "" and (.pr | bare) == (.where | bare));
 def rung: .rung // (if (.on | tostring | startswith("authority:")) then "other" else null end);
 
 # A key's last copy is its own: the open one, else the last closed (facts_ever).
@@ -42,10 +43,10 @@ def rung: .rung // (if (.on | tostring | startswith("authority:")) then "other" 
 | [$changes[] | select(.own)] as $own
 # A pull request that merged: once, at the first report of it (a close repeats the watch's, maybe weeks later).
 | [$log[] | select((.result | type) == "string" and (.result | startswith("PR merged: ")) and here(place(.entry // "")))
-    | {at, key: .entry, merges, pr: (.result | ltrimstr("PR merged: "))}]
+    | {at, key: .entry, merges, pr: (.result | ltrimstr("PR merged: ") | bare)}]
   | group_by(.pr) | map(min_by(.at) | select(.at >= $since)) as $merged
 | [$log[] | select(.crew == "did" and merges)
-    | {pr: ((.where | tostring | [scan("^\\s*(https?://\\S+?)/*\\s*$")[0]] | first) // .pr // .where), off: $undone[.id // ""].at}] as $written
+    | {pr: ((.where | tostring | [scan("https?://[^\\s()<>,;]+")] | first) // .pr // .where | bare), off: $undone[.id // ""].at}] as $written
 # A line withdrawn before the merge speaks for nothing; one taken back after it still tells of it.
 | ([$merged[] | . as $m | . + {goal: goal(.key), how: (
       if any($written[]; .pr == $m.pr and (.off == null or .off > $m.at)) then "written"
@@ -70,9 +71,9 @@ def rung: .rung // (if (.on | tostring | startswith("authority:")) then "other" 
           "  \(.[0].goal): \(length)"
           + (n("silent") | if . > 0 then ", NOTHING WRITTEN DOWN on \(.): \([$g[] | select(.how == "silent") | .pr] | join(" "))" else "" end)
           + (n("person") | if . > 0 then ", \(.) with no line where the list has a person merge" else "" end)
-          + (n("unknown") | if . > 0 then ", \(.) with no line and no word on who merges there" else "" end)),
-      (if $all == "" and any($merged[]; .how == "written") then "  each with its way back: --all" else empty end) end),
-    (if $all == "" then empty else
-      ([$did[] | select(merges and (.departs | said | not))] | sort_by(.at) | reverse) as $plain
-      | if $plain == [] then empty else "", "merged as the ticket and the plan say:", ($plain[] | change | show) end end)
+          + (n("unknown") | if . > 0 then ", \(.) with no line and no word on who merges there" else "" end)) end),
+    ([$did[] | select(merges and (.departs | said | not))] | sort_by(.at) | reverse
+      | if . == [] then empty
+        elif $all == "" then "", "\(length) merged as the ticket and the plan say, each with its way back: --all"
+        else "", "merged as the ticket and the plan say:", (.[] | change | show) end)
   end

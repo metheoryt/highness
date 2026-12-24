@@ -2276,7 +2276,9 @@ cmd_ask_all() {
   if [ "${1:-}" = --root ]; then root=${2:-}; shift 2; fi
   case "$#${1:-}" in 1on|1off) ;; *) die 'usage: authority ask-all [--root R] on|off' ;; esac
   need_jq
-  ! own_worker || die "authority ask-all: this session is a worker's, and who decides is the person's own word"
+  # own_worker reads a Claude transcript; a worker on another agent is known by its terminal.
+  ! own_worker && ! facts_ever | jq -e -n --arg h "${ORCA_TERMINAL_HANDLE:-}" '[inputs | select($h != "" and .terminal == $h)] != []' >/dev/null \
+    || die "authority ask-all: this session is a worker's, and who decides is the person's own word"
   root=${root:-$(derive_root)}
   f=$(bash "$HERE/authority.sh" --root "$root" ask-all-file) || exit 2
   place=$(inbox_place "$root")
@@ -3077,7 +3079,7 @@ changes() { # <before> <after> <approval goes to: worker | coordinator>
 
 # merge_right <facts>: the degree of the merge rung for that ticket, as the authority list is now; nothing when it
 # cannot be read.
-merge_right() { bash "$HERE/authority.sh" --root "$(facts_root "$1")" --clone "$(ticket_clone "$1" "$(facts_root "$1")")" merge 2>/dev/null || true; }
+merge_right() { bash "$HERE/authority.sh" --root "$(facts_root "$1")" --clone "$(ticket_clone "$1" "$(facts_root "$1")" || echo -)" merge 2>/dev/null || true; }
 # merge_who <facts> <merge_right>: whom the list lets merge, agent or person; nothing when it could not be read, when
 # the ticket's clone is not known, or where the worker does not write its decisions down.
 merge_who() {
