@@ -44,6 +44,7 @@ HELD="$STATE/held"
 CREW="$STATE/crew"
 WT_SH="${HI_WT_SH:-$HERE/wt.sh}"
 . "$HERE/screen.sh"   # screen_waits: the question on a worker's pane
+. "$HERE/hi-lib.sh"   # timed
 . "$HERE/ws.sh"   # WS_PATH: a record's `workspace` as a path, either form it is recorded in
 MAXAGE="${HI_HOLD_MAX_AGE_MIN:-30}"
 case "$MAXAGE" in ''|*[!0-9]*) MAXAGE=30 ;; esac
@@ -78,10 +79,23 @@ held() {
   log "clear	$1	stale: not written for over $MAXAGE minutes"; rm -f "$f"; return 1
 }
 
+# mark_check <dir>: budget.sh check, cut off after HI_HOLD_CHECK_LIMIT seconds (default 500: a check that
+# has a turn refresh the figures takes up to 150, after others that do the same on that account). Cut off, the usage is unknown, so the flag is still
+# written: one no longer written goes stale and stops nobody.
+mark_check() {
+  local rc
+  timed "${HI_HOLD_CHECK_LIMIT:-500}" bash "$HERE/budget.sh" check "$1" 2>&1 </dev/null; rc=$?
+  [ "$rc" -eq 124 ] || return "$rc"
+  if [ "$(bash "$HERE/config.sh" get --user .crew.budget.on_unknown 2>/dev/null)" = go ]; then
+    printf 'usage unknown on %s (the check did not end); go (crew.budget.on_unknown)\n' "$1"; return 0
+  fi
+  printf 'usage unknown on %s (the check did not end); hold\n' "$1"; return 1
+}
+
 cmd_mark() {
   local d r tmp
   d=$(dir_of "${1:-}")
-  if r=$(bash "$HERE/budget.sh" check "$d" 2>&1); then
+  if r=$(mark_check "$d"); then
     drop_foreign "$d"
     if [ -f "$d/highness-hold" ]; then rm -f "$d/highness-hold"; log "clear	$d	$r"; fi
     printf '%s\n' "$r"; return 0
@@ -184,26 +198,49 @@ resume_crew() {
   return 3
 }
 
+# resume_lock <marker>: this process resumes that session. Exit 1 while another does, however long it takes:
+# it hangs in the middle of typing, and a second one would type it twice.
+resume_lock() {
+  local l="$1.lock" p
+  if ! mkdir "$l" 2>/dev/null; then
+    p=$(cat "$l/pid" 2>/dev/null) || p=''
+    if [ -n "$p" ]; then case "$(ps -ww -p "$p" -o args= 2>/dev/null)" in *hold.sh*) return 1 ;; esac
+    else [ -n "$(find "$l" -maxdepth 0 -mmin +1 2>/dev/null)" ] || return 1; fi
+    rm -rf "$l"; mkdir "$l" 2>/dev/null || return 1
+  fi
+  printf '%s\n' "$$" >"$l/pid"
+}
+
 cmd_resume() {
-  local m j d via rc
+  local m
   command -v jq >/dev/null 2>&1 || return 0
   for m in "$HELD"/*.json; do
-    [ -f "$m" ] || continue
-    j=$(cat "$m"); d=$(printf '%s' "$j" | jq -r '.config_dir // empty' 2>/dev/null) || continue
-    [ -n "$d" ] || { rm -f "$m"; continue; }
-    held "$d" && continue
-    via=$(printf '%s' "$j" | jq -r '.via // "wt"')
-    [ "$via" = job ] && continue  # the queue's job clears it; the queue restarts the job
-    rc=0
-    if [ "$via" = crew ]; then resume_crew "$j" || rc=$?; else resume_wt "$j" || rc=$?; fi
-    case "$rc" in
-      0) rm -f "$m"; log "resumed	$(printf '%s' "$j" | jq -r .workspace)"; printf 'resumed\t%s\n' "$(printf '%s' "$j" | jq -r .workspace)" ;;
-      3) rm -f "$m"; log "resume-unseen	$(printf '%s' "$j" | jq -r .workspace)" ;;
-      2) rm -f "$m"; log "gone	$(printf '%s' "$j" | jq -r .workspace)" ;;
-      *) log "resume-failed	$(printf '%s' "$j" | jq -r .workspace)	kept for the next pass" ;;
-    esac
+    [ -f "$m" ] && resume_lock "$m" || continue
+    # Another pass may have resumed it before the lock.
+    [ ! -f "$m" ] || resume_one "$m"
+    rm -rf "$m.lock"
   done
   return 0
+}
+
+# resume_one <marker>: its lock held. The marker goes only while it is of the pause that was read: the
+# session may have been stopped again since. `repoint` may have moved it to another account meanwhile.
+resume_one() {
+  local m=$1 j d via rc
+  j=$(cat "$m"); d=$(printf '%s' "$j" | jq -r '.config_dir // empty' 2>/dev/null) || return 0
+  [ -n "$d" ] || { rm -f "$m"; return 0; }
+  ! held "$d" || return 0
+  via=$(printf '%s' "$j" | jq -r '.via // "wt"')
+  [ "$via" != job ] || return 0  # the queue's job clears it; the queue restarts the job
+  rc=0
+  if [ "$via" = crew ]; then resume_crew "$j" || rc=$?; else resume_wt "$j" || rc=$?; fi
+  [ "$(jq -c 'del(.config_dir)' "$m" 2>/dev/null)" = "$(printf '%s' "$j" | jq -c 'del(.config_dir)')" ] || { log "resumed-before	$(printf '%s' "$j" | jq -r .workspace)	stopped again since, or gone"; return 0; }
+  case "$rc" in
+    0) rm -f "$m"; log "resumed	$(printf '%s' "$j" | jq -r .workspace)"; printf 'resumed\t%s\n' "$(printf '%s' "$j" | jq -r .workspace)" ;;
+    3) rm -f "$m"; log "resume-unseen	$(printf '%s' "$j" | jq -r .workspace)" ;;
+    2) rm -f "$m"; log "gone	$(printf '%s' "$j" | jq -r .workspace)" ;;
+    *) log "resume-failed	$(printf '%s' "$j" | jq -r .workspace)	kept for the next pass" ;;
+  esac
 }
 
 # repoint <config dir>: after the sessions moved to another account (/hi-crew:account), every
@@ -258,7 +295,7 @@ cmd_pass() {
     for d in "$@"; do printf '%s\n' "$(dir_of "$d")"; done
     find "$STATE/accounts" -type f -mmin -60 2>/dev/null | while IFS= read -r f; do head -1 "$f"; done
     cmd_held | cut -f3
-  } | awk 'NF && !seen[$0]++' | while IFS= read -r d; do cmd_mark "$d" >/dev/null || :; done
+  } | awk 'NF && !seen[$0]++' | { while IFS= read -r d; do cmd_mark "$d" >/dev/null & done; wait; }
   { printf '%s\n' "$HOME/.claude"; bash "$HERE/setup.sh" config-dirs 2>/dev/null; } \
     | while IFS= read -r d; do held "$d" || :; done
   cmd_resume

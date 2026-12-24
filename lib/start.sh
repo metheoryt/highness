@@ -73,16 +73,16 @@ start_claim() {
 }
 
 # start_alive <facts>: the process that holds the start still runs. A pid used again by another program
-# is not it, and none takes an hour.
+# is not it; past an hour (Orca hung) it is only while its command names the ticket.
 start_alive() {
-  local pid at
+  local pid at args
   pid=$(printf '%s' "$1" | jq -r '.starting.pid // empty')
   case "$pid" in ''|*[!0-9]*) return 1 ;; esac
-  at=$(printf '%s' "$1" | jq -r '.starting.at // empty | fromdateiso8601? // empty')
-  [ -n "$at" ] && [ $(($(date +%s) - at)) -lt 3600 ] || return 1
   kill -0 "$pid" 2>/dev/null || return 1
-  case "$(ps -ww -p "$pid" -o args= 2>/dev/null)" in *crew.sh*) return 0 ;; esac
-  return 1
+  args=$(ps -ww -p "$pid" -o args= 2>/dev/null)
+  case "$args " in *crew.sh*" $(printf '%s' "$1" | jq -r '.key // "-"') "*) return 0 ;; *crew.sh*) ;; *) return 1 ;; esac
+  at=$(printf '%s' "$1" | jq -r '.starting.at // empty | fromdateiso8601? // empty')
+  [ -n "$at" ] && [ $(($(date +%s) - at)) -lt 3600 ]
 }
 
 # Orca's answer to the ask for a branch's workspace takes its time, and may reach no one (highness#574).
@@ -458,9 +458,12 @@ start_show() {
 # start_counted <KEY>: an unattended start whose own process did not live to count it goes against its
 # direction's budget all the same (as_budget_why).
 start_counted() {
-  local g
-  g=$(start_raw "$1" | jq -r 'select(.autostart == true and (.resumed // []) == []) | .parent') && [ -n "$g" ] || return 0
-  mkdir -p "$AS_DIR" && printf '%s\t%s\t%s\n' "${HI_NOW:-$(date +%s)}" "$1" "$g" >>"$AS_DIR/starts"
+  local g d
+  g=$(start_raw "$1" | jq -r 'select(.autostart == true and (.resumed // []) == []) | "\(.dispatch // "") \(.parent)"') && [ -n "$g" ] || return 0
+  d=${g%% *}; g=${g#* }
+  # It did live to count it, and died after.
+  ! awk -F'\t' -v k="$1" -v d="$d" '$2 == k && d != "" && $4 == d { f = 1 } END { exit !f }' "$AS_DIR/starts" 2>/dev/null || return 0
+  mkdir -p "$AS_DIR" && printf '%s\t%s\t%s\t%s\n' "${HI_NOW:-$(date +%s)}" "$1" "$g" "$d" >>"$AS_DIR/starts"
 }
 
 # start_sweep: the watch's part: each start a dead process left is finished, or undone when no worker
@@ -499,7 +502,7 @@ start_mend() {
       return 0 ;;
   esac
   rm -f "$DIR/starting/$key.told"
-  [ -z "$told" ] || event "$key" "$run" "$at" "$told$([ ! -f "$AS_DIR/tried/$key" ] || [ "$ST" != free ] || echo " (rm $AS_DIR/tried/$key lets autostart try it again)")" </dev/null
+  [ -z "$told" ] || event "$key" "$run" "$at" "$told$([ ! -f "$AS_DIR/tried/$key" ] || [ "$ST" != free ] || echo " (rm $AS_DIR/tried/$key lets autostart try it again)")" '' "$(as_try "$key")" </dev/null
   [ -z "$told$([ "$ST" != stopped ] || echo x)" ] || rm -f "$AS_DIR/starting/$key"
 }
 

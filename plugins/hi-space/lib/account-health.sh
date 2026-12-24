@@ -260,10 +260,42 @@ EOF
 }
 
 account_health() { # <config dir>
-  local d=$1 first v
+  local d=$1
   AH_STATE=unknown; AH_DETAIL=''; AH_ROWS=''; AH_LIVE=''
   ah_fetch "$d"
   if ah_figures; then AH_LIVE=1; ah_keep "$d"; ah_judge; return 0; fi
+  # With no turn to run there is nothing to wait for, nor to write.
+  if [ "${HI_BUDGET_REFRESH:-1}" = 0 ] || ! ah_turn_lock "$d"; then ah_by_turn "$d"; return 0; fi
+  # Another process ran its turn meanwhile: the token it refreshed serves here.
+  [ -z "$AH_WAITED" ] || ah_fetch "$d"
+  if ah_figures; then AH_LIVE=1; ah_keep "$d"; ah_judge; else ah_by_turn "$d"; fi
+  # Not one that was taken over (this process slept through its turn).
+  [ "$(cat "$d/highness-turn.lock/pid" 2>/dev/null)" != "$$" ] || rm -rf "$d/highness-turn.lock"
+  return 0
+}
+
+# ah_turn_lock <config dir>: one turn at a time on an account: two would refresh its token at the same moment
+# (the watch's budget pass, autostart and jobs run side by side). AH_WAITED when another one ran first.
+# Exit 1, with no lock, when none can be had: the turn runs all the same.
+ah_turn_lock() {
+  local l="$1/highness-turn.lock" n=0 p
+  AH_WAITED=''
+  [ -d "$1" ] && [ -w "$1" ] || return 1
+  until mkdir "$l" 2>/dev/null; do
+    AH_WAITED=1; n=$((n + 1))
+    p=$(cat "$l/pid" 2>/dev/null) || p=''
+    if [ -n "$p" ]; then ! kill -0 "$p" 2>/dev/null || [ -n "$(find "$l" -maxdepth 0 -mmin +5 2>/dev/null)" ] || p=''
+    else p=$(find "$l" -maxdepth 0 -mmin +1 2>/dev/null); fi
+    [ -z "$p" ] || { rm -rf "$l"; continue; }
+    [ "$n" -lt 600 ] || return 1
+    sleep 0.5
+  done
+  printf '%s\n' "$$" >"$l/pid"
+}
+
+# ah_by_turn <config dir>: account_health's second half: the endpoint gave no figures (AH_CODE).
+ah_by_turn() {
+  local d=$1 first v
   first=$AH_CODE
   if ! ah_probe "$d"; then
     AH_DETAIL="usage endpoint: $first; no probe ran"

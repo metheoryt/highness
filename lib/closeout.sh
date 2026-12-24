@@ -40,7 +40,7 @@ closeout_due() {
 # closeout_tick: the watch's part, after its look at the tickets.
 closeout_tick() {
   closeout_on && [ -n "$(closeout_due)" ] || return 0
-  watch_detach "${HI_CLOSEOUT_FOREGROUND:-}" close-out
+  HI_WATCH_FOREGROUND=${HI_CLOSEOUT_FOREGROUND:-${HI_WATCH_FOREGROUND:-}} watch_detach bash "$HERE/crew.sh" close-out
 }
 
 cmd_close_out() {

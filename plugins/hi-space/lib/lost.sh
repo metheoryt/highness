@@ -45,7 +45,7 @@ lost_orphans() { timed "${HI_WATCH_LIMIT:-60}" cmd_orphaned 2>/dev/null </dev/nu
 # said, or orphaned, detached from the look, which its automation ends (as jobs.sh start does).
 lost_tick() {
   cmd_list --last | jq -se 'any(.[]; .worker_read.state? == "failed")' >/dev/null 2>&1 || [ -n "$(lost_orphans)" ] || return 0
-  watch_detach "${HI_LOST_FOREGROUND:-}" resume-lost
+  HI_WATCH_FOREGROUND=${HI_LOST_FOREGROUND:-${HI_WATCH_FOREGROUND:-}} watch_detach bash "$HERE/crew.sh" resume-lost
 }
 
 cmd_resume_lost() {
