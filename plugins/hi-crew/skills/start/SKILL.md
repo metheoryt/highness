@@ -351,7 +351,10 @@ so no retro.
   whether the yes stands with the commits it names; on a yes, relay again with the new `--head`.
   On a no, relay without `--action`.
 - **An ask that ends in `[item <id>]`** (the person's own config has `crew.inbox` true): the same question is a file
-  in their inbox. Show and relay it as above; the relay closes the item. When they settled it without a
+  in their inbox. Mail that starts `hi-crew question:` is such a question too, one Orca itself does not hold: any session of theirs may
+  answer it, so it can be settled before you show it. Show either as above, but answer it with `bash "$C" inbox answer <id>
+  <reply-file>` (a yes to a step: `--head <the HEAD shown>`), as `/hi-crew:inbox` describes; that closes the item. A step that cannot be undone needs, in `reply`,
+  the user's whole last message, unchanged: it is looked for in this session's transcript. When they settled it without a
   relay (in the worker's own session, or a no to a step that no open question asks about: it holds the ticket's close-out until then): `bash "$C" inbox settled <id> '<how>'`.
   Once they have read what a report left them: `bash "$C" inbox seen <id>` (`bash "$C" inbox` lists the ids).
   Move an item only on their word: `bash "$C" inbox move <id> talk|sign`.

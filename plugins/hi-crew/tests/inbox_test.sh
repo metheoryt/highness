@@ -13,7 +13,7 @@ has 'Orca has the same text, which names the item' "$(jq -r '.[0].body' "$T/mess
 has 'the text has what each option loses' "$(jq -r '.[0].body' "$T/messages")" 'loses: a table'
 bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; sweep
 check 'the same command again, and a look: asked once, nothing sent to a desktop' "$(asked) $(notes)" '1 0'
-has 'show: the item and what answers it' "$(box show "$id")" 'crew.sh relay K-1 --id msg_0'
+has 'show: the item and what answers it' "$(box show "$id")" "crew.sh inbox answer $id"
 bash "$C" relay K-1 --id msg_0 "$T/reply" >/dev/null 2>&1
 check 'answered by relay: gone from the count' "$(count)" ''
 check 'and from the list' "$(box --root "$T/root")" 'nothing waits'

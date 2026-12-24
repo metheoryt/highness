@@ -10,6 +10,9 @@ check 'start: exit 0, one worker, recorded, one lock, finished' "$rc $(state)" '
 check 'start: prints what it recorded' "$(printf '%s' "$out" | jq -r '[.key, .workspace, .run] | join(" ")')" "widgets-8 $T/ws/w1 run_aaa111"
 has 'start: Orca names the workspace by the key and slug' "$(cat "$T/starts")" '--name widgets-8-eight --base-branch origin/main'
 check 'start: more facts are recorded' "$(fact '.waits_on[0]')" https://f/pr/1
+check 'start: nothing on how it asks, with crew.inbox off' "$(fact 'has("asks")')" false
+fresh; echo '{"crew":{"inbox":true}}' >"$HIGHNESS_CONFIG"; start >/dev/null; check 'start: with it on, its questions are files alone' "$(fact .asks)" file
+echo '{}' >"$HIGHNESS_CONFIG"
 start >/dev/null; rc=$?
 check 'start again: refused, no second worker' "$rc $(starts)" '3 1'
 has 'start again: says what continues a lost one' "$(cat "$T/err")" 'crew.sh resume widgets-8'

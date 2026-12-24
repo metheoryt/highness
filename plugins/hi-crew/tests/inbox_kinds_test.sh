@@ -2,6 +2,8 @@
 # The other kinds of item (_inbox.sh): a prepared step, a report, a finding, and what came through Orca alone.
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_inbox.sh"
 
+# It can be undone: the yes to one that cannot is inbox_answer_test.sh.
+jq -c '.undoable = true' "$T/it.json" >"$T/it2.json" && mv "$T/it2.json" "$T/it.json"
 echo '--- a prepared step'
 fresh; a=$(bash "$C" action K-1 "$T/step.sh" "$T/it.json"); sweep
 check 'a step is to sign before its question' "$(count)" '📥 1 sign'
@@ -87,6 +89,7 @@ jq -nc '{type: "plan", about: "build", stands: "First the parser", said: "the ed
 bash "$C" watch >/dev/null 2>&1; bash "$C" watch >/dev/null 2>&1
 has "listed in the place of its goal's tickets, with no session open" "$(box --root "$T/root")" 'finding  the editor went first'
 check 'listed once; not in another place' "$(box --root "$T/root" | grep -c 'editor went') $(count "$T/other")" '1 '
-bash "$C" findings answer "$(id_of finding)" no >/dev/null; check 'answered: gone' "$(count)" ''
+echo '{"answer":"no","reply":"no"}' >"$T/no"; f=$(id_of finding); box answer "$f" "$T/no" >/dev/null; check 'answered: gone' "$(count)" ''
+has 'answered again: refused, with the first' "$(box answer "$f" "$T/no")" 'answered already'
 
 exit "$fail"
