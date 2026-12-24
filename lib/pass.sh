@@ -18,8 +18,8 @@
 #
 #   $DIR/pass/<place>.json   {root, run, handle: its pane, mine: the pane held it at the last look, none: [first,
 #                            last look that saw nobody], take: who had held the Run last when a tab was
-#                            opened for it and is not bound yet ("-": nobody known), was: Runs it held
-#                            before (Orca has no more, or crew.autostart.run names another), at: the workspace
+#                            opened for it and is not bound yet ("-": nobody known), was: Runs Orca has no
+#                            more, at: the workspace
 #                            its pane is in, when that is not the place itself}
 #   $DIR/pass/<place>.fails  one line a look that could not hold it, since the last that did
 #
@@ -126,14 +126,8 @@ pass_hold() (
   [ -n "$st" ] || st=$(jq -nc --arg r "$1" '{root: $r}')
   put() { st=$(printf '%s' "$st" | jq -c "$@") && printf '%s\n' "$st" | inbox_write "$f"; }
   run=$(fact "$st" run) h=$(fact "$st" handle) now=${HI_NOW:-$(date +%s)}
-  # The Run crew.autostart.run names is this one, also when it was named later: then once nothing is open in the other.
-  pool=$(pass_pool "$1")
-  if [ -z "$run" ]; then run=$pool
-  elif [ -n "$pool" ] && [ "$pool" != "$run" ] && ! cmd_list --last | jq -se --arg r "$run" 'any(.[]; .run == $r)' >/dev/null; then
-    pass_close "$h"
-    put '.was = ((.was // []) + [.run] | unique) | .mine = false | del(.run, .handle, .none, .take)' || exit 1
-    run=$pool h=''
-  else pool=''; fi
+  # A place keeps the Run it has: one named in crew.autostart.run later is not switched to.
+  [ -n "$run" ] || { pool=$(pass_pool "$1"); run=$pool; }
   if [ -n "$run" ]; then
     who=$(run_holder "$run" </dev/null)
     case "${who%%"$TAB"*}" in
@@ -345,9 +339,10 @@ pass_mail() {
   local m id note key pr left=''
   # With no pull request, only the close-out goes on from a report: where it will not, that is an item.
   [ -n "$(fact "$1" pr)" ] || { [ "$(fact "$1" unattended)" = true ] && closeout_on; } || left=1
-  # One it opened and did not record: this same look finds it, after this.
+  # One it opened and did not record: this same look finds it, after this. One found closed is no news to anyone later.
   [ -z "$left" ] || ! printf '%s' "$2" | jq -e --arg d "$(fact "$1" dispatch)" 'any(.[]; .type == "worker_done" and .dispatch == $d)' >/dev/null 2>&1 \
-    || ! find_pr "$1" >/dev/null || left=''
+    || ! pr=$(find_pr "$1") || ! pr_state "$(printf '%s' "$1" | jq -c --arg p "$pr" '.pr = $p')" 2>/dev/null </dev/null | jq -e '.state | IN("open", "merged")' >/dev/null 2>&1 \
+    || left=''
   key=$(fact "$1" key); note="$DIR/watch/$key.mail"
   pr=$(printf '%s' "$1" | jq -r ".pr // ($WS_PATH)")
   printf '%s' "$2" | jq -c --arg d "$(fact "$1" dispatch)" --arg left "$left" '.[] | select($d != "" and .dispatch == $d and (.id // "") != "") | (.payload // "{}" | fromjson? // {}) as $p

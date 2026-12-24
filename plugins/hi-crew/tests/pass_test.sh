@@ -44,9 +44,11 @@ R=$(prun); rm -f "$T/bound/$R"; : >"$T/nopane"; look; rm "$T/nopane"; look
 check 'its ticket is moved by the look that could' "$(bash "$C" get --last O-1 | jq -r .run)|$(held_by "$(prun)")" "$(prun)|$(pane)"
 
 # --- the Run crew.autostart.run names
-alone; look; R=$(prun); tkt O-2 "$R" open; on '.crew.autostart.run = "run_a"'; rm -f "$S/handles/run_a"; t() { HI_NOW=$((1800000000 + $1)) look; }
-t 0; t 300; t 700; check 'named after the watch had its own: not while that one has open tickets' "$(prun)" "$R"
-bash "$C" close O-2 >/dev/null 2>&1; echo term_a >"$S/handles/run_a"; t 800; t 1100; t 1500; check 'then it is the named one, and no second beside it' "$(prun) $(held_by run_a)" "run_a $(pane)"
+t() { HI_NOW=$((1800000000 + $1)) look; }
+alone; look; R=$(prun); on '.crew.autostart.run = "run_gone"'; look; look
+check 'named after the watch had its own: it keeps the one it has' "$(prun) $(panes)" "$R 1"
+alone '.crew.autostart.run = "run_gone"'; look; R=$(prun); look; look
+check 'the named one is no Run of Orca any more: one is made, once' "$(prun) $(panes)" "$R 1"
 alone '.crew.autostart.run = "run_a"'; : >"$T/live/term_a"; look
 check 'held by a chat: left with it, and no tab is opened' "$(held_by run_a) $(panes)" 'term_a 0'
 rm -f "$T/live/term_a"; t 0; check 'the chat closed: not at once, it may be coming back' "$(panes)" 0

@@ -5224,6 +5224,8 @@ take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
     cause="failed $2"
     what="could not take the ticket ($6), and stopping its worker was not confirmed: its facts stay open; stop it by hand (orca orchestration worker-stop --dispatch ${2:-<its dispatch>}), then crew.sh close $1"
   fi
+  # Still marked as taken, with nobody on it: no script sees that end.
+  case "$6" in *' failed too') cause='' ;; esac
   EV_CAUSE=$cause event "$1" "$3" "$4" "$what"
   printf 'crew: %s: %s\n' "$1" "$what" >&2
 }
