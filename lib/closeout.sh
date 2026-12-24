@@ -16,6 +16,11 @@
 #   5. close    `close`, last: until then the ticket is open, and the next look does it all again. Each
 #               step finds what an earlier one did and passes on
 #
+# Under a Run the watch holds itself (pass.sh) a ticket that ends with no pull request ("already done", "stopped",
+# an investigation) goes the same way, once its forge says there is none. Its issue is never closed: the log
+# says so, and with nothing said on it about what it waits for it is an item. Its workspace goes only when
+# clean and holding no commit the trunk lacks.
+#
 # A worker that has not reported is lost.sh's; one that reported a failure stays with the coordinator.
 # What cannot be read, and a busy worker, wait for the next look. A chat may do the same by hand at any
 # moment: `release` takes a workspace that is gone, and the close is of this start of the ticket only.
@@ -26,11 +31,18 @@
 
 closeout_on() { [ "$(bash "$CONFIG" get --user '.crew.close_out' 2>/dev/null)" = true ]; }
 
-# closeout_due: the open tickets the watch has seen merged, one facts line each. Asks no one.
+# closeout_due: the open tickets the watch has seen merged, and those under a Run of its own (pass.sh) whose
+# worker reported with no pull request, one facts line each. Asks no one.
 closeout_due() {
   cmd_list --last </dev/null | jq -c 'select((.worker_kind // "ticket") == "ticket" and (.dispatch // "") != ""
-      and (.run // "") != "" and (.pr // "") != "" and (.starting | type) != "object" and .take_failed == null)' \
+      and (.run // "") != "" and (.starting | type) != "object" and .take_failed == null)' \
     | while IFS= read -r t; do
+      if [ -z "$(fact "$t" pr)" ]; then
+        # Its worker told its end (pass_mail), and there is no pull request to wait for. A ticket started before
+        # the watch held its Run stays with the person, as it was started.
+        [ "$(fact "$t" unattended)" != true ] || [ ! -f "$DIR/watch/$(fact "$t" key).mail" ] || ! pass_is "$(fact "$t" run)" || printf '%s\n' "$t"
+        continue
+      fi
       jq -e --arg pr "$(fact "$t" pr)" '.state == "merged" and .pr == $pr' "$DIR/watch/$(fact "$t" key).json" >/dev/null 2>&1 \
         && printf '%s\n' "$t"
     done
@@ -64,8 +76,9 @@ EOT
 
 # closeout_one <facts json>: one ticket, for HI_CLOSEOUT_LIMIT seconds at most (default 600).
 closeout_one() {
-  local t=$1 key d0 run pr ws made note limit=${HI_CLOSEOUT_LIMIT:-600}
+  local t=$1 key d0 run pr ws made note how='after its merge' ended='merged and reported' limit=${HI_CLOSEOUT_LIMIT:-600}
   key=$(fact "$t" key); d0=$(fact "$t" dispatch); run=$(fact "$t" run); pr=$(fact "$t" pr)
+  [ -n "$pr" ] || how='with no pull request' ended='reported with no pull request'
   ws=$(printf '%s' "$t" | jq -r "$WS_PATH"); made=$(fact "$t" created_at); note="$DIR/watch/$key.closeout"
   timed "$limit" closeout_ticket "$t"
   [ $? -ne 124 ] || closeout_again "it did not finish within $limit seconds"
@@ -76,7 +89,7 @@ closeout_one() {
 # closeout_once <tag> <what>: an event told once for this worker.
 closeout_once() {
   ! grep -xF -- "$1 $d0" "$note" >/dev/null 2>&1 || return 0
-  event "$key" "$run" "$pr" "$2" '' "closeout $1 $d0" && printf '%s %s\n' "$1" "$d0" >>"$note"
+  EV_CAUSE="closeout $1" event "$key" "$run" "${pr:-$ws}" "$2" '' "closeout $1 $d0" && printf '%s %s\n' "$1" "$d0" >>"$note"
 }
 
 # closeout_tries <try|place>: how many looks could not. The workspace has its own count: a forge that was
@@ -87,7 +100,7 @@ closeout_tries() { local n; n=$(grep -cxF -- "$1 $d0" "$note" 2>/dev/null); prin
 closeout_again() {
   local n; n=$(closeout_tries try)
   [ "$n" -ge 3 ] || printf 'try %s\n' "$d0" >>"$note"
-  [ "$n" -lt 2 ] || closeout_once again "merged and reported, but the watch could not close it out: $1. It is tried again at every look"
+  [ "$n" -lt 2 ] || closeout_once again "$ended, but the watch could not close it out: $1. It is tried again at every look"
   return 0
 }
 
@@ -105,9 +118,10 @@ closeout_ticket() {
   [ "$(printf '%s' "$rep" | jq -r .outcome)" = succeeded ] || return 0
   WHY=$(closeout_open "$t") || return 0
   if [ -n "$WHY" ]; then
-    closeout_once held "merged and reported, but not closed out: $WHY. The watch does it once that is settled; if nothing is left to settle, crew.sh release $key and crew.sh close $key do it now"
+    closeout_once held "$ended, but not closed out: $WHY. The watch does it once that is settled; if nothing is left to settle, $([ -z "$pr" ] && echo "crew.sh close $key does" || echo "crew.sh release $key and crew.sh close $key do") it now"
     return 0
   fi
+  [ -n "$pr" ] || pass_no_pr "$t" || { [ -z "$WHY" ] || closeout_again "$WHY"; return 0; }
   closeout_same || return 0
   closeout_tracker "$t" || { closeout_again "$WHY"; return 0; }
   closeout_same || return 0
@@ -115,6 +129,7 @@ closeout_ticket() {
   closeout_same || return 0
   inbox_closeout "$rep" || { closeout_again 'what it leaves for the person could not be kept'; return 0; }
   closeout_tell "$rep" || { closeout_again "$WHY"; return 0; }
+  [ -n "$pr" ] || pass_issue "$key" "$t" || { closeout_again 'that its issue is still open could not be kept'; return 0; }
   (CLOSE_OF="$d0 $made" cmd_close "$key") || ! closeout_same || closeout_again 'its facts could not be closed'
 }
 
@@ -167,7 +182,9 @@ closeout_tracker() {
   held=$(issue_held "$key" "$1" "$cur") || { WHY='the register could not be read'; return 1; }
   [ -z "$held" ] || { SAYS="its issue was not touched: $held has it now"; return 0; }
   SAYS='its issue is closed'
-  if [ "$(printf '%s' "$cur" | jq -r .role)" != done ]; then
+  if [ -z "$pr" ] && [ "$(printf '%s' "$cur" | jq -r .role)" != done ]; then
+    SAYS='its issue stays open (no pull request closed it): it must say what it waits for'
+  elif [ "$(printf '%s' "$cur" | jq -r .role)" != done ]; then
     closeout_closes "$(printf '%s' "$cur" | jq -r .url)"
     case $? in
       0) l=$(route_tracker move "$key" done 2>&1 </dev/null) || { WHY="its issue could not be closed ($(printf '%s\n' "$l" | tail -1))"; return 1; }
@@ -210,7 +227,7 @@ closeout_place() {
   x=$(lost_beside "$ws" "$(worker_show "$d" | jq -r '.result.terminal // empty' 2>/dev/null)")
   case "$x" in
     '')
-      out=$( (cmd_release "$key") 2>&1 </dev/null); rc=$?
+      out=$( (if [ -n "$pr" ]; then cmd_release "$key"; else pass_release; fi) 2>&1 </dev/null); rc=$?
       [ "$rc" -ne 0 ] || { PLACE='its workspace is removed'; return 0; }
       x=$(printf '%s\n' "$out" | awk -F'\t' '$1 == "unsafe" && $2 != "busy" && $2 != "pr-unknown" { printf "%s%s", s, $3; s = "; " }')
       [ "$rc" -ne 4 ] || x=$(printf '%s\n' "$out" | tail -1)
@@ -228,12 +245,12 @@ closeout_tell() {
   local said
   ! grep -xF -- "done $d0" "$note" >/dev/null 2>&1 || return 0
   said="$SAYS; $PLACE"
-  printf '%s' "$1" | jq -c --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg k "$key" --arg r "$run" --arg p "$pr" --arg s "$said" '
+  printf '%s' "$1" | jq -c --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg k "$key" --arg r "$run" --arg p "${pr:-$ws}" --arg s "$said" --arg how "$how" '
     (if .body == null then "its text is no longer in Orca'"'"'s inbox; its subject: \(.subject)" else "\(.subject)\n\(.body)" end) as $rep
-    | {at: $at, round: false, subject: "\($k): closed out after its merge",
-       body: ("hi-crew watch: closed out after its merge on \($p): \($s). Nothing is left to close or release for it, and no retro is owed. "
+    | {at: $at, round: false, cause: "news", subject: "\($k): closed out \($how)",
+       body: ("hi-crew watch: closed out \($how) on \($p): \($s). Nothing is left to close or release for it, and no retro is owed. "
          + "Tell the person only what its worker'"'"'s report leaves for them, or that the workspace stays and why. The report:\n\($rep)"),
-       lines: [{key: $k, run: $r, pr: $p, what: "closed out after its merge: \($s). Its worker'"'"'s report: \($rep)"}]}' \
+       lines: [{key: $k, run: $r, pr: $p, what: "closed out \($how): \($s). Its worker'"'"'s report: \($rep)"}]}' \
     | ev_new "$(event_id "$key${NL}closeout done $d0")" '' || { WHY='its report could not be kept for the coordinator'; return 1; }
   ticket_report "$key" "$(printf '%s' "$1" | jq -c --arg s "$said" --arg d "$d" \
     '{crew: "close-out", did: "the watch closed it out: \($s)", dispatch: $d, outcome, subject, body}')"

@@ -23,13 +23,14 @@
 #   crew.sh inbox show <id>              the whole item, and what answers it
 #   crew.sh inbox answer | did | done | undone   answer.sh
 #   crew.sh inbox move <id> talk|sign    the other folder, on the person's word
-#   crew.sh inbox seen <id>              the person has read a report's item
+#   crew.sh inbox seen <id>              the person has read a report's item, or has what stands still in hand
 #   crew.sh inbox settled <id> '<how>'   a question or a step that needs no answer any more: the person
 #                                        answered it in the worker's own session, or said no to a step no
 #                                        question asked for
 #
 # Files, each naming its place (`root`), its `folder` and its `kind`:
 #   $DIR/inbox/<KEY>/<id>.json     a question (q-…; o-…: one asked through Orca alone) or a report (r-…)
+#                                  or what stands still (s-…: pass.sh; _watch for one of no ticket)
 #   $DIR/actions/<KEY>/<id>.json   a step is its action (action.sh), what the person reads in `.item`
 #   $DIR/inbox/.findings/<id>.json only where a finding (findings.sh) belongs and its folder
 # Nothing says "open": that is computed at every read (inbox_open). A question or a step is closed by an
@@ -126,11 +127,11 @@ inbox_open() {
   while IFS= read -r k; do
     f=$(ans_file "$k"); [ ! -f "$f" ] || ans+=("$f")
   done <<EOT
-$(printf '%s\n' "$out" | jq -r 'select(.kind != "report") | .ticket' | sort -u)
+$(printf '%s\n' "$out" | jq -r 'select(.kind | IN("report", "stand") | not) | .ticket' | sort -u)
 EOT
   [ ${#ans[@]} -gt 0 ] || { printf '%s\n' "$out"; return 0; }
   printf '%s\n' "$out" | jq -c --slurpfile a <(cat "${ans[@]}") "$JQ_ITEM"'. as $i
-    | select($i.kind == "report" or (any($a[]; .key == $i.ticket and (.ask == ($i.ask // $i.id) or (.ask_body | item_of) == $i.id)) | not))'
+    | select(($i.kind | IN("report", "stand")) or (any($a[]; .key == $i.ticket and (.ask == ($i.ask // $i.id) or (.ask_body | item_of) == $i.id)) | not))'
 }
 
 # inbox_full: stdin's items, a finding with its words from findings.sh; one that no longer holds is left out.
@@ -252,7 +253,7 @@ inbox_arrived() {
 }
 
 cmd_inbox() {
-  local root='' count='' sub=${1:-}
+  local root='' count='' silent='' sub=${1:-}
   need_jq
   case "$sub" in
     report|show|answer|did|undone|done|move|seen|settled|sweep) shift; inbox_need inbox; "inbox_cmd_$sub" "$@"; return ;;
@@ -267,17 +268,21 @@ cmd_inbox() {
   if [ -n "$count" ]; then inbox_on || return 0; else inbox_need inbox; fi
   root=$(inbox_place "${root:-$PWD}")
   # An item whose place is not known is shown in every one, never hidden.
+  # A watch that stopped looking says nothing by itself (pass.sh).
+  ! pass_on || silent=$(pass_silent)
   if [ -n "$count" ]; then
-    inbox_open | jq -rs --arg r "$root" 'map(select(.root == $r or (.root // "") == ""))
-      | [(map(select(.folder != "talk")) | length | select(. > 0) | "\(.) sign"), (map(select(.folder == "talk")) | length | select(. > 0) | "\(.) talk")]
+    inbox_open | jq -rs --arg r "$root" --arg s "$silent" 'map(select(.root == $r or (.root // "") == ""))
+      | [(map(select(.folder | IN("talk", "stand") | not)) | length | select(. > 0) | "\(.) sign"), (map(select(.folder == "talk")) | length | select(. > 0) | "\(.) talk"),
+         (map(select(.folder == "stand")) | length | select(. > 0) | "\(.) stuck"), ($s | select(. != ""))]
       | select(length > 0) | "📥 \(join(" "))"'
     return
   fi
+  [ -z "$silent" ] || printf '%s: nothing starts, resumes or is noticed until it looks again (/hi-crew:setup checks it)\n' "$silent"
   inbox_open | jq -c --arg r "$root" 'select(.root == $r or (.root // "") == "")' | inbox_full | jq -rs '
-    def part($n; $f): [.[] | select(if $f == "talk" then .folder == "talk" else .folder != "talk" end)] | sort_by(.at)
+    def part($n; $f): [.[] | select((.folder | if IN("talk", "stand") then . else "sign" end) == $f)] | sort_by(.at)
       | if length == 0 then empty else "\($n) (\(length))", (.[] | "  \(.id)  \(.at[:16] | sub("T"; " "))  \(.kind)\(if .ticket then "  " + .ticket else "" end)  \(.title | gsub("[[:cntrl:]]+"; " "))"
           + (if (.root // "") == "" then "  (of no known place of work)" else "" end)) end;
-    if length == 0 then "nothing waits" else part("to sign"; "sign"), part("to talk over"; "talk") end'
+    if length == 0 then "nothing waits" else part("to sign"; "sign"), part("to talk over"; "talk"), part("stands still"; "stand") end'
 }
 
 # inbox_file <what> <id>: the file that holds that item.
@@ -302,8 +307,9 @@ inbox_cmd_show() {
   it=$(printf '%s\n' "$it" | inbox_full); [ -n "$it" ] || die "inbox show: $1 no longer holds"
   k=$(fact "$it" ticket); id=$1
   inbox_text "$it"
-  printf '\n---\n%s, %s, since %s\n' "$(fact "$it" kind)${k:+ of $k}" "$([ "$(fact "$it" folder)" = talk ] && echo 'to talk over' || echo 'to sign')" "$(fact "$it" at)"
+  printf '\n---\n%s, %s, since %s\n' "$(fact "$it" kind)${k:+ of $k}" "$(case "$(fact "$it" folder)" in (talk) echo 'to talk over' ;; (stand) echo 'stands still' ;; (*) echo 'to sign' ;; esac)" "$(fact "$it" at)"
   case "$(fact "$it" kind)" in
+    stand) printf 'where: %s\nlook into it first, then say what you would do. It goes away by itself once its cause is gone; once the person has it in hand: crew.sh inbox seen %s\n' "$(fact "$it" where)" "$id" ;;
     question) printf 'answer: crew.sh inbox answer %s <reply-file>\n' "$id" ;;
     step) printf 'answer: crew.sh action-show %s %s, then on a yes crew.sh inbox answer %s --head <the HEAD shown> <reply-file>; on a no the same without --head\n' "$k" "$id" "$id" ;;
     report) printf 'once the person has read it: crew.sh inbox seen %s; when they have words for it: crew.sh inbox answer %s <reply-file>\n' "$id" "$id" ;;
@@ -313,8 +319,10 @@ inbox_cmd_show() {
 
 inbox_cmd_move() {
   local f
+  local it
   [ $# -eq 2 ] && { [ "$2" = talk ] || [ "$2" = sign ]; } || die 'usage: inbox move <id> talk|sign'
-  inbox_item 'inbox move' "$1" >/dev/null || exit 2
+  it=$(inbox_item 'inbox move' "$1") || exit 2
+  [ "$(fact "$it" kind)" != stand ] || die "inbox move: $1 is what stands still, not something to sign or talk over (crew.sh inbox show $1)"
   f=$(inbox_file 'inbox move' "$1") || exit 2
   case "$f" in
     "$DIR"/actions/*) act_note "$f" "$(jq -c --arg f "$2" '{item: (.item + {folder: $f})}' "$f")" ;;
@@ -326,7 +334,7 @@ inbox_cmd_seen() {
   local it
   [ $# -eq 1 ] || die 'usage: inbox seen <id>'
   it=$(inbox_item 'inbox seen' "$1") || exit 2
-  [ "$(fact "$it" kind)" = report ] || die "inbox seen: $1 is a $(fact "$it" kind): it waits for an answer (crew.sh inbox show $1)"
+  case "$(fact "$it" kind)" in report|stand) ;; *) false ;; esac || die "inbox seen: $1 is a $(fact "$it" kind): it waits for an answer (crew.sh inbox show $1)"
   inbox_close "$(inbox_file 'inbox seen' "$1")" seen || die "inbox seen: could not close $1"
 }
 
@@ -350,11 +358,12 @@ inbox_close() {
   local out; out=$(jq -c --arg h "$2" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '.closed = {at: $at, how: $h}' "$1") && printf '%s\n' "$out" | inbox_write "$1"
 }
 
-# inbox_ticket_closed <KEY>: its questions and prepared steps are settled with it. Its reports wait on.
+# inbox_ticket_closed <KEY>: its questions, prepared steps and what stood still are settled with it. Its reports
+# wait on, and so does its issue left open (pass.sh).
 inbox_ticket_closed() {
   local f
   for f in "$DIR/inbox/$1"/*.json; do
-    [ -f "$f" ] && jq -e '.kind == "question" and .closed == null' "$f" >/dev/null 2>&1 && inbox_close "$f" 'the ticket was closed'
+    [ -f "$f" ] && jq -e '(.kind == "question" or (.kind == "stand" and (.cause | startswith("issue ") | not))) and .closed == null' "$f" >/dev/null 2>&1 && inbox_close "$f" 'the ticket was closed'
   done
   for f in "$(act_dir "$1")"/*.json; do
     [ -f "$f" ] && jq -e '.status == "prepared" and .item != null and .item.closed == null' "$f" >/dev/null 2>&1 \
@@ -401,8 +410,9 @@ inbox_closeout() {
   case "$PLACE" in *' stays: '*) ;; *) return 0 ;; esac
   inbox_new "$(jq -nc --arg id "r-$(event_id "$key${NL}closeout $d0")" --arg k "$key" --arg d "$d" --arg p "$pr" --arg s "$SAYS" --arg w "$PLACE" \
     --arg r "$(inbox_place "$(facts_root "$t")")" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
-    {id: $id, kind: "report", by: "close-out", ticket: $k, dispatch: $d, root: $r, at: $at, folder: "sign", undoable: true, depends_on: [$p],
-     title: "merged, but its workspace stays", text: "The watch closed the ticket out after its merge: \($s).", left: $w}')"
+    {id: $id, kind: "report", by: "close-out", ticket: $k, dispatch: $d, root: $r, at: $at, folder: "sign", undoable: true, depends_on: ([$p] - [""]),
+     title: (if $p == "" then "finished, but its workspace stays" else "merged, but its workspace stays" end),
+     text: "The watch closed the ticket out \(if $p == "" then "with no pull request" else "after its merge" end): \($s).", left: $w}')"
 }
 
 # inbox_finding <finding json>: a finding the watch brings to the person today gets its file: where it belongs

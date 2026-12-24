@@ -143,7 +143,8 @@ lost_ticket() {
   [ $((now - seen)) -ge "${HI_LOST_SETTLE:-300}" ] || return 0
   if lost_waits "$t" "$d"; then
     [ -n "$LOST_ASK" ] && [ ! -e "$c/asked" ] && as_coordinator "$run" >/dev/null || return 0
-    event "$key" "$run" "$(printf '%s' "$t" | jq -r ".pr // ($WS_PATH)")" \
+    # The question is an item already.
+    EV_CAUSE=news event "$key" "$run" "$(printf '%s' "$t" | jq -r ".pr // ($WS_PATH)")" \
       "its worker was lost ($d) with a question still open: $LOST_ASK. Show it to the person; once their answer is relayed, the watch resumes the worker" \
       '' "asked $d $LOST_ASK" && : >"$c/asked"
     return 0
@@ -165,8 +166,9 @@ lost_ticket() {
   case $rc in
     0) : >"$c/told"
       ticket_report "$key" "$(jq -cn --arg d "$d" '{crew: "watch", did: "its worker was lost; the watch resumed it", dispatch: $d}')"
+      ! pass_is "$run" || EV_CAUSE=news lost_tell 'the watch resumed it'
       return 0 ;;
-    5) lost_tell "the watch resumed it, but Orca did not see the worker take its brief: look at its pane; never resume it again before that"; return 0 ;;
+    5) EV_CAUSE="unseen $(start_raw "$key" 2>/dev/null | jq -r '.dispatch // empty')" lost_tell "the watch resumed it, but Orca did not see the worker take its brief: look at its pane; never resume it again before that"; return 0 ;;
   esac
   # Someone else gave it a worker meanwhile, or is doing it now: theirs to tell.
   [ "$(start_raw "$key" 2>/dev/null | jq -r '.dispatch // empty')" = "$d" ] || { : >"$c/told"; return 0; }
@@ -187,7 +189,7 @@ lost_taken() {
 }
 # lost_tell <what>: the one event of a loss, in lost_ticket's own variables.
 lost_tell() {
-  event "$key" "$run" "$(printf '%s' "$t" | jq -r ".pr // ($WS_PATH)")" "its worker was lost ($d); $1" '' "lost $d" && : >"$c/told"
+  EV_CAUSE=${EV_CAUSE:-lost $d} event "$key" "$run" "$(printf '%s' "$t" | jq -r ".pr // ($WS_PATH)")" "its worker was lost ($d); $1" '' "lost $d" && : >"$c/told"
 }
 
 # lost_plugin: Orca's agent-view plugin dir, which `resume` gives a session it relaunches. Orca sets

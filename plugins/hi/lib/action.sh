@@ -494,7 +494,8 @@ act_said() { # <meta>
 act_tell() { # <KEY> <id>
   local m; m=$(act_meta "$1" "$2")
   # The event first: once kept it is told whatever hangs, and the answer is kept already.
-  event_kept "${HI_WATCH_LIMIT:-60}" "$1" "$(jq -r '.answer.run // ""' "$m" | grep . || cmd_get --any --last "$1" 2>/dev/null | jq -r '.run // empty')" \
+  EV_CAUSE=$(jq -r 'if .status == "applied" then "news" else "" end' "$m") \
+    event_kept "${HI_WATCH_LIMIT:-60}" "$1" "$(jq -r '.answer.run // ""' "$m" | grep . || cmd_get --any --last "$1" 2>/dev/null | jq -r '.run // empty')" \
     "$(jq -r .workspace "$m")" "$(act_said "$m")" '' "action $2"
   # Cut off, it lets go of the ticket's answers, which `relay` waits for. It may have been sent then, and is
   # sent again with the next round: told twice rather than lost.

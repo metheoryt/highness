@@ -137,7 +137,13 @@
 #                                     worker reported is closed in the tracker where its PR closes it,
 #                                     its workspace released, its report told to the coordinator, and
 #                                     its facts closed. Safe to repeat, and beside a chat doing the same
-#   crew.sh restored                  SessionStart(resume) hook, payload on stdin: a coordinator's
+#   crew.sh hold-runs                 the watch's own (lib/pass.sh), only with `crew.unattended` and
+#                                     `crew.inbox` true in the person's own file: a Run for each place of
+#                                     work, held by a tab that runs nothing, under which tickets start and
+#                                     go on with every chat closed; what stands still there becomes an item
+#   crew.sh stand-sweep               the same: closes the items whose cause is gone
+#   crew.sh stand <KEY> <what>        a script's own word that a ticket stands still; exit 1: its Run is a chat's
+#   crew.sh restored                SessionStart(resume) hook, payload on stdin: a coordinator's
 #                                     session brought back after a crash gets its Run on the terminal
 #                                     it has now and, only when its last turn was cut off or a message
 #                                     of the person never reached it, one message that says so
@@ -1493,7 +1499,8 @@ close_entry() {
   # again under the same key starts from a first look. Named one by one: a glob on "<KEY>.*"
   # would also take a key that extends this one ("A-1" and "A-1.2").
   rm -f "$DIR/watch/$1.json" "$DIR/watch/$1.prompt" "$DIR/watch/$1.tool" "$DIR/watch/$1.waits" \
-    "$DIR/watch/$1.linked" "$DIR/watch/$1.board" "$DIR/watch/$1.unread" "$DIR/watch/$1.skipped"
+    "$DIR/watch/$1.linked" "$DIR/watch/$1.board" "$DIR/watch/$1.unread" "$DIR/watch/$1.skipped" \
+    "$DIR/watch/$1.mail" "$DIR/watch/$1.idle"
   rm -rf "$DIR/watch/$1.slept" "$DIR/watch/$1.lost" "$DIR/starting/$1.left" "$DIR/starting/$1.making"
   inbox_ticket_closed "$1"
   # Last, so a close cut off anywhere before it can be run again (highness#541).
@@ -3569,7 +3576,7 @@ pr_unread() { # <key> <run> <pr> <pr_state's exit code>
     printf '%s\n%s\n' "$3" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$note"
   elif [ "$(tail -1 "$note")" = twice ]; then
     since=$(sed -n 2p "$note")
-    event "$1" "$2" "$3" "cannot read the PR state since $since" '' "unread $3 $since" && echo told >>"$note"
+    EV_CAUSE=unread event "$1" "$2" "$3" "cannot read the PR state since $since" '' "unread $3 $since" && echo told >>"$note"
   elif [ "$(tail -1 "$note")" != told ]; then
     echo twice >>"$note"
   fi
@@ -3596,7 +3603,7 @@ watch_ticket() {
              (*) echo 'waits on a permission dialog' ;; esac)${tool:+ for $tool}"
     now=$(date +%s)
     if [ "$(head -1 "$w/$key.prompt" 2>/dev/null)" != "$since" ]; then
-      event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r "$WS_PATH")}" "$dlg" '' "dialog $since" \
+      EV_CAUSE="dialog $since" event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r "$WS_PATH")}" "$dlg" '' "dialog $since" \
         && printf '%s\n%s\n' "$since" "$now" >"$w/$key.prompt"
     else
       told=$(sed -n 2p "$w/$key.prompt" 2>/dev/null); case "$told" in (''|*[!0-9]*) told=0 ;; esac
@@ -3605,7 +3612,7 @@ watch_ticket() {
          && [ ! -e "$w/due/$(event_id "$key${NL}dialog $since").json" ] \
          && [ ! -e "$w/due/$(sed -n 3p "$w/$key.prompt" 2>/dev/null).json" ]; then
         age=$(jq -rn --arg s "$since" '$s | sub("\\.[0-9]+"; "") | sub("Z?$"; "Z") | fromdateiso8601? // empty' 2>/dev/null)
-        event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r "$WS_PATH")}" \
+        EV_CAUSE="dialog $since" event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r "$WS_PATH")}" \
           "still $dlg${age:+ after $(( (now - age) / 60 )) min}: no one has answered it; a person answers it in its terminal" \
           '' "dialog $since $told" \
           && printf '%s\n%s\n%s\n' "$since" "$now" "$(event_id "$key${NL}dialog $since $told")" >"$w/$key.prompt"
@@ -3617,13 +3624,18 @@ watch_ticket() {
     tool=$(printf '%s' "$hs" | cut -f6); since=$(printf '%s' "$hs" | cut -f7)
     if [ -n "$tool" ] && [ -n "$since" ] && [ $(( $(date +%s) - since )) -ge $(( ${HI_TOOL_STUCK:-30} * 60 )) ] \
        && [ "$(cat "$w/$key.tool" 2>/dev/null)" != "$since" ]; then
-      event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r "$WS_PATH")}" \
+      EV_CAUSE="tool $since" event "$key" "$run" "${pr:-$(printf '%s' "$t" | jq -r "$WS_PATH")}" \
         "has had one $tool call open for $(( ($(date +%s) - since) / 60 )) min — a hung command?" \
         '' "tool $since" && printf '%s\n' "$since" >"$w/$key.tool"
     fi
   fi
   # A turn the computer's sleep cut off: the worker is told to continue, once.
   slept_continue "$t" </dev/null
+  # What only a coordinator would read or notice, for a Run the watch holds itself (lib/pass.sh).
+  if [ "$tk" = ticket ] && pass_is "$run"; then
+    pass_mail "$t" "$msgs" </dev/null
+    pass_idle "$t" "$msgs" </dev/null
+  fi
   # The worker's worker_done to its recorded Dispatch, each once (the log is the record: a report
   # names its message): a report at the message's own time, task workers' included. Its result
   # is the PR, confirmed by the forge when the PR's state reads now; with no PR, or none
@@ -3734,7 +3746,7 @@ watch_ticket() {
     changes "$(printf '%s' "$held" | jq -c .before)" "$(printf '%s' "$held" | jq -c .after)" "$ap" \
       | while IFS="$(printf '\t')" read -r to what; do
       [ "$to" = worker ] && to=$t || to=''
-      event "$key" "$run" "$pr" "$what" "$to" "pr $m $what" || exit 1
+      EV_CAUSE=$(pass_change "$what" "$pr" "$(printf '%s' "$held" | jq -r '.after.head // ""')") event "$key" "$run" "$pr" "$what" "$to" "pr $m $what" || exit 1
     done || return 0
     forge_reports "$(printf '%s' "$held" | jq -c .before)" "$now" "$pr" "$who" | while IFS= read -r m; do
       ticket_report "$key" "$m"
@@ -3792,7 +3804,7 @@ watch_skipped() {
   told=$(sed -n 3p "$note" 2>/dev/null)
   printf '%s\n%s\n%s\n' "$since" $((n + 1)) "$told" >"$note"
   [ "$n" -ge 2 ] && [ -z "$told" ] || return 0
-  step event "$1" "$(printf '%s' "$2" | jq -r '.run // empty')" "$(printf '%s' "$2" | jq -r ".pr // ($WS_PATH)")" \
+  EV_CAUSE=skipped step event "$1" "$(printf '%s' "$2" | jq -r '.run // empty')" "$(printf '%s' "$2" | jq -r ".pr // ($WS_PATH)")" \
     "the watch could not finish looking at it since $since: the forge, the tracker or Orca does not answer about it" \
     '' "skipped $since" && printf '%s\n%s\ntold\n' "$since" $((n + 1)) >"$note"
 }
@@ -3831,6 +3843,9 @@ cmd_watch() {
   trap "watch_exit \$? $(date -u +%s)" EXIT
   # First, so no ticket's trouble below can keep it from running: the rise check and its stamp.
   rise_check
+  # The Runs the watch holds itself (lib/pass.sh), before anything that starts, resumes or tells. Off by
+  # default, and then it costs one config read.
+  step pass_tick </dev/null || :
   # The approved actions whose runner and relay both died: their outcome is told, nothing is run.
   act_tick || :
   # The starts that died midway: finished or undone (start.sh). Then those cut off with no trace of
@@ -3850,8 +3865,10 @@ cmd_watch() {
   # The first message from a worker that the coordinator has not reported on: it owes a report. One
   # sent to a Dispatch (a helper's, to its worker) is not the coordinator's.
   m=$(reg state coordinator 2>/dev/null </dev/null | jq -r '.reported_at // empty' 2>/dev/null)
-  [ -z "$m" ] || m=$(printf '%s' "$msgs" | jq -r --arg r "$m" '
-    [.[] | select(.type | IN("worker_done", "question", "decision_gate", "escalation"))
+  # Nor one in a Run the watch holds itself.
+  [ -z "$m" ] || m=$(printf '%s' "$msgs" | jq -r --arg r "$m" --arg own "$(! pass_on || pass_all | jq -r '.run // empty, (.was // [])[]')" '
+    [.[] | select(.run_id as $i | $own | split("\n") | index([$i]) == null)
+         | select(.type | IN("worker_done", "question", "decision_gate", "escalation"))
          | select((.to_handle // "") | tostring | startswith("dispatch:") | not)
          | select((.created_at | type) == "string" and .created_at > $r)] | sort_by(.created_at) | .[0] // empty
     | [.created_at, "\(.type): \(.subject // "")"] | @tsv' 2>/dev/null)
@@ -3863,6 +3880,7 @@ cmd_watch() {
   if inbox_on; then
     step inbox_cmd_sweep </dev/null || :
     step answers_again </dev/null || :
+    step pass_sweep </dev/null || :
   fi
   # The budget hold (lib/hold.sh): pause the autostarted workers of an account over the person's
   # reserve, resume them when it is back. Detached: a resume types into a worker or relaunches it, so
@@ -4036,7 +4054,7 @@ slept_continue() {
       --body "hi-crew watch: the computer went to sleep and cut your last turn off mid-response; your session and your task are intact. Continue where you stopped: check what the interrupted step already did, then finish it." \
       --json 2>/dev/null </dev/null)
     if printf '%s' "$out" | jq -e '.ok == true' >/dev/null 2>&1; then
-      slept_tell "$c" "$n: the watch told it to continue"; return 0
+      EV_CAUSE=news slept_tell "$c" "$n: the watch told it to continue"; return 0
     fi
     code=$(printf '%s' "$out" | jq -r '.error.code // empty' 2>/dev/null); [ -n "$code" ] || code='Orca did not answer'
     # Nothing was typed. It may have gone on by itself meanwhile; busy with the error still its last
@@ -4047,7 +4065,7 @@ slept_continue() {
   slept_tell "$c" "$n, and the watch could not tell it to continue ($code): tell it yourself"
 }
 # slept_tell <claim> <what>: the event of that claim, in slept_continue's own variables.
-slept_tell() { event "$key" "$run" "$ws" "$2" '' "slept ${1##*/}" && : >"$1/told"; }
+slept_tell() { EV_CAUSE=${EV_CAUSE:-slept ${1##*/}} event "$key" "$run" "$ws" "$2" '' "slept ${1##*/}" && : >"$1/told"; }
 
 cmd_states() {
   need_jq
@@ -4818,7 +4836,7 @@ as_usage() {
 as_failed() {
   as_log failed "$1" "$2"
   [ -z "${AS_DRY:-}" ] || return 0
-  event_kept "$AS_LIMIT" "$1" "${run:-}" "${url:-$AS_DIR/log}" "an unattended start failed: $2" '' "$(as_try "$1")" && rm -f "$AS_DIR/starting/$1"
+  EV_CAUSE=start event_kept "$AS_LIMIT" "$1" "${run:-}" "${url:-$AS_DIR/log}" "an unattended start failed: $2" '' "$(as_try "$1")" && rm -f "$AS_DIR/starting/$1"
 }
 
 # What autostart may wait for, in seconds: each question asked before a start, and each message. Never the
@@ -4856,7 +4874,7 @@ as_cut() {
     # Only the telling was cut off.
     if d=$(printf '%s' "$t" | jq -re '.dispatch // empty'); then
       start_counted "$key"
-      event "$key" "$run" "${url:-$key}" "started by autostart in $(printf '%s' "$t" | jq -r "$WS_PATH") ($d)" '' "$(as_try "$key")" && rm -f "$f"
+      EV_CAUSE=news event "$key" "$run" "${url:-$key}" "started by autostart in $(printf '%s' "$t" | jq -r "$WS_PATH") ($d)" '' "$(as_try "$key")" && rm -f "$f"
       continue
     fi
     AS_DRY='' as_failed "$key" "the start was cut off, so whether a worker runs is not known: look for its workspace in Orca; not retried (rm $AS_DIR/tried/$key to retry)" >/dev/null
@@ -4865,7 +4883,7 @@ as_cut() {
 
 as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves>]
   local c=$1 root=$2 run=$3 handle=$4 key title url repo base label sf bf out path err dir=''
-  local named='' serr unseen='' rc branch_err why AGENT MODEL EFFORT WFLAGS WFIELD WHY SLABEL SMODEL SEFFORT
+  local EV_CAUSE='' named='' serr unseen='' rc branch_err why AGENT MODEL EFFORT WFLAGS WFIELD WHY SLABEL SMODEL SEFFORT
   key=$(printf '%s' "$c" | jq -r .key); title=$(printf '%s' "$c" | jq -r '.title // .key')
   url=$(printf '%s' "$c" | jq -r '.url // ""')
   repo=$(printf '%s' "$c" | jq -r '.repo // empty'); [ -n "$repo" ] || repo=$(as_get repo) || repo=$root
@@ -4951,6 +4969,7 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
   # What a direction's budget counts (as_budget_why): the start, with the goal it served then. Its
   # Dispatch says so to start_counted, when this process dies before the last line.
   [ -z "${6:-}" ] || printf '%s\t%s\t%s\t%s\n' "${HI_NOW:-$(date +%s)}" "$key" "$6" "$(printf '%s' "$out" | jq -r '.dispatch // ""')" >>"$AS_DIR/starts"
+  EV_CAUSE=news; [ -z "$unseen" ] || EV_CAUSE="unseen $(printf '%s' "$out" | jq -r '.dispatch // ""')"
   event_kept "$AS_LIMIT" "$key" "$run" "${url:-$path}" "started by autostart in $path${unseen:+; $unseen}" '' "$(as_try "$key")" && rm -f "$AS_DIR/starting/$key"
   return 0
 }
@@ -5192,8 +5211,8 @@ cmd_take() {
 }
 
 take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
-  local what again=''
-  [ ! -f "$AS_DIR/tried/$1" ] || again=" (rm $AS_DIR/tried/$1 to let autostart try it again)"
+  local what again='' cause=again
+  [ ! -f "$AS_DIR/tried/$1" ] || again=" (rm $AS_DIR/tried/$1 to let autostart try it again)" cause=start
   # Kept in the facts, so that a close, now or by hand later, leaves the ticket as it was (idle_ticket).
   # The start is over with it: the watch must not try this take again.
   (cmd_record "$1" "$(jq -cn --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{take_failed: $t, starting: null}')") >/dev/null
@@ -5202,9 +5221,12 @@ take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
     cmd_close "$1" 2>/dev/null
     what="could not take the ticket ($6): its worker was stopped and its facts closed; the ticket was left as it was, the workspace $5 is kept$again"
   else
+    cause="failed $2"
     what="could not take the ticket ($6), and stopping its worker was not confirmed: its facts stay open; stop it by hand (orca orchestration worker-stop --dispatch ${2:-<its dispatch>}), then crew.sh close $1"
   fi
-  event "$1" "$3" "$4" "$what"
+  # Still marked as taken, with nobody on it: no script sees that end.
+  case "$6" in *' failed too') cause='' ;; esac
+  EV_CAUSE=$cause event "$1" "$3" "$4" "$what"
   printf 'crew: %s: %s\n' "$1" "$what" >&2
 }
 
@@ -5242,7 +5264,7 @@ cmd_autostart() {
   free=$(( ${max%.*} - nbusy ))
   [ -z "$dry" ] || printf 'slots\t%s free of %s\tbusy: %s\n' "$free" "${max%.*}" "$(printf '%s' "$busy" | paste -sd, -)"
   [ "$free" -gt 0 ] || { as_unhold; return 0; }
-  rh=$(timed "$AS_LIMIT" as_coordinator </dev/null); rc=$?
+  rh=$(timed "$AS_LIMIT" as_under "$root" "$dry" </dev/null); rc=$?
   [ $rc -ne 124 ] || { rc=2; rh="cannot tell who holds the Run (no answer within $AS_LIMIT s)"; }
   if [ $rc -eq 0 ]; then
     run=${rh%%"$TAB"*}; handle=${rh#*"$TAB"}
@@ -5281,6 +5303,10 @@ cmd_autostart() {
     as_log skip - "the candidates command failed in $root${why:+: $why}"; return 0
   fi
   [ "$errf" = /dev/null ] || rm -f "$errf"
+  # When, then their keys: a failed start stands no longer once its ticket is none of them (lib/pass.sh).
+  if [ -z "$dry" ] && pass_on; then
+    { date +%s; printf '%s\n' "$cands" | jq -r '.key // empty'; } >"$AS_DIR/cands.new" 2>/dev/null && mv "$AS_DIR/cands.new" "$AS_DIR/cands"
+  fi
   # The goals the tickets serve (as_goal_of): a register that cannot be read starts nothing.
   linked=$(linked_entries 2>&1) || { as_log skip - "the register could not be read: $(printf '%s\n' "$linked" | tail -1 | cut -c1-300)"; return 0; }
   as_unhold
@@ -5734,6 +5760,13 @@ cmd_resume() {
     || die "resume: nothing started: $WHY (recorded for $key; crew.sh record $key '{\"$WFIELD\":\"\"}' drops it)"
   title=$(printf '%s' "$facts" | jq -r '.title // empty'); [ -n "$title" ] || title=$key
   branch=$(git -C "$ws" branch --show-current 2>/dev/null) || branch=''
+  # A Run the watch holds itself (pass.sh): spoken for from its tab, or from the chat that took it.
+  if [ -z "$from" ] && pass_is "$run"; then
+    m=$(pass_hold "$(pass_place "$run")") || die "resume: nothing started: the watch does not hold $run: $m"
+    run=${m%%"$TAB"*} from=${m#*"$TAB"}
+    unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID
+    HI_NO_BIND=1; export HI_NO_BIND
+  fi
   handle=${from:-${ORCA_TERMINAL_HANDLE:-$(cat "$DIR/handles/$run" 2>/dev/null)}}
   # A Run another session holds: said before a pane is relaunched for a Dispatch Orca would refuse.
   m=$(run_holder "$run")
@@ -5746,7 +5779,7 @@ cmd_resume() {
   fi
   case "$m" in
     unknown"$TAB"-*) ;;   # Orca names nobody: its own refusal decides
-    terminal"$TAB${from:--}$TAB"*) ;;   # the watch speaks for that session (lost.sh)
+    terminal"$TAB${from:--}$TAB"*|pass"$TAB${from:--}$TAB"*) ;;   # the watch speaks for that session (lost.sh)
     *) may_bind "$run" "$m" || die "resume: nothing started: $(run_held_why "$run" "$m")" ;;
   esac
   [ -z "$replace" ] || replace_ready "$key" "$ws" "$d" $(printf '%s' "$facts" | jq -r '(.resumed // []) | reverse[]')
@@ -5865,7 +5898,7 @@ cmd_resume() {
 # never started are taken over, any other open facts refuse.
 cmd_adopt() {
   need_jq
-  local key='' pr='' title='' ws='' repo='' brief_file='' root='' bgs=() view state o r n run handle named
+  local key='' pr='' title='' ws='' repo='' brief_file='' root='' bgs=() view state o r n own run='' handle='' named
   local branch head row rows sel cur bf sf setup_err wout out rc spec_args model='' effort='' kept AGENT MODEL EFFORT WFLAGS WFIELD WHY SLABEL SMODEL SEFFORT
   [ $# -gt 0 ] && case "$1" in -*) ;; *) key=$1; shift ;; esac
   while [ $# -gt 0 ]; do
@@ -5886,10 +5919,14 @@ cmd_adopt() {
   keyfile "$key" >/dev/null || exit 2
   [ -z "$brief_file" ] || [ -f "$brief_file" ] || die "adopt: no brief file: $brief_file"
   start_guard adopt "$key"
-  run=$(cmd_run) || die 'adopt: this session has no hi-crew Run yet (crew.sh run <run_id>, /hi-crew:start step 4)'
-  handle=${ORCA_TERMINAL_HANDLE:-$(cat "$DIR/handles/$run" 2>/dev/null)}
   named=1; [ -n "$root" ] || { root=$(cmd_root); named=$(root_pinned); }
   [ -d "$root" ] || die "adopt: the root is not a directory: '$root'"
+  # The watch's own Run, when it holds one (pass.sh): this session hears of the ticket while it is open.
+  own=$(cmd_run) || own=''
+  pass_under adopt "$root" || run=$own
+  [ -n "$run" ] || die 'adopt: this session has no hi-crew Run yet (crew.sh run <run_id>, /hi-crew:start step 4)'
+  [ "$own" != "$run" ] || own=''
+  [ -n "$handle" ] || handle=${ORCA_TERMINAL_HANDLE:-$(cat "$DIR/handles/$run" 2>/dev/null)}
   # The model and effort an earlier worker on this ticket started with, as a pair, when it ran the same
   # agent: a handover keeps them, a failed one run again too. None: the ticket's label, then the config.
   worker_config "$root"
@@ -5976,9 +6013,11 @@ cmd_adopt() {
   rm -f "$bf"
   worker_flags "$ws" "$AGENT" "$MODEL" "$EFFORT"   # again: the workspace, known by now, may name its model
   (cmd_record "$key" "$(jq -nc --arg t "$title" --arg r "$repo" --arg w "$ws" --arg b "$branch" --arg pr "$pr" --arg h "$head" \
-      --arg root "$root" --arg s "$DIR/specs/$key.md" --arg run "$run" --arg a "$AGENT" --arg m "$MODEL" --arg e "$EFFORT" '
+      --arg root "$root" --arg s "$DIR/specs/$key.md" --arg run "$run" --arg a "$AGENT" --arg m "$MODEL" --arg e "$EFFORT" --arg own "$own" \
+      --arg un "$(! pass_on || echo yes)" '
       {title: $t, repo: $r, workspace: $w, branch: $b, pr: $pr, head: $h, root: $root, spec: $s, run: $run,
-       agent: $a, model: $m, effort: $e, handover: true}')") || { rm -f "$sf"; die 'adopt: could not record the facts; nothing started'; }
+       agent: $a, model: $m, effort: $e, handover: true} + (if $own == "" then {} else {started_from: $own} end)
+        + (if $un == "" then {} else {unattended: true} end)')") || { rm -f "$sf"; die 'adopt: could not record the facts; nothing started'; }
   start_worker adopt "$key" "$key: $title (handover)" "$ws" "$root" "$run" "$handle" "$AGENT" "$sf" ${WFLAGS[@]+"${WFLAGS[@]}"}
 }
 
@@ -6092,6 +6131,7 @@ cmd_dispatch() {
 . "$HERE/closeout.sh"
 . "$HERE/replace.sh"
 . "$HERE/restored.sh"
+. "$HERE/pass.sh"
 
 # A state written by a newer highness: refused, never misread (the SessionStart reentry hook shows
 # the reason at the session's start).
@@ -6155,6 +6195,9 @@ case "$sub" in
   loads) cmd_loads "$@" ;;
   worker-flags) cmd_worker_flags "$@" ;;
   held) cmd_held ;;
+  stand) need_jq; cmd_stand "$@" ;;
+  hold-runs) need_jq; HI_NO_BIND=1; export HI_NO_BIND; pass_tick ;;
+  stand-sweep) need_jq; pass_sweep ;;
   usage-save) cmd_usage_save ;;
   events) cmd_events "$@" ;;
   mention) cmd_mention "$@" ;;

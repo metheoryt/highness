@@ -122,7 +122,7 @@ restored_bind() {
       case "${who%%"$TAB"*}" in
         none) orca_call orchestration run-use --id "$run"; ! oc_ok || break ;;
         terminal) [ "$(printf '%s' "$who" | cut -f2)" = "$ORCA_TERMINAL_HANDLE" ] || return 0; break ;;
-        gone) return 0 ;;
+        gone|pass) return 0 ;;
       esac
     elif printf '%s' "$out" | jq -e '.ok == true' >/dev/null 2>&1; then
       none=$((none + 1)); [ "$none" -lt 3 ] || return 0
@@ -159,6 +159,7 @@ runs_unheld() {
   mkdir -p "$DIR/watch/unheld" || return 0
   for r in $(cmd_list --last | jq -r '.run // empty' | sort -u); do
     f="$DIR/watch/unheld/$r"
+    ! pass_is "$r" || { rm -f "$f" "$f.told"; continue; }   # the watch holds it itself, no session is missing
     who=$(run_holder "$r" </dev/null)
     case "${who%%"$TAB"*}" in
       none) ;;
@@ -170,7 +171,7 @@ runs_unheld() {
     [ $((now - ${last:-0})) -le 1500 ] || first=$now
     printf '%s %s\n' "$first" "$now" >"$f"
     [ $((now - first)) -ge "${HI_UNHELD:-1800}" ] && [ ! -e "$f.told" ] || continue
-    rest=$(ls -t "$DIR/handles" 2>/dev/null | grep -vxF -- "$r")
+    rest=$(chat_runs | grep -vxF -- "$r")
     [ -n "$rest" ] && rh=$(as_coordinator "$rest") || continue
     unheld_tell "$r" "${rh%%"$TAB"*}" "$first" && : >"$f.told"
   done

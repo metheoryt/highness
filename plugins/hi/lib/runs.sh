@@ -8,6 +8,7 @@
 #                           what there is none of. holder (run_holder):
 #                             self      this session
 #                             terminal  another live terminal
+#                             pass      the watch's own tab (pass.sh): no session, and none is missing
 #                             none      no session: its terminal closed
 #                             unknown   a chat or a bot may hold it, or Orca did not say. Never
 #                                       taken unasked
@@ -41,7 +42,9 @@ run_holder() {
       st=$(printf '%s' "$t" | jq -r 'if .ok == true then (if .result.terminal.connected == false then "none" else "terminal" end)
         elif (.error.code? // "") | test("^terminal_(handle_stale|not_found|gone)$") then "none" else "unknown" end' 2>/dev/null)
       title=$(printf '%s' "$t" | jq -r '.result.terminal.title // "" | gsub("\\s+"; " ")' 2>/dev/null)
-      [ "$h" != "${ORCA_TERMINAL_HANDLE:-}" ] || st=self ;;
+      [ "$h" != "${ORCA_TERMINAL_HANDLE:-}" ] || st=self
+      # Known by its title too: the record of it may be lost, and nobody would look there.
+      [ "$st" != terminal ] || { [ "$title" != "$PASS_TITLE" ] && ! pass_pane "$h"; } || st=pass ;;
     '!null') h=''; [ ! -s "$DIR/handles/$1" ] || st=none ;;
   esac
   # A chat's own Run, or a session whose terminal got a new handle: Orca knows the caller.
@@ -73,6 +76,7 @@ run_held_why() {
   take="to take it here: bash $(q "$HERE/crew.sh") run --take $1, then run the same command again"
   case "$who" in
     terminal) printf '%s moved to another session (tab: %s), which coordinates it now; %s' "$1" "$title" "$take" ;;
+    pass) printf 'the watch holds %s itself, so that its work goes on with every chat closed; %s' "$1" "$take" ;;
     gone) printf 'Orca no longer has %s' "$1" ;;
     unknown) printf 'cannot tell who coordinates %s (a chat or a bot has no terminal, or Orca did not say), so it was not taken; %s' "$1" "$take" ;;
     *) [ "$1" != "$(as_pool)" ] || take="it is the Run autostart starts workers under, so take it only on the person's word; $take"
