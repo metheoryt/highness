@@ -93,15 +93,22 @@ jq -c '.createdAt = 1799999900000' "$AUTO" >"$AUTO.new" && mv "$AUTO.new" "$AUTO
 assert_eq 'installed just now, a stamp from before it: ok' ok "$(state)"
 jq -c 'del(.createdAt)' "$AUTO" >"$AUTO.new" && mv "$AUTO.new" "$AUTO"
 
-# A watch set to run every 4 hours is not silent between two runs; a sleep's long gap or the
-# catch-up after it is not its period.
-runs() { # <scheduled second, newest first>…
-  local s; for s in "$@"; do printf '{"status":"skipped_precheck","scheduledFor":%s000}\n' "$s"; done \
-    | jq -sc '{ok:true,result:{runs:.}}' >"$RUNS"; }
-runs 1799990000 1799975600 1799961200; looked 1799990000
-assert_eq 'every 4 hours, last look 2h46 ago: ok' ok "$(state)"
-runs 1799996000 1799967200 1799966600; looked 1799990000
-assert_eq 'every 10 minutes, a sleep in between: stale after an hour' stale "$(state)"
+# Orca says when it ran it and when it runs it next, so no schedule is guessed: a slow one, a new
+# one or one that pauses for the night is not silent between its runs.
+orca_runs() { # <lastRunAt second | null> <nextRunAt second>
+  jq -c --argjson l "$1" --argjson n "$2" '.lastRunAt = (if $l == null then null else $l * 1000 end) | .nextRunAt = $n * 1000' \
+    "$AUTO" >"$AUTO.new" && mv "$AUTO.new" "$AUTO"; }
+last_run skipped_precheck
+looked 1799960000; orca_runs 1799960020 1800003600
+assert_eq 'ran and looked 11h ago, next run in an hour: ok' ok "$(state)"
+rm -f "$STAMP"; jq -c '.createdAt = 1799990000000' "$AUTO" >"$AUTO.new" && mv "$AUTO.new" "$AUTO"; orca_runs null 1800003600
+assert_eq 'new, its first run not due yet: ok' ok "$(state)"
+jq -c 'del(.createdAt)' "$AUTO" >"$AUTO.new" && mv "$AUTO.new" "$AUTO"
+looked 1799990000; orca_runs 1799999400 1800000600
+assert_eq 'Orca runs it, no look comes of it: stale' stale "$(state)"
+looked 1799990000; orca_runs 1799990020 1799990600
+assert_eq 'its next run hours late: stale' stale "$(state)"
+jq -c 'del(.lastRunAt, .nextRunAt)' "$AUTO" >"$AUTO.new" && mv "$AUTO.new" "$AUTO"
 
 # The same checkout removed and added again a second time is a new fault, so a told or declined
 # one is not the same words.

@@ -4089,14 +4089,15 @@ main_checkout() {
 # exit 1 when nothing says so. A checkout removed from Orca and added again gets a new repo id: Orca
 # records one run as skipped_unavailable and makes no more. Whatever else stops it shows as no look:
 # the watch stamps each one (rise-check.sh); an automation made since, or before its first stamp, is
-# judged by its own age. The limit is an hour, more for a watch whose stale-after or schedule says it
-# runs rarely: twice the shortest gap between its last runs (a sleep makes one gap long, not all).
-# The times, not the age: a fault once told is keyed by these words (setup-check.sh).
+# judged from its creation. No schedule is guessed, Orca says it: silent is a watch Orca last ran
+# over the limit after the last look, or one whose next run is over the limit late. The limit is an
+# hour, more where the stamp's stale-after says so. The time of the last look, not its age: a fault
+# once told is keyed by these words (setup-check.sh).
 watch_silent() {
-  local O id at='' after='' now made runs='' period
+  local O id at='' after='' now made runs=''
   O=$(orca_cmd)
   id=$(printf '%s' "$1" | jq -r '.id // empty')
-  [ -z "$id" ] || runs=$("$O" automations runs --id "$id" --limit 3 --json 2>/dev/null </dev/null)
+  [ -z "$id" ] || runs=$("$O" automations runs --id "$id" --limit 1 --json 2>/dev/null </dev/null)
   if [ "$(printf '%s' "$runs" | jq -r '.result.runs[0].status // empty' 2>/dev/null)" = skipped_unavailable ]; then
     printf 'Orca skips its runs (skipped_unavailable)%s: %s, which it is bound to, was removed from Orca or added again\n' \
       "$(printf '%s' "$runs" | jq -r '.result.runs[0].scheduledFor | numbers | " since \(. / 1000 | floor | todate)"' 2>/dev/null)" \
@@ -4110,12 +4111,11 @@ watch_silent() {
   [ "$at" -gt 0 ] || return 1
   case "$after" in ''|*[!0-9]*) after=0 ;; esac
   [ "$after" -ge 3600 ] || after=3600
-  period=$(printf '%s' "$runs" | jq -r '[.result.runs[]?.scheduledFor | numbers] as $t
-    | [range(1; $t | length) as $i | $t[$i - 1] - $t[$i] | select(. > 0)] | (min // 0) / 1000 | floor' 2>/dev/null)
-  case "$period" in ''|*[!0-9]*) period=0 ;; esac
-  [ "$after" -ge $((period * 2)) ] || after=$((period * 2))
   now=${HI_NOW:-$(date +%s)}
-  [ $((now - at)) -gt "$after" ] || return 1
+  # An automation that names no next run is judged by the age of the last look alone.
+  printf '%s' "$1" | jq -e --argjson at "$at" --argjson lim "$after" --argjson now "$now" '
+    if (.nextRunAt | type) != "number" then $now - $at > $lim
+    else ((.lastRunAt | numbers) // 0) / 1000 - $at > $lim or $now - .nextRunAt / 1000 > $lim end' >/dev/null 2>&1 || return 1
   printf 'no look since %s\n' "$(jq -rn --argjson t "$at" '$t | todate')"
 }
 
@@ -4147,6 +4147,7 @@ cmd_watch_install() {
     [ -n "$target" ] || [ -z "$bound" ] \
       || die "updated its precheck, but the watch stays bound to $bound, which Orca does not have: run watch-install from a checkout added to Orca"
     echo "updated: $WATCH_NAME ($id), $every"
+    [ -z "$folder" ] || echo "bound to a folder workspace, left as it is: should Orca skip its runs, rebind it with $O automations edit $id --workspace <selector>"
   else
     "$O" automations create --name "$WATCH_NAME" --trigger "$every" --provider "$agent" \
       --prompt 'Nothing to do: hi-crew watch runs in the precheck, which never lets a run start. Stop.' \
