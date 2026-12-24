@@ -2,7 +2,7 @@
 # of work, to be read in a minute: what left its ticket or plan first, then what was changed outside a pull
 # request, each with its way back; the rest is counted by goal (highness#583). jq -rn, with
 #   $log     the log's reports: "did", "undone" and the watch's "PR merged: <url>"
-#   $steps   the prepared steps that were approved
+#   $steps   the prepared steps that were approved, $merging the ids of those whose script merges a pull request
 #   $facts   the facts of every ticket, the closed ones too
 #   $answers the answers, for what each change rests on and what was asked
 #   $places  {<a ticket's root>: <its place of work>}
@@ -12,10 +12,12 @@ def day: .[:16] | sub("T"; " ");
 def said: type == "string" and test("\\S");
 def here($p): $p == $root or $p == "";
 def item_of: [(. // "") | capture("\\[item (?<i>[A-Za-z0-9_-]+)\\]\\s*$") | .i] | first;
-# The line of a merge: the merge rung, or another (a list may have one for a public repo) about the pull request itself.
-def merges: .rung == "merge" or (.rung != null and (.pr // "") != "" and (.pr as $p | .where | tostring | contains($p)));
+# The line of a merge: the merge rung, or one that says "merge" of the pull request itself and of nothing else (a
+# list's own rung for a public repo, an answer that said to merge, an older brief's words).
+def merges: .rung == "merge" or ((.pr // "") != "" and .pr == (.where | tostring | gsub("^\\s+|[\\s/]+$"; "")) and (.did | tostring | test("\\bmerg"; "i")));
 def rung: .rung // (if (.on | tostring | startswith("authority:")) then "other" else null end);
 
+# A key's last copy is its own: the open one, else the last closed (facts_ever).
 ($facts | map({(.key): .}) | add // {}) as $t
 | def goal($k): $t[$k].parent // "inbox";
   def place($k): $t[$k].root as $r | if $r == null then "" else $places[$r] // $r end;
@@ -40,12 +42,13 @@ def rung: .rung // (if (.on | tostring | startswith("authority:")) then "other" 
 | [$changes[] | select(.own)] as $own
 # A pull request that merged: seen by the watch, once, whatever it was told of twice.
 | [$log[] | select((.result | type) == "string" and (.result | startswith("PR merged: ")) and .at >= $since and here(place(.entry // "")))
-    | {at, key: .entry, pr: (.result | ltrimstr("PR merged: "))}] | unique_by(.pr) as $merged
+    | {at, key: .entry, merges, pr: (.result | ltrimstr("PR merged: "))}]
+  | group_by(.pr) | map((map(select(.merges)) | first) // .[0]) as $merged
 | [$log[] | select(.crew == "did" and merges) | .pr // .where] as $written
 | ([$merged[] | . as $m | . + {goal: goal(.key), how: (
       if any($written[]; . == $m.pr) then "written"
-      elif $t[.key].merges == "person" or any($steps[]; .key == $m.key) then "person"
-      elif $t[.key].merges == null then "before" else "silent" end)}]) as $merged
+      elif .merges == "person" or any($steps[]; .key == $m.key and .status == "applied" and (.id as $i | $merging | index($i))) then "person"
+      elif .merges == null then "unasked" else "silent" end)}]) as $merged
 | [$answers[] | select(.status != "superseded" and .at >= $since and here(place(.key)))] as $asked
 | [$did[] | rung | select(. != null)] as $rungs
 | def by: group_by(.) | map({n: length, r: .[0]}) | sort_by(-.n) | map("\(.r) \(.n)") | join(", ");
@@ -65,7 +68,7 @@ def rung: .rung // (if (.on | tostring | startswith("authority:")) then "other" 
           "  \(.[0].goal): \(length)"
           + (n("silent") | if . > 0 then ", NOTHING WRITTEN DOWN on \(.): \([$g[] | select(.how == "silent") | .pr] | join(" "))" else "" end)
           + (n("person") | if . > 0 then ", \(.) on a person\u0027s word" else "" end)
-          + (n("before") | if . > 0 then ", \(.) by workers started before this was written down" else "" end)),
+          + (n("unasked") | if . > 0 then ", \(.) whose worker was not asked to write it down" else "" end)),
       (if $all == "" and any($merged[]; .how == "written") then "  each with its way back: --all" else empty end) end),
     (if $all == "" then empty else
       ([$did[] | select(merges and (.departs | said | not))] | sort_by(.at) | reverse) as $plain

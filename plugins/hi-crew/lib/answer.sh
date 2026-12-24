@@ -313,7 +313,7 @@ inbox_cmd_undone() {
 }
 
 inbox_cmd_done() {
-  local since=7d root='' all='' f on=() steps=() log facts places
+  local since=7d root='' all='' f on=() steps=() merging=() log facts places
   while [ $# -gt 0 ]; do
     case "$1" in
       --since) since=${2:-}; [ -n "$since" ] || die 'inbox done: --since 3d, 12h, or a UTC date'; shift 2 ;;
@@ -328,7 +328,11 @@ inbox_cmd_done() {
   root=$(inbox_place "${root:-$PWD}")
   log=$(reg log read --kind report) || die 'inbox done: the log could not be read'
   for f in "$DIR"/answers/*.jsonl; do [ ! -f "$f" ] || on+=("$f"); done
-  for f in "$DIR"/actions/*/*.json; do [ ! -f "$f" ] || steps+=("$f"); done
+  # The steps whose script merges a pull request: what such a step merged, it merged on the person's yes.
+  for f in "$DIR"/actions/*/*.json; do
+    [ -f "$f" ] || continue
+    steps+=("$f"); ! grep -E '(pr|mr) +merge|/merge([^a-z]|$)' "${f%.json}.sh" >/dev/null 2>&1 || merging+=("$(basename "$f" .json)")
+  done
   facts=$(facts_ever) || die 'inbox done: the tickets could not be read'
   # Each root a ticket was started from, with its place of work: asked of git once a root.
   places=$(printf '%s\n' "$facts" | jq -r '.root // empty' | sort -u | while IFS= read -r f; do
@@ -336,7 +340,8 @@ inbox_cmd_done() {
   done | jq -sc 'add // {}')
   jq -rn --arg root "$root" --arg since "$since" --arg all "$all" --argjson cap 10 --argjson places "$places" \
     --slurpfile log <(printf '%s\n' "$log" | jq -c 'select(.crew == "did" or .crew == "undone" or ((.result | type) == "string" and (.result | startswith("PR merged: "))))') \
-    --slurpfile facts <(printf '%s\n' "$facts" | jq -c '{key, root, parent, merges}') \
+    --slurpfile facts <(printf '%s\n' "$facts" | jq -c '{key, root, parent}') \
+    --argjson merging "$(printf '%s\n' ${merging[@]+"${merging[@]}"} | jq -Rsc 'split("\n") | map(select(. != ""))')" \
     --slurpfile steps <([ ${#steps[@]} -eq 0 ] || jq -c 'select(.item != null and .approved != null)' "${steps[@]}") \
     --slurpfile answers <([ ${#on[@]} -eq 0 ] || cat "${on[@]}") -f "$HERE/done.jq" || die 'inbox done: the log could not be read'
 }

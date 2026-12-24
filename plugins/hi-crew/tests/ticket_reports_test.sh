@@ -71,6 +71,21 @@ check 'watch: CI failed on a new head is one report, not a push too' "$(reports 
   'watch|CI ran on cccccccc|CI failed|forge 4'
 echo '{"state":"merged","ci":"success","head":"cccccccccc"}' >"$ROOT/state-2.json"; bash "$C" watch
 check 'watch: merged is a report' "$(reports K-2 | tail -1)" 'watch|the PR was merged|PR merged: https://forge/pr/2|forge'
+who() { bash "$R" log read --entry "$1" --kind report | jq -r 'select((.result // "") | startswith("PR merged")) | .merges // "-"' | tail -1; }
+check 'watch: who merges is not said of a worker that writes nothing down' "$(who K-2)" -
+# Who merges is read when the merge is seen, not when the worker started (highness#583).
+cp "$HIGHNESS_CONFIG" "$T/user.was" 2>/dev/null || echo '{}' >"$T/user.was"
+for n in 21 22; do
+  bash "$C" record "K-$n" "{\"pr\":\"https://forge/pr/$n\",\"run\":\"run_1\",\"root\":\"$ROOT\",\"asks\":\"file\"}"
+  echo '{"state":"open","ci":"success","head":"aaaaaaaaaa"}' >"$ROOT/state-$n.json"
+done
+jq '.crew.merge = "on_green"' "$T/user.was" >"$HIGHNESS_CONFIG"; bash "$C" watch
+echo '{"state":"merged","ci":"success","head":"aaaaaaaaaa"}' >"$ROOT/state-21.json"; bash "$C" watch
+check 'watch: the agent merges, the report says so' "$(who K-21)" agent
+cp "$T/user.was" "$HIGHNESS_CONFIG"
+echo '{"state":"merged","ci":"success","head":"aaaaaaaaaa"}' >"$ROOT/state-22.json"; bash "$C" watch
+check 'watch: moved to the person meanwhile: a person' "$(who K-22)" person
+bash "$C" close K-21 >/dev/null 2>&1; bash "$C" close K-22 >/dev/null 2>&1; rm -f "$ROOT/state-21.json" "$ROOT/state-22.json"
 mv "$ROOT/state-2.json" "$ROOT/gone-2.json"; bash "$C" watch
 check 'watch: a PR state it cannot read writes nothing' "$(reports K-2 | wc -l | tr -d ' ')" 5
 
