@@ -231,6 +231,9 @@ start_note() {
   local t ws='' branch='' more=${3:-}
   [ -n "$more" ] || more='{}'
   t=$(start_raw "$1") || t='{}'
+  # Its questions are files alone (answer.sh). One started before that keeps asking the way it began.
+  if inbox_on; then more=$(printf '%s' "$more" | jq -c '. + {asks: "file"}')
+  elif [ -n "$(fact "$t" asks)" ]; then more=$(printf '%s' "$more" | jq -c '. + {asks: ""}'); fi
   if [ -z "$(printf '%s' "$t" | jq -r '.workspace // empty')" ]; then
     ws=$(printf '%s' "$2" | jq -r '.result.workspace // empty'); ws=${ws#*::}
     [ -z "$ws" ] || branch=$(git -C "$ws" branch --show-current 2>/dev/null) || branch=''

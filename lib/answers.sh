@@ -13,7 +13,9 @@
 #
 # Store: $DIR/answers/<KEY>.jsonl, one answer per line:
 #   {id, key, at, ask, asked_by, run, question, ask_body, body, choices, action?,
-#    status: kept | delivered | superseded, to?, delivered_at?}
+#    status: kept | delivered | superseded, to?, delivered_at?, mail?, allows?, said?}
+# mail: the question is a file (inbox.sh), so ask is the item's id and the answer goes as mail alone.
+# allows: it chose an option of what can be undone. said: the person's yes in a transcript (own_yes).
 # ask is the question's message id, or the action's id for a yes to an action no question asked for
 # (lib/action.sh; it has no asked_by and goes as mail). asked_by is the Dispatch that asked, to the one the answer went to, choices the choice lines of
 # the answer (relay writes those the log lacks). superseded: the person gave another answer to
@@ -96,7 +98,7 @@ ans_due() {
       [ -n "$m" ] || m=$(inbox 2>/dev/null </dev/null) || m=''
       [ -n "$m" ] || m='[]'
       ! printf '%s' "$m" | jq -e --arg d "$to" --arg at "$at" --arg ask "$ask" '
-        any(.[]; .id == $ask) and all(.[]; .dispatch != $d or .created_at <= $at
+        any(.[]; .id == $ask and .unsure == null) and all(.[]; .dispatch != $d or .created_at <= $at
           or ((.payload // "{}" | fromjson? // {}) .stopReason // "") == "lost")' >/dev/null 2>&1 || printf '%s\n' "$id"
     done
 }
@@ -130,9 +132,11 @@ deliver() (
   bf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-answer.XXXXXX") || exit 1
   for id in $(ans_due "$key" "$cur"); do
     a=$(jq -c --arg id "$id" 'select(.id == $id)' "$f")
-    IFS="$TAB" read -r st by ask run aid <<EOF
-$(printf '%s' "$a" | jq -r '[.status, .asked_by // "-", .ask, .run // "-", .action // "-"] | @tsv')
+    IFS="$TAB" read -r st by ask run aid mail <<EOF
+$(printf '%s' "$a" | jq -r '[.status, .asked_by // "-", .ask, .run // "-", .action // "-", .mail // "-"] | @tsv')
 EOF
+    # A question kept as a file has no message in Orca to reply to, and its answer takes no Run.
+    [ "$mail" != true ] || by=-
     to='' why=''
     if [ "$st" = kept ] && [ "$by" != - ] && [ "$(dispatch_end "$by")" = live ]; then
       printf '%s' "$a" | jq -j .body >"$bf"
@@ -141,15 +145,18 @@ EOF
       else
         why=$(oc_said)
         # The question closed meanwhile, or it took another answer before (relay --again): as mail.
-        case "$(oc_code)" in dispatch_inactive|answer_conflict|question_not_found|dispatch_not_found) ;; *) end=refused ;; esac
+        # So does one from a session that does not hold the Run (inbox answer).
+        case "${ANSWERING:-}$(oc_code)" in dispatch_inactive|answer_conflict|question_not_found|dispatch_not_found) ;;
+          1consumer_fenced|1dispatch_inactive|1answer_conflict|1question_not_found|1dispatch_not_found) mail=true ;; *) end=refused ;; esac
       fi
     fi
     if [ -z "$to" ] && { [ "$end" = live ] || [ "$end" = done ]; }; then
       printf '%s' "$a" | jq -j '(if .status == "delivered" then "Sent again: the worker this went to stopped without a word after it. Skip it if you already acted on it.\n\n" else "" end)
         + (if .ask == .action then "" else "The person'"'"'s answer to a question asked earlier on this ticket:\n\n"
-        + (.ask_body | split("\n") | map("> " + .) | join("\n")) + "\n\n" end) + .body' >"$bf"
+        + (.ask_body | split("\n") | map("> " + .) | join("\n")) + "\n\n" end) + .body
+        + (if .allows then "\n\n---\nThis lets you do the option it chose, and only that, without asking again. Before each change outside your pull request, write it down: crew.sh inbox did \(.key) <file.json>, a JSON object {\"what\", \"where\", \"on\": \"\(.ask)\", \"back\": \"<the exact way back>\"}. Anything beyond that option is a new question; what cannot be undone goes only as a prepared step." else "" end)' >"$bf"
       # A yes to an action no question asked for: its ask is the action, which Orca knows nothing of.
-      for_ask=(--for "$ask"); [ "$ask" != "$aid" ] || for_ask=()
+      for_ask=(--for "$ask"); [ "$ask" != "$aid" ] && [ "$mail" != true ] || for_ask=()
       orca_bound "$(printf '%s' "$facts" | jq -r --arg r "$run" '.run // $r')" orchestration send --to "dispatch:$cur" ${for_ask[@]+"${for_ask[@]}"} \
         --subject "$key: the person's answer" --body-file "$bf" ${from[@]+"${from[@]}"}
       if oc_ok; then

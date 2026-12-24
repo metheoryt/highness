@@ -85,10 +85,11 @@
 #                                     HEAD now and runs it with relay --action --head
 #                                     (lib/action.sh)
 #   crew.sh ask <KEY> <file.json> | ask <KEY> --action <id>
-#   crew.sh inbox [--count] [--root <dir>] | show | move | seen | settled | report
+#   crew.sh inbox [--count] [--root <dir>] | show | answer | move | seen | settled | report | did | done | undone
 #                                     with `crew.inbox` true in the person's own file: a worker's question,
 #                                     prepared step or report as a file that waits for the person, and
-#                                     the listing of them (lib/inbox.sh)
+#                                     the listing of them (lib/inbox.sh); the answer from any session, and
+#                                     what was changed on one, with its way back (lib/answer.sh)
 #   crew.sh action-check <KEY> <id> [--run <command>]
 #                                     the independent check of a prepared step, by the worker before
 #                                     it asks: a command that runs, else a review by another Claude
@@ -1704,7 +1705,7 @@ BARE_NO_RULE='def bare_no_rule: (. // "") | tostring
 # its lines carry supersedes, the `at` of the answer they replace.
 # On success it prints one line: relayed <KEY> <what was picked> → <dispatch>.
 cmd_relay() {
-  local key='' id='' file='' aid='' ahead='' again='' ask reply line out body prev rc=''
+  local key='' id='' file='' aid='' ahead='' again='' said=null ask reply line out body prev rc=''
   local usage='usage: relay <KEY> [--id <message_id>] [--action <action_id> --head <sha>] [--again] <reply-file>'
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -1756,7 +1757,9 @@ cmd_relay() {
       || die "relay: $key has several open questions ($(printf '%s' "$ids" | tr '\n' ' ')); pass --id"
     id=$ids
   fi
-  if [ -n "$aid" ] && [ "$id" = "$aid" ]; then
+  # One of the person's items, asked as a file: read from it, whoever holds the Run (lib/answer.sh).
+  if ask=$(inbox_message "$key" "$id") && [ -n "$ask" ]; then :
+  elif [ -n "$aid" ] && [ "$id" = "$aid" ]; then
     ask=$(cmd_get "$key" | jq -c --arg id "$id" '{id: $id, run_id: (.run // null), dispatch: (.dispatch // null)}')
     [ -n "$ask" ] || die "relay: no open facts for $key; nothing run"
   else ask=$(inbox | jq -ce --arg id "$id" 'map(select(.id == $id)) | first
@@ -1768,6 +1771,12 @@ cmd_relay() {
   ans_lock "$key" || die "relay: nothing sent"
   # An action whose run is not settled: this relay again, or another answer to the question it runs on.
   prev=$(act_pending "$key" | awk -F'\t' -v a="$aid" -v i="$id" '$2 == a || $3 == i { if (!f++) print $2 }')
+  # Two sessions answering one item: the second is shown the first answer (inbox answer).
+  if [ -n "${ANSWERING:-}" ]; then
+    [ -z "$prev" ] || answer_twice "$(act_said "$(act_meta "$key" "$prev")")"
+    ! prev=$(answer_said "$key" "$id" "$id") || answer_twice "$prev"
+    prev=''
+  fi
   if [ -n "$prev" ]; then relay_action "$key" "$prev"; return; fi
   line=$(ans_of "$key" "$id")
   if [ -n "$line" ]; then prev=$(printf '%s' "$line" | jq -r .at)
@@ -1787,11 +1796,12 @@ cmd_relay() {
     [ -f "$out" ] || die "relay: $key has no action $aid; nothing sent"
     [ "$(jq -r .status "$out")" = prepared ] \
       || die "relay: action $aid was run already ($(jq -r .status "$out")); nothing sent. The worker prepares a new one"
+    if jq -e '.item.undoable == false' "$out" >/dev/null && inbox_on; then said=$(own_yes "$out" "$ahead" "$reply") || exit 2; fi
   fi
   # The reply, the ask and the body (an action's whole output) go to jq and Orca through pipes,
   # never as arguments: see cmd_record.
   line=$(jq -nc --slurpfile r <(printf '%s' "$reply") --slurpfile a <(printf '%s' "$ask") --arg key "$key" --arg n "$$" \
-      --rawfile sent <(printf '%s' "$body") --arg aid "$aid" --arg prev "$prev" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+      --rawfile sent <(printf '%s' "$body") --argjson said "$said" --arg aid "$aid" --arg prev "$prev" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
     $r[0] as $r | $a[0] as $a
     | ($a.payload // "{}" | fromjson? // {}) as $p
     | ($a.body // $p.question // $a.subject // "") as $q | "\($a.id)-\($now)-\($n)" as $answer
@@ -1809,7 +1819,10 @@ cmd_relay() {
       + . + $base] as $choices
     | {id: $answer, key: $key, at: $now, ask: $a.id, asked_by: (if $a.id == $aid then null else $a.dispatch end), run: $a.run_id,
        question: (if $a.id == $aid then "the person\u0027s yes to action \($aid)" else ($q | split("\n")[0] // "") end), ask_body: $q, body: $sent, choices: $choices, status: "kept"}
-      + (if $aid != "" then {action: $aid} else {} end)') || die 'relay: could not build the answer'
+      + (if $aid != "" then {action: $aid} else {} end) + (if $said != null then {said: $said} else {} end)
+      # An item goes as mail; what a choice of its option allows, when it can be undone (lib/answer.sh).
+      + (if $a.item_ticket then {mail: true} else {} end)
+      + (if $a.undoable and any($choices[]; .took == "option") then {allows: true} else {} end)') || die 'relay: could not build the answer'
   if [ -n "$aid" ]; then
     act_approve "$key" "$aid" "$ahead" "$line" || die "relay: action $aid was not run; nothing sent"
     out=$(act_start "$key" "$aid")
@@ -1862,6 +1875,11 @@ relay_send() {
   err=$(deliver "$1" 2>&1 >/dev/null)
   set -- "$1" "$(ans_of "$1" "$(printf '%s' "$2" | jq -r .ask)")"
   if [ "$(printf '%s' "$2" | jq -r .status)" != delivered ]; then
+    # Kept is enough for an item: its next worker is sent it.
+    if [ -n "${ANSWERING:-}" ]; then
+      printf 'kept: %s has no worker to take it now. The next one is sent it: the watch resumes a lost worker while a session holds its Run; else run crew.sh resume %s (%s)\n' "$1" "$1" "$err"
+      return 0
+    fi
     die "relay: the reply was not sent (kept, its choice recorded: crew.sh stranded shows it)$(printf '%s' "$2" | jq -r 'if .action then "; the outcome of action \(.action) is in the kept reply" else "" end'): $err"
   fi
   [ -z "$err" ] || printf '%s\n' "$err" >&2
@@ -1970,9 +1988,15 @@ JQ_ANSWER='def orca_release: (.body // "") | test("Decide it yourself and say wh
 '
 
 inbox() { # [<runs json array>] (default: the open tickets' Runs)
-  local runs=${1:-}
+  local runs=${1:-} files
   [ -n "$runs" ] || runs=$(run_ids | jq -Rsc 'split("\n") | map(select(. != ""))')
   [ "$runs" != '[]' ] || { echo '[]'; return; }
+  # A question kept as a file (lib/answer.sh) is among them, and the answer that went to it.
+  files=$(inbox_files)
+  if [ -n "$files" ]; then
+    "$(orca_cmd)" orchestration inbox --limit 500 --json --full 2>/dev/null </dev/null | inbox_merge "$runs" "$files"
+    return
+  fi
   "$(orca_cmd)" orchestration inbox --limit 500 --json --full 2>/dev/null \
     | jq -c --slurpfile runs <(printf '%s' "$runs") '$runs[0] as $runs
         | (.result.messages // []) | map(select(.run_id as $r | $runs | index($r)))
@@ -3700,6 +3724,7 @@ cmd_watch() {
   # Orca hung: cut off at the limit, as each ticket below is; what is owed stays owed.
   step as_cut </dev/null || :
   finding_drop
+  ask_drop
   step ev_sweep </dev/null || :
   # The channels (lib/channel.sh): a poll of each, detached, so a hung chat never holds the look, on
   # the account autostart uses. With none set, one config read per umbrella.
@@ -3720,7 +3745,10 @@ cmd_watch() {
   # A finding about how the work goes (lib/findings.sh): at most one a day comes to the person.
   step finding_tell </dev/null || :
   # What waits for the person as files (lib/inbox.sh): off by default, and then it costs one config read.
-  ! inbox_on || step inbox_cmd_sweep </dev/null || :
+  if inbox_on; then
+    step inbox_cmd_sweep </dev/null || :
+    step answers_again </dev/null || :
+  fi
   # The budget hold (lib/hold.sh): pause the autostarted workers of an account over the person's
   # reserve, resume them when it is back. Detached: a resume types into a worker or relaunches it, so
   # it is never cut off midway. Only with autostart on, or while a worker is held.
@@ -5624,7 +5652,7 @@ cmd_resume() {
   m=$(mktemp "${TMPDIR:-/tmp}/hi-crew-inbox.XXXXXX") || die 'resume: no temp file'
   inbox >"$m" 2>/dev/null && [ -s "$m" ] || echo '[]' >"$m"
   asked=$(cmd_stranded 2>/dev/null | jq -rs --arg k "$key" --slurpfile mm "$m" "$JQ_ANSWER"'
-    $mm[0] as $m
+    $mm[0] as $m | ([$m[] | select(.item_ticket and .type == "question") | .id]) as $items
     | map(select(.key == $k and .what != "undelivered" and (.kept | not))) | unique_by(.ask)[]
     | (if .what == "unsent" then .body
        elif .what == "unheard" then (.ask as $a | [$m[] | select(answers({id: $a}))] | min_by(.created_at) | .body // "")
@@ -5632,6 +5660,7 @@ cmd_resume() {
     | "- It asked: \(.question)\n"
       + (if $ans != "" then "  The person answered (it never reached that worker; act on it):\n\n"
                           + ($ans | split("\n") | map("  > " + .) | join("\n")) + "\n"
+         elif (.ask as $a | $items | index($a)) then "  It still waits for the person, as \(.ask): do not ask it again, the answer comes to you.\n"
          else "  No answer came before it stopped. Ask again if it still stands.\n" end)') || asked=''
   rm -f "$m"
   # Its own pane and session first: the worker keeps its chat. The Dispatches to look its session
@@ -5940,6 +5969,7 @@ cmd_dispatch() {
 . "$HERE/inbox.sh"
 . "$HERE/look.sh"
 . "$HERE/answers.sh"
+. "$HERE/answer.sh"
 . "$HERE/events.sh"
 . "$HERE/runs.sh"
 . "$HERE/start.sh"

@@ -18,6 +18,10 @@ lose; Q=$(msg q1 question q1 ctx_old); FAKE_MSGS=$Q run; check 'one with an open
 FAKE_MSGS="$Q,$(msg r1 status q1 '')" run; check 'and once it is answered, it is resumed' "$(starts)" 1
 lose; mkdir -p "$S/answers"; echo '{"id":"a1","ask":"q1","status":"kept","asked_by":"ctx_old","at":"2026-01-01T11:00:00Z","question":"Which?","body":"B"}' >"$S/answers/AB-1.jsonl"
 FAKE_MSGS=$Q run; check 'an answer relay kept counts as one' "$(starts)" 1
+lose '{"asks": "file"}'; mkdir -p "$S/inbox/AB-1"; echo '{"id":"q-1","kind":"question","ticket":"AB-1","title":"Which?","by_file":true,"asked_at":"2026-01-01T10:00:00Z","asked_text":"Which?"}' >"$S/inbox/AB-1/q-1.json"
+FAKE_MSGS=$(msg q0 question q0 ctx_before) run; check 'a question kept as a file, asked by an earlier worker' "$(state)" '0|1'
+mkdir -p "$S/answers"; echo '{"id":"a1","key":"AB-1","ask":"q-1","mail":true,"status":"kept","at":"2026-01-01T11:00:00Z","question":"Which?","body":"B"}' >"$S/answers/AB-1.jsonl"
+run; check 'and once it is answered, it is resumed too' "$(starts)" 1
 lose; mkdir -p "$T/state/held"; jq -cn --arg w "$WS" '{workspace: $w, session: "s", config_dir: "/x", since: "now", via: "job"}' >"$T/state/held/1.json"
 run; idle 'one the budget paused'
 G="$HERE/../../hi/lib/goal.sh"

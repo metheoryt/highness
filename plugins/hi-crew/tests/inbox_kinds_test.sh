@@ -2,6 +2,8 @@
 # The other kinds of item (_inbox.sh): a prepared step, a report, a finding, and what came through Orca alone.
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_inbox.sh"
 
+# It can be undone: the yes to one that cannot is inbox_answer_test.sh.
+jq -c '.undoable = true' "$T/it.json" >"$T/it2.json" && mv "$T/it2.json" "$T/it.json"
 echo '--- a prepared step'
 fresh; a=$(bash "$C" action K-1 "$T/step.sh" "$T/it.json"); sweep
 check 'a step is to sign before its question' "$(count)" '📥 1 sign'

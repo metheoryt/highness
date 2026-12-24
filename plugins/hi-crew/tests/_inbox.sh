@@ -7,7 +7,7 @@ C="$HERE/../lib/crew.sh"
 T=$(mktemp -d); T=$(cd "$T" && pwd -P); trap 'rm -rf "$T"' EXIT
 export HIGHNESS_STATE="$T/state" HIGHNESS_CONFIG="$T/user.json" XDG_CONFIG_HOME="$T/xdg" ORCA_TERMINAL_HANDLE=term_a
 export HI_GUARD="$T/none" HI_WT_SH="$T/no-wt.sh" HI_CLAUDE_DIRS="$T/none" HI_WATCH_FOREGROUND=1 HI_WORKER_TTL=0 FAKE="$T"
-unset ORCA_AGENT_SESSION_ID HI_NO_BIND
+unset ORCA_AGENT_SESSION_ID HI_NO_BIND CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR
 fail=0
 ok() { echo "  ok   $1"; }
 no() { echo "  FAIL $1"; fail=1; }

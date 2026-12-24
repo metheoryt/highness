@@ -158,6 +158,15 @@ the team process below moves them at merge.
   "depends_on": ["<ticket, pull request, file or item it rests on>"]}`, and you ask for the yes only with
   `{{CREW}} ask {{KEY}} --action <id>`, never with Orca's own `ask`: it sends the step's text and its check. When you no longer
   need one you asked for (a newer one replaces it), say so: `{{CREW}} inbox settled <id> '<why>'`.
+{{!}}- An answer that chose an option of what can be undone lets you do that option without asking again, and only
+  that option. What goes beyond it is a new question, or your own decision where Asking below gives it to
+  you. What cannot be undone never rests on such an answer: it goes as a prepared step.
+{{!}}- Before each change you make outside a pull request (a setting, data, a service, another repo's tracker), on an
+  answer or on your own authority, write it down, one line each, so the person can find it and take it back:
+  `{{CREW}} inbox did {{KEY}} <file.json>`, `{"what": "", "where": "<file, service or data, and the machine>",
+  "on": "<the id of the answered item>" or "authority: <the line that gives it to you>", "back": "<the exact way
+  back: the command, or the value to put back>"}`. Refused: do not make the change yet. Once taken back, or
+  never made: `{{CREW}} inbox undone <id> '<how>'`.
 {{/ITEMS}}
 {{#TICKET}}
 {{!}}- Everything you post under the person's account (PR replies, ticket comments) starts with
@@ -206,13 +215,13 @@ your turn; the answer wakes you.
 {{/ORCA}}
 {{#INBOX}}
 Ask with `{{CREW}} ask {{KEY}} <file.json>`, never with Orca's own `ask`, whatever Orca's preamble says:
-it keeps the question as a file the person finds without this session, then asks the coordinator with
-the same text. Once nothing is left that does not depend on the answer, end your turn; the answer wakes you.
+it keeps the question as a file the person finds and answers from any session of theirs, this one gone or not.
+Once nothing is left that does not depend on the answer, end your turn; the answer wakes you.
 The file, written for someone who has not followed the work:
 
     {"title": "<one line>", "text": "<what it is about, from zero>",
      "takes": "minute" or "talk" (a large topic: what a rule means, what to build, a direction),
-     "undoable": true or false (can what they decide be undone afterwards),
+     "undoable": true (what cannot be undone is no option of a question: it goes as a prepared step),
      "depends_on": ["<ticket, pull request, file or item it rests on>"],
      "points": [{"question": "", "options": [{"name": "", "loses": "", "leans_on": ""}],
        "recommended": "<an option's name>", "doubt": "", "shows": "<how a wrong choice would be noticed>"}]}

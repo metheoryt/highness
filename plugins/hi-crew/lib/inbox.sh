@@ -5,10 +5,13 @@
 #
 # An item is written before anything is signalled, by the one who has it:
 #
-#   crew.sh ask <KEY> <file.json>        a worker's question: the file first, then Orca's `ask` with the
-#                                        same text, which names the item. Safe to run again: a question
-#                                        Orca has is not asked twice. Refused, naming what is missing,
-#                                        when it does not read cold (inbox_lacks)
+#   crew.sh ask <KEY> <file.json>        a worker's question: the file, and mail to the coordinator, if there
+#                                        is one (answer.sh). A worker started before highness#648 (its
+#                                        ticket's facts have no `asks`): the file, then Orca's `ask` with
+#                                        the same text, which names the item. Safe to run again: asked
+#                                        once. Refused, naming what is missing, when it does not read cold
+#                                        (INBOX_LACKS)
+#   crew.sh ask --help                   the fields of that file
 #   crew.sh action <KEY> <script> <file.json>   a prepared step with what the person reads of it
 #   crew.sh ask <KEY> --action <id>      asks for the yes to that step, with its text and its check
 #   crew.sh inbox report <KEY> <file.json>      what a worker's final report leaves for the person, before its
@@ -18,6 +21,7 @@
 #   crew.sh inbox --count [--root <dir>] one short line for a status line; nothing when nothing waits, or
 #                                        when the setting is off. Reads no log, no register, no Orca
 #   crew.sh inbox show <id>              the whole item, and what answers it
+#   crew.sh inbox answer | did | done | undone   answer.sh
 #   crew.sh inbox move <id> talk|sign    the other folder, on the person's word
 #   crew.sh inbox seen <id>              the person has read a report's item
 #   crew.sh inbox settled <id> '<how>'   a question or a step that needs no answer any more: the person
@@ -63,17 +67,21 @@ INBOX_LACKS="$BARE_NO_RULE"'
     (if .shows | said then empty else "shows: how a wrong choice would be noticed" end);
   if type != "object" then "a JSON object"
   elif $kind == "report" then (if .left | type != "string" then "left: what is left for the person, \"\" when nothing is" elif .left | said then base else empty end)
-  elif $kind == "question" then base, (if .takes == "minute" or .takes == "talk" then empty else "takes: \"minute\" or \"talk\", what an answer takes of the person" end),
+  elif $kind == "question" then base,
+    (if $file and (.undoable == false or any(.points[]?.options[]?; type == "object" and .undoable == false))
+     then "a step for it: what cannot be undone is no option of a question. Prepare it (crew.sh action <KEY> <script> <file.json>), ask for that yes with ask <KEY> --action <id>, and ask here only what can be undone" else empty end),
+    (if .takes == "minute" or .takes == "talk" then empty else "takes: \"minute\" or \"talk\", what an answer takes of the person" end),
     (if (.points | type) == "array" and (.points | length) > 0 and all(.points[]; type == "object")
      then .points | to_entries[] | "point \(.key + 1): \(.value | point)" else "points: at least one {question, options, recommended, doubt, shows}" end)
   else base end'
 
-# inbox_form <what> <kind> <file>: the item in it, in one line; dies naming what it lacks.
+# inbox_form <what> <kind> <file> [<the ticket's questions are files alone>]: the item in it, in one line; dies
+# naming what it lacks.
 inbox_form() {
   local out
   [ -f "$3" ] || die "$1: no item file: $3"
   out=$(jq -c . "$3" 2>/dev/null) && [ -n "$out" ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 1 ] || die "$1: $3 is not one JSON object"
-  local lacks; lacks=$(printf '%s' "$out" | jq -r --arg kind "$2" "$INBOX_LACKS") || die "$1: $3 could not be read"
+  local lacks; lacks=$(printf '%s' "$out" | jq -r --arg kind "$2" --argjson file "${4:-false}" "$INBOX_LACKS") || die "$1: $3 could not be read"
   [ -z "$lacks" ] || die "$1: refused, nothing kept and no one asked. $3 lacks:$NL$(printf '%s\n' "$lacks" | sed 's/^/  - /')"
   printf '%s\n' "$out"
 }
@@ -162,19 +170,34 @@ inbox_new() {
 # inbox_facts <what> <KEY>: the open ticket's facts, asked of no one.
 inbox_facts() { keyfile "$2" >/dev/null || exit 2; cmd_get --last "$2" 2>/dev/null || die "$1: no open facts for $2"; }
 
+ASK_FORM='The file, one JSON object, written for someone who has not followed the work:
+
+{"title": "<one line>",
+ "text": "<what it is about, from zero>",
+ "takes": "minute" or "talk" (a large topic: what a rule means, what to build, a direction),
+ "undoable": true (what cannot be undone goes as a prepared step: crew.sh action, then ask <KEY> --action <id>),
+ "depends_on": ["<ticket, pull request, file or item it rests on>"] ([]: only its own ticket),
+ "points": [{"question": "<what to decide>",
+   "options": [{"name": "", "loses": "<what it gives up>", "leans_on": "<the rule it follows, or no rule: <what> vs <what>>"}, …two at least],
+   "recommended": "<an option'"'"'s name>",
+   "doubt": "<what you are unsure of>",
+   "shows": "<how a wrong choice would be noticed>"}]}'
+
 cmd_ask() {
-  local usage='usage: ask <KEY> <file.json> | ask <KEY> --action <id>' key=${1:-} facts it id f n sent text step=''
+  local usage='usage: ask <KEY> <file.json> | ask <KEY> --action <id> | ask --help' key=${1:-} facts it id f n sent text step='' alone=false
+  [ "$key" != --help ] || { printf '%s\n\n%s\n' "$usage" "$ASK_FORM"; return 0; }
   case $# in 2) ;; 3) [ "$2" = --action ] || die "$usage"; step=$3 ;; *) die "$usage" ;; esac
   need_jq
   inbox_need ask "ask with Orca's own ask"
   facts=$(inbox_facts ask "$key") || exit 2
+  [ "$(fact "$facts" asks)" != file ] || alone=true
   if [ -n "$step" ]; then
     id=$step; f=$(act_meta "$key" "$id") || exit 2
     [ -f "$f" ] && jq -e '.item != null' "$f" >/dev/null || die "ask: $key has no action $id with what the person reads of it (crew.sh action $key <script> <file.json>)"
     jq -e '.status == "prepared" and .item.closed == null' "$f" >/dev/null && ! inbox_answered "$key" "$id" || die "ask: $id was answered or run already; prepare a new one if the step is still needed"
     it=$(jq -c '{id, kind: "step", ticket: .key, at: .prepared_at, asked_at} + .item' "$f")
   else
-    it=$(inbox_form ask question "$2") || exit 2
+    it=$(inbox_form ask question "$2" "$alone") || exit 2
     # The same words again after the first was closed (settled, or with its ticket) are a new question.
     n=''
     while id="q-$(event_id "$key$NL$it$n")"; f="$DIR/inbox/$key/$id.json"; [ -f "$f" ] && jq -e '.closed != null and .closed.how != "answered in Orca"' "$f" >/dev/null; do n="$n$NL"; done
@@ -186,6 +209,7 @@ cmd_ask() {
       | inbox_write "$f" || die "ask: could not keep the question in $f; no one asked"
     it=$(cat "$f")
   fi
+  if [ "$alone" = true ]; then ask_file "$key" "$facts" "$id" "$f" "$it"; return; fi
   # Kept, so it waits for the person whatever Orca does next. For a worker at work Orca's ask returns at once;
   # one that already reported it holds until the answer, which is then in what it prints.
   sent=$(inbox_arrived "$id" | cut -f2)
@@ -202,6 +226,23 @@ cmd_ask() {
   else inbox_set "$f" ".asked_at //= \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\""; fi || warn "ask: $id was asked, but that could not be noted in $f"
   printf 'asked %s: unless Orca printed the answer above, end your turn once nothing is left that does not depend on it; the answer wakes you\n' "$id"
 }
+
+# ask_file <KEY> <facts> <id> <its file> <item json>: asked as a file alone. The mark is what makes it an open
+# question to every reader (inbox_merge), so it is written before anyone is told.
+ask_file() {
+  local text add
+  text=$(inbox_text "$5")
+  if [ -z "$(fact "$5" by_file)" ]; then
+    add=$(jq -nc --arg t "$text$NL${NL}[item $3]" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{by_file: true, asked_at: $at, asked_text: $t}')
+    case "$4" in
+      "$DIR"/actions/*) act_note "$4" "$(jq -c --argjson a "$add" '{asked_at: $a.asked_at, item: (.item + $a)}' "$4")" ;;
+      *) inbox_set "$4" ". + $add" ;;
+    esac || die "ask: $3 could not be marked as asked in $4; run the same command again"
+  fi
+  ask_tell "$1" "$2" "$3" "$(fact "$5" title)" "$text" || warn "ask: $3 waits for the person, but its coordinator could not be told of it"
+  printf 'asked %s: it waits for the person as a file, and any session of theirs can answer it. End your turn once nothing is left that does not depend on it; the answer wakes you\n' "$3"
+}
+
 # inbox_arrived <id>: the newest question in Orca about the item: its id and `open`, or `answered` there; nothing
 # when there is none, or none can be read.
 inbox_arrived() {
@@ -213,13 +254,13 @@ cmd_inbox() {
   local root='' count='' sub=${1:-}
   need_jq
   case "$sub" in
-    report|show|move|seen|settled|sweep) shift; inbox_need inbox; "inbox_cmd_$sub" "$@"; return ;;
+    report|show|answer|did|undone|done|move|seen|settled|sweep) shift; inbox_need inbox; "inbox_cmd_$sub" "$@"; return ;;
   esac
   while [ $# -gt 0 ]; do
     case "$1" in
       --count) count=1; shift ;;
       --root) root=${2:-}; [ -d "$root" ] || die "inbox: not a directory: '$root'"; shift 2 ;;
-      *) die "usage: inbox [--count] [--root <dir>] | show <id> | move <id> talk|sign | seen <id> | settled <id> '<how>' | report <KEY> <file.json>" ;;
+      *) die "usage: inbox [--count] [--root <dir>] | show <id> | answer <id> [--head <sha>] <reply-file> | did <KEY> <file.json> | undone <id> '<how>' | done [--since <when>] | move <id> talk|sign | seen <id> | settled <id> '<how>' | report <KEY> <file.json>" ;;
     esac
   done
   if [ -n "$count" ]; then inbox_on || return 0; else inbox_need inbox; fi
@@ -262,11 +303,10 @@ inbox_cmd_show() {
   inbox_text "$it"
   printf '\n---\n%s, %s, since %s\n' "$(fact "$it" kind)${k:+ of $k}" "$([ "$(fact "$it" folder)" = talk ] && echo 'to talk over' || echo 'to sign')" "$(fact "$it" at)"
   case "$(fact "$it" kind)" in
-    question) it=$(fact "$it" ask); [ -n "$it" ] || it=$(inbox_arrived "$id" | cut -f1)
-      printf 'answer: crew.sh relay %s --id %s <reply-file>\n' "$k" "${it:-<the message id in crew.sh asks>}" ;;
-    step) printf 'answer: crew.sh action-show %s %s, then crew.sh relay %s --action %s --head <the HEAD shown> <reply-file>; on a no, relay without --action, or with no open question: crew.sh inbox settled %s '\''<their words>'\''\n' "$k" "$id" "$k" "$id" "$id" ;;
-    report) printf 'once the person has read it: crew.sh inbox seen %s\n' "$id" ;;
-    finding) printf 'answer: crew.sh findings answer %s yes|no\n' "$id" ;;
+    question) printf 'answer: crew.sh inbox answer %s <reply-file>\n' "$id" ;;
+    step) printf 'answer: crew.sh action-show %s %s, then on a yes crew.sh inbox answer %s --head <the HEAD shown> <reply-file>; on a no the same without --head\n' "$k" "$id" "$id" ;;
+    report) printf 'once the person has read it: crew.sh inbox seen %s; when they have words for it: crew.sh inbox answer %s <reply-file>\n' "$id" "$id" ;;
+    finding) printf 'answer: crew.sh inbox answer %s <reply-file>, {"answer": "yes" or "no", "reply": "<their words>"}\n' "$id" ;;
   esac
 }
 
@@ -397,7 +437,7 @@ inbox_strays() {
     key=$(fact "$t" key); d=$(fact "$t" dispatch); now=$(worker_dispatch "$t" </dev/null) || now=$d
     [ -n "$d$now" ] || continue
     printf '%s' "$1" | jq -c --arg d "$d" --arg now "$now" "$JQ_ANSWER$JQ_ITEM"'. as $m | sort_by(.created_at)[]
-        | select((.type == "question" or .type == "decision_gate") and (.dispatch // "") != "" and (.dispatch == $d or .dispatch == $now))
+        | select(.item_ticket == null and (.type == "question" or .type == "decision_gate") and (.dispatch // "") != "" and (.dispatch == $d or .dispatch == $now))
         | . as $q | . + {item: (.body | item_of), answered: any($m[]; answers($q))}' \
       | while IFS= read -r q; do
         id=$(fact "$q" item); [ -n "$id" ] || id="o-$(fact "$q" id)"

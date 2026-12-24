@@ -92,7 +92,7 @@ cmd_action() {
   head=$(git -C "$ws" rev-parse HEAD 2>/dev/null) || die "action: cannot read HEAD in $ws"
   pr=$(printf '%s' "$facts" | jq -r '.pr // empty')
   d=$(act_dir "$key"); mkdir -p "$d" || die "action: cannot write $d"
-  [ "$item" = null ] || item=$(printf '%s' "$item" | jq -c --arg r "$(inbox_place "$(facts_root "$facts")")" '{title, text, undoable, depends_on, root: $r, folder: "sign"}')
+  [ "$item" = null ] || item=$(printf '%s' "$item" | jq -c --arg r "$(inbox_place "$(facts_root "$facts")")" '{title, text, undoable, depends_on, root: $r, folder: "sign"} + (if .back then {back} else {} end)')
   id="a$(date -u +%Y%m%d%H%M%S)-$$"
   [ ! -e "$d/$id.sh" ] || die "action: $id exists"
   cp "$src" "$d/$id.sh" && chmod a-w "$d/$id.sh" || die "action: cannot store the script"
@@ -485,6 +485,8 @@ act_said() { # <meta>
   jq -r '"action \(.id) " + (if .status == "applied" then "ran: it succeeded"
     elif .status == "failed" then "ran: it FAILED (exit \(.rc))"
     elif .status == "refused" then "was not run: \(.reason)"
+    elif .status == "running" then "runs now, on the yes given \(.approved.at // .ran_at)"
+    elif .status == "settled" then "was settled: \(.reason)"
     else "was cut off: outcome unknown, check what it did; it is not run again" end)' "$1"
 }
 
