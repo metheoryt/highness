@@ -83,6 +83,12 @@ a.sh"
   has 'a file deleted on one side, changed on the other: the conflict is named' "$(cat "$S/CHANGE.diff")" 'remerge CONFLICT (modify/delete)'
   hasnt '…with no commit message' "$(cat "$S/CHANGE.diff")" 'reason'
   ans "{$a1,$a2,$a3}" >/dev/null
+  git -C "$W" checkout -q main; mkdir "$W/side"; echo d >"$W/side/d"; git -C "$W" add side; git -C "$W" commit -qm dir; git -C "$W" push -q origin main
+  git -C "$W" checkout -q work; echo f >"$W/side"; push 'file (for (a) reason)'; git -C "$W" merge main >/dev/null 2>&1
+  rm -f "$W"/side~*; lines 30 aside >"$W/e.sh"; push aside; look >/dev/null
+  has 'a file git moved aside for a directory: named' "$(cat "$S/CHANGE.diff")" '--- a/side~'
+  hasnt '…with no commit message' "$(cat "$S/CHANGE.diff")" 'reason'
+  ans "{$a1,$a2,$a3}" >/dev/null
 else echo '  skip a conflict resolved by hand: an older git'; fi
 
 # --- another pull request of the same ticket starts clean

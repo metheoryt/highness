@@ -23,7 +23,7 @@ echo '{"crew":{"merge":"on_green","look":true}}' >"$HIGHNESS_CONFIG"; bash "$C" 
 quiet "a clone's own false, the root's true: none" 'crew.look is false'
 git init -q "$T/top"; mkdir -p "$T/top/.claude"; echo '{"crew":{"bots":["rabbit"]}}' >"$T/top/.claude/highness.json"; echo "$merge" >"$HIGHNESS_CONFIG"
 echo '{}' >"$W/.claude/highness.json"; quiet "a review bot at the root: none" 'a review bot is configured'
-echo '{"crew":{"look":true}}' >"$W/.claude/highness.json"; hasnt "a clone's own true wins over it" "$(look)" 'No look'
+echo '{"crew":{"look":true}}' >"$W/.claude/highness.json"; look >/dev/null; check "a clone's own true wins over it" "$(calls)" 2
 rm -f "$T/called"; rm -r "$W/.claude"; again; lines 60 new >>"$W/a.sh"; push big
 echo "$merge" >"$HIGHNESS_CONFIG"
 echo '{"author": {"login": "me"}, "reviews": [{"author": {"login": "rabbit"}}], "reviewRequests": []}' >"$T/who"; quiet 'someone reviewed the pull request: none' 'rabbit reviewed it'
@@ -58,6 +58,7 @@ has 'a log that cannot be written: the items are printed' "$rc $out" 'd2 (defect
 has '…and it is said, with a failure' "$rc $out" 'the log could not be written'
 hasnt '…and look-answer, which would refuse, is not asked for' "$out" 'look-answer lib-3'
 check '…exit 2' "$rc" 2
+usage 100; has '…also of a look that could not run' "$(export HI_REGISTER_SH="$T/ro/register.sh"; look)" 'NOT LOOKED AT'; usage 30
 fresh; echo '{"questions": [], "defects": []}' >"$T/says1"; echo '{"defects": []}' >"$T/says2"; out=$(look)
 has 'nothing found: said as that' "$out" 'nothing found'
 has '…with the section to put in' "$out" '## Look before the merge'

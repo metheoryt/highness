@@ -189,7 +189,8 @@ $(sed -n 's/^copy	//p' "$st")
 LIST
   [ -n "$(sed -n 's/^copy	//p' "$st")" ] || x=()
   git -C "$r" -c core.quotepath=off "$@" --no-renames --no-ext-diff --no-textconv -p -- ':/' ${x[@]+"${x[@]}"} \
-    | LC_ALL=C sed -E -e 's/^([-+ ]*(<<<<<<<|>>>>>>>|\|\|\|\|\|\|\|) [0-9a-f]+) \(.*$/\1/' -e 's/^(remerge [^:]*):.*$/\1/' || return 1   # a conflict's label and its header carry a commit's subject
+    | LC_ALL=C sed -E -e 's/^([-+ ]*(<<<<<<<|>>>>>>>|\|\|\|\|\|\|\|) [0-9a-f]+) \(.*$/\1/' -e 's/^(remerge [^:]*):.*$/\1/' \
+      -e 's/^((diff --git|---|\+\+\+|Binary files) [^~]*~[0-9a-f]{7,}) \(.*$/\1/' || return 1   # a conflict's label, its header and the name of a file moved aside carry a commit's subject
   [ "${#x[@]}" -eq 0 ] || { printf '\nLeft out, each the same change as a file above (copies kept in step):\n'; sed -n 's/^copy	/  /p' "$st"; }
 }
 
@@ -260,8 +261,8 @@ cmd_look() {
   rec=$(jq -nc --arg id "$(look_id)" --arg k "$key" --arg pr "$pr" --arg h "$head" '{kind: "report", crew: "look", look: $id, key: $k, pr: $pr, head: $h}')
   skip() { printf '%s' "$rec" | jq -c --arg w "$1" '. + {status: "skipped", why: $w}' | look_log || exit 2; printf 'No look: %s. Nothing to answer, nothing to add to the pull request.\n' "$1"; }
   failed() {
-    printf '%s' "$rec" | jq -c --arg w "$1" '. + {status: "failed", why: $w}' | look_log || exit 2
     printf 'NOT LOOKED AT: %s. Put this line in the pull request; it does not stop the merge.\n' "$1"
+    printf '%s' "$rec" | jq -c --arg w "$1" '. + {status: "failed", why: $w}' | look_log || exit 2
   }
 
   last=$(look_all "$key" | jq -c 'select(.crew == "look" and .status == "looked")' | tail -1)
