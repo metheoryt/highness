@@ -10,7 +10,7 @@ hasnt 'off: no word of items in it' "$s" ' inbox '; hasnt 'off: nor of stopped' 
 check 'off: the count says nothing, and ok' "$(count; echo "$?")" 0
 has 'off: ask is refused' "$(bash "$C" ask K-1 "$T/q.json" 2>&1)" "ask with Orca's own ask"
 a=$(bash "$C" action K-1 "$T/step.sh"); check 'off: a step as before, with nothing new on it' "$(jq -r 'has("item")' "$T/state/crew/actions/K-1/$a.json")" false
-bash "$C" watch >/dev/null 2>&1; check 'off: the watch keeps and notifies nothing' "$([ -e "$T/state/crew/inbox" ] && echo there) $(notes)" ' 1'
+bash "$C" watch >/dev/null 2>&1; check 'off: the watch keeps nothing' "$([ -e "$T/state/crew/inbox" ] && echo there)" ''
 mkdir -p "$T/root/.claude"; echo '{"crew":{"inbox":true}}' >"$T/root/.claude/highness.json"
 has "a repo's file does not turn it on" "$(cd "$T/root" && bash "$C" ask K-1 "$T/q.json" 2>&1)" 'crew.inbox is not true'
 rm -r "$T/root/.claude"

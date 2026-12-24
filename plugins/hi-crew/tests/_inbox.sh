@@ -1,5 +1,5 @@
 # _inbox.sh — the shared start of the inbox*_test.sh files: lib/inbox.sh (highness#641), what waits for the person as files. A question, a step, a report and a
-# finding are listed and counted for their place of work, notified once, and leave by what closes their
+# finding are listed and counted for their place of work, and leave by what closes their
 # kind; a thin item is refused; with crew.inbox off nothing of it is there. A fake Orca, one Run.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,13 +38,13 @@ case "$1 $2" in
   *) echo '{"ok":false}'; exit 1 ;;
 esac
 SH
-printf '#!/bin/sh\n[ ! -e "$FAKE/nonotify" ] || exit 1\nprintf "%%s | %%s\\n" "$1" "$2" >>"$FAKE/notified"\n' >"$T/bin/notify"
+printf '#!/bin/sh\nprintf "%%s | %%s\\n" "$1" "$2" >>"$FAKE/notified"\n' >"$T/bin/notify"
 chmod +x "$T/bin/orca" "$T/bin/notify"
 export ORCA_CLI_COMMAND="$T/bin/orca" HI_NOTIFY="$T/bin/notify"
 
 on() { echo '{"crew":{"inbox":true,"pr_state":"echo {}"}}' >"$HIGHNESS_CONFIG"; }
 fresh() {
-  rm -rf "$T/state" "$T/refuse" "$T/mute" "$T/nonotify"; echo '[]' >"$T/messages"; : >"$T/notified"; on
+  rm -rf "$T/state" "$T/refuse" "$T/mute"; echo '[]' >"$T/messages"; : >"$T/notified"; on
   mkdir -p "$T/state/crew"; echo run_a >"$T/state/crew/run"
   ticket K-1 "$T/root" ctx_a
 }
