@@ -320,7 +320,8 @@ happens there waits for it. With this in your own config, beside `crew.inbox`, t
 
 For each place of work the watch keeps one tab open in Orca, `highness: holds a Run, safe to close`. It runs no agent and
 no prompt, and drops whatever is typed into it; Orca starts and resumes workers only for a live tab, and this is it.
-Closed by hand, it is there again after the next look. The Run `crew.autostart.run` names becomes this one once no chat
+Closed by hand, or left with a bare shell in it by a restart of Orca, it is
+opened anew at the next look, with the same Run. The Run `crew.autostart.run` names becomes this one once no chat
 has held it for ten minutes; it is never taken from a chat. Tickets started from then on, by the label or from a
 chat, go under it. A chat that started one is still told how it goes while it is open.
 

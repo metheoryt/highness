@@ -67,7 +67,7 @@ FAKE
 W="$S/watch"
 # world: run_a is coordinated from term_a and run_b from term_b, both live, and no ticket is open yet.
 world() {
-  reset; rm -rf "$T/live" "$T/was" "$T/bound" "$T/disp" "$T/binds" "$T/sent" "$T/down" "$T/terms" "$T/hang" "$T/pr" "$T/state/held" "$T/panes" "$T/closed" "$T/nopane" "$T/nobind" "$T/nostart" "$T"/title.*
+  reset; rm -rf "$T/live" "$T/was" "$T/bound" "$T/disp" "$T/binds" "$T/sent" "$T/down" "$T/terms" "$T/hang" "$T/pr" "$T/state/held" "$T/panes" "$T/closed" "$T/nopane" "$T/nobind" "$T/nostart" "$T"/title.* "$T"/shell.*
   mkdir -p "$T/live" "$T/was" "$T/bound" "$T/disp" "$T/pr" "$S/specs"; rm -f "$S/handles"/*; : >"$T/mail"; : >"$T/sent"
   for w in a b; do : >"$T/live/term_$w"; printf 'term_%s' $w >"$T/bound/run_$w"; echo "term_$w" >"$S/handles/run_$w"; echo "run_$w" >>"$S/run"; done
   live 20 20
@@ -85,7 +85,7 @@ lost() { # <key>: its process and its terminal host died
     "$T/disp/ctx_$1" >"$T/d" && mv "$T/d" "$T/disp/ctx_$1"
 }
 msg() { # <id> <type> <run> <dispatch> <body> [<thread>]
-  jq -cn --arg i "$1" --arg t "$2" --arg r "$3" --arg d "$4" --arg b "$5" --arg th "${6:-}" '{id: $i, run_id: $r, type: $t, created_at: "2026-01-01T10:00:00Z",
+  jq -cn --arg i "$1" --arg t "$2" --arg r "$3" --arg d "$4" --arg b "$5" --arg th "${6:-}" '{id: $i, run_id: $r, type: $t, created_at: (env.MSG_AT // "2026-01-01T10:00:00Z"),
     thread_id: (if $th == "" then null else $th end), body: $b, payload: (if $d == "" then null else ({dispatchId: $d} | tojson) end)}' >>"$T/mail"
 }
 worked() { cat "$T/starts" 2>/dev/null | grep -c "path:$T/ws/$1 "; }   # how many workers were started for a ticket

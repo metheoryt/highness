@@ -34,6 +34,11 @@ R=$(prun); H=$(pane); echo 'highness: holds a Run, safe to close' >"$T/title.$H"
 rm -f "$S"/pass/*.json; on ".crew.autostart.run = \"$R\""; N=$(panes); look
 check 'its record lost: known by its title, and no second tab' "$(prun) $(pane) $(panes)" "$R $H $N"
 
+# --- a tab with a bare shell in it, as a restart of Orca may leave it: what is typed there would be run
+H=$(pane); : >"$T/shell.$H"; look
+check 'a shell in the tab: closed, and another holds the same Run' "$(tail -1 "$T/closed") $(held_by "$R") $(panes)" "$H $(pane) $((N + 1))"
+[ "$(pane)" != "$H" ] && ok 'which is a new one' || no "still $H"
+
 # --- the Run crew.autostart.run names
 alone '.crew.autostart.run = "run_a"'; : >"$T/live/term_a"; look
 check 'held by a chat: left with it, and no tab is opened' "$(held_by run_a) $(panes)" 'term_a 0'

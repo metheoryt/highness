@@ -3746,7 +3746,7 @@ watch_ticket() {
     changes "$(printf '%s' "$held" | jq -c .before)" "$(printf '%s' "$held" | jq -c .after)" "$ap" \
       | while IFS="$(printf '\t')" read -r to what; do
       [ "$to" = worker ] && to=$t || to=''
-      EV_CAUSE=$(pass_change "$what" "$pr") event "$key" "$run" "$pr" "$what" "$to" "pr $m $what" || exit 1
+      EV_CAUSE=$(pass_change "$what" "$pr" "$(printf '%s' "$held" | jq -r '.after.head // ""')") event "$key" "$run" "$pr" "$what" "$to" "pr $m $what" || exit 1
     done || return 0
     forge_reports "$(printf '%s' "$held" | jq -c .before)" "$now" "$pr" "$who" | while IFS= read -r m; do
       ticket_report "$key" "$m"
@@ -6010,9 +6010,11 @@ cmd_adopt() {
   rm -f "$bf"
   worker_flags "$ws" "$AGENT" "$MODEL" "$EFFORT"   # again: the workspace, known by now, may name its model
   (cmd_record "$key" "$(jq -nc --arg t "$title" --arg r "$repo" --arg w "$ws" --arg b "$branch" --arg pr "$pr" --arg h "$head" \
-      --arg root "$root" --arg s "$DIR/specs/$key.md" --arg run "$run" --arg a "$AGENT" --arg m "$MODEL" --arg e "$EFFORT" --arg own "$own" '
+      --arg root "$root" --arg s "$DIR/specs/$key.md" --arg run "$run" --arg a "$AGENT" --arg m "$MODEL" --arg e "$EFFORT" --arg own "$own" \
+      --arg un "$(! pass_is "$run" || echo yes)" '
       {title: $t, repo: $r, workspace: $w, branch: $b, pr: $pr, head: $h, root: $root, spec: $s, run: $run,
-       agent: $a, model: $m, effort: $e, handover: true} + (if $own == "" then {} else {started_from: $own} end)')") || { rm -f "$sf"; die 'adopt: could not record the facts; nothing started'; }
+       agent: $a, model: $m, effort: $e, handover: true} + (if $own == "" then {} else {started_from: $own} end)
+        + (if $un == "" then {} else {unattended: true} end)')") || { rm -f "$sf"; die 'adopt: could not record the facts; nothing started'; }
   start_worker adopt "$key" "$key: $title (handover)" "$ws" "$root" "$run" "$handle" "$AGENT" "$sf" ${WFLAGS[@]+"${WFLAGS[@]}"}
 }
 

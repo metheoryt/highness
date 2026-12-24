@@ -33,6 +33,8 @@ idle() { jq -nc --arg e "$1" --arg w "$T/ws/I-1" '{hook_event_name: $e, session_
 idle Stop; look; check 'just stopped: it may wait for a job of its own' "$(stands)" ''
 HI_IDLE_STUCK=0 look; has 'long idle, no report and no question: an item' "$(stands)" 'I-1: its worker ended its turn'
 idle UserPromptSubmit; bash "$C" stand-sweep; check 'at work again: gone' "$(stands)" ''
+echo '{"state":"open","draft":false}' >"$T/pr/I-1"; look; idle Stop; HI_IDLE_STUCK=0 look; check 'its pull request is with people: no item' "$(stands)" ''
+echo '{"state":"merged"}' >"$T/pr/I-1"; look; HI_IDLE_STUCK=0 look; has 'merged, and it never reported: an item' "$(stands)" 'I-1: its worker ended its turn'
 
 # --- a script's own word (the budget pass)
 bash "$C" stand I-1 'told to continue, not seen to'; has 'kept as an item' "$(stands)" 'I-1: told to continue'

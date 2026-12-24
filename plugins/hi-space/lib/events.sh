@@ -172,11 +172,14 @@ ev_try() {
   # A Run the watch holds itself: no session waits there (pass.sh).
   if pass_is "$run"; then pass_told "$1" "$e"; return; fi
   if [ -n "$run" ]; then to="run:$run"; h=$(ev_from "$run") || h=''
-  elif h=$(as_coordinator "$(chat_runs)"); then to="run:${h%%"$TAB"*}"; h=${h#*"$TAB"}
+  # With no chat's Run at all it is asked of none: as_coordinator would take the watch's own tab for one.
+  elif h=$(chat_runs) && [ -n "$h" ] && h=$(as_coordinator "$h"); then to="run:${h%%"$TAB"*}"; h=${h#*"$TAB"}
     # Only before its line is written: the line of a later try is the one it has.
     [ -n "$late" ] || ev_run "$1" "${to#run:}"
   else h=''; fi
-  if [ -z "$h" ]; then rc=1
+  if [ -z "$h" ]; then
+    [ -n "$run" ] || ! pass_unrun "$1" "$e" || return 0
+    rc=1
   else ev_send "$1" "$to" "$h" "$(printf '%s' "$e" | jq -r .subject)" "$(printf '%s' "$e" | jq -r .body)$late"; rc=$?; fi
   if [ $rc -eq 0 ]; then ev_settled "$1" coordinator; return 0; fi
   ev_line "$1" ''

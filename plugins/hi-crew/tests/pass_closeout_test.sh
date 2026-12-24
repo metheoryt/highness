@@ -18,7 +18,7 @@ none() {
   rm -rf "$O" "$T/ws" "$T/pr.json"; git init -q --bare -b main "$O"; git clone -q "$O" "$T/ws" 2>/dev/null
   (cd "$T/ws" && git checkout -q -b main 2>/dev/null; "${G[@]}" commit -q --allow-empty -m one && git push -q origin main && git remote set-head origin main && git checkout -q -b "b-$1")
   printf 'no-pr' >"$T/unsafe"
-  bash "$C" record "$K" "$(jq -nc --arg r "$T/root" --arg w "$T/ws" '{pr: ""}')"
+  bash "$C" record "$K" "$(jq -nc --arg r "$T/root" --arg w "$T/ws" '{pr: "", unattended: true}')"
   echo m1 >"$S/watch/$K.mail"
 }
 out() { bash "$C" close-out >"$T/err" 2>&1; }
@@ -49,5 +49,11 @@ none 38; filed; : >"$T/noforge"; out; check 'the forge does not say: not now' "$
 out; out; has 'the third time: an item' "$(items)" 'could not close it out'; rm "$T/noforge"
 none 39; filed; printf '%s' "$REPORT" | sed 's/succeeded/failed/' >"$T/inbox"; out; check 'a failure reported: stays with the person' "$(facts) $(place)" 'open there'
 none 40; filed; conf "{}"; out; check 'with the setting off: as before' "$(state)" 'open there OPEN in-progress bug'
+
+none 41; filed; bash "$C" record "$K" '{"unattended":null}'; out; check 'started before the watch held its Run: left to the person' "$(facts) $(place)" 'open there'
+none 42; filed; rm -rf "$T/ws"; echo 'none ctx_a' >"$S/watch/$K.closeout"; out; check 'cut off after its workspace was removed: finished by the next' "$(facts)" closed
+none 43; filed; rm -rf "$T/ws"; out; check 'removed by hand, its repo not known here: not closed on a guess' "$(facts)" open
+none 44; filed; out; echo '[{"createdAt":"2099-01-01T00:00:00Z","body":"waits for a key","author":{"login":"x"}}]' >"$T/comments"
+bash "$C" stand-sweep; check 'its issue says since what it waits for: the item is gone' "$(items)" ''
 
 exit "$fail"

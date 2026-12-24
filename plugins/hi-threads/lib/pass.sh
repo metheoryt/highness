@@ -17,7 +17,8 @@
 # still holds the named one, it is that chat's, and starts go as they did before.
 #
 #   $DIR/pass/<place>.json   {root, run, handle: its pane, mine: the pane held it at the last look, none: [first,
-#                            last look that saw nobody], was: Runs Orca has no more}
+#                            last look that saw nobody], was: Runs Orca has no more, at: the workspace
+#                            its pane is in, when that is not the place itself}
 #   $DIR/pass/<place>.fails  one line a look that could not hold it, since the last that did
 #
 # What happens in such a Run is told to nobody who could miss it (pass_told, from ev_try): it goes to the log,
@@ -71,6 +72,14 @@ pass_pool() {
   [ "$(inbox_place "$r")" != "$1" ] || printf '%s\n' "$run"
 }
 
+# pass_token <record>: what the pane of that record is started with, so that its process is told by it.
+pass_token() { printf 'hi-pass-%s\n' "$(event_id "$1")"; }
+# pass_runs <record>: its pane.sh runs. A tab alone proves nothing: one Orca brought back after a restart may keep its
+# handle, its title and the Run with a bare shell in it, where what is typed is run.
+pass_runs() {
+  ps -A -ww -o args= 2>/dev/null | awk -v t="$(pass_token "$1")" '$NF == t && index($0, "/pane.sh ") { f = 1 } END { exit !f }'
+}
+
 # pass_sweep_panes <place> <handle to keep>: a pane of ours that holds nothing: left by a look cut off before it
 # wrote the handle down, or a tab Orca brought back after a restart. Told by its whole title, in that place.
 pass_sweep_panes() {
@@ -80,16 +89,17 @@ pass_sweep_panes() {
 }
 pass_close() { [ -z "$1" ] || "$(orca_cmd)" terminal close --terminal "$1" --json >/dev/null 2>&1 </dev/null || :; }
 
-# pass_open <place>: a new pane, its handle in PANE. Exit 1 with WHY. A place Orca has no workspace for (an
+# pass_open <place> <token>: a new pane, its handle in PANE, its workspace in AT. Exit 1 with WHY. A place Orca has no workspace for (an
 # umbrella above its clones) gets the pane in its first clone that Orca knows.
 pass_open() {
   local at=$1 cmd
-  PANE=''; cmd="exec bash $(q "$HERE/pane.sh")"
+  PANE='' AT=$1; cmd="exec bash $(q "$HERE/pane.sh") $2"
   orca_call terminal create --worktree "path:$at" --title "$PASS_TITLE" --command "$cmd" </dev/null
   if ! oc_ok; then
     WHY=$(oc_why)
     at=$("$(orca_cmd)" repo list --json 2>/dev/null </dev/null | jq -r --arg p "$1/" '[.result.repos[]?.path // empty | select(startswith($p))] | sort | .[0] // empty' 2>/dev/null)
     [ -n "$at" ] || return 1
+    AT=$at
     orca_call terminal create --worktree "path:$at" --title "$PASS_TITLE" --command "$cmd" </dev/null
   fi
   PANE=$(printf '%s' "$OC_OUT" | jq -r '.result.terminal.handle // empty' 2>/dev/null)
@@ -102,7 +112,7 @@ pass_open() {
 pass_hold() (
   unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID
   HI_NO_BIND=1; export HI_NO_BIND
-  f=$(pass_file "$1") n=0 pool='' gone='' PANE='' WHY=''
+  f=$(pass_file "$1") n=0 pool='' gone='' PANE='' AT='' WHY=''
   mkdir -p "$DIR/pass" "$DIR/handles" "$DIR/roots" || { echo "$DIR/pass cannot be written"; exit 1; }
   until watch_lock "$f.lock"; do
     n=$((n + 1)); [ "$n" -le "${HI_PASS_WAIT:-30}" ] || { echo 'another process is taking it right now'; exit 2; }
@@ -117,8 +127,12 @@ pass_hold() (
   if [ -n "$run" ]; then
     who=$(run_holder "$run" </dev/null)
     case "${who%%"$TAB"*}" in
-      pass) h=$(printf '%s' "$who" | cut -f2); printf '%s\n' "$h" >"$DIR/handles/$run"
-        put --arg r "$run" --arg h "$h" '.run = $r | .handle = $h | .mine = true | del(.none)'; printf '%s\t%s\n' "$run" "$h"; exit 0 ;;
+      pass) h=$(printf '%s' "$who" | cut -f2)
+        # With nothing of ours running in it, it is closed below and another takes the Run.
+        if pass_runs "$f"; then
+          printf '%s\n' "$h" >"$DIR/handles/$run"
+          put --arg r "$run" --arg h "$h" '.run = $r | .handle = $h | .mine = true | del(.none)'; printf '%s\t%s\n' "$run" "$h"; exit 0
+        fi ;;
       terminal)
         pass_close "$h"
         put '.mine = false | del(.none, .handle)'
@@ -137,9 +151,15 @@ pass_hold() (
   fi
   pass_close "$h"
   pass_sweep_panes "$1" ''
-  pass_open "$1" || { echo "Orca opened no tab for it: ${WHY:-no answer}"; exit 1; }
+  at=$(fact "$st" at); [ -z "$at" ] || [ "$at" = "$1" ] || pass_sweep_panes "$at" ''
+  pass_open "$1" "$(pass_token "$f")" || { echo "Orca opened no tab for it: ${WHY:-no answer}"; exit 1; }
   # Before it is bound: a look cut off here leaves a pane the next one knows.
-  put --arg h "$PANE" '.handle = $h | .mine = false' || { pass_close "$PANE"; echo "$f cannot be written"; exit 1; }
+  put --arg h "$PANE" --arg at "$AT" '.handle = $h | .at = $at | .mine = false' || { pass_close "$PANE"; echo "$f cannot be written"; exit 1; }
+  n=0
+  until pass_runs "$f"; do
+    n=$((n + 1)); [ "$n" -le "${HI_PASS_START:-20}" ] || { pass_close "$PANE"; put 'del(.handle)'; echo 'the tab opened, and what holds the Run did not start in it'; exit 1; }
+    sleep 1
+  done
   if [ -n "$run" ]; then orca_call orchestration run-use --id "$run" --from "$PANE" </dev/null
   else
     orca_call orchestration run-create --objective "hi-crew's watch: the work in ${1##*/}" --from "$PANE" </dev/null
@@ -245,6 +265,14 @@ pass_told() {
   pass_news "$1" "$2" "$key" "$run"
   return 0
 }
+# pass_unrun <id> <event json>: a due event of no ticket (a mention in a channel), with the setting on and no chat open:
+# an item, in the first place the watch holds a Run for.
+pass_unrun() {
+  local p
+  pass_on && p=$(pass_all | jq -r '.root // empty' | sed -n 1p) && [ -n "$p" ] || return 1
+  pass_stand _watch '' "$p" "$(printf '%s' "$2" | jq -r .subject)" "$(printf '%s' "$2" | jq -r '.lines[0].pr // ""')" \
+    "$(printf '%s' "$2" | jq -r .body)" "$1" && ev_line "$1" inbox && ev_done "$1"
+}
 pass_place() { pass_all | jq -r --arg r "$1" 'select(.run == $r or ((.was // []) | index($r)) != null) | .root' | sed -n 1p; }
 
 # pass_news <id> <event json> <KEY> <run>: a copy for the chat that started the ticket, or that holds the Run now,
@@ -280,16 +308,21 @@ cmd_stand() {
   event "$1" "$(fact "$t" run)" "$(printf '%s' "$t" | jq -r ".pr // ($WS_PATH)")" "$2"
 }
 
-# pass_change <what changed on a pull request> <its url>: the cause of that event (changes(), crew.sh).
+# pass_change <what changed on a pull request> <its url> <its head>: the cause of that event (changes(), crew.sh).
+# Each kind has its own, so that none takes the place of people's words.
 pass_change() {
   case "$1" in
     'PR merged') echo news ;;
     'PR closed') echo "closed $2" ;;
     'approved by '*) echo "approval $2" ;;
+    'CI failed'*) echo "ci $2" ;;
+    *' from review bots') echo "bots $3" ;;
+    'review re-requested'*|'approval by '*) echo "review $2" ;;
     *) echo "people $2" ;;
   esac
 }
 
+MAIL_AT='(tostring | sub(" "; "T") | sub("[.][0-9]+"; "") | sub("Z?$"; "Z") | fromdateiso8601?)'   # a message's created_at, epoch
 # pass_mail <facts json> <messages>: what a worker sent its coordinator and only a coordinator would read: its
 # report, and its own word that it is stuck. $DIR/watch/<KEY>.mail has the ids of those told. A question is an item already.
 pass_mail() {
@@ -300,7 +333,7 @@ pass_mail() {
       | "\(.subject // ""). \(.body // "")" as $all
       | if .type == "worker_done" and $p.outcome == "failed" then {id, cause: "failed \($d)", what: "its worker reported a failure: \($all)"}
         elif .type == "worker_done" then {id, cause: "news", what: "its worker reported: \(.subject // "")"}
-        elif .type == "escalation" and ($p.stopReason // "") == "" then {id, cause: "", what: "its worker needs someone: \($all)"}
+        elif .type == "escalation" and ($p.stopReason // "") == "" then {id, cause: "help \($d) \(.created_at | '"$MAIL_AT"' // now | floor)", what: "its worker needs someone: \($all)"}
         else empty end' 2>/dev/null \
     | while IFS= read -r m; do
       id=$(fact "$m" id)
@@ -311,7 +344,7 @@ pass_mail() {
 }
 
 # pass_idle <facts json> <messages>: a worker whose turn ended with nothing that would start the next one: no
-# report, no open question, no pull request it waits on or that people look at. Told once HI_IDLE_STUCK minutes
+# report, no open question, no pull request it waits on or that people look at; a merged one still wants its report. Told once HI_IDLE_STUCK minutes
 # (default 60) have gone by: until then it may wait for a job of its own.
 pass_idle() {
   local t=$1 key d hs at ws real
@@ -321,7 +354,7 @@ pass_idle() {
   case "$at" in ''|*[!0-9]*) return 0 ;; esac
   [ $(($(date +%s) - at)) -ge $((${HI_IDLE_STUCK:-60} * 60)) ] && [ "$(cat "$DIR/watch/$key.idle" 2>/dev/null)" != "$at" ] || return 0
   ! printf '%s' "$t" | jq -e '(.waits_on // []) | length > 0' >/dev/null || return 0
-  [ -z "$(fact "$t" pr)" ] || jq -e '.state == "open" and .draft == true' "$DIR/watch/$key.json" >/dev/null 2>&1 || return 0
+  [ -z "$(fact "$t" pr)" ] || jq -e '.state == "merged" or (.state == "open" and .draft == true)' "$DIR/watch/$key.json" >/dev/null 2>&1 || return 0
   dispatch_live "$d" || return 0   # a lost one is lost.sh's
   lost_reported "$t" "$d"; [ $? -eq 1 ] || return 0
   ws=$(ask_open "$t" "$d" "$2") && [ -z "$ws" ] || return 0
@@ -370,7 +403,15 @@ pass_gone() {
     unread) [ ! -f "$w/$key.unread" ] ;;
     skipped) [ ! -f "$w/$key.skipped" ] ;;
     closed) jq -e '.state != "closed"' "$snap" >/dev/null 2>&1 ;;
-    people) jq -e '.state | IN("merged", "closed")' "$snap" >/dev/null 2>&1 ;;
+    people|review) jq -e '.state | IN("merged", "closed")' "$snap" >/dev/null 2>&1 ;;
+    ci) jq -e '(.state | IN("merged", "closed")) or (.ci // "failure") != "failure"' "$snap" >/dev/null 2>&1 ;;
+    bots) jq -e --arg h "$which" '(.state | IN("merged", "closed")) or (.head // $h) != $h' "$snap" >/dev/null 2>&1 ;;   # a push since is its answer
+    # Another worker, a turn begun since, or a report since.
+    help) [ "$d" = "${which%% *}" ] || return 0
+      rc=$(hook_state "$t" | cut -f5); case "$rc" in ''|*[!0-9]*) rc=0 ;; esac
+      [ "$rc" -le "${which#* }" ] || return 0
+      inbox "$(printf '%s' "$t" | jq -c '[.run]')" | jq -e --arg d "$d" --argjson at "${which#* }" \
+        'any(.[]; .type == "worker_done" and .dispatch == $d and (.created_at | '"$MAIL_AT"' // 0) > $at)' >/dev/null 2>&1 ;;
     approval) jq -e '(.state | IN("merged", "closed")) or .approvals == []' "$snap" >/dev/null 2>&1 ;;
     lost|failed) [ "$d" != "$which" ] ;;
     unseen) [ "$d" != "$which" ] || worker_show "$d" | jq -e '.result | .stage == "input_accepted" or .state == "succeeded"' >/dev/null 2>&1 ;;
@@ -385,20 +426,28 @@ pass_gone() {
 # pass_no_pr <facts json>: its forge says that its branch has none. Exit 1: not, or not known (WHY; empty when one
 # was found and recorded, which the next look goes on with).
 pass_no_pr() {
-  local b out
-  [ -d "$ws" ] || { WHY='its workspace is gone, so whether it had a pull request cannot be asked'; return 1; }
-  b=$(git -C "$ws" branch --show-current 2>/dev/null); [ -n "$b" ] || b=$(fact "$1" branch)
-  [ -n "$b" ] || { WHY='its workspace is on no branch, so whether it had a pull request cannot be asked'; return 1; }
+  local b out at=$ws
+  # An earlier look asked, removed the workspace and was cut off; or the person removed it: asked from the repo.
+  if [ ! -d "$at" ]; then
+    ! grep -xF -- "none $d0" "$note" >/dev/null 2>&1 || return 0
+    at=$(repo_dir "$(fact "$1" repo)") || { WHY='its workspace is gone, so whether it had a pull request cannot be asked'; return 1; }
+    b=$(fact "$1" branch)
+  else b=$(git -C "$at" branch --show-current 2>/dev/null); [ -n "$b" ] || b=$(fact "$1" branch); fi
+  [ -n "$b" ] || { WHY='its branch is not known, so whether it had a pull request cannot be asked'; return 1; }
   if out=$(find_pr "$1") && [ -n "$out" ]; then
     (cmd_record "$key" "$(jq -cn --arg p "$out" '{pr: $p}')"); WHY=''; return 1
   fi
   WHY="its forge did not say whether $b has a pull request"
-  out=$(cd "$ws" && bash "$HERE/forge.sh" pr view --head "$b" 2>/dev/null </dev/null) \
-    && printf '%s' "$out" | jq -e '.state == "none"' >/dev/null 2>&1 || return 1
+  out=$(cd "$at" && bash "$HERE/forge.sh" pr view --head "$b" 2>/dev/null </dev/null) || return 1
+  if printf '%s' "$out" | jq -e '(.url // "") != ""' >/dev/null 2>&1; then
+    (cmd_record "$key" "$(printf '%s' "$out" | jq -c '{pr: .url}')"); WHY=''; return 1
+  fi
+  printf '%s' "$out" | jq -e '.state == "none"' >/dev/null 2>&1 || return 1
   # With a fork and its parent, one of them alone was asked.
-  [ "$(git -C "$ws" remote 2>/dev/null | grep -c .)" -le 1 ] \
-    || (cd "$ws" && gh pr list --head "$b" --state all --limit 20 --json number 2>/dev/null </dev/null) | jq -e '. == []' >/dev/null 2>&1 || return 1
+  [ "$(git -C "$at" remote 2>/dev/null | grep -c .)" -le 1 ] \
+    || (cd "$at" && gh pr list --head "$b" --state all --limit 20 --json number 2>/dev/null </dev/null) | jq -e '. == []' >/dev/null 2>&1 || return 1
   WHY=''
+  printf 'none %s\n' "$d0" >>"$note"
 }
 
 # pass_release: `release` for it, with the same output: removed only when clean and holding no commit the trunk
@@ -423,18 +472,21 @@ pass_issue() {
   local cur url
   github_ticket "$2" "$(facts_root "$2")" "$(facts_named "$2")" || return 0
   cur=$(route_tracker read "$1" 2>/dev/null </dev/null) || return 0
-  [ "$(printf '%s' "$cur" | jq -r '.role // ""')" != done ] || return 0
-  ! printf '%s' "$cur" | jq -e --arg s "$(fact "$2" created_at)" --arg p "$TAKE_PREFIX" \
-    '.role == "waiting" or any(.comments[]?; .created > $s and (.body | contains($p) | not))' >/dev/null 2>&1 || return 0
+  ! pass_issue_says "$2" "$cur" || return 0
   url=$(printf '%s' "$cur" | jq -r '.url // ""')
   pass_stand "$1" "issue $url" "$(pass_place "$(fact "$2" run)")" "$1: finished, and its issue is still open with nothing said on what it waits for" "$url" \
     'The watch closed the ticket out and never closes an issue no pull request closed. Close it, or say on it what it waits for.'
+}
+# pass_issue_says <facts json> <the issue>: it is closed, or says what it waits for.
+pass_issue_says() {
+  printf '%s' "$2" | jq -e --arg s "$(fact "$1" created_at)" --arg p "$TAKE_PREFIX" \
+    '.role == "done" or .role == "waiting" or any(.comments[]?; .created > $s and (.body | contains($p) | not))' >/dev/null 2>&1
 }
 pass_issue_done() {
   local t cur
   t=$(cmd_get --any "$1" 2>/dev/null) && github_ticket "$t" "$(facts_root "$t")" "$(facts_named "$t")" \
     && cur=$(route_tracker read "$1" 2>/dev/null </dev/null) || return 1
-  [ "$(printf '%s' "$cur" | jq -r '.role // ""')" = done ]
+  pass_issue_says "$t" "$cur"
 }
 
 # pass_silent: how long the watch has not looked, for the count, once that is longer than its own stamp allows

@@ -38,8 +38,9 @@ closeout_due() {
       and (.run // "") != "" and (.starting | type) != "object" and .take_failed == null)' \
     | while IFS= read -r t; do
       if [ -z "$(fact "$t" pr)" ]; then
-        # Its worker told its end (pass_mail), and there is no pull request to wait for.
-        [ ! -f "$DIR/watch/$(fact "$t" key).mail" ] || ! pass_is "$(fact "$t" run)" || printf '%s\n' "$t"
+        # Its worker told its end (pass_mail), and there is no pull request to wait for. A ticket started before
+        # the watch held its Run stays with the person, as it was started.
+        [ "$(fact "$t" unattended)" != true ] || [ ! -f "$DIR/watch/$(fact "$t" key).mail" ] || ! pass_is "$(fact "$t" run)" || printf '%s\n' "$t"
         continue
       fi
       jq -e --arg pr "$(fact "$t" pr)" '.state == "merged" and .pr == $pr' "$DIR/watch/$(fact "$t" key).json" >/dev/null 2>&1 \

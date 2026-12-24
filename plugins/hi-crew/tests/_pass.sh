@@ -23,3 +23,12 @@ box() { case "${1:-}" in show|move|seen) bash "$C" inbox "$@" 2>&1 ;; *) bash "$
 count() { box --count; }
 stands() { cat "$S"/inbox/*/s-*.json 2>/dev/null | jq -r 'select(.closed == null) | .title'; }
 log() { cut -f2,5,6 "$W/events" 2>/dev/null; }
+# The pane's process runs while its tab is live, unless $T/shell.<handle> says a restart left a bare shell there.
+export FAKE_PS; FAKE_PS=$(command -v ps)
+cat >"$T/bin/ps" <<'SH'
+#!/bin/sh
+"$FAKE_PS" "$@"; rc=$?   # and the panes
+[ "$1" != -A ] || { n=0; while IFS= read -r l; do n=$((n + 1)); [ ! -e "$FAKE_T/live/term_p$n" ] || [ -e "$FAKE_T/shell.term_p$n" ] || printf '%s\n' "$l" | sed "s/.*--command exec //; s/'//g; s/ --json$//"; done; } <"$FAKE_T/panes" 2>/dev/null
+exit $rc
+SH
+chmod +x "$T/bin/ps"; export PATH="$T/bin:$PATH"

@@ -597,11 +597,12 @@ cmd_start() {
   fi
   fields=$(printf '%s' "$extra" | jq -c --arg t "$title" --arg r "$repo" --arg p "$parent" --arg root "$root" --arg run "$run" \
       --arg w "$ws" --arg b "$([ -z "$ws" ] || git -C "$ws" branch --show-current 2>/dev/null)" \
-      --arg a "$AGENT" --arg m "$MODEL" --arg e "$EFFORT" --arg s "$DIR/specs/$key.md" --arg left "$left" '
+      --arg a "$AGENT" --arg m "$MODEL" --arg e "$EFFORT" --arg s "$DIR/specs/$key.md" --arg left "$left" \
+      --arg un "$(! pass_is "$run" || echo yes)" '
     if type != "object" then error("no object") else . end
     | . + {title: $t, repo: $r, root: $root, run: $run, agent: $a, model: $m, effort: $e, spec: $s}
       + (if $p != "" then {parent: $p} else {} end) + (if $w != "" then {workspace: $w, branch: $b} else {workspace: null, branch: null} end)
-      + (if $left != "" then {starting: {made: true}} else {} end)' 2>/dev/null) \
+      + (if $left != "" then {starting: {made: true}} else {} end) + (if $un != "" then {unattended: true} else {} end)' 2>/dev/null) \
     || die 'start: --facts must be a JSON object'
   bad=$(record_refuses "$key" "$fields"); [ -z "$bad" ] || die "start: $bad; nothing started"
   sf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-spec.XXXXXX") && cat "$spec" >"$sf" || die 'start: no temp file'
