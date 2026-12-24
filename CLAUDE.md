@@ -53,7 +53,7 @@ Public Claude Code plugin marketplace of five plugins, each self-sufficient and 
   person, at low priority (highness#634), so two at once each take longer and neither fails for it. A branch
   from before it does not share: merge `main` in. Stop a run by the process id it prints first (`run <pid>`),
   never by a name pattern: its tests end with it, and other runs go on (#633).
-- A test never compares seconds: on a busy box it fails with nothing wrong. Check the order of events (the
+- A test never compares elapsed seconds: on a busy box it fails with nothing wrong. Check the order of events (the
   hung call still hangs when the command returns; two calls find each other running), and wait for what must
   come for up to a minute.
 - Leave the tree alone while a full `tests/run.sh` runs (a background run included): it compares the

@@ -5,11 +5,13 @@
 export HI_WATCH_LIMIT=8 HI_JOBS_SETSID=0
 D="$S/watch"
 # The forge: it answers with the PR's file, and hangs on a PR while hang-<n> exists. A hung call notes when
-# it finds another one still hanging: they hang side by side (order, not seconds: load changes nothing).
+# it finds another one still hanging: they hang side by side (order, not seconds: load changes nothing). It
+# notes itself first, so of two that start together one sees the other.
 cat >"$T/pr.sh" <<'EOF'
 n=${1##*/}
-[ ! -e "$T/hang-$n" ] || { for p in $(cat "$T/hung" 2>/dev/null); do ! kill -0 "$p" 2>/dev/null || : >"$T/hung.together"; done
-  echo "$$" >>"$T/hung"; sleep 600 | cat; }
+[ ! -e "$T/hang-$n" ] || { echo "$$" >>"$T/hung"
+  for p in $(cat "$T/hung"); do [ "$p" = "$$" ] || ! kill -0 "$p" 2>/dev/null || : >"$T/hung.together"; done
+  sleep 600 | cat; }
 cat "$T/pr-$n"
 EOF
 export T
@@ -18,8 +20,9 @@ mv "$T/bin/fakeorca" "$T/bin/orca2"
 cat >"$T/bin/fakeorca" <<'EOF'
 #!/bin/sh
 [ "$2" != send ] || [ ! -e "$T/mute" ] || {
-  for p in $(cat "$T/sends" 2>/dev/null); do ! kill -0 "$p" 2>/dev/null || : >"$T/sends.together"; done
-  echo "$$" >>"$T/sends"; sleep 600; }
+  echo "$$" >>"$T/sends"
+  for p in $(cat "$T/sends"); do [ "$p" = "$$" ] || ! kill -0 "$p" 2>/dev/null || : >"$T/sends.together"; done
+  sleep 600; }
 exec "$T/bin/orca2" "$@"
 EOF
 chmod +x "$T/bin/fakeorca"
