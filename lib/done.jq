@@ -2,7 +2,7 @@
 # of work, to be read in a minute: what left its ticket or plan first, then what was changed outside a pull
 # request, each with its way back; the rest is counted by goal (highness#583). jq -rn, with
 #   $log     the log's reports: "did", "undone" and the watch's "PR merged: <url>"
-#   $steps   the prepared steps that were approved, $merging the ids of those whose script merges a pull request
+#   $steps   the prepared steps that were approved
 #   $facts   the facts of every ticket, the closed ones too
 #   $answers the answers, for what each change rests on and what was asked
 #   $places  {<a ticket's root>: <its place of work>}
@@ -43,12 +43,12 @@ def rung: .rung // (if (.on | tostring | startswith("authority:")) then "other" 
 # A pull request that merged: once, at the first report of it (a close repeats the watch's, maybe weeks later).
 | [$log[] | select((.result | type) == "string" and (.result | startswith("PR merged: ")) and here(place(.entry // "")))
     | {at, key: .entry, merges, pr: (.result | ltrimstr("PR merged: "))}]
-  | group_by(.pr) | map(sort_by(.at) | .[0] + {merges: ([.[].merges | strings] | first)} | select(.at >= $since)) as $merged
-| [$log[] | select(.crew == "did" and merges) | {pr: (.pr // .where), off: $undone[.id // ""].at}] as $written
+  | group_by(.pr) | map(min_by(.at) | select(.at >= $since)) as $merged
+| [$log[] | select(.crew == "did" and merges)
+    | {pr: ((.where | tostring | [scan("^\\s*(https?://\\S+?)/*\\s*$")[0]] | first) // .pr // .where), off: $undone[.id // ""].at}] as $written
 # A line withdrawn before the merge speaks for nothing; one taken back after it still tells of it.
 | ([$merged[] | . as $m | . + {goal: goal(.key), how: (
       if any($written[]; .pr == $m.pr and (.off == null or .off > $m.at)) then "written"
-      elif any($steps[]; .key == $m.key and .status == "applied" and (.id as $i | $merging | index($i))) then "yes"
       elif .merges == "person" then "person"
       elif .merges == null then "unknown" else "silent" end)}]) as $merged
 | [$answers[] | select(.status != "superseded" and .at >= $since and here(place(.key)))] as $asked
@@ -69,7 +69,6 @@ def rung: .rung // (if (.on | tostring | startswith("authority:")) then "other" 
         | def n($h): [$g[] | select(.how == $h)] | length;
           "  \(.[0].goal): \(length)"
           + (n("silent") | if . > 0 then ", NOTHING WRITTEN DOWN on \(.): \([$g[] | select(.how == "silent") | .pr] | join(" "))" else "" end)
-          + (n("yes") | if . > 0 then ", \(.) on a person\u0027s yes" else "" end)
           + (n("person") | if . > 0 then ", \(.) with no line where the list has a person merge" else "" end)
           + (n("unknown") | if . > 0 then ", \(.) with no line and no word on who merges there" else "" end)),
       (if $all == "" and any($merged[]; .how == "written") then "  each with its way back: --all" else empty end) end),

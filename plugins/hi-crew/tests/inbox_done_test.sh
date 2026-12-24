@@ -42,7 +42,7 @@ hasnt 'older than a week: not shown' "$(done_)" 'long ago'; has 'asked for: show
 bash "$C" record K-1 '{"asks":"file"}'; jq '.points[0].rung = "store"' "$T/q.json" >"$T/q2.json"; bash "$C" ask K-1 "$T/q2.json" >/dev/null 2>&1
 box answer "$(id_of question)" "$T/reply" >/dev/null; has 'an answer under its kind' "$(done_)" 'asked 1 (store 1)'
 
-echo '--- what counts as the line of a merge, or as the person'"'"'s word'
+echo '--- what counts as the line of a merge'
 cp "$HIGHNESS_CONFIG" "$T/list.json"; fresh; cp "$T/list.json" "$HIGHNESS_CONFIG"; for n in 1 2 5 6; do work "$n" inbox; done; work 12 inbox
 did 1 deploy "app, from $(pr 1)" '' >/dev/null; w=$(did 2 merge "$(pr 2)" ''); box undone "$w" 'not merged after all' >/dev/null
 did 5 'the old words' "$(pr 5)" '' >/dev/null 2>&1; r=$(did 6 merge "$(pr 6)" ''); sleep 1; for n in 1 12 2 5 6; do merged "$n" agent; done; sleep 1; box undone "$r" 'reverted' >/dev/null
@@ -50,13 +50,9 @@ out=$(done_); has 'a change that names the pull request is still a change' "$out
 hasnt 'a merge taken back after it is still written' "$out" "$(pr 6)"
 has 'and no line of its merge; a line withdrawn before the merge is none either' "$out" "NOTHING WRITTEN DOWN on 3: $(pr 1) $(pr 12) $(pr 2)"
 hasnt 'a merge written under no rung is written' "$out" "$(pr 5)"
-jq '.undoable = true' "$T/it.json" >"$T/it2.json"
-yes_to() { a=$(bash "$C" action K-2 "$1" "$T/it2.json"); bash "$C" relay K-2 --action "$a" --head "$(git -C "$T/ws" rev-parse HEAD)" "$T/reply" >/dev/null 2>&1; }
-yes_to "$T/step.sh"; out=$(done_); has 'another step ran on a yes' "$out" '(it ran)'; has 'and is not a yes to the merge' "$out" 'NOTHING WRITTEN DOWN on 3'
-printf 'true # gh pr merge 21\ntrue # git fetch origin pull/2/merge\n' >"$T/merge.sh"; yes_to "$T/merge.sh"; has 'nor is one to merge another pull request' "$(done_)" 'NOTHING WRITTEN DOWN on 3'
-echo 'true # gh pr merge 2 --squash' >"$T/merge.sh"; yes_to "$T/merge.sh"; has 'a yes to a step that merges it is' "$(done_)" "NOTHING WRITTEN DOWN on 2: $(pr 1) $(pr 12), 1 on a person's yes"
+did 2 merge "$(pr 21)" '' >/dev/null; has 'the line of another pull request, on the same ticket, is not its own' "$(done_)" 'NOTHING WRITTEN DOWN on 3'
 log "$(jq -nc --arg p "$(pr 12)" '{kind: "report", crew: "watch", entry: "K-12", did: "the PR was merged", result: "PR merged: \($p)", confirmed_by: "forge", at: "2020-01-01T00:00:00Z"}')"
-has 'a merge told of again at its close is not of this week' "$(done_)" "NOTHING WRITTEN DOWN on 1: $(pr 1),"
+has 'a merge told of again at its close is not of this week' "$(done_)" "NOTHING WRITTEN DOWN on 2: $(pr 1) $(pr 2)"
 bash "$HERE/../lib/register.sh" add parser '{"kind":"goal","parent":"person","title":"Parser","due":"1w","done_criterion":"it parses"}' >/dev/null
 bash "$C" close K-1 >/dev/null 2>&1; work 1 parser; has 'opened again: its facts as they are now' "$(done_)" 'parser: 1, NOTHING'
 exit "$fail"
