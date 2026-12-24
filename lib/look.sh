@@ -43,25 +43,31 @@ look_bots() {
     | awk 'NF && !/^(github|forgejo|gitea)-actions(\[bot\])?$/'
 }
 
-# look_on <root> <merge rung>: whether a worker of this context is told of the look at all. Prints
-# why not and exits 1.
+# look_set <root> [<clone>]: crew.look as both say it: false when either does, else true when either does.
+look_set() {
+  local d v on=''
+  for d in "$1" ${2:+"$2"}; do
+    v=$(cd "$d" 2>/dev/null && bash "$CONFIG" get .crew.look 2>/dev/null) || v=''
+    case "$v" in false) echo false; return 0 ;; true) on=true ;; esac
+  done
+  printf '%s\n' "$on"
+}
+
+# look_on <root> <merge rung> [<clone>]: whether a worker of this context is told of the look at all.
+# Prints why not and exits 1. A bot the ticket's clone lists counts as one of the root's.
 look_on() {
-  local set
-  set=$(cd "$1" 2>/dev/null && bash "$CONFIG" get .crew.look 2>/dev/null) || set=''
-  case "$set" in
+  case "$(look_set "$1" "${3:-}")" in
     true) return 0 ;;
     false) echo 'crew.look is false'; return 1 ;;
   esac
   case "$2" in alone|veto) ;; *) echo 'a person merges, so a person looks'; return 1 ;; esac
-  [ -z "$(look_bots "$1")" ] || { echo 'a review bot is configured'; return 1; }
+  [ -z "$(look_bots "$1")${3:+$(look_bots "$3")}" ] || { echo 'a review bot is configured'; return 1; }
 }
 
-# look_rule <root> <merge rung> [<clone>]: the worker spec's rule, or nothing. A bot the ticket's clone lists
-# counts too, unless the root asks for the look all the same.
+# look_rule <root> <merge rung> [<clone>]: the worker spec's rule, or nothing.
 look_rule() {
   local before='you merge' then='  Then merge.'
-  look_on "$1" "$2" >/dev/null || return 0
-  [ -z "${3:-}" ] || [ "$(cd "$1" && bash "$CONFIG" get .crew.look 2>/dev/null)" = true ] || look_on "$3" "$2" >/dev/null || return 0
+  look_on "$1" "$2" "${3:-}" >/dev/null || return 0
   case "$2" in alone|veto) ;; *) before='you hand the pull request to a person (a draft: before you mark it ready)' then='' ;; esac
   printf -- '- Before %s, once the checks pass and everything is pushed, run `{{CREW}} look {{KEY}}`\n' "$before"
   cat <<'RULE'
@@ -95,8 +101,8 @@ look_reviewed() {
 # which is neither counted nor shown.
 look_stat() {
   NOT=$LOOK_NOT awk -F '\t' '
-    /^:/ { split($1, r, " "); k = r[3] " " r[4]; p = $2
-           if (p ~ ENVIRON["NOT"]) { own[p] = 1; dup[p] = 0; next }   # never the original of a counted file
+    /^:/ { split($1, r, " "); p = $2
+           k = (p ~ ENVIRON["NOT"]) " " r[3] " " r[4]   # one that does not count is never the original of one that does
            if (k in seen && seen[k] != p) dup[p] = 1; else { seen[k] = p; dup[p] = 0; own[p] = 1 }
            next }
     NF == 3 && !dup[$3] && $3 !~ ENVIRON["NOT"] { n += $1 + $2 }
@@ -160,9 +166,11 @@ look_ask() (
 )
 
 # look_tree <repo> <commit> <dir>: that commit's files, with no git history, no untracked notes and no
-# link to them: nothing of the author's reasoning.
+# link to them: nothing of the author's reasoning. By an index of its own: `git archive` leaves out what
+# the repo marks export-ignore.
 look_tree() {
-  mkdir -p "$3" && git -C "$1" archive --format=tar "$2" | tar -xf - -C "$3" 2>/dev/null && rm -rf "$3/.hi-look" && mkdir "$3/.hi-look"
+  mkdir -p "$3" && GIT_INDEX_FILE="$3.index" git -C "$1" read-tree "$2" \
+    && GIT_INDEX_FILE="$3.index" git -C "$1" checkout-index -a -q --prefix="$3/" && rm -f "$3.index" && rm -rf "$3/.hi-look" && mkdir "$3/.hi-look"
 }
 
 # look_merges <repo>: the git log option for merges: what was written by hand to resolve a conflict is the
@@ -181,7 +189,8 @@ $(sed -n 's/^copy	//p' "$st")
 LIST
   [ -n "$(sed -n 's/^copy	//p' "$st")" ] || x=()
   git -C "$r" -c core.quotepath=off "$@" --no-renames --no-ext-diff --no-textconv -p -- ':/' ${x[@]+"${x[@]}"} \
-    | LC_ALL=C sed -E 's/^([-+ ]*(<<<<<<<|>>>>>>>|\|\|\|\|\|\|\|) [0-9a-f]+) \(.*$/\1/' || return 1   # a conflict's label carries a commit's subject
+    | LC_ALL=C sed -E -e 's/^([-+ ]*(<<<<<<<|>>>>>>>|\|\|\|\|\|\|\|) [0-9a-f]+) \(.*$/\1/' -e 's/^(remerge [^:]*):.*$/\1/' \
+      -e 's/^((diff --git|---|\+\+\+|Binary files) [^~]*~[0-9a-f]{7,}) \(.*$/\1/' || return 1   # a conflict's label, its header and the name of a file moved aside carry a commit's subject
   [ "${#x[@]}" -eq 0 ] || { printf '\nLeft out, each the same change as a file above (copies kept in step):\n'; sed -n 's/^copy	/  /p' "$st"; }
 }
 
@@ -196,7 +205,8 @@ look_ticket() {
     https://github.com/*/*/issues/*)
       slug=${url#https://github.com/}; key=${url##*/}; key=${key%%[!0-9]*}; slug=${slug%%/issues/*}
       t=$(bash "$HERE/tracker.sh" --root "$root" --github "$slug" read "${slug##*/}-$key" 2>/dev/null </dev/null) ;;
-    *) t=$(bash "$HERE/tracker.sh" --root "$root" read "$key" 2>/dev/null </dev/null) ;;
+    # A worker started from an umbrella has no url recorded: its tracker, else its repo's own issues.
+    *) t=$(ticket_route "$1" "$root" "$(facts_named "$1")" && route_tracker read "$key" 2>/dev/null </dev/null) ;;
   esac || return 1
   printf '%s' "$t" | jq -er --arg m "$mark" --arg took "$TAKE_PREFIX" '
     def agents: sub("^\\s*(@\\S+\\s+)*"; "") | startswith($m) or (($m | endswith(")")) and startswith($m[:-1] + ","));
@@ -251,8 +261,8 @@ cmd_look() {
   rec=$(jq -nc --arg id "$(look_id)" --arg k "$key" --arg pr "$pr" --arg h "$head" '{kind: "report", crew: "look", look: $id, key: $k, pr: $pr, head: $h}')
   skip() { printf '%s' "$rec" | jq -c --arg w "$1" '. + {status: "skipped", why: $w}' | look_log || exit 2; printf 'No look: %s. Nothing to answer, nothing to add to the pull request.\n' "$1"; }
   failed() {
-    printf '%s' "$rec" | jq -c --arg w "$1" '. + {status: "failed", why: $w}' | look_log || exit 2
     printf 'NOT LOOKED AT: %s. Put this line in the pull request; it does not stop the merge.\n' "$1"
+    printf '%s' "$rec" | jq -c --arg w "$1" '. + {status: "failed", why: $w}' | look_log || exit 2
   }
 
   last=$(look_all "$key" | jq -c 'select(.crew == "look" and .status == "looked")' | tail -1)
@@ -261,11 +271,8 @@ cmd_look() {
     look_show "$key" "$last"; return 0
   fi
 
-  why=$(look_on "$root" "$rung") || { skip "$why"; return 0; }
-  [ "$(cd "$ws" && bash "$CONFIG" get .crew.look 2>/dev/null)" != false ] || { skip 'crew.look is false'; return 0; }
-  if [ "$(cd "$root" && bash "$CONFIG" get .crew.look 2>/dev/null)" != true ]; then
-    # The clone may list a bot its umbrella does not.
-    why=$(look_on "$ws" "$rung") || { skip "$why"; return 0; }
+  why=$(look_on "$root" "$rung" "$ws") || { skip "$why"; return 0; }
+  if [ "$(look_set "$root" "$ws")" != true ]; then
     why=$(look_reviewed "$pr") || { failed "who reviews the pull request could not be read"; return 0; }
     [ -z "$why" ] || { skip "$why"; return 0; }
   fi
@@ -300,19 +307,30 @@ cmd_look() {
   look_diff "$ws" "$w/stat" "$@" >"$w/tree/.hi-look/CHANGE.diff" || { failed 'the diff could not be read'; return 0; }
   look_ticket "$facts" >"$w/tree/.hi-look/TICKET.md" \
     || { note='the ticket could not be read, so it was not given'; echo 'The ticket could not be read: judge the change by itself.' >"$w/tree/.hi-look/TICKET.md"; }
-  look_claims "$pr" "$ws" "$mb" >"$w/tree/.hi-look/VERIFIED.md" || rm -f "$w/tree/.hi-look/VERIFIED.md"
+  look_claims "$pr" "$ws" "$mb" >"$w/tree/.hi-look/VERIFIED.md" \
+    || { rm -f "$w/tree/.hi-look/VERIFIED.md"; note="${note:+$note; }no \"Verified\" part could be read in the pull request, so what was run was not given"; }
   out=$(look_ask "$w/tree") || out=''
   [ -n "$out" ] || out='{"none": "it ended with no result"}'
   why=$(printf '%s' "$out" | jq -r '.none // empty')
   [ -z "$why" ] || { failed "$why"; return 0; }
   rec=$(printf '%s\n%s\n' "$rec" "$out" | jq -sc --arg p "$(look_sum)" --arg n "$note" '.[0] + {status: "looked", prompt: $p} + .[1] + (if $n == "" then {} else {note: $n} end)')
-  printf '%s' "$rec" | look_log || exit 2
+  printf '%s' "$rec" | (look_log) || {
+    look_items "$rec"; printf '\nThis look is not in the log, so look-answer cannot take answers: put each item with yours in the pull request by hand.\n'
+    exit 2
+  }
   look_show "$key" "$rec"
 }
 
 # look_owed <KEY> <look record>: whether it has items nobody answered.
 look_owed() {
   look_all "$1" | jq -se --slurpfile l <(printf '%s' "$2") '$l[0].items != [] and (any(.[]; .crew == "look-answer" and .look == $l[0].look) | not)' >/dev/null
+}
+
+# look_items <look record>: what the look found, one after another.
+look_items() {
+  printf '%s' "$1" | jq -r '"Looked at \(.head[:12]) by \(.model), a fresh agent: \(.items | length) to answer.",
+    (if .second then "The second pass failed: \(.second)." else empty end), (if .note then "Note: \(.note)." else empty end),
+    (.items[] | "\n\(.id) (\(.kind)) \(.where)\n  \(.text)")'
 }
 
 # look_show <KEY> <look record>: its items and what the worker does with them.
@@ -322,9 +340,8 @@ look_show() {
     else echo 'Looked at and answered already. For the pull request:'; fi
     echo; look_section "$1"; return 0
   fi
-  printf '%s' "$2" | jq -r --arg crew "${HIGHNESS_STATE:+HIGHNESS_STATE=$(q "$HIGHNESS_STATE") }bash $(q "$HERE/crew.sh")" '"Looked at \(.head[:12]) by \(.model), a fresh agent: \(.items | length) to answer.",
-    (if .second then "The second pass failed: \(.second)." else empty end), (if .note then "Note: \(.note)." else empty end),
-    (.items[] | "\n\(.id) (\(.kind)) \(.where)\n  \(.text)"),
+  look_items "$2"
+  printf '%s' "$2" | jq -r --arg crew "${HIGHNESS_STATE:+HIGHNESS_STATE=$(q "$HIGHNESS_STATE") }bash $(q "$HERE/crew.sh")" '
     "\nCheck each against the code. Then store an answer to every one with `\($crew) look-answer \(.key) <file>`, a JSON file:",
     "{" + ([.items[] | "\"\(.id)\": {\"did\": \"fixed | ticket | no\", \"why\": \"what was done, the ticket, or why not\"}"] | join(", ")) + "}"'
 }

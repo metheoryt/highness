@@ -36,7 +36,7 @@ case "$*" in
   *'--json author,'*) [ -e "$FAKE_T/ghfail" ] && exit 1; cat "$FAKE_T/who" ;;
   *'--json body'*) cat "$FAKE_T/body" ;;
   'pr view'*) jq -n --arg h "$(git -C "$FAKE_T/origin.git" rev-parse work)" '{number: 7, url: "u", state: "OPEN", isDraft: false, headRefOid: $h, headRefName: "work", baseRefName: "main", isCrossRepository: false, title: "t"}' ;;
-  'issue view'*) [ -e "$FAKE_T/noticket" ] && exit 1; cat "$FAKE_T/ticket" ;;
+  'issue view'*) echo "$*" >>"$FAKE_T/asked"; [ -e "$FAKE_T/noticket" ] && exit 1; cat "$FAKE_T/ticket" ;;
   *) exit 1 ;;
 esac
 SH
@@ -52,7 +52,12 @@ echo turn >>"$CLAUDE_CONFIG_DIR/projects/x/$id.jsonl"; [ "$n" = 1 ] || wc -l <"$
 [ ! -e "$FAKE_T/slow$n" ] || sleep 30
 sed "s#TREE#$(pwd -P)#g" "$FAKE_T/says$n" | jq -Rs '{type: "result", is_error: false, result: ., modelUsage: {"claude-opus-5-6": {}, "claude-haiku-5-5": {}}}'
 SH
-chmod +x "$T/bin/gh" "$T/bin/claude"; export PATH="$T/bin:$PATH"
+# orca: knows one repo, r1, which is acme/lib.
+cat >"$T/bin/orca" <<'SH'
+#!/bin/sh
+case "$*" in 'repo show --repo id:r1 '*) echo '{"ok": true, "result": {"repo": {"gitRemoteIdentity": {"canonicalKey": "github.com/acme/lib"}}}}' ;; *) exit 1 ;; esac
+SH
+chmod +x "$T/bin/gh" "$T/bin/claude" "$T/bin/orca"; export PATH="$T/bin:$PATH" ORCA_CLI_COMMAND="$T/bin/orca"
 calls() { if [ -e "$T/called" ]; then wc -l <"$T/called" | tr -d ' '; else echo 0; fi; }
 look() { bash "$C" look lib-3 2>&1; }
 rec() { bash "$HERE/../lib/register.sh" log read --kind report | jq -c 'select(.crew == "look")' | tail -1 | jq -c "$1"; }
