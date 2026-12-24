@@ -42,8 +42,8 @@ does (they keep it in their own config) and stop.
    - **a finding**: `{"answer": "yes"|"no", "reply": "<their words>"}` and `inbox answer`.
 
 6. Say in one line what the command printed. `answered already` (exit 3): another session was first; show what was
-   answered, and when. To change it: `bash "$C" relay <KEY> --id <id> --again <reply-file>`, on the user's word.
-   `kept: … no worker to take it now`: offer the `resume` command it names.
+   answered, and when. To change it: `bash "$C" inbox answer <id> --again <reply-file>` (a question only), on the user's word.
+   `kept: … has no worker to take it now`: offer the `resume` command it names.
 
 `bash "$C" inbox move <id> talk|sign` puts an item in the other folder, on their word.
 

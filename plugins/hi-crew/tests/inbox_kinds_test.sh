@@ -89,6 +89,7 @@ jq -nc '{type: "plan", about: "build", stands: "First the parser", said: "the ed
 bash "$C" watch >/dev/null 2>&1; bash "$C" watch >/dev/null 2>&1
 has "listed in the place of its goal's tickets, with no session open" "$(box --root "$T/root")" 'finding  the editor went first'
 check 'listed once; not in another place' "$(box --root "$T/root" | grep -c 'editor went') $(count "$T/other")" '1 '
-bash "$C" findings answer "$(id_of finding)" no >/dev/null; check 'answered: gone' "$(count)" ''
+echo '{"answer":"no","reply":"no"}' >"$T/no"; f=$(id_of finding); box answer "$f" "$T/no" >/dev/null; check 'answered: gone' "$(count)" ''
+has 'answered again: refused, with the first' "$(box answer "$f" "$T/no")" 'answered already'
 
 exit "$fail"

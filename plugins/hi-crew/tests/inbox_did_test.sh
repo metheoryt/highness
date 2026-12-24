@@ -20,4 +20,5 @@ bash "$C" close K-1 >/dev/null 2>&1; has 'it outlives its ticket' "$(done_)" "$d
 ticket K-2 "$T/root" ctx_a; jq '.undoable = true' "$T/it.json" >"$T/it2.json"; a=$(bash "$C" action K-2 "$T/step.sh" "$T/it2.json")
 bash "$C" relay K-2 --action "$a" --head "$(git -C "$T/ws" rev-parse HEAD)" "$T/reply" >/dev/null 2>&1
 has 'a prepared step that ran is among them' "$(done_)" 'a prepared step: Drop the old table  (it ran)'
+has 'its yes lets the worker do nothing itself' "$(jq -nc --arg o "$a" '{what: "x", where: "y", on: $o, back: "z"}' >"$T/did.json"; box did K-2 "$T/did.json")" 'a yes runs it'
 exit "$fail"

@@ -78,7 +78,7 @@ act_set() { # <meta file> <json to merge>; it can carry a run's output: through 
 cmd_action() {
   local item=null
   if [ $# -ge 2 ] && inbox_on; then
-    [ $# -eq 3 ] || die 'action: crew.inbox is on, so a step comes with what the person reads of it: action <KEY> <script-file> <file.json>, a JSON object {title, text, undoable, depends_on} (lib/inbox.sh). Then ask for the yes with: ask <KEY> --action <id>'
+    [ $# -eq 3 ] || die 'action: crew.inbox is on, so a step comes with what the person reads of it: action <KEY> <script-file> <file.json>, a JSON object {title, text, undoable, depends_on} and, when there is one, {back}: the exact way back (lib/inbox.sh). Then ask for the yes with: ask <KEY> --action <id>'
     need_jq; item=$(inbox_form action step "$3") || exit 2
   else [ $# -eq 2 ] || die 'usage: action <KEY> <script-file>'; fi
   need_jq

@@ -98,7 +98,7 @@ ans_due() {
       [ -n "$m" ] || m=$(inbox 2>/dev/null </dev/null) || m=''
       [ -n "$m" ] || m='[]'
       ! printf '%s' "$m" | jq -e --arg d "$to" --arg at "$at" --arg ask "$ask" '
-        any(.[]; .id == $ask and .unsure == null) and all(.[]; .dispatch != $d or .created_at <= $at
+        any(.[]; (.id == $ask or (.item_ticket != null and .thread_id == $ask)) and .unsure == null) and all(.[]; .dispatch != $d or .created_at <= $at
           or ((.payload // "{}" | fromjson? // {}) .stopReason // "") == "lost")' >/dev/null 2>&1 || printf '%s\n' "$id"
     done
 }

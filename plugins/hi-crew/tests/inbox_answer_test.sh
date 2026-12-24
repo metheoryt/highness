@@ -40,6 +40,8 @@ has 'the choice is recorded, with the item'"'"'s own options' "$(bash "$C" choic
 : >"$T/sent"; jq '.points[0].picked = "B"' "$T/reply" >"$T/reply2"; out=$(elsewhere answer "$id" "$T/reply2"; echo "rc $?")
 has 'a second answer: refused, with the first' "$out" 'it was answered already'; has 'what it was' "$out" ': A. Take A'; has 'its exit' "$out" 'rc 3'
 check 'and nothing is sent' "$(cat "$T/sent")" ''
+has 'on their word, a second one after all' "$(elsewhere answer "$id" --again "$T/reply2")" 'again, supersedes'
+has 'with the options of the item' "$(bash "$C" choices K-1 | tail -1)" '"loses":"a table"'
 new; ask; out=$(elsewhere answer "$id" "$T/reply" & elsewhere answer "$id" "$T/reply2"; wait)
 check 'two sessions at once: one answer goes' "$(grep -c 'dispatch:ctx_a' "$T/sent") $(printf '%s\n' "$out" | grep -c 'answered already')" '1 1'
 new; ask; jq '.points[0].picked = "C"' "$T/reply" >"$T/reply3"
@@ -62,7 +64,7 @@ check 'and is the next lost worker'"'"'s too' "$(waits)" unanswered
 : >"$T/sent"; has 'an answer is kept, and says how it gets on' "$(elsewhere answer "$id" "$T/reply")" 'crew.sh resume K-1'
 check 'nothing sent yet' "$(cat "$T/sent")" ''
 rm "$T/dead"; bash "$C" record K-1 '{"dispatch":"ctx_c"}' >/dev/null 2>&1; has 'the next worker is sent it' "$(cat "$T/sent")" 'dispatch:ctx_c'
-new; ask; : >"$T/refuse"; elsewhere answer "$id" "$T/reply" >/dev/null; rm "$T/refuse"; : >"$T/sent"; bash "$C" watch >/dev/null 2>&1
+new; ask; : >"$T/refuse"; has 'Orca did not take it: said so, not that the worker is gone' "$(elsewhere answer "$id" "$T/reply")" 'the watch sends it at its next look'; rm "$T/refuse"; : >"$T/sent"; bash "$C" watch >/dev/null 2>&1
 has 'Orca did not take it: the watch sends it' "$(cat "$T/sent")" 'dispatch:ctx_a'
 new; : >"$T/refuse"; ask; check 'the coordinator could not be told: owed' "$(ls "$T/state/crew/watch/due")" "ask-$id.json"
 rm "$T/refuse"; elsewhere answer "$id" "$T/reply" >/dev/null; : >"$T/sent"; bash "$C" watch >/dev/null 2>&1
@@ -101,12 +103,22 @@ step; { jq -nc '{type: "user", message: {role: "user", content: "You are working
 has "a worker's session answers nothing" "$(yes)" "this session is a worker's"
 step; says 'no'; echo '{"body":"no","reply":"no"}' >"$T/no"; : >"$T/sent"; elsewhere answer "$a" "$T/no" >/dev/null
 has 'a no: sent' "$(cat "$T/sent")" 'dispatch:ctx_a'; has 'and never run' "$(state)" prepared; check 'and gone' "$(count)" ''
+has 'the next worker is told of the no' "$(bash "$C" spec --key K-1 --title T --root "$T/root" --repo "path:$T/ws" --no-profile 2>/dev/null)" "The prepared step $a: Drop the old table"
+through() { jq -nc --arg b "$1" '[{id: "msg_0", run_id: "run_a", type: "question", thread_id: "msg_0", created_at: "2026-01-01T00:00:00Z", body: $b, payload: "{\"dispatchId\":\"ctx_a\"}"}]' >"$T/messages"; }
+step; jq 'del(.item.by_file)' "$T/state/crew/actions/K-1/$a.json" >"$T/m" && cp "$T/m" "$T/state/crew/actions/K-1/$a.json"; through "Drop it?$(printf '\n\n')[item $a]"
+elsewhere answer "$a" "$T/no" >/dev/null; check 'a no to one asked through Orca answers its question there' "$(jq -r .ask "$T/state/crew/answers/K-1.jsonl")" msg_0
+step; b=$(bash "$C" action K-1 "$T/step.sh" "$T/it.json"); through "The verdict? approve: action $a. comment: action $b."
+shows "$(bash "$C" action-show K-1 "$a")"; shows "$(bash "$C" action-show K-1 "$b")"
+jq -nc '{type: "user", uuid: "u-3", message: {role: "user", content: [{type: "tool_result", content: "answered"}]}, toolUseResult: {questions: [], answers: {"The verdict?": "Approve (Recommended)"}}}' >>"$J"
+echo '{"body":"approve","points":[{"question":"The verdict?","took":"option","picked":"approve","reply":"Approve (Recommended)"}]}' >"$T/verdict"
+has 'a verdict over several steps, asked through Orca: the one they chose runs' "$(bash "$C" relay K-1 --id msg_0 --action "$a" --head "$head" "$T/verdict" 2>&1)" 'it succeeded'
 unset CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR
 
 echo '--- a report'
 new; jq -c '. + {left: "Run the live check."}' "$T/it.json" >"$T/r.json"; id=$(box report K-1 "$T/r.json" | awk '{ print $2 }')
 echo '{"body":"Run it yourself","reply":"Run it yourself"}' >"$T/words"; : >"$T/sent"; elsewhere answer "$id" "$T/words" >/dev/null
 has 'their words go to the worker' "$(cat "$T/sent")" 'Run it yourself'; check 'and it is gone' "$(count)" ''
+echo ctx_a >"$T/dead"; : >"$T/sent"; bash "$C" record K-1 '{"dispatch":"ctx_b"}' >/dev/null 2>&1; has 'the worker died with them unread: the next one is sent them' "$(cat "$T/sent")" 'dispatch:ctx_b'
 new; id=$(box report K-1 "$T/r.json" | awk '{ print $2 }'); bash "$C" close K-1 >/dev/null 2>&1
 has 'of a closed ticket: kept, and says no one is sent it' "$(elsewhere answer "$id" "$T/words")" 'no worker is sent it'; check 'gone too' "$(count)" ''
 

@@ -155,7 +155,7 @@ the team process below moves them at merge.
 {{#ITEMS}}
 {{!}}- Such a step waits for the person as a file: `action` takes a third argument, a JSON file `{"title": "<one line>",
   "text": "<what it does and why, for someone who has not followed the work>", "undoable": true or false,
-  "depends_on": ["<ticket, pull request, file or item it rests on>"]}`, and you ask for the yes only with
+  "back": "<the exact way back, when there is one>", "depends_on": ["<ticket, pull request, file or item it rests on>"]}`, and you ask for the yes only with
   `{{CREW}} ask {{KEY}} --action <id>`, never with Orca's own `ask`: it sends the step's text and its check. When you no longer
   need one you asked for (a newer one replaces it), say so: `{{CREW}} inbox settled <id> '<why>'`.
 {{!}}- An answer that chose an option of what can be undone lets you do that option without asking again, and only

@@ -1,7 +1,7 @@
 # answer.sh — sourced by crew.sh: what waits for the person (inbox.sh) is answered from any session, and what
 # was changed on an answer is written down with its way back (highness#648; docs/domain.md, Inbox).
 #
-#   crew.sh inbox answer <id> [--head <sha>] <reply-file>   the person's answer to an item, given in this
+#   crew.sh inbox answer <id> [--head <sha> | --again] <reply-file>   the person's answer to an item, given in this
 #                                session, whoever holds the worker's Run. By the item's kind:
 #       a question    relay's reply file (crew.sh). With as many `points` as the item has, or none and a
 #                     top-level `reply` that takes every recommendation; the options are the item's own
@@ -10,7 +10,7 @@
 #       a finding     {"answer": "yes"|"no", "reply"}
 #                     Kept in answers.sh first, then mailed to the ticket's current Dispatch; that takes no Run.
 #                     A worker that is gone gets it with its next Dispatch. Exit 3, nothing sent: it was
-#                     answered already; says what and when
+#                     answered already; says what and when. --again: a question's second answer, on the person's word
 #   crew.sh inbox did <KEY> <file.json>    before a change outside a pull request: {what, where, on, back}.
 #                                Prints its id
 #   crew.sh inbox undone <id> '<how>'      that change was taken back, or never made
@@ -34,7 +34,7 @@ inbox_files() {
 
 # inbox_merge <runs json array> <files> (Orca's whole answer on stdin): its messages of those Runs, and the
 # questions kept as files with the answers mailed. Prints nothing when either cannot be read, so whoever acts on
-# "no open question" waits. A question's `unsure`: Orca's mail does not reach back to it.
+# "no open question" waits. `unsure`: Orca's mail does not reach back to that question or answer.
 inbox_merge() {
   local f raw q='' a
   raw=$(cat)
@@ -55,9 +55,9 @@ EOT
     | ($all | map(select(.run_id as $r | $runs | index($r))) | map(. + {dispatch: ((.payload // "{}" | fromjson? // {}) .dispatchId // "")}))
       + [$k[] | . as $m | $t[.key] as $f | select($f != null and ($f.run as $r | $runs | index($r)))
           | {id, item_ticket: .key, run_id: $f.run, created_at: .at, body}
+            + (if ($all | length) >= 500 and $from > $m.at then {unsure: true} else {} end)
             + (if .ask then {type: "status", thread_id: .ask, dispatch: ""}
-               else {type: "question", thread_id: .id, subject: .title, dispatch: ($sent[.id].to // $f.dispatch // "")}
-                 + (if ($all | length) >= 500 and $from > $m.at then {unsure: true} else {} end) end)]'
+               else {type: "question", thread_id: .id, subject: .title, dispatch: ($sent[.id].to // $f.dispatch // "")} end)]'
 }
 
 # inbox_message <KEY> <id>: that item as the message an answer goes to, read from its file alone; exit 1 when it is
@@ -169,22 +169,27 @@ answer_said() {
 answer_twice() { warn "nothing sent: it was answered already, $1"; exit 3; }
 
 inbox_cmd_answer() {
-  local usage='usage: inbox answer <id> [--head <sha>] <reply-file>' id=${1:-} head='' file f it kind key said msg rc tmp
-  case $# in 2) file=$2 ;; 4) [ "$2" = --head ] && [ -n "$3" ] || die "$usage"; head=$3 file=$4 ;; *) die "$usage" ;; esac
+  local usage='usage: inbox answer <id> [--head <sha> | --again] <reply-file>' id=${1:-} head='' again='' file f it kind key said msg rc tmp
+  case $# in 2) file=$2 ;; 3) [ "$2" = --again ] || die "$usage"; again=$2 file=$3 ;; 4) [ "$2" = --head ] && [ -n "$3" ] || die "$usage"; head=$3 file=$4 ;; *) die "$usage" ;; esac
   [ -f "$file" ] && it=$(jq -ce 'select(type == "object")' "$file" 2>/dev/null) || die "inbox answer: the reply file is not a JSON object: $file"
   ! own_worker || die "inbox answer: this session is a worker's, and an answer is the person's own. If they answered here: crew.sh inbox settled $id '<how>'"
-  f=$(inbox_file 'inbox answer' "$id") || exit 2
+  # An answered finding has no file any more.
+  if ! f=$(inbox_file 'inbox answer' "$id" 2>/dev/null); then
+    said=$(finding_said "$id"); [ -z "$said" ] || answer_twice "$said"
+    inbox_file 'inbox answer' "$id" >/dev/null || exit 2
+  fi
   # From here on nothing takes a Run: the one this session holds would be lost.
   HI_NO_BIND=1 ANSWERING=1; export HI_NO_BIND
   kind=$(jq -r 'if .item then "step" else .kind end' "$f"); key=$(jq -r '.ticket // .key // empty' "$f")
   [ -z "$head" ] || [ "$kind" = step ] || die "inbox answer: --head is a yes to a prepared step, and $id is a $kind"
+  [ -z "$again" ] || [ "$kind" = question ] || die "inbox answer: --again is a second answer to a question, and $id is a $kind"
   case "$kind" in finding) answer_finding "$id" "$it"; return ;; esac
   msg=$id
   if [ "$kind" = question ] && ! jq -e '.by_file == true' "$f" >/dev/null; then
     msg=$(fact "$(cat "$f")" ask); [ -n "$msg" ] || msg=$(inbox_arrived "$id" | cut -f1)
     [ -n "$msg" ] || die "inbox answer: $id was asked through Orca, and its message is not found there"
   fi
-  ! said=$(answer_said "$key" "$id" "$msg") || answer_twice "$said"
+  [ -n "$again" ] || ! said=$(answer_said "$key" "$id" "$msg") || answer_twice "$said"
   said=$(jq -r '(.closed // .item.closed // empty) | "\(.at): \(.how)"' "$f"); [ -z "$said" ] || answer_twice "$said"
   [ "$kind" != step ] || [ "$(jq -r .status "$f")" = prepared ] || answer_twice "$(act_said "$f")"
   if ! cmd_get --last "$key" >/dev/null 2>&1; then
@@ -196,10 +201,15 @@ inbox_cmd_answer() {
     return 0
   fi
   if [ "$kind" = question ]; then it=$(answer_points "$it" "$f") || exit 2; fi
+  if [ "$kind" = step ] && [ -z "$head" ]; then
+    # Asked through Orca, its question there is what the no answers. As a choice it is told to the next worker.
+    msg=$(act_ask "$key" "$id"); [ -n "$msg" ] || msg=$id
+    it=$(printf '%s' "$it" | jq -c --arg q "The prepared step $id: $(jq -r .item.title "$f")" '. + {points: [{question: $q, recommended: null, took: "own", picked: null, reply: (.reply // .body)}]}') || exit 2
+  fi
   tmp=$(mktemp "${TMPDIR:-/tmp}/hi-crew-answer.XXXXXX") || die 'inbox answer: no temp file'
   printf '%s\n' "$it" >"$tmp"
   if [ -n "$head" ]; then (cmd_relay "$key" --action "$id" --head "$head" "$tmp"); rc=$?
-  else (cmd_relay "$key" --id "$msg" "$tmp"); rc=$?; fi
+  else (cmd_relay "$key" --id "$msg" $again "$tmp"); rc=$?; fi
   rm -f "$tmp"
   [ "$rc" -ne 0 ] || [ "$kind" != report ] || inbox_close "$f" answered || warn "inbox answer: $id was answered, but could not be closed"
   return "$rc"
@@ -222,10 +232,11 @@ answer_points() {
   printf '%s\n' "$out"
 }
 
+finding_said() { bash "$HERE/findings.sh" list | jq -r --arg i "$1" 'select(.finding == $i and .answered_at != null) | "\(.answered_at): \(if .status == "declined" then "no" else "yes" end)"'; }
 answer_finding() { # <id> <reply json>
   local a w was; a=$(fact "$2" answer); w=$(fact "$2" reply)
   case "$a" in yes|no) ;; *) die 'inbox answer: a finding takes {"answer": "yes"|"no", "reply": "<their words>"}' ;; esac
-  was=$(bash "$HERE/findings.sh" list | jq -r --arg i "$1" 'select(.finding == $i and .answered_at != null) | "\(.answered_at): \(if .status == "declined" then "no" else "yes" end)"')
+  was=$(finding_said "$1")
   [ -z "$was" ] || answer_twice "$was"
   bash "$HERE/findings.sh" answer "$1" "$a" "$w"
 }
@@ -249,6 +260,7 @@ inbox_cmd_did() {
     authority:*[A-Za-z]*) ;;
     *) f=$(inbox_file 'inbox did' "$on") || exit 2
       [ "$(jq -r '.ticket // .key // empty' "$f")" = "$1" ] || die "inbox did: $on is no item of $1"
+      jq -e '.item == null' "$f" >/dev/null || die "inbox did: $on is a prepared step: a yes runs it, and lets you do nothing yourself"
       answer_said "$1" "$on" "$(jq -r '.ask // .id' "$f")" >/dev/null || jq -e '.closed.settled == true' "$f" >/dev/null || die "inbox did: $on has no answer yet, so it allows nothing" ;;
   esac
   id="d-$(event_id "$1$NL$it$NL$(date +%s)$$")"

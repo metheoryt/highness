@@ -1774,7 +1774,7 @@ cmd_relay() {
   # Two sessions answering one item: the second is shown the first answer (inbox answer).
   if [ -n "${ANSWERING:-}" ]; then
     [ -z "$prev" ] || answer_twice "$(act_said "$(act_meta "$key" "$prev")")"
-    ! prev=$(answer_said "$key" "$id" "$id") || answer_twice "$prev"
+    [ -n "$again" ] || ! prev=$(answer_said "$key" "$id" "$id") || answer_twice "$prev"
     prev=''
   fi
   if [ -n "$prev" ]; then relay_action "$key" "$prev"; return; fi
@@ -1787,6 +1787,7 @@ cmd_relay() {
       ans_choices "$key" "$line" || die "relay: the answer of $prev is kept, but its choices could not be written to the log; run the same relay again"
       if [ "$(printf '%s' "$line" | jq -r .status)" = kept ]; then relay_send "$key" "$line"; return; fi
     fi
+    [ -z "${ANSWERING:-}" ] || answer_twice "$prev"
     printf 'already relayed %s (%s %s); nothing sent. --again sends a second answer\n' "$prev" "$key" "$id"
     return 0
   fi
@@ -1877,6 +1878,8 @@ relay_send() {
   if [ "$(printf '%s' "$2" | jq -r .status)" != delivered ]; then
     # Kept is enough for an item: its next worker is sent it.
     if [ -n "${ANSWERING:-}" ]; then
+      case "$err" in *'its worker is gone'*) ;; *)
+        printf 'kept: Orca did not take it now, and the watch sends it at its next look (%s)\n' "$err"; return 0 ;; esac
       printf 'kept: %s has no worker to take it now. The next one is sent it: the watch resumes a lost worker while a session holds its Run; else run crew.sh resume %s (%s)\n' "$1" "$1" "$err"
       return 0
     fi
