@@ -41,12 +41,14 @@ has 'the choice is recorded, with the item'"'"'s own options' "$(bash "$C" choic
 has 'a second answer: refused, with the first' "$out" 'it was answered already'; has 'what it was' "$out" ': A. Take A'; has 'its exit' "$out" 'rc 3'
 check 'and nothing is sent' "$(cat "$T/sent")" ''
 has 'on their word, a second one after all' "$(elsewhere answer "$id" --again "$T/reply2")" 'again, supersedes'
-has 'the worker is told the first no longer holds' "$(cat "$T/sent")" 'This replaces their answer of'
+has 'the worker is told the first no longer holds' "$(cat "$T/sent")" 'This replaces their earlier answer'
 has 'with the options of the item' "$(bash "$C" choices K-1 | tail -1)" '"loses":"a table"'
 new; ask; out=$(elsewhere answer "$id" "$T/reply" & elsewhere answer "$id" "$T/reply2"; wait)
 check 'two sessions at once: one answer goes' "$(grep -c 'dispatch:ctx_a' "$T/sent") $(printf '%s\n' "$out" | grep -c 'answered already')" '1 1'
 new; ask; echo '{"body":"A","points":[{"picked":"A","reply":"A"}]}' >"$T/bare"; elsewhere answer "$id" "$T/bare" >/dev/null
 check 'a pick that does not say it is an option is one' "$(bash "$C" choices K-1 | jq -r .took)" option
+new; ask; echo '{"body":"neither, wait","points":[{"picked":null,"reply":"neither, wait"}]}' >"$T/mute"
+has 'their words with no pick are never read as one' "$(elsewhere answer "$id" "$T/mute")" 'not what they chose'
 new; ask; elsewhere answer "$id" "$T/reply" >/dev/null; jq '.title = "Next"' "$T/q.json" >"$T/next.json"; sleep 1; bash "$C" ask K-1 "$T/next.json" >/dev/null 2>&1
 echo ctx_a >"$T/dead"; : >"$T/sent"; bash "$C" record K-1 '{"dispatch":"ctx_b"}' >/dev/null 2>&1
 check 'it acted on an answer and asked anew before it was lost: that answer is not sent again' "$(grep -c 'dispatch:ctx_b' "$T/sent")" 0
@@ -83,8 +85,9 @@ new; bash "$C" record K-1 '{"asks":""}'; bash "$C" ask K-1 "$T/q.json" >/dev/nul
 id=$(id_of question)
 jq -nc --arg b "Which store$(printf '\n\n')[item $id]" '[{id: "msg_0", run_id: "run_a", type: "question", thread_id: "msg_0", created_at: "2026-01-01T00:00:00Z", body: $b, payload: "{\"dispatchId\":\"ctx_a\"}"}]' >"$T/messages"
 : >"$T/refuse"; elsewhere answer "$id" "$T/reply" >/dev/null; rm "$T/refuse"; bash "$C" watch >/dev/null 2>&1; has 'Orca did not take that one: the watch sends it too' "$(cat "$T/sent")" 'dispatch:ctx_a'
-jq -c '.[0] as $q | . + [{id: "msg_r", run_id: "run_a", type: "status", thread_id: "msg_0", created_at: "2026-01-01T01:00:00Z", body: "A"}]' "$T/messages" >"$T/m2"; rm "$T/state/crew/answers/K-1.jsonl"; mv "$T/m2" "$T/messages"; bash "$C" inbox sweep
-has 'answered in Orca alone: a second answer still goes' "$(elsewhere answer "$id" --again "$T/reply2")" 'relayed K-1 B'
+jq -c '.[0] as $q | . + [{id: "msg_r", run_id: "run_a", type: "status", thread_id: "msg_0", created_at: "2026-01-01T01:00:00Z", body: "A"}]' "$T/messages" >"$T/m2"; rm "$T/state/crew/answers/K-1.jsonl"; mv "$T/m2" "$T/messages"; has 'answered in Orca alone, before a look: refused, with that answer' "$(elsewhere answer "$id" "$T/reply2")" 'in Orca itself: A'
+bash "$C" inbox sweep; : >"$T/sent"
+has 'and a second one still goes' "$(elsewhere answer "$id" --again "$T/reply2")" 'relayed K-1 B'; has 'which says that it replaces the first' "$(cat "$T/sent")" 'This replaces their earlier answer'
 rm "$T/state/crew/answers/K-1.jsonl"; jq -c '.[:1]' "$T/messages" >"$T/m2"; mv "$T/m2" "$T/messages"; jq -c 'del(.closed)' "$T/state/crew/inbox/K-1/$id.json" >"$T/m2"; mv "$T/m2" "$T/state/crew/inbox/K-1/$id.json"
 : >"$T/sent"; elsewhere answer "$id" --again "$T/reply" >/dev/null; has 'answered from a session that does not hold the Run: as mail' "$(cat "$T/sent")" 'dispatch:ctx_a'
 

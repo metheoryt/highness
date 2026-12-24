@@ -13,9 +13,10 @@
 #
 # Store: $DIR/answers/<KEY>.jsonl, one answer per line:
 #   {id, key, at, ask, asked_by, run, question, ask_body, body, choices, action?,
-#    status: kept | delivered | superseded, to?, delivered_at?, mail?, retry?, allows?, said?}
+#    status: kept | delivered | superseded, to?, delivered_at?, mail?, retry?, again?, allows?, said?}
 # mail: the question is a file (inbox.sh), so ask is the item's id and the answer goes as mail alone.
 # retry: given through `inbox answer`, so the watch sends one that Orca did not take.
+# again: it replaces an earlier answer, which its mail says.
 # allows: it chose an option of what can be undone. said: the person's yes in a transcript (own_yes).
 # ask is the question's message id, or the action's id for a yes to an action no question asked for
 # (lib/action.sh; it has no asked_by and goes as mail). asked_by is the Dispatch that asked, to the one the answer went to, choices the choice lines of
@@ -153,7 +154,7 @@ EOF
     fi
     if [ -z "$to" ] && { [ "$end" = live ] || [ "$end" = done ]; }; then
       printf '%s' "$a" | jq -j '(if .status == "delivered" then "Sent again: the worker this went to stopped without a word after it. Skip it if you already acted on it.\n\n" else "" end)
-        + (if .mail and .choices[0].supersedes then "This replaces their answer of \(.choices[0].supersedes). Stop acting on that one, and take back what you changed on it, by its way back, unless this one says otherwise.\n\n" else "" end)
+        + (if .again then "This replaces their earlier answer. Stop acting on that one, and take back what you changed on it, by its way back, unless this one says otherwise.\n\n" else "" end)
         + (if .ask == .action then "" else "The person'"'"'s answer to a question asked earlier on this ticket:\n\n"
         + (.ask_body | split("\n") | map("> " + .) | join("\n")) + "\n\n" end) + .body
         + (if .allows then "\n\n---\nThis lets you do the option it chose, and only that, without asking again. Before each change outside your pull request, write it down: crew.sh inbox did \(.key) <file.json>, a JSON object {\"what\", \"where\", \"on\": \"\(.ask)\", \"back\": \"<the exact way back>\"}. Anything beyond that option is a new question; what cannot be undone goes only as a prepared step." else "" end)' >"$bf"

@@ -169,7 +169,7 @@ answer_said() {
 answer_twice() { warn "nothing sent: it was answered already, $1"; exit 3; }
 
 inbox_cmd_answer() {
-  local usage='usage: inbox answer <id> [--head <sha> | --again] <reply-file>' id=${1:-} head='' again='' file f it kind key said msg rc tmp
+  local usage='usage: inbox answer <id> [--head <sha> | --again] <reply-file>' id=${1:-} head='' again='' file f it kind key said='' msg rc tmp
   case $# in 2) file=$2 ;; 3) [ "$2" = --again ] || die "$usage"; again=$2 file=$3 ;; 4) [ "$2" = --head ] && [ -n "$3" ] || die "$usage"; head=$3 file=$4 ;; *) die "$usage" ;; esac
   [ -f "$file" ] && it=$(jq -ce 'select(type == "object")' "$file" 2>/dev/null) || die "inbox answer: the reply file is not a JSON object: $file"
   ! own_worker || die "inbox answer: this session is a worker's, and an answer is the person's own. If they answered here: crew.sh inbox settled $id '<how>'"
@@ -187,6 +187,9 @@ inbox_cmd_answer() {
   msg=$id
   if [ "$kind" = question ] && ! jq -e '.by_file == true' "$f" >/dev/null; then
     msg=$(fact "$(cat "$f")" ask); [ -n "$msg" ] || msg=$(inbox_arrived "$id" | cut -f1)
+    # Answered there with no relay, and no look has closed it yet.
+    [ -n "$again" ] || [ -z "$msg" ] || said=$(ev_mail | jq -r --arg i "$msg" "$JQ_ANSWER"'map(select(answers({id: $i}))) | first // empty | "\(.created_at), in Orca itself: \(.body // .subject // "" | .[:600])"')
+    [ -z "${said:-}" ] || answer_twice "$said"
     [ -n "$msg" ] || die "inbox answer: $id was asked through Orca, and its message is not found there"
   fi
   [ -n "$again" ] || ! said=$(answer_said "$key" "$id" "$msg") || answer_twice "$said"
@@ -228,9 +231,12 @@ answer_points() {
       elif ($g | type) != "array" or ($g != [] and ($g | length) != ($p | length)) then {no: "it has \($p | length) points, in this order: \([$p[].question] | join(" | ")). Give each its own"}
       elif $g == [] and ($r.reply // "") == "" then {no: "no points, and no reply that takes every recommendation"}
       else [range($p | length) as $n | $p[$n] as $q | ($g[$n] // {}) as $a
-          | (if ($a.took // "option") == "option" then {took: "option", picked: $q.recommended} else {} end) + ($a | with_entries(select(.value != null))) + {question: $q.question, options: $q.options, recommended: $q.recommended}] as $all
+          | $a + (if $a.took == null and $a.picked != null then {took: "option"} else {} end) + {question: $q.question, options: $q.options, recommended: $q.recommended}] as $all
         | ([$all[] | select((.took // "option") == "option") | . as $a | (.picked // .recommended) as $k | select(any($a.options[]; (.name | nm) == ($k | nm)) | not) | "\"\($k)\" is no option of \"\(.question)\""][0]) as $bad
-        | if $bad then {no: "\($bad); their own answer is took: \"own\""} else $r + {points: $all} end end') && [ -n "$out" ] || die 'inbox answer: the reply file could not be read'
+        # Never guessed: their words beside no pick may well say none of them.
+        | (first($all[] | select((.took // "option") == "option" and .picked == null and (.reply // "") != "") | .question) // null) as $mute
+        | if $mute then {no: "\"\($mute)\" has their words but not what they chose: took \"option\" with `picked`, or took \"own\""}
+          elif $bad then {no: "\($bad); their own answer is took: \"own\""} else $r + {points: $all} end end') && [ -n "$out" ] || die 'inbox answer: the reply file could not be read'
   [ -z "$(fact "$out" no)" ] || die "inbox answer: nothing sent: $(fact "$out" no)"
   printf '%s\n' "$out"
 }
