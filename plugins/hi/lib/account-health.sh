@@ -269,7 +269,8 @@ account_health() { # <config dir>
   # Another process ran its turn meanwhile: the token it refreshed serves here.
   [ -z "$AH_WAITED" ] || ah_fetch "$d"
   if ah_figures; then AH_LIVE=1; ah_keep "$d"; ah_judge; else ah_by_turn "$d"; fi
-  rm -rf "$d/highness-turn.lock"
+  # Not one that was taken over (this process slept through its turn).
+  [ "$(cat "$d/highness-turn.lock/pid" 2>/dev/null)" != "$$" ] || rm -rf "$d/highness-turn.lock"
   return 0
 }
 
@@ -279,15 +280,14 @@ account_health() { # <config dir>
 ah_turn_lock() {
   local l="$1/highness-turn.lock" n=0 p
   AH_WAITED=''
-  [ -d "$1" ] || return 1
+  [ -d "$1" ] && [ -w "$1" ] || return 1
   until mkdir "$l" 2>/dev/null; do
-    [ -d "$l" ] || return 1   # it could not be made: the dir takes no writes
     AH_WAITED=1; n=$((n + 1))
     p=$(cat "$l/pid" 2>/dev/null) || p=''
     if [ -n "$p" ]; then ! kill -0 "$p" 2>/dev/null || [ -n "$(find "$l" -maxdepth 0 -mmin +5 2>/dev/null)" ] || p=''
     else p=$(find "$l" -maxdepth 0 -mmin +1 2>/dev/null); fi
     [ -z "$p" ] || { rm -rf "$l"; continue; }
-    [ "$n" -lt 300 ] || return 1
+    [ "$n" -lt 600 ] || return 1
     sleep 0.5
   done
   printf '%s\n' "$$" >"$l/pid"

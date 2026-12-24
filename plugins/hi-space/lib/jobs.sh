@@ -383,6 +383,8 @@ cmd_tick() {
       fi
     fi
     if [ -n "$dry" ]; then printf '%s\twould start\ton %s\n' "$e" "$d"; return 0; fi
+    # The checks above can take minutes, and another tick may have taken this one's lock meanwhile.
+    ! running "$e" || return 0
     start "$e" "$d"
     printf '%s\tstarted\ton %s\n' "$e" "$d"
     return 0
