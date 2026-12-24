@@ -1006,8 +1006,9 @@ against the enforcers (hi-guard, Claude Code permissions, the forge); it enforce
   listed bots are known. A look that could not run (no room in the plan, no answer) is said in the
   pull request as `NOT LOOKED AT`. Items and answers stay in the register's log; `crew.sh look-trial`
   runs the same look on a past change, to measure it (`lib/look.sh`).
-- **No list: nothing changes.** highness's default (`lib/authority.json`) is the asks
-  the spec always listed, plus `file-ticket` at `pick`: filing a ticket for a problem the worker
+- **No list: highness's default** (`lib/authority.json`). It is the asks the spec always listed, plus
+  `judges-work` at `veto` (a change to what judges the work, beyond the tests of what the ticket changes: the worker
+  makes it and says so in the pull request) and `file-ticket` at `pick`: filing a ticket for a problem the worker
   found outside its ticket. The spec always has the worker list such a problem under "Found along
   the way" in its pull request and never fix it silently; the rung decides only whether it may also
   file one (`alone` in a context whose agents keep the tracker, `person` where only people file).
@@ -1045,6 +1046,13 @@ against the enforcers (hi-guard, Claude Code permissions, the forge); it enforce
   (each `alone` and `veto` rung reads as `pick`), in the place of work you run it in; `off` gives it back. It is kept in
   your own state on this machine, never in a list, so nobody else's agents change. A worker's session cannot turn it. The
   check and the pulse say while it is on.
+- **An offer to move a kind.** With `crew.inbox` on, the pulse shows at most one, and `crew.sh authority offer` prints it.
+  It looks at the last eight weeks. Back to asking: a kind agents decide, after something they decided under it was taken back. To agents:
+  a kind you are asked about, when you answered five times or more, the first three weeks ago, never otherwise than was recommended
+  (an answer given in the worker's own chat bars it, since its words are not kept), the work typically waited an hour or more, and three things
+  done on those answers, changes or merged pull requests, have stood three weeks with none taken back. Agreement alone offers nothing. A kind with `held` set, or at `person`, is never offered. `offer yes <id>` keeps your word and prints what to change in the list, `offer no <id>`
+  leaves it. Either way that kind's record starts again, as it does with another model. It counts only
+  the answers and decisions that name their kind, which workers do since 0.1.152.
 
 Three shapes, in the person's own config (or an umbrella's file):
 

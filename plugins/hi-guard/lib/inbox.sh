@@ -262,7 +262,7 @@ cmd_inbox() {
     case "$1" in
       --count) count=1; shift ;;
       --root) root=${2:-}; [ -d "$root" ] || die "inbox: not a directory: '$root'"; shift 2 ;;
-      *) die "usage: inbox [--count] [--root <dir>] | show <id> | answer <id> [--head <sha> | --again] <reply-file> | did <KEY> <file.json> | undone <id> '<how>' | done [--since <when>] [--all] | move <id> talk|sign | seen <id> | settled <id> '<how>' | report <KEY> <file.json>" ;;
+      *) die "usage: inbox [--count] [--root <dir>] | show <id> | answer <id> [--head <sha> | --again] <reply-file> | did <KEY> <file.json> | undone <id> '<how>' [--not-done] | done [--since <when>] [--all] | move <id> talk|sign | seen <id> | settled <id> '<how>' | report <KEY> <file.json>" ;;
     esac
   done
   if [ -n "$count" ]; then inbox_on || return 0; else inbox_need inbox; fi

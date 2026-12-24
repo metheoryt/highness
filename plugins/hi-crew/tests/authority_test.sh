@@ -26,13 +26,16 @@ spec() { (cd "${1:-$T}" && bash "$C" spec --key ABC-1 --title T --no-profile 2>&
 # --- no list: highness's default, today's sentence exactly (two lines), merge from crew.merge
 # (highness-237 added the file-ticket rung at pick: filing a ticket for a problem found along the way;
 # highness-239 the reframe-ticket and drop-ticket rungs at pick: what a worker may do when its check
-# of the ticket itself says no.)
+# of the ticket itself says no; highness-583 the judges-work rung at veto, the last line.)
 OLD="- Ask when the decision is a person's: product, money, security, production, access or secrets, a
   rule's intent, anything that would undo what was agreed earlier on this ticket, filing a ticket
   for a problem found outside this one, building a different change than the ticket asks to meet its
-  real need, or not building a ticket whose need is not real or not worth the change."
+  real need, or not building a ticket whose need is not real or not worth the change.
+- Yours to do, then to say in the pull request what you did, so a person can reverse it: a change to
+  what judges the work (tests, CI, graders, hooks), beyond the tests of what the ticket changes."
 check 'no list: the ask sentence of old' "$(cd "$T" && bash "$A" ask)" "$OLD"
-check 'no list: not set' "$(cd "$T" && bash "$A" list | jq -c '[.set, (.rungs | length), .rungs[-1].id, .rungs[-1].degree]')" '[false,11,"merge","person"]'
+check 'no list: not set' "$(cd "$T" && bash "$A" list | jq -c '[.set, (.rungs | length), .rungs[-1].id, .rungs[-1].degree]')" '[false,12,"merge","person"]'
+check 'no list: a change to what judges the work at veto' "$(cd "$T" && bash "$A" list | jq -r '.rungs[] | select(.id == "judges-work") | .degree')" veto
 check 'no list: file-ticket at pick' "$(cd "$T" && bash "$A" list | jq -r '.rungs[] | select(.id == "file-ticket") | .degree')" pick
 check 'no list: reframe-ticket and drop-ticket at pick' "$(cd "$T" && bash "$A" list | jq -c '[.rungs[] | select(.id == "reframe-ticket" or .id == "drop-ticket") | .degree]')" '["pick","pick"]'
 # The check of the ticket itself: unconditional, with or without a list; a list may move its rungs.

@@ -51,7 +51,7 @@ case "$sub" in
     case "$to" in dispatch:*) jq -e '.liveness == "live"' "$t/disp/${to#dispatch:}" >/dev/null || fail dispatch_inactive ;; esac
     jq -cn --arg to "$to" --arg b "$body" '{to: $to, body: $b}' >>"$t/sent"; echo '{"ok":true,"result":{}}' ;;
   "terminal show") [ -e "$t/live/$term" ] || { echo '{"ok":true,"result":{"terminal":{"connected":false}}}'; exit 0; }
-    printf '{"ok":true,"result":{"terminal":{"handle":"%s","title":"tab","connected":true}}}\n' "$term" ;;
+    printf '{"ok":true,"result":{"terminal":{"handle":"%s","title":"%s","connected":true}}}\n' "$term" "$(cat "$t/title.$term" 2>/dev/null || echo tab)" ;;
   "terminal create") [ ! -e "$t/nopane" ] || fail runtime_unavailable
     printf '%s\n' "$all" >>"$t/panes"; n="term_p$(wc -l <"$t/panes" | tr -d ' ')"; : >"$t/live/$n"
     printf '{"ok":true,"result":{"terminal":{"handle":"%s"}}}\n' "$n" ;;
@@ -67,7 +67,7 @@ FAKE
 W="$S/watch"
 # world: run_a is coordinated from term_a and run_b from term_b, both live, and no ticket is open yet.
 world() {
-  reset; rm -rf "$T/live" "$T/was" "$T/bound" "$T/disp" "$T/binds" "$T/sent" "$T/down" "$T/terms" "$T/hang" "$T/pr" "$T/state/held" "$T/panes" "$T/closed" "$T/nopane" "$T/nobind" "$T/nostart"
+  reset; rm -rf "$T/live" "$T/was" "$T/bound" "$T/disp" "$T/binds" "$T/sent" "$T/down" "$T/terms" "$T/hang" "$T/pr" "$T/state/held" "$T/panes" "$T/closed" "$T/nopane" "$T/nobind" "$T/nostart" "$T"/title.*
   mkdir -p "$T/live" "$T/was" "$T/bound" "$T/disp" "$T/pr" "$S/specs"; rm -f "$S/handles"/*; : >"$T/mail"; : >"$T/sent"
   for w in a b; do : >"$T/live/term_$w"; printf 'term_%s' $w >"$T/bound/run_$w"; echo "term_$w" >"$S/handles/run_$w"; echo "run_$w" >>"$S/run"; done
   live 20 20

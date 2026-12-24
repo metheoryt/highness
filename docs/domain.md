@@ -461,7 +461,8 @@ Makes up for: a person cannot review every decision; an agent cannot be trusted 
 - The person can take a more manual or a freer way of working whenever they feel the need, in either direction. (metheoryt, 2026-12-23) Held by: nothing; one word turns everything to asking and back (below), a single rung is moved by hand.
 - The list is read live before each decision, so a change reaches a worker already at work. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/authority_live_test.sh::moved to the person: read at the next look`, `plugins/hi-crew/tests/authority_live_test.sh::and what it would write is refused` (in part: that the worker reads it is the worker spec's text)
 - One word of the person's turns everything to asking, and one turns it back. It is their own state for one place of work, never in a list, and no worker's session can say it. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/authority_live_test.sh::what the list gave is asked, what was the person's stays theirs`, `plugins/hi-crew/tests/authority_live_test.sh::one word back`, `plugins/hi-crew/tests/authority_live_test.sh::another place of work is not touched`, `plugins/hi-crew/tests/authority_live_test.sh::on: refused`
-- highness offers to move at most one rung at a time, on what the person's yes changed there and what was undone; agreement alone is no ground. (metheoryt, 2026-12-23) Held by: nothing; not built: #583.
+- highness offers to move at most one rung at a time, on what the person's yes changed there and what was undone; agreement alone is no ground. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/authority_offer_test.sh::agreement alone: nothing`, `plugins/hi-crew/tests/authority_offer_test.sh::one at a time`, `plugins/hi-crew/tests/authority_offer_test.sh::one taken back: offered, before any freeing`
+- A yes to an offer moves nothing by itself: the list is changed in its own file, and that kind's record starts again from the word. `plugins/hi-crew/tests/authority_offer_test.sh::and nothing moved by itself`, `plugins/hi-crew/tests/authority_offer_test.sh::and is not asked again`
 
 ## Ask
 An agent's question to the person, always as a **trade-off**: the real options, what each loses,
@@ -613,7 +614,7 @@ Tests, CI config, graders, hooks, the authority list itself.
 Code: none of its own.
 Makes up for: an agent follows the letter of a check over its intent. (metheoryt, 2026-12-22)
 
-- A change to what judges the work is at veto or person by default. Held by: nothing.
+- A change to what judges the work is at veto or person by default. `plugins/hi-crew/tests/authority_test.sh::no list: a change to what judges the work at veto` (in part: a list of one's own replaces the defaults and may leave it out)
 - Every session starts with a **standing text** of at most five lines instead of skills on testing and debugging: a change in behaviour leaves a test seen failing without it, or the report says why not; a document for others goes through a fresh reader; the research store is read before searching outside. (metheoryt, 2026-12-23) Held by: nothing; not built: #610.
 
 ## Log

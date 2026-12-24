@@ -30,6 +30,9 @@ has 'crew.sh runs names who holds it' "$(tkt O-1 "$R" open; bash "$C" runs)" "$R
 rm -f "$T/bound/$R"; look
 [ "$(prun)" != "$R" ] && [ -n "$(prun)" ] && ok 'Orca has no such Run any more: a new one' || no "a new Run: $(prun)"
 check 'its open ticket goes on under the new one' "$(bash "$C" get --last O-1 | jq -r .run)" "$(prun)"
+R=$(prun); H=$(pane); echo 'highness: holds a Run, safe to close' >"$T/title.$H"
+rm -f "$S"/pass/*.json; on ".crew.autostart.run = \"$R\""; N=$(panes); look
+check 'its record lost: known by its title, and no second tab' "$(prun) $(pane) $(panes)" "$R $H $N"
 
 # --- the Run crew.autostart.run names
 alone '.crew.autostart.run = "run_a"'; : >"$T/live/term_a"; look

@@ -249,7 +249,7 @@ cmd_ask() {
       (if ($pick | length) > 0 then "- Ask when the decision is a person'"'"'s: \($pick | join_with("or"))." else empty end),
       (if $set and ($person | length) > 0 then "- Never do these yourself, and never ask to: they are a person'"'"'s own: \($person | join_with("or"))." else empty end),
       (if $set and ($alone | length) > 0 then "- Yours to decide: \($alone | join_with("and"))." else empty end),
-      (if $set and ($veto | length) > 0 then "- Yours to do, then to say in the pull request what you did, so a person can reverse it: \($veto | join_with("and"))." else empty end),
+      (if ($veto | length) > 0 then "- Yours to do, then to say in the pull request what you did, so a person can reverse it: \($veto | join_with("and"))." else empty end),
       (if $set then "- When something outside blocks you on a decision the list above gives you (a hook, a permission rule, a forge right), do not work around it and do not quietly give up: ask it as a conflict, naming the decision and what blocked it, so a person fixes the list or the block." else empty end)' \
     | wrap
 }
