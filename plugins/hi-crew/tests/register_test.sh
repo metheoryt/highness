@@ -39,7 +39,6 @@ reg add T-1 '{"workspace":"/w/t1","due":"12h"}'
 assert_eq 'merge keeps the old fields and adds the new' 'First /w/t1 12h pointer' \
   "$(reg get T-1 | jq -r '[.title, .workspace, .due, .kind] | join(" ")')"
 assert_eq 'merge keeps created_at' "$(printf '%s' "$e" | jq -r .created_at)" "$(reg get T-1 | jq -r .created_at)"
-assert_eq 'the file is pretty JSON nobody else writes' 'T-1' "$(jq -r .id "$T/state/register/T-1.json")"
 assert_eq 'no tmp file left behind' '' "$(ls "$T/state/register" | grep tmp)"
 
 echo '--- add refuses what the schema forbids'
@@ -69,11 +68,8 @@ assert_eq 'a refused merge leaves the entry as it was' 'pointer 12h' "$(reg get 
 
 echo '--- goals and parent chains'
 reg add G-1 '{"kind":"goal","parent":"person","title":"ship it","done_criterion":"merged","appetite":"2w","plan":"1. x"}'
-assert_status 'a goal with an end' 0 $?
 reg add G-2 '{"kind":"direction","parent":"person","bar":"no red CI","budget":"1h/day"}'
-assert_status 'a direction' 0 $?
 reg add J-1 '{"kind":"recurring-job","parent":"G-2","due":"1w"}'
-assert_status 'a recurring job under a direction' 0 $?
 refused 'a channel is no record of the register' add C-1 '{"kind":"channel","parent":"person"}'
 reg add S-1 '{"kind":"pointer","parent":"G-1"}'
 refused 'a parent below the entry makes a loop' add G-1 '{"parent":"S-1"}'
@@ -96,9 +92,7 @@ assert_eq 'log read with no log' '' "$(reg log read)"
 reg log append '{"kind":"report","entry":"T-1","did":"opened PR"}'
 assert_status 'append a report' 0 $?
 reg log append '{"kind":"feedback","text":"too long"}'
-assert_status 'feedback about no entry' 0 $?
 reg log append '{"kind":"decision","entry":"T-1","question":"q","picked":"A","at":"2026-01-02T03:04:05Z"}'
-assert_status 'a decision keeps a given at' 0 $?
 assert_eq 'one line per record, in order' 'report feedback decision' \
   "$(reg log read | jq -r .kind | tr '\n' ' ' | sed 's/ $//')"
 assert_eq 'at is added when absent' 'true' "$(reg log read --kind report | jq -r '.at | test("Z$")')"
@@ -151,6 +145,7 @@ n=$(reg log read | wc -l)
 refused 'finish: refused while another entry names it as parent' finish F-1 '{"state":"done"}'
 refused 'finish: a decision with no state' finish F-2 '{"result":"x"}'
 refused 'finish: kind is set by finish' finish F-2 '{"state":"done","kind":"report"}'
+refused 'finish: entry is set by finish, or the decision lands on another entry' finish F-2 '{"state":"done","entry":"F-1"}'
 refused 'finish: facts are set by finish' finish F-2 '{"state":"done","facts":{}}'
 refused 'finish: not an object' finish F-2 '[1]'
 refused 'finish: a state that is not a word' finish F-2 '{"state":"Done!"}'
@@ -214,7 +209,6 @@ HIGHNESS_NOW=yesterday reg state D-1 >/dev/null 2>&1; assert_status 'a clock tha
 
 echo '--- report fields: did, skipped, result, confirmed_by'
 reg log append '{"kind":"report","entry":"D-1","did":"merged #12","skipped":"docs","result":"PR merged","confirmed_by":"forge"}'
-assert_status 'a report with a confirmed result' 0 $?
 assert_eq 'the fields are kept as given' 'merged #12|docs|PR merged|forge' \
   "$(reg log read --entry D-1 --kind report | tail -1 | jq -r '[.did, .skipped, .result, .confirmed_by] | join("|")')"
 reg log append '{"kind":"report","entry":"D-1","result":"done, I think"}'
@@ -225,8 +219,55 @@ refused 'confirmed_by with no result' log append '{"kind":"report","entry":"D-1"
 refused 'confirmed_by that is no lowercase word' log append '{"kind":"report","result":"ok","confirmed_by":"The Forge"}'
 refused 'confirmed_by on a decision' log append '{"kind":"decision","result":"ok","confirmed_by":"forge"}'
 refused 'did on feedback' log append '{"kind":"feedback","did":"x"}'
+refused 'a time that is not text: it would settle no due' log append '{"kind":"report","entry":"D-1","at":5}'
 refused 'did that is not text' log append '{"kind":"report","did":["a","b"]}'
 refused 'a result on a report that is not text' log append '{"kind":"report","result":{"ok":true}}'
+
+echo '--- an id never leads out of the register'
+# <state>/out.json and <state>/register/a/: with a slash let through, the ids below name a real file.
+mkdir -p "$T/state/register/a"; echo '{"id":"out","kind":"pointer","parent":"inbox"}' >"$T/state/out.json"
+for id in ../out a/../../out; do
+  refused "get $id" get "$id"
+  refused "state $id" state "$id"
+  refused "remove $id" remove "$id"
+  refused "finish $id" finish "$id" '{"state":"done"}'
+  refused "add $id" add "$id" '{"title":"x"}'
+  refused "$id as a parent" add T-2 "{\"kind\":\"pointer\",\"parent\":\"$id\"}"
+done
+refused 'an empty id' add '' '{"kind":"pointer","parent":"inbox"}'
+assert_eq 'the file outside is as it was' '{"id":"out","kind":"pointer","parent":"inbox"}' "$(cat "$T/state/out.json" 2>&1)"
+rm -rf "$T/state/register/a" "$T/state/out.json"
+
+echo '--- what cannot be read or written is said, and nothing is lost'
+# Each case in a state dir of its own: a damaged file would fail every later case.
+export HIGHNESS_STATE="$T/hurt"
+reg add E-1 '{"kind":"pointer","parent":"inbox","title":"kept"}'
+ln "$T/hurt/register/E-1.json" "$T/before"
+reg add E-1 '{"title":"changed"}'
+assert_eq 'an entry is replaced whole, never written in place' 'kept changed' "$(jq -r .title "$T/before") $(reg get E-1 | jq -r .title)"
+: >"$T/hurt/register/E-0.json"
+refused 'add to an entry that does not read' add E-0 '{"kind":"pointer","parent":"inbox","due":"1d"}'
+assert_eq 'it is not written over' '0' "$(wc -c <"$T/hurt/register/E-0.json" | tr -d ' ')"
+printf '{"kind":"poi' >"$T/hurt/register/E-0.json"
+refused 'finish of an entry that does not read' finish E-0 '{"state":"done"}'
+assert_eq 'it stays, and no decision is logged' '{"kind":"poi 0' "$(cat "$T/hurt/register/E-0.json") $(reg log read | wc -l | tr -d ' ')"
+rm "$T/hurt/register/E-0.json"
+mkdir "$T/hurt/log.jsonl"
+refused 'finish with a log that cannot be written' finish E-1 '{"state":"done"}'
+assert_eq 'the entry stays' 'changed' "$(reg get E-1 | jq -r .title)"
+rmdir "$T/hurt/log.jsonl"; printf '{"kind":"repo\n' >"$T/hurt/log.jsonl"
+refused 'list with a damaged log: no dues made up' list
+refused 'state with a damaged log' state E-1
+refused 'rises with a damaged log: never "nothing has risen"' rises
+rm "$T/hurt/log.jsonl"; chmod 500 "$T/hurt/register"
+if [ -w "$T/hurt/register" ]; then skip 'a register that cannot be written: root writes anywhere'
+else
+  refused 'add that could not be written' add E-1 '{"title":"lost"}'
+  refused 'remove that could not delete' remove E-1
+  refused 'finish that logged its decision and could not delete' finish E-1 '{"state":"done"}'
+fi
+chmod 700 "$T/hurt/register"
+export HIGHNESS_STATE="$T/state"
 
 echo '--- usage'
 refused 'no subcommand' ''

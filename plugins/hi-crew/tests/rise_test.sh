@@ -53,6 +53,8 @@ assert_eq 'reported, but no one decided for a due past its due: at the inbox' '1
 reg log append '{"kind":"report","entry":"S-1","at":"2026-03-03T23:00:00Z"}'
 assert_eq 'two dues undecided, reports or not: at the person, under the inbox' '2 person inbox undecided' "$(rise 2026-03-04T00:00:00Z S-1)"
 assert_eq 'both facts: the larger level, both named' '4 person inbox missed,undecided' "$(rise 2026-03-06T00:00:00Z S-1)"
+reg log append '{"kind":"decision","entry":"S-1","question":"q","picked":"A","at":"2026-03-05T12:00:00Z"}'
+assert_eq 'an answer that decides no state does not restart its clock' '4 person inbox missed,undecided' "$(rise 2026-03-06T00:00:00Z S-1)"
 reg log append '{"kind":"decision","entry":"S-1","state":"open","at":"2026-03-05T12:00:00Z"}'
 assert_eq 'a decision restarts its clock; the missed report still counts' '1 inbox inbox missed' "$(rise 2026-03-06T00:00:00Z S-1)"
 reg add S-2 '{"kind":"pointer","parent":"G","created_at":"2026-03-01T00:00:00Z"}'
@@ -106,7 +108,7 @@ assert_eq 'then it stops: the last success, and no old failure' '2026-04-07T03:0
   "$(job 2026-04-09T04:00:00Z K '"\(.last_ok) \(has("last_exit")) \(has("stdout_tail"))"')"
 rj K2; run K2 2026-04-02T00:00:00Z 75
 assert_eq 'a run put off is no failure: nothing at once' 'none' "$(rise 2026-04-02T01:00:00Z K2)"
-assert_eq 'only ever put off: that is the reason' 'exit 75' "$(last 2026-04-04T00:00:00Z K2)"
+assert_eq 'only ever put off: that is the reason, from the first due missed' 'exit 75' "$(last 2026-04-03T00:00:00Z K2)"
 rj K3; run K3 2026-04-02T00:00:00Z 4
 assert_eq 'a failure that kept no output has no tail' 'exit 4 false false' \
   "$(job 2026-04-04T00:00:00Z K3 '"\(.last_exit) \(has("stdout_tail")) \(has("stderr_tail"))"')"
@@ -123,6 +125,10 @@ run K5 2026-04-02T03:00:00Z 1; run K5 2026-04-02T03:00:00Z 0
 assert_eq 'a success in the same second clears it' 'none' "$(rise 2026-04-02T03:00:01Z K5)"
 run K5 2026-04-02T04:00:00Z 0; run K5 2026-04-02T04:00:00Z 1
 assert_eq 'a failure after a success in the same second shows' '1 person Q failed' "$(rise 2026-04-02T04:00:01Z K5)"
+run K5 2026-04-02T06:00:00Z 0; run K5 2026-04-02T05:00:00Z 1
+assert_eq 'the time of a run counts, not its line: a failure filed late does not undo the success after it' 'none' "$(rise 2026-04-02T06:00:01Z K5)"
+run K5 2026-04-02T08:00:00Z 2; run K5 2026-04-02T07:00:00Z 3
+assert_eq 'of two failures the later run is told' 'exit 2' "$(last 2026-04-02T08:00:01Z K5)"
 reg add T-9 '{"kind":"pointer","key":"T-9","parent":"Q","created_at":"2026-04-02T00:00:00Z"}'
 run T-9 2026-04-02T01:00:00Z 1
 assert_eq 'only a job: a ticket does not rise by a failed report' 'none' "$(rise 2026-04-02T02:00:00Z T-9)"
@@ -155,6 +161,9 @@ echo '--- the edges'
 reg add X-1 '{"kind":"pointer","parent":"inbox","created_at":"not a time"}'
 assert_eq 'times that do not parse: no rise' 'none' "$(rise 2026-03-09T00:00:00Z X-1)"
 assert_eq 'and the others still rise' 'G' "$(rise 2026-03-09T00:00:00Z G-1 | cut -d' ' -f2)"
+# Entries are read by id: A-0 comes before the rest, so an error on it would cut them all off.
+reg add A-0 '{"kind":"pointer","parent":"inbox","created_at":"not a time"}'
+assert_eq 'one that does not parse and is read first: the others still rise' 'G' "$(rise 2026-03-09T00:00:00Z G-1 | cut -d' ' -f2)"
 reg add C-1 '{"kind":"pointer","parent":"G","created_at":"2026-03-01T00:00:00Z"}'
 rm "$HIGHNESS_STATE/register/G.json"
 assert_eq 'a parent gone from the register: the chain ends at the person' '1 person null missed' "$(rise 2026-03-03T00:00:00Z C-1)"
