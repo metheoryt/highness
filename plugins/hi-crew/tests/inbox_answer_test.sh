@@ -64,6 +64,10 @@ check 'nothing sent yet' "$(cat "$T/sent")" ''
 rm "$T/dead"; bash "$C" record K-1 '{"dispatch":"ctx_c"}' >/dev/null 2>&1; has 'the next worker is sent it' "$(cat "$T/sent")" 'dispatch:ctx_c'
 new; ask; : >"$T/refuse"; elsewhere answer "$id" "$T/reply" >/dev/null; rm "$T/refuse"; : >"$T/sent"; bash "$C" watch >/dev/null 2>&1
 has 'Orca did not take it: the watch sends it' "$(cat "$T/sent")" 'dispatch:ctx_a'
+new; : >"$T/refuse"; ask; check 'the coordinator could not be told: owed' "$(ls "$T/state/crew/watch/due")" "ask-$id.json"
+rm "$T/refuse"; elsewhere answer "$id" "$T/reply" >/dev/null; : >"$T/sent"; bash "$C" watch >/dev/null 2>&1
+check 'answered meanwhile: it is not told any more' "$(grep -c 'hi-crew question' "$T/sent")" 0
+new; ask; bash "$C" watch >/dev/null 2>&1; bash "$C" watch >/dev/null 2>&1; check 'a look does not close it, nor list it twice' "$(count)" '📥 1 sign'
 new; ask; : >"$T/down"; check 'Orca does not answer: no one reads that as no question' "$(bash "$C" stranded 2>/dev/null)" ''; rm "$T/down"
 
 echo '--- asked by a worker that began before'

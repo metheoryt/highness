@@ -134,6 +134,8 @@ check 'before: Orca'"'"'s lost notice does not hide an unheard answer' \
   "$(bash "$C" stranded | jq -r '.what + ":" + .ask' | sort | tr '\n' ' ')" 'unanswered:q_open unheard:q_heard unsent:q_kept '
 
 # --- resume
+mkdir -p "$S/inbox/AB-1"
+echo '{"id":"q-file","kind":"question","ticket":"AB-1","title":"Which size?","by_file":true,"asked_at":"2026-01-01T00:20:00Z","asked_text":"Which size?"}' >"$S/inbox/AB-1/q-file.json"
 bash "$C" choice AB-1 '{"at":"2026-01-01T00:10:00Z","question":"Split the table?","took":"option","picked":"no split","reply":"leave it whole"}'
 out=$(bash "$C" resume AB-1 2>&1); rc=$?
 check 'resume: exit 0' "$rc" 0
@@ -153,6 +155,8 @@ has 'resume: no second PR' "$spec" 'do not open a'
 has 'resume: an unheard answer, verbatim' "$spec" "$(printf -- '- It asked: Which flag?\n  The person answered (it never reached that worker; act on it):\n\n  > Take B\n  > and say so')"
 has 'resume: a kept reply, verbatim' "$spec" "$(printf -- '- It asked: Rename it?\n  The person answered (it never reached that worker; act on it):\n\n  > Yes, rename it')"
 has 'resume: an unanswered ask, to ask again' "$spec" "$(printf -- '- It asked: Deploy?\n  No answer came before it stopped.')"
+has 'resume: a question that waits as a file is not to be asked again' "$spec" "$(printf -- '- It asked: Which size?\n  It still waits for the person, as q-file: do not ask it again')"
+rm -r "$S/inbox"
 has 'resume: what was decided' "$spec" '- Split the table? → no split (2026-01-01). Their words: "leave it whole"'
 has 'resume: the rules as they are now' "$spec" '## The rules as they are now'
 has 'resume: the current asking rule' "$spec" 'An open ask blocks the decision it asks about'
