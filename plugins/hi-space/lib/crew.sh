@@ -540,6 +540,11 @@
 #                                     the context's authority list for chat, every probe run in D
 #                                     (default the cwd), mismatches both ways, `unchecked` rungs;
 #                                     exit 1 on a mismatch. lib/authority.sh check
+#   crew.sh authority now <KEY>       the merge and Asking lines of that ticket's worker, as the list
+#                                     is now: a worker reads them before it decides or merges
+#   crew.sh authority ask-all [--root R] on|off
+#                                     the person's word: agents ask about everything the list gives
+#                                     them, in the place of work R (default the cwd) is in, and back
 #   crew.sh sections --ack           take the last `sections` pass as read: the next one marks
 #                                     against it
 #   crew.sh orphaned                  open tickets whose workspace an Orca restart left with only
@@ -1345,10 +1350,10 @@ cmd_list() {
 }
 
 # facts_ever: every facts copy there is, open ones and each closed copy in the log (a key closed
-# twice has two), one line each.
+# twice has two), one line each, the oldest first and the open ones last: a key's last line is its own now.
 facts_ever() {
-  reg list | jq -c 'select(has("key"))'
   reg log read --kind decision | jq -c 'select(.crew == "closed" and (.facts | type) == "object") | .facts'
+  reg list | jq -c 'select(has("key"))'
 }
 
 # fold_old: what hi-crew kept before the register — crew/<KEY>.json (open), crew/closed/<KEY>.<UTC
@@ -1435,7 +1440,7 @@ fold_run() {
 
 cmd_close() {
   [ $# -eq 1 ] || die 'usage: close <KEY>'
-  local t pr
+  local t pr who
   t=$(cmd_get "$1") || {
     # A start with no worker, whose workspace is not known, keeps no facts: closing it forgets that one.
     keyfile "$1" >/dev/null && [ -f "$DIR/starting/$1.making" ] || die "no open facts for $1"
@@ -1452,10 +1457,12 @@ cmd_close() {
   # result when the forge says so (pr_read: now, else when it was last read); else none to confirm.
   pr=$(pr_read "$t") || pr=null
   close_same "$1" || die "close: $1 is another start of the ticket now; nothing closed"
-  ticket_report "$1" "$(jq -cn --slurpfile n <(printf '%s' "$pr") --arg pr "$(printf '%s' "$t" | jq -r '.pr // ""')" '
+  who=$(merge_who "$t" "$(merge_right "$t")")
+  ticket_report "$1" "$(jq -cn --slurpfile n <(printf '%s' "$pr") --arg who "$who" --arg pr "$(printf '%s' "$t" | jq -r '.pr // ""')" '
     ($n[0] // {} | if type == "object" then .state // "" else "" end) as $s
     | {crew: "close", did: "closed"}
-      + (if $pr != "" and ($s == "merged" or $s == "closed") then {result: "PR \($s): \($pr)", confirmed_by: "forge"} else {} end)')"
+      + (if $pr != "" and ($s == "merged" or $s == "closed") then {result: "PR \($s): \($pr)", confirmed_by: "forge"} else {} end)
+      + (if $pr != "" and $s == "merged" and $who != "" then {merges: $who} else {} end)')"
   idle_ticket "$1" "$t" "$(printf '%s' "$pr" | jq -r '.state? // empty' 2>/dev/null)"
   # The rest under the start's lock, and only on the entry this close is about: while the forge was asked,
   # another session may have closed the ticket, which is all this one wanted, or started it again. Then its
@@ -2247,6 +2254,49 @@ spec_rules() {
   R_MERGE=$merge R_ASK=$ask
 }
 
+# authority now <KEY>: the merge line and the Asking lines of that ticket's spec, as the list is at this moment
+# (highness#583). A worker reads them before a decision and before it merges. Nothing on stdout, exit 2, when they
+# cannot be read: the spec says to ask then.
+cmd_authority_now() {
+  [ $# -eq 1 ] || die 'usage: authority now <KEY>'
+  need_jq
+  local facts root clone ids
+  facts=$(cmd_get --last "$1" 2>/dev/null) || die "authority now: no open facts for $1: ask, and merge nothing"
+  root=$(facts_root "$facts"); clone=$(ticket_clone "$facts" "$root")
+  spec_rules "$root" "$clone" "$([ -n "$clone" ] || echo 1)"
+  printf 'The authority list for %s, as it is now:\n- %s\n%s\n' "$1" "$R_MERGE" "$R_ASK"
+  inbox_on || return 0
+  ids=$(bash "$HERE/authority.sh" --root "$root" --clone "${clone:--}" ids)
+  printf -- '- What you may decide yourself, by id (inbox did, "authority: <id>"): %s\n' "${ids:-nothing now}"
+}
+
+# authority ask-all [--root R] on|off: the person's one word, and back (lib/authority.sh). Never a worker's.
+cmd_ask_all() {
+  local root='' f place
+  if [ "${1:-}" = --root ]; then root=${2:-}; shift 2; fi
+  case "$#${1:-}" in 1on|1off) ;; *) die 'usage: authority ask-all [--root R] on|off' ;; esac
+  need_jq
+  # own_worker reads a Claude transcript; a worker on another agent is known by standing in an open ticket's workspace.
+  place=${ORCA_WORKTREE_ID:-}
+  place=$(reg list | jq -rn --arg o "${place#*::}/" --arg d "$(pwd -P)/" \
+      "[inputs | select(has(\"key\")) | ($WS_PATH) + \"/\" | . as \$w | select(. != \"/\" and ((\$o | startswith(\$w)) or (\$d | startswith(\$w))))] | length") \
+    || die 'authority ask-all: the tickets could not be read, so it is not known whether this is a worker: nothing changed'
+  ! own_worker && [ "$place" = 0 ] || die "authority ask-all: this session is a worker's, or stands in a worker's workspace, and who decides is the person's own word: run it elsewhere"
+  root=${root:-$(derive_root)}
+  f=$(bash "$HERE/authority.sh" --root "$root" ask-all-file) || exit 2
+  place=$(inbox_place "$root")
+  if [ "$1" = on ]; then
+    [ ! -e "$f" ] || { printf 'on already, in %s\n' "$place"; return 0; }
+    jq -nc --arg r "$place" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{root: $r, at: $at}' | inbox_write "$f" || die "authority ask-all: could not write $f: nothing changed"
+    printf 'on: in %s agents ask about everything the list gave them. One at work hears it at its next decision, one started before highness#583 at its next resume or compaction. Back: crew.sh authority ask-all off\n' "$place"
+  else
+    [ -e "$f" ] || { printf 'off already, in %s\n' "$place"; return 0; }
+    rm -f "$f" && [ ! -e "$f" ] || die "authority ask-all: could not remove $f: still on"
+    printf 'off: in %s the authority list decides again\n' "$place"
+  fi
+  jq -nc --arg w "$1" --arg r "$place" '{kind: "decision", crew: "ask-all", word: $w, root: $r}' | reg log append - || warn 'authority ask-all: done, but the log could not be written'
+}
+
 # spec_render: the worker spec from the template, its placeholders replaced in a fixed order by awk
 # with literal strings (no regex, no &), from the environment and spec_rules' variables.
 # {{#FRESH}}…{{/FRESH}}, {{#HANDOVER}}…{{/HANDOVER}} and {{#TASK}}…{{/TASK}} (each on a line of its
@@ -2342,7 +2392,7 @@ decided() {
 # A context that cannot be read leaves the old spec to bind, and says so.
 rules_now() {
   local out d=''
-  out=$(spec_rules "$2" "${4:-}"; [ "$3" = TASK ] || { d=$(decided "$1"); [ -z "$d" ] || printf '%s\n\n' "$d"; }
+  out=$(spec_rules "$2" "${4:-}" "$([ -n "${4:-}" ] || echo 1)"; [ "$3" = TASK ] || { d=$(decided "$1"); [ -z "$d" ] || printf '%s\n\n' "$d"; }
     printf '## The rules as they are now\n\nThey replace the same rules and the Asking part in the spec you started from.\n\n'
     MODE=$3 KEY=$1 RULES=1 spec_render) || { warn "resume: $1: the current rules could not be read; its first spec binds as it was"; return 0; }
   printf '%s\n\n' "$out"
@@ -2579,7 +2629,7 @@ reentry_closed() {
 }
 
 reentry_worker() { # <facts json> <closed | ''>
-  local key title kind spec pr rules
+  local key title kind spec pr rules clone
   key=$(printf '%s' "$1" | jq -r .key)
   title=$(printf '%s' "$1" | jq -r '.title // "" | gsub("\\s+"; " ") | .[:200]')
   kind=$(printf '%s' "$1" | jq -r '.worker_kind // "ticket"')
@@ -2596,7 +2646,8 @@ reentry_worker() { # <facts json> <closed | ''>
          elif .at != null then " (as Orca said at \(.at | todate); not read now)"
          else " (as recorded at your start; not read from Orca)" end))'
   # In a subshell: a root or an authority list that cannot be read leaves the lines above.
-  rules=$(spec_rules "$(facts_root "$1")" "$(ticket_clone "$1" "$(facts_root "$1")")"; MODE=$(spec_mode "$1") KEY=$key PR=$pr RULES=1 spec_render
+  clone=$(ticket_clone "$1" "$(facts_root "$1")") || clone=''
+  rules=$(spec_rules "$(facts_root "$1")" "$clone" "$([ -n "$clone" ] || echo 1)"; MODE=$(spec_mode "$1") KEY=$key PR=$pr RULES=1 spec_render
     [ "$kind" != ticket ] || [ -z "$(decided "$key")" ] \
       || printf -- '\nThe person already decided some points on this ticket; never ask them again: `%s choices %s`\n' "$R_CREW" "$key") || return 0
   printf '\nThese rules bind you, as they are now:\n\n%s\n' "$rules"
@@ -3030,15 +3081,29 @@ changes() { # <before> <after> <approval goes to: worker | coordinator>
         else empty end))'
 }
 
+# merge_right <facts>: the degree of the merge rung for that ticket, as the authority list is now; nothing when it
+# cannot be read.
+merge_right() { bash "$HERE/authority.sh" --root "$(facts_root "$1")" --clone "$(ticket_clone "$1" "$(facts_root "$1")" || echo -)" merge 2>/dev/null || true; }
+# merge_who <facts> <merge_right>: whom the list lets merge, agent or person; nothing when it could not be read, when
+# the ticket's clone is not known, or where the worker does not write its decisions down.
+merge_who() {
+  [ "$(fact "$1" asks)" = file ] && ticket_clone "$1" "$(facts_root "$1")" >/dev/null || return 0
+  case "$2" in alone|veto) echo agent ;; '') ;; *) echo person ;; esac
+}
+
 # The reports a ticket's dues get from two PR states (reference/register.md, "Log record"), one
 # JSON object per line, each confirmed by the forge: the PR first seen (<before> null: its first
 # look), merged or closed; CI failed (the rule `changes` wakes the worker by: a failure new, or on
 # a new head); else a new head, a push, so a ticket being worked on does not fall behind its dues.
-forge_reports() { # <before | null> <after> <pr url>
-  jq -cn --slurpfile a <(printf '%s' "$1") --slurpfile b <(printf '%s' "$2") --arg pr "$3" '
+#
+# A merge seen says whom the list lets merge on that ticket at that moment, `merges: "agent"|"person"`, where the worker writes
+# its decisions down (`asks: file`): `inbox done` tells by it a merge no one wrote down (done.jq, highness#583).
+forge_reports() { # <before | null> <after> <pr url> <agent | person | "">
+  jq -cn --slurpfile a <(printf '%s' "$1") --slurpfile b <(printf '%s' "$2") --arg pr "$3" --arg who "${4:-}" '
+    def merger: if $who != "" and ((.result // "") | startswith("PR merged: ")) then .merges = $who else . end;
     $a[0] as $a | $b[0] as $b | ($b.head // "") as $h
     | (if $h != "" then {head: $h} else {} end) as $head
-    | if $a == null then {crew: "watch", did: "the PR was first seen", result: "PR \($b.state // "seen"): \($pr)", confirmed_by: "forge"} + $head
+    | (if $a == null then {crew: "watch", did: "the PR was first seen", result: "PR \($b.state // "seen"): \($pr)", confirmed_by: "forge"} + $head
       else
         (if ($b.state // "") != ($a.state // "") and (($b.state // "") | test("^(merged|closed)$"))
            then {crew: "watch", did: "the PR was \($b.state)", result: "PR \($b.state): \($pr)", confirmed_by: "forge"}
@@ -3048,7 +3113,7 @@ forge_reports() { # <before | null> <after> <pr url>
          elif $h != "" and ($a.head // "") != "" and $h != $a.head
            then {crew: "watch", did: "pushed \($h[0:8])", result: "head \($h[0:8])", confirmed_by: "forge"} + $head
          else empty end)
-      end'
+      end) | merger'
 }
 
 # The coordinator root of a ticket's facts: its recorded `root`, else derived from the cwd.
@@ -3471,7 +3536,7 @@ pr_unread() { # <key> <run> <pr> <pr_state's exit code>
 # In cmd_watch's variables: w, msgs.
 watch_ticket() {
   local t=$1 key pr run now snap what hit since tool kind tk hs ap to fp ip wp ws dlg told age bq held prc
-  local m d mid st seen
+  local m d mid st seen who
   key=$(printf '%s' "$t" | jq -r .key); pr=$(printf '%s' "$t" | jq -r '.pr // empty')
   run=$(printf '%s' "$t" | jq -r '.run // empty')
   tk=$(printf '%s' "$t" | jq -r '.worker_kind // "ticket"')
@@ -3611,12 +3676,12 @@ watch_ticket() {
            if ($a | has($k)) and ($b | has($k)) then .[$k] = ([$a[$k], $b[$k]] | min) else . end) end) as $out
       | {before: $a, after: $out, note: ($out + {v: 2, fp: $fp, ip: $ip, bots_seen: $seen, bots_at: $at})}' \
       "${snap}" 2>/dev/null) || held=''
+  # An approval is the worker's when it merges its own PR (the authority list's merge rung at
+  # alone or veto; with no list, crew.merge on_green), else a person's. An invalid list or
+  # crew.merge reads as a person's: the watch never dies on it.
+  who=$(merge_right "$t"); case "$who" in alone|veto) ap=worker ;; *) ap=coordinator ;; esac
+  who=$(merge_who "$t" "$who")
   if [ -f "$snap" ] && [ -n "$held" ]; then
-    # An approval is the worker's when it merges its own PR (the authority list's merge rung at
-    # alone or veto; with no list, crew.merge on_green), else a person's. An invalid list or
-    # crew.merge reads as a person's: the watch never dies on it.
-    ap=coordinator
-    case "$(bash "$HERE/authority.sh" --root "$(facts_root "$t")" --clone "$(ticket_clone "$t" "$(facts_root "$t")")" merge 2>/dev/null)" in alone|veto) ap=worker ;; esac
     # What was seen is this note and the change: a look cut off before the new note sees the same.
     # An event that could not be kept leaves the note as it is, so the next look sees it again.
     m=$(event_id "$(cat "$snap")")
@@ -3625,12 +3690,12 @@ watch_ticket() {
       [ "$to" = worker ] && to=$t || to=''
       event "$key" "$run" "$pr" "$what" "$to" "pr $m $what" || exit 1
     done || return 0
-    forge_reports "$(printf '%s' "$held" | jq -c .before)" "$now" "$pr" | while IFS= read -r m; do
+    forge_reports "$(printf '%s' "$held" | jq -c .before)" "$now" "$pr" "$who" | while IFS= read -r m; do
       ticket_report "$key" "$m"
     done
     printf '%s' "$held" | jq -c --arg pr "$pr" --argjson t "${HI_NOW:-$(date +%s)}" '.note + {pr: $pr, read_at: $t}' >"$snap.new" && mv "$snap.new" "$snap"
   else
-    [ -f "$snap" ] || forge_reports null "$now" "$pr" | while IFS= read -r m; do ticket_report "$key" "$m"; done
+    [ -f "$snap" ] || forge_reports null "$now" "$pr" "$who" | while IFS= read -r m; do ticket_report "$key" "$m"; done
     printf '%s' "$now" | jq -c --arg pr "$pr" --argjson fp "$fp" --argjson ip "$ip" --argjson t "${HI_NOW:-$(date +%s)}" \
       '. + {pr: $pr, read_at: $t, v: 2, fp: $fp, ip: $ip, bots_seen: {head, findings, bot_comments}, bots_at: $t}' >"$snap.new" && mv "$snap.new" "$snap"
   fi
@@ -6051,7 +6116,8 @@ case "$sub" in
   prompts) cmd_prompts ;;
   states) cmd_states ;;
   sections) cmd_sections "$@" ;;
-  authority) r=''; if [ "${1:-}" = --root ]; then r=${2:-}; shift 2; fi
+  authority) case "${1:-}" in now) shift; cmd_authority_now "$@"; exit ;; ask-all) shift; cmd_ask_all "$@"; exit ;; esac
+    r=''; if [ "${1:-}" = --root ]; then r=${2:-}; shift 2; fi
     exec bash "$HERE/authority.sh" --root "${r:-$(derive_root)}" check --repo "$PWD" "$@" ;;
   orca) orca_cmd ;;
   orphaned) cmd_orphaned ;;

@@ -453,9 +453,9 @@ Makes up for: a person cannot review every decision; an agent cannot be trusted 
 - With no list set, the shipped defaults keep filing, reframing and dropping a ticket at pick. `plugins/hi-crew/tests/authority_test.sh::no list: file-ticket at pick`, `plugins/hi-crew/tests/authority_test.sh::no list: reframe-ticket and drop-ticket at pick`
 - A clone's own file may only narrow the list. `plugins/hi-crew/tests/authority_test.sh::clone: a new alone rung is ignored`, `plugins/hi-crew/tests/authority_test.sh::clone: narrowing a default rung is honoured`
 - A rung moves only by the person's word, with the evidence attached, and can move back. Held by: nothing.
-- The person can take a more manual or a freer way of working whenever they feel the need, in either direction. (metheoryt, 2026-12-23) Held by: nothing; today each rung is moved by hand.
-- The list is read live before each decision, so a change reaches a worker already at work. (metheoryt, 2026-12-23) Held by: nothing; not built: #583.
-- One word of the person's turns everything to asking, and one turns it back. (metheoryt, 2026-12-23) Held by: nothing; not built: #583.
+- The person can take a more manual or a freer way of working whenever they feel the need, in either direction. (metheoryt, 2026-12-23) Held by: nothing; one word turns everything to asking and back (below), a single rung is moved by hand.
+- The list is read live before each decision, so a change reaches a worker already at work. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/authority_live_test.sh::moved to the person: read at the next look`, `plugins/hi-crew/tests/authority_live_test.sh::and what it would write is refused` (in part: that the worker reads it is the worker spec's text)
+- One word of the person's turns everything to asking, and one turns it back. It is their own state for one place of work, never in a list, and no worker's session can say it. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/authority_live_test.sh::what the list gave is asked, what was the person's stays theirs`, `plugins/hi-crew/tests/authority_live_test.sh::one word back`, `plugins/hi-crew/tests/authority_live_test.sh::another place of work is not touched`, `plugins/hi-crew/tests/authority_live_test.sh::on: refused`
 - highness offers to move at most one rung at a time, on what the person's yes changed there and what was undone; agreement alone is no ground. (metheoryt, 2026-12-23) Held by: nothing; not built: #583.
 
 ## Ask
@@ -531,7 +531,9 @@ plan. As made, the log keeps when and why, as a `decision` record.
 Code: `register.sh` (`log`), `goal.sh`.
 
 - An entry's state is the last decision naming one. `plugins/hi-crew/tests/register_test.sh::state: the last decision naming one`
-- What an agent decided without the person is logged with its rung and its undo, and one view shows it by rung: asked, decided without them, later undone. (metheoryt, 2026-12-23) Held by: nothing; not built: #583.
+- What an agent decided without the person is logged with its rung and its undo, and one view shows it by rung: asked, decided without them, later undone. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/inbox_done_test.sh::counted by kind`, `plugins/hi-crew/tests/inbox_done_test.sh::taken back: counted` (in part: that the worker writes it is the worker spec's text, only with `crew.inbox` on; an ask names its rung only when its worker did)
+- The view reads in a minute: what left its ticket or plan comes first, with its way back, merges are counted by goal, and more than one can follow is a sign, not a longer list. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/inbox_done_test.sh::departures come first`, `plugins/hi-crew/tests/inbox_done_test.sh::a sign, and the way to stop it`, `plugins/hi-crew/tests/inbox_done_test.sh::not a longer list`
+- A merge no agent wrote a line about is shown as that. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/inbox_done_test.sh::a merge no one wrote down is shown as that, once`
 - A question dropped or settled without the person is logged too, or it was decided behind their back. (metheoryt, 2026-12-24) Held by: nothing; not built: #609.
 
 ## Irreversible action

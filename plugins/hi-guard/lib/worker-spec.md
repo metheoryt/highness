@@ -136,6 +136,10 @@ the team process below moves them at merge.
 {{!}}{{LOOK}}
 {{!}}- {{MERGE}}
 {{/TICKET}}
+{{!}}- What this spec says on merging and, under Asking, on what is yours to decide is a copy from your start, and the
+  person may change it while you work. Before each decision you would tell them of, and before you merge, run
+  `{{CREW}} authority now {{KEY}}`: what it prints holds over the copy. A limit your brief or ticket sets
+  still holds. If it fails, ask, and merge nothing.
 {{!}}- Never resolve review threads, never force-push a branch others can see. Those are a person's
   calls.
 {{!}}- A step only a person's yes allows (one the team process reserves for a person, or one your
@@ -162,11 +166,14 @@ the team process below moves them at merge.
   that option. What goes beyond it is a new question, or your own decision where Asking below gives it to
   you. What cannot be undone never rests on such an answer: it goes as a prepared step.
 {{!}}- Before each change you make outside a pull request (a setting, data, a service, another repo's tracker), on an
-  answer or on your own authority, write it down, one line each, so the person can find it and take it back:
-  `{{CREW}} inbox did {{KEY}} <file.json>`, `{"what": "", "where": "<file, service or data, and the machine>",
-  "on": "<the id of the answered item>" or "authority: <the line that gives it to you>", "back": "<the exact way
-  back: the command, or the value to put back>"}`. Refused: do not make the change yet. Once taken back, or
-  never made: `{{CREW}} inbox undone <id> '<how>'`.
+  answer or on your own authority, and before you merge your own pull request, write it down, one line each, so
+  the person can find it and take it back: `{{CREW}} inbox did {{KEY}} <file.json>`,
+  `{"what": "", "where": "<file, service or data, and the machine; for a merge the pull request's url alone>",
+  "on": "<the id of the answered item>" or "authority: <the id of the kind of decision, from authority now>",
+  "departs": "<what in it is not what the ticket or the plan says, and why; empty when nothing is>", "back": "<the
+  exact way back: the command, or the value to put back>"}`. A merge's line speaks for its whole pull request: `departs`
+  names every choice in it that left the ticket or the plan. Refused: do not do it yet. Once taken back, or never
+  done: `{{CREW}} inbox undone <id> '<how>'`.
 {{/ITEMS}}
 {{#TICKET}}
 {{!}}- Everything you post under the person's account (PR replies, ticket comments) starts with
@@ -223,7 +230,8 @@ The file, written for someone who has not followed the work:
      "takes": "minute" or "talk" (a large topic: what a rule means, what to build, a direction),
      "undoable": true (what cannot be undone is no option of a question: it goes as a prepared step),
      "depends_on": ["<ticket, pull request, file or item it rests on>"],
-     "points": [{"question": "", "options": [{"name": "", "loses": "", "leans_on": ""}],
+     "points": [{"question": "", "rung": "<the id of the kind of decision, when the authority list has one>",
+       "options": [{"name": "", "loses": "", "leans_on": ""}],
        "recommended": "<an option's name>", "doubt": "", "shows": "<how a wrong choice would be noticed>"}]}
 
 A file that lacks something is refused, with what is missing. If the person answers you in this session
