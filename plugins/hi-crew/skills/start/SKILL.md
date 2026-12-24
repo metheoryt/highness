@@ -352,7 +352,7 @@ so no retro.
   On a no, relay without `--action`.
 - **An ask that ends in `[item <id>]`** (the person's own config has `crew.inbox` true): the same question is a file
   in their inbox. Show and relay it as above; the relay closes the item. When they settled it without a
-  relay (in the worker's own session, or a no to a step nobody asked about): `bash "$C" inbox settled <id> '<how>'`.
+  relay (in the worker's own session, or a no to a step that no open question asks about: it holds the ticket's close-out until then): `bash "$C" inbox settled <id> '<how>'`.
   Once they have read what a report left them: `bash "$C" inbox seen <id>` (`bash "$C" inbox` lists the ids).
   Move an item only on their word: `bash "$C" inbox move <id> talk|sign`.
 - **`worker_done`**: show the outcome, the PR link, what is left for a person. Record what became

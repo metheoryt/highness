@@ -1827,14 +1827,13 @@ cmd_relay() {
 # act_ask <KEY> <action id>: what a yes to that action answers: the ask of the yes it has, else the
 # newest question that names it and has no answer yet, else the action's id. A question from a worker gone since counts: its answer goes to the next one.
 act_ask() {
-  local m id s got=''
+  local m id got=''
   id=$(jq -r '.answer.ask // empty' "$(act_meta "$1" "$2")" 2>/dev/null)
   [ -z "$id" ] || { printf '%s\n' "$id"; return 0; }
   m=$(inbox) || m='[]'
-  # The question known as the action's own (lib/inbox.sh) comes before any that names it: another may only rest on it.
-  s=$(jq -r '.ask // empty' "$(act_meta "$1" "$2")" 2>/dev/null)
-  printf '%s' "${m:-[]}" | jq -r --arg a "$2" --arg s "$s" "$JQ_ANSWER$JQ_ITEM"'. as $m | map(select(.type == "question" or .type == "decision_gate"))
-    | map(select((.body | item_of) == $a or .id == $s)) as $own
+  # The action's own question (lib/inbox.sh) comes before any that names it: another may only rest on it.
+  printf '%s' "${m:-[]}" | jq -r --arg a "$2" "$JQ_ANSWER$JQ_ITEM"'. as $m | map(select(.type == "question" or .type == "decision_gate"))
+    | map(select((.body | item_of) == $a)) as $own
     | (if $own != [] then $own else map(select((.body | item_of) == null and ((.body // "") + (.payload // "") | contains($a)))) end) | map(select(. as $q | any($m[]; answers($q)) | not))
     | sort_by(.created_at) | reverse | .[].id' \
     | while IFS= read -r id; do   # read to the end: a break would kill jq, and the id be printed too
@@ -1982,11 +1981,13 @@ inbox() { # [<runs json array>] (default: the open tickets' Runs)
 
 cmd_asks() {
   need_jq
-  local m resumed rows open line d; m=$(inbox) || exit $?
+  local m resumed rows open line d gone; m=$(inbox) || exit $?
   # The Dispatches `resume` replaced: their escalation (the worker lost) is handled.
   resumed=$(cmd_list | jq -sc 'map(.resumed // []) | add // []') || resumed='[]'
   # Each row: id, type, run, dispatch, created_at, stopReason, terminal handle, first line.
-  rows=$(printf '%s' "$m" | jq -r --slurpfile resumed <(printf '%s' "$resumed") "$JQ_ANSWER"'
+  # A question settled in the inbox (lib/inbox.sh) needs no answer any more.
+  gone=$(inbox_gone) && [ -n "$gone" ] || gone='[]'
+  rows=$(printf '%s' "$m" | jq -r --argjson gone "$gone" --slurpfile resumed <(printf '%s' "$resumed") "$JQ_ANSWER$JQ_ITEM"'
     $resumed[0] as $resumed
     | . as $m
     | [ $m[] | select(.thread_id != null and .thread_id != .id and (orca_release | not))
@@ -1994,6 +1995,7 @@ cmd_asks() {
     | $m[]
     | select(.type == "question" or .type == "decision_gate" or .type == "escalation")
     | select(.id as $id | $answered | index($id) | not)
+    | select(.id as $id | (.body | item_of) as $i | any($gone[]; . == $id or . == $i) | not)
     | select(.type != "escalation" or
         (. as $e | [ $m[] | select(.type == "worker_done" and .dispatch == $e.dispatch
                                    and .created_at > $e.created_at) ] | length == 0
@@ -2222,7 +2224,7 @@ spec_rules() {
 # {{#FRESH}}…{{/FRESH}}, {{#HANDOVER}}…{{/HANDOVER}} and {{#TASK}}…{{/TASK}} (each on a line of its
 # own, never nested) keep only the mode's own blocks: a handover replaces the fresh-ticket steps,
 # never contradicts them. {{#TICKET}} blocks are FRESH and HANDOVER's shared ones. With `crew.inbox` on
-# (lib/inbox.sh) {{#INBOX}} replaces {{#ORCA}}, but in a task's spec, and {{#STOPPED}} replaces {{#FAILED}} in all.
+# (lib/inbox.sh) {{#INBOX}} replaces {{#ORCA}}, but in a task's spec, and {{#ITEMS}} replaces {{#FAILED}} in all.
 # RULES=1 prints only the rules a session must never work without: the bullets marked {{!}} and the
 # Asking part. So what a compaction or a resume restates is the template's own text, never a second
 # copy of it.
@@ -2237,7 +2239,7 @@ spec_render() {
     block($0, 1) { n = substr($0, 4, length($0) - 5)
       on = ENVIRON["INBOX"] != ""; asks = on && ENVIRON["MODE"] != "TASK"
       skip = !(n == ENVIRON["MODE"] || (n == "TICKET" && ENVIRON["MODE"] != "TASK") || (n == "INBOX" && asks) || (n == "ORCA" && !asks) ||
-        (n == "STOPPED" && on) || (n == "FAILED" && !on)); next }
+        (n == "ITEMS" && on) || (n == "FAILED" && !on)); next }
     block($0, 0) { skip = 0; next }
     skip { next }
     { line = $0
@@ -2295,6 +2297,10 @@ decided() {
             running: "it runs now, its outcome comes to you",
             interrupted: "its outcome is unknown: check what it did before anything else"}[.status]
            // "it did not go through (\(.status)): still needed, prepare a new one and ask for that one") end' "$f"
+  done
+  # A question settled with no relay (lib/inbox.sh): how, in the words given then.
+  for f in "$DIR/inbox/$1"/*.json; do
+    [ ! -f "$f" ] || jq -r 'select(.kind == "question" and .closed != null and .closed.settled) | "- \(.title) → settled with no answer sent: \(.closed.how | gsub("\\s+"; " "))"' "$f"
   done)
   [ -n "$c$a" ] || return 0
   printf '## Already decided\n\nThe person already settled this on this ticket. It binds you: never ask it again. Only a new fact\nthat changes one of these makes a new question, which names the decision it reopens. The whole asks:\n`%s choices %s`; an action: `%s action-show %s <id>`.\n\n' \

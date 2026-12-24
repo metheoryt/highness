@@ -18,6 +18,6 @@ on; s=$(spec); has 'on: the spec asks through the file' "$s" 'ask K-1 <file.json
 hasnt "on: and not with Orca's" "$s" "Ask the coordinator with Orca's"
 has 'on: stopped is a finished result' "$s" '"Stopped" is a finished result'; hasnt 'on: no marks left' "$s" '{{'
 echo 'Review it.' >"$T/task"; s=$(spec --task-file "$T/task")
-has "on, a task's worker asks as its task says, through Orca" "$s" "Ask the coordinator with Orca's"; has 'on, and may stop' "$s" 'stopped:'
+has "on, a task's worker asks as its task says, through Orca" "$s" "Ask the coordinator with Orca's"; has 'on, but about a prepared step through its item' "$s" 'ask K-1 --action <id>'; has 'on, and may stop' "$s" 'stopped:'
 
 exit "$fail"

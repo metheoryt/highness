@@ -29,7 +29,10 @@ fresh; bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1
 jq -c '. + [{id: "msg_r", run_id: "run_a", type: "status", thread_id: "msg_0", created_at: "2026-01-01T01:00:00Z", body: "Take A"}]' "$T/messages" >"$T/m2" && mv "$T/m2" "$T/messages"
 sweep; check "answered with Orca's own reply: gone at the next look" "$(count)" ''
 bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; check 'and the same command after it asks no one again' "$? $(asked)" '2 1'
-fresh; bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; box settled "$(id_of question)" 'dropped'
+fresh; bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; has 'an open question is among the asks' "$(bash "$C" asks 2>/dev/null)" msg_0
+box settled "$(id_of question)" 'dropped'
+check 'a settled one is not' "$(bash "$C" asks 2>/dev/null)" ''
+has 'the next worker reads how it was settled' "$(bash "$C" spec --key K-1 --title T --root "$T/root" --repo "path:$T/ws" --no-profile 2>/dev/null)" 'Which store → settled with no answer sent: dropped'
 bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; check 'the same question after it was settled: asked anew' "$(asked) $(count)" '2 📥 1 sign'
 bash "$C" relay K-1 --id msg_1 "$T/reply" >/dev/null 2>&1
 has 'and after its answer: said, not asked' "$(bash "$C" ask K-1 "$T/q.json" 2>&1) $(asked)" 'was answered already'

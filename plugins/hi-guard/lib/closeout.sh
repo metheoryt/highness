@@ -148,6 +148,8 @@ closeout_open() {
     x=$(jq -r --arg m "$made" "select((.prepared_at // \"\") >= \$m) | select(.status == \"prepared\" or $act_unsettled) | .id" "$f") || return 1
     # With crew.inbox on, the person's no to a step is the relayed answer to its question.
     [ -z "$x" ] || ! jq -e '.status == "prepared" and .item != null' "$f" >/dev/null || ! inbox_answered "$key" "$x" || continue
+    [ -z "$x" ] || ! jq -e '.status == "prepared" and .item != null' "$f" >/dev/null \
+      || { printf 'the step %s it prepared waits for a yes or a no (crew.sh inbox show %s)\n' "$x" "$x"; return 0; }
     [ -z "$x" ] || { printf 'the step %s it prepared was not run, or its outcome was not told (crew.sh action-show %s %s)\n' "$x" "$key" "$x"; return 0; }
   done
 }
