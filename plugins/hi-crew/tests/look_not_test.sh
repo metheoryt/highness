@@ -21,7 +21,10 @@ echo '{"crew":{"merge":"on_green","look":false}}' >"$HIGHNESS_CONFIG"; quiet 'cr
 mkdir -p "$W/.claude" "$T/top"; echo '{"crew":{"look":false}}' >"$W/.claude/highness.json"
 echo '{"crew":{"merge":"on_green","look":true}}' >"$HIGHNESS_CONFIG"; bash "$C" record lib-3 "{\"root\":\"$T/top\"}"
 quiet "a clone's own false, the root's true: none" 'crew.look is false'
-rm -r "$W/.claude"; bash "$C" record lib-3 "{\"root\":\"$W\"}"
+git init -q "$T/top"; mkdir -p "$T/top/.claude"; echo '{"crew":{"bots":["rabbit"]}}' >"$T/top/.claude/highness.json"; echo "$merge" >"$HIGHNESS_CONFIG"
+echo '{}' >"$W/.claude/highness.json"; quiet "a review bot at the root: none" 'a review bot is configured'
+echo '{"crew":{"look":true}}' >"$W/.claude/highness.json"; look >/dev/null; check "a clone's own true wins over it" "$(calls)" 2
+rm -f "$T/called"; rm -r "$W/.claude"; again; lines 60 new >>"$W/a.sh"; push big
 echo "$merge" >"$HIGHNESS_CONFIG"
 echo '{"author": {"login": "me"}, "reviews": [{"author": {"login": "rabbit"}}], "reviewRequests": []}' >"$T/who"; quiet 'someone reviewed the pull request: none' 'rabbit reviewed it'
 echo '{"author": {"login": "me"}, "reviews": [], "reviewRequests": [{"login": "ann"}]}' >"$T/who"; quiet 'a person is asked to: none' 'ann is asked'
@@ -45,6 +48,17 @@ echo 'no.' >"$T/says2"; out=$(look)
 has 'a failed second pass: said, the first one stands' "$out" 'The second pass failed: it gave no usable answer'
 has '…its items too' "$out" 'd1 (defect)'
 fresh; touch "$T/noticket"; has 'a ticket that cannot be read: said' "$(look)" 'the ticket could not be read'; rm "$T/noticket"
+fresh; printf '## What\nI reasoned.\n' >"$T/body"; touch "$T/noticket"; out=$(look)
+has 'no claims of what was run: said' "$out" 'no "Verified" part could be read'
+has '…beside a ticket that could not be read' "$out" 'the ticket could not be read'
+rm "$T/noticket"
+fresh; mkdir -p "$T/ro"; printf '#!/bin/sh\ncase "$*" in *append*) cat >/dev/null; exit 2 ;; esac\nexec bash "%s" "$@"\n' "$HERE/../lib/register.sh" >"$T/ro/register.sh"
+out=$(export HI_REGISTER_SH="$T/ro/register.sh"; look); rc=$?
+has 'a log that cannot be written: the items are printed' "$rc $out" 'd2 (defect) b.sh:9'
+has '…and it is said, with a failure' "$rc $out" 'the log could not be written'
+hasnt '…and look-answer, which would refuse, is not asked for' "$out" 'look-answer lib-3'
+check '…exit 2' "$rc" 2
+usage 100; has '…also of a look that could not run' "$(export HI_REGISTER_SH="$T/ro/register.sh"; look)" 'NOT LOOKED AT'; usage 30
 fresh; echo '{"questions": [], "defects": []}' >"$T/says1"; echo '{"defects": []}' >"$T/says2"; out=$(look)
 has 'nothing found: said as that' "$out" 'nothing found'
 has '…with the section to put in' "$out" '## Look before the merge'
