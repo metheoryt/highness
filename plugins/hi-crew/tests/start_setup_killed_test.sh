@@ -4,7 +4,13 @@
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_start_failed.sh"
 
 # cut_at <when> [<start args>…]: a start on a team branch that died there, with all it ran.
-cut_at() { local k=$1; shift; clean; (FAKE_KILL=$k kstart --branch fix/eight "$@") 2>/dev/null; }
+# Over when all it ran is gone: on a loaded box Orca's stand-in outlives the start by a moment, and while its
+# call is among the processes the next start rightly says that the workspace may still be made.
+cut_at() {
+  local k=$1 i=0; shift; clean; (FAKE_KILL=$k kstart --branch fix/eight "$@") 2>/dev/null
+  while ps -A -o args= | grep -F "workspace --repo path:$T/root
+worktree create --repo path:$T/root" | grep -Fv 'grep -F' >/dev/null && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+}
 again() { start --branch fix/eight "$@" >/dev/null; }
 
 # --- killed in the wait for the setup, or before Orca's answer arrived: one worker, one workspace

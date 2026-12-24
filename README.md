@@ -1011,3 +1011,5 @@ bash 3.2+, git, jq 1.7+. Optional: [Orca](https://github.com/stablyai/orca) 1.4.
 ## Tests
 
 `bash tests/run.sh </dev/null`
+
+Runs started at once on one machine share its cores (perl, which macOS and most Linux have, holds the slots; without it each run takes them all). `-j N` limits one run.

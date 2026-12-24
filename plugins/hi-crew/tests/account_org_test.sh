@@ -144,10 +144,11 @@ assert_contains 'the same for a session of the person: theirs to answer' "$out" 
 echo '== this session'
 clean; HI_ACCOUNT_SELF=10 move --wait 0
 assert_contains 'asked like any other' "$out" 'ask	term_me'
+detached() { local i=0; until grep -q '^detached' "$LOG" || [ $i -ge 600 ]; do sleep 0.1; i=$((i + 1)); done; }
 printf '#!/bin/sh\nprintf "detached %%s\\n" "$*" >>"$LOG"\n' >"$SHIM/setsid"; chmod +x "$SHIM/setsid"
-clean; HI_ACCOUNT_SELF=10 move --fresh term_me --wait 0; for _ in 1 2 3 4 5; do grep -q '^detached' "$LOG" && break; sleep 1; done
+clean; HI_ACCOUNT_SELF=10 move --fresh term_me --wait 0; detached
 assert_contains 'the choice goes along with the detached run' "$(grep '^detached' "$LOG")" '--only term_me --wait 0 --fresh term_me'
-clean; HI_ACCOUNT_SELF=10 move --copy s-me --wait 0; for _ in 1 2 3 4 5; do grep -q '^detached' "$LOG" && break; sleep 1; done
+clean; HI_ACCOUNT_SELF=10 move --copy s-me --wait 0; detached
 assert_contains 'and so does a copy' "$(grep '^detached' "$LOG")" '--only term_me --wait 0 --copy term_me'
 clean; printf 'AB-1\tlive\tother\n' >"$SANDBOX/worker.term_me"; HI_ACCOUNT_SELF=10 move --wait 0
 assert_contains 'a worker does not replace itself' "$out" 'failed	term_me	s-me	this session is the worker of AB-1'

@@ -20,7 +20,7 @@ command -v jq >/dev/null || { echo '  skip: no jq'; exit 0; }
 cat >"$T/bin/chat" <<'X'
 #!/usr/bin/env bash
 echo "$1" >>"$T/asked"
-[ ! -f "$T/chat.hang" ] || exec sleep 60
+[ ! -f "$T/chat.hang" ] || { sleep 300; : >"$T/chat.gave-up"; }
 if [ -f "$T/chat.down" ]; then cat "$T/chat"; echo 'cannot log in' >&2; exit 3; fi
 jq -c --arg s "$1" 'select(.time >= $s)' "$T/chat"
 X

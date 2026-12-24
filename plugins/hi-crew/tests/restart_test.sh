@@ -32,8 +32,8 @@ s() { HI_LOST_SETTLE=300 HI_NOW=$((1800000000 + $1)) bash "$C" resume-lost; }
 world; tkt O-1 run_a open; orphan O-1; s 0; rm "$T/terms"; s 600; orphan O-1; s 3600
 check 'orphaned for a moment twice, an hour apart: not yet' "$(worked O-1)" 0
 s 4000; check 'and resumed once it lasts' "$(worked O-1)" 1
-world; tkt O-1 run_a open; : >"$T/hang"; t0=$(date +%s); HI_WATCH_LIMIT=2 bash -c 'timeout 60 bash "$1" resume-lost' - "$C"
-[ $(($(date +%s) - t0)) -lt 40 ] && ok 'an Orca that hangs is cut off' || no 'an Orca that hangs is cut off'
+world; tkt O-1 run_a open; : >"$T/hang"; HI_WATCH_LIMIT=2 bash "$C" resume-lost
+[ -e "$T/gave-up" ] && no 'an Orca that hangs is cut off' || ok 'an Orca that hangs is cut off'
 
 # --- a Run no session holds
 at() { HI_NOW=$((1800000000 + $1 * 60)) bash "$C" unheld; }

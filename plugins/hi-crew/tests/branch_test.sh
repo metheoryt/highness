@@ -170,10 +170,12 @@ case "$1 $2" in
     [ -z "${FAKE_TAKEN:-}" ] || br="$br-2"
     d="$FAKE_WS/c$(wc -l <"$FAKE_LOG.create" | tr -d ' ')"
     git init -q "$d" && git -C "$d" symbolic-ref HEAD "refs/heads/$br"
-    # FAKE_SETUP=<seconds>: Orca writes a runner and starts it, as its Setup terminal does.
+    # FAKE_SETUP=<seconds>|gate: Orca writes a runner and starts it, as its Setup terminal does; gate: it runs
+    # until the test makes <runner>.go (released), so no case hangs on how fast the box is.
     [ -z "${FAKE_YAML:-}" ] || printf 'setupAgentStartupPolicy: "wait-for-setup"\n' >"$d/orca.yaml"
     if [ -n "${FAKE_SETUP:-}" ]; then
-      mkdir -p "$d/.git/orca"; printf '#!/bin/sh\nsleep %s\n' "$FAKE_SETUP" >"$d/.git/orca/setup-runner.sh"
+      mkdir -p "$d/.git/orca"; r="$d/.git/orca/setup-runner.sh"
+      if [ "$FAKE_SETUP" = gate ]; then echo 'i=0; until [ -e "$0.go" ] || [ ! -e "$0" ] || [ $i -ge 3000 ]; do sleep 0.1; i=$((i + 1)); done' >"$r"; else echo "sleep $FAKE_SETUP" >"$r"; fi
       echo "$d/.git/orca/setup-runner.sh" >"$FAKE_WS/typed"
       [ "$FAKE_SETUP" = 0 ] || (nohup bash "$d/.git/orca/setup-runner.sh" >/dev/null 2>&1 &)
     fi
@@ -253,6 +255,7 @@ rm -f "$T/bin/curl"; cp "$T/user.keep" "$HIGHNESS_CONFIG"
 # --- workspace in a wait-for-setup repo: Orca reports nothing for a plain create, so workspace
 # waits for the runner it wrote to stop running. Real runner processes, a fake Orca around them.
 export HI_CREW_SETUP_POLL=0.2
+released() { : >"$runner.go"; local i=0; while [ "$(running)" = running ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done; }
 ws() { rm -rf "$T/ws"/c* "$T/ws/typed" "$T/starts.create"; bash "$C" workspace --repo path:"$T/root" --name AB-8 --branch feat/AB-8 --base origin/main "$@" 2>"$T/err"; }
 runner="$T/ws/c1/.git/orca/setup-runner.sh"
 running() { ps -A -o args= | grep -F "$runner" | grep -Fv 'grep -F' >/dev/null && echo running || echo done; }
@@ -260,9 +263,9 @@ running() { ps -A -o args= | grep -F "$runner" | grep -Fv 'grep -F' >/dev/null &
 out=$(FAKE_POLICY=wait-for-setup FAKE_SETUP=2 ws); rc=$?
 check 'wait-for-setup: returns the path once the setup is done' "$rc $out $(running)" "0 $T/ws/c1 done"
 
-out=$(FAKE_POLICY=start-immediately FAKE_SETUP=2 ws); rc=$?
+out=$(FAKE_POLICY=start-immediately FAKE_SETUP=gate ws); rc=$?
 check 'start-immediately: does not wait' "$rc $out $(running)" "0 $T/ws/c1 running"
-sleep 2
+released
 
 out=$(FAKE_POLICY=wait-for-setup FAKE_SETUP=0 ws); rc=$?
 check 'setup done before the first look (typed, no process): returns' "$rc $out" "0 $T/ws/c1"
@@ -270,14 +273,14 @@ check 'setup done before the first look (typed, no process): returns' "$rc $out"
 out=$(FAKE_POLICY=wait-for-setup ws); rc=$?
 check 'no runner written (setup off): returns' "$rc $out" "0 $T/ws/c1"
 
-out=$(FAKE_POLICY=wait-for-setup FAKE_SETUP=5 ws --setup-timeout 1); rc=$?
+out=$(FAKE_POLICY=wait-for-setup FAKE_SETUP=gate ws --setup-timeout 1); rc=$?
 check 'still running past the timeout: the path, exit 3' "$rc $out" "3 $T/ws/c1"
 has 'still running: stderr carries the spec note with the runner' "$(cat "$T/err")" "grep -F '$runner'"
-sleep 4
+released
 
-out=$(FAKE_POLICY=wait-for-setup FAKE_SETUP=5 ws --setup-timeout 0); rc=$?
+out=$(FAKE_POLICY=wait-for-setup FAKE_SETUP=gate ws --setup-timeout 0); rc=$?
 check '--setup-timeout 0: does not wait' "$rc $out $(running)" "0 $T/ws/c1 running"
-sleep 5
+released
 
 out=$(FAKE_POLICY=wait-for-setup ws --setup-timeout soon); rc=$?
 check 'a bad --setup-timeout: exit 2' "$rc" 2
@@ -290,10 +293,10 @@ check "orca.yaml's wait-for-setup alone: waits" "$rc $out $(running)" "0 $T/ws/c
 # spec tells it to wait for the setup.
 team '{{TYPE}}/{{OWNER}}/{{KEY}}-{{SLUG}}'
 reset; rm -rf "$T/ws"/c* "$T/ws/typed"
-FAKE_POLICY=wait-for-setup FAKE_SETUP=4 HI_CREW_AUTOSTART_SETUP_TIMEOUT=1 bash "$C" autostart >"$T/out"
+FAKE_POLICY=wait-for-setup FAKE_SETUP=gate HI_CREW_AUTOSTART_SETUP_TIMEOUT=1 bash "$C" autostart >"$T/out"
 has 'autostart, setup outlasts the wait: the worker still starts' "$(cat "$T/starts")" "--worktree path:$T/ws/c1 --keep-open"
 has 'autostart, setup outlasts the wait: the spec says to wait for it' "$(cat "$S/specs/AB-7.md" 2>/dev/null)" 'Workspace setup still running'
-sleep 4
+released
 
 reset; rm -rf "$T/ws"/c* "$T/ws/typed"
 FAKE_POLICY=wait-for-setup FAKE_SETUP=1 bash "$C" autostart >"$T/out"

@@ -207,7 +207,7 @@ rm -rf "$T/state/turns/lock"
 echo '{}' | HI_THREADS_INNER=1 bash "$TU" hook-stop; echo '{}' | CLAUDE_CODE_ENTRYPOINT=sdk-cli bash "$TU" hook-stop
 sleep 1; check 'the hook of a headless session starts nothing' "$(($(calls) - n))" 0
 out=$(echo '{}' | CLAUDE_CODE_ENTRYPOINT=cli bash "$TU" hook-stop)
-i=0; while { [ "$(calls)" = "$n" ] || [ -d "$T/state/turns/lock" ]; } && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+i=0; while { [ "$(calls)" = "$n" ] || [ -d "$T/state/turns/lock" ]; } && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
 check 'the hook starts a run, prints nothing' "$(($(calls) - n))|$out" '1|'
 
 echo '--- the hi-crew watch starts it too'
@@ -222,7 +222,7 @@ EOF
 chmod +x "$T/bin/orca"; mkdir -p "$T/acct"
 u 20 'watch word' >"$P/v.jsonl"; quiet v 15; n=$(calls)
 ORCA_CLI_COMMAND="$T/bin/orca" HI_ACCOUNT="$T/acct" HI_WT_SH="$T/no-wt.sh" HI_NOTIFY=true bash "$L/crew.sh" watch >/dev/null 2>&1
-i=0; while { [ "$(calls)" = "$n" ] || [ -d "$T/state/turns/lock" ]; } && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+i=0; while { [ "$(calls)" = "$n" ] || [ -d "$T/state/turns/lock" ]; } && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
 check 'one call' "$(($(calls) - n))|$(last | grep -c 'watch word')" '1|1'
 
 [ "$fail" = 0 ] && echo 'turns: all passed'

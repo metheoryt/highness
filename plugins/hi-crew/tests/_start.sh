@@ -39,7 +39,7 @@ case "$1 $2" in
     sleep "${FAKE_SLOW:-0}"
     [ -z "${FAKE_SAY:-}" ] || { printf '%s\n' "$FAKE_SAY"; exit 1; }
     printf '{"ok":true,"result":{"dispatchId":"ctx_new%s","taskId":"task_%s","runId":"run_aaa111","state":"ready","workspace":"repo1::%s"}}\n' "$n" "$n" "$w" ;;
-  "orchestration task-list") [ -z "${FAKE_HANG:-}" ] || sleep 90
+  "orchestration task-list") [ -z "${FAKE_HANG:-}" ] || { sleep 300; : >"$FAKE_T/gave-up"; }
     [ -z "${FAKE_DOWN:-}" ] || exit 1
     jq -sc --arg r "$(opt --run "$@")" '{ok: true, result: {tasks: map(select(.run == $r))}}' "$FAKE_TASKS" ;;
   # Newest first, a page of FAKE_PAGE rows, as Orca pages them.

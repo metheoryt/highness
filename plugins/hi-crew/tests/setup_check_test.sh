@@ -30,7 +30,7 @@ hook() { # [<session>] [<source>]: the raw answer of hi-crew's hook
   printf '{"hook_event_name":"SessionStart","session_id":"%s","cwd":"%s","source":"%s"}' "${1:-$(mktemp -u s-XXXXXXXX)}" "${AT:-$R}" "${2:-startup}" | (cd / && bash "${COPY:-$K}" hook)
 }
 said() { hook "$@" | jq -r '.hookSpecificOutput.additionalContext // empty'; }
-settle() { local i=0; while [ "$i" -lt 100 ] && { [ -z "$(ls "$HIGHNESS_STATE"/setup/results/*.tsv 2>/dev/null)" ] || ls -d "$HIGHNESS_STATE"/setup/lock-* >/dev/null 2>&1; }; do sleep 0.1; i=$((i + 1)); done; }
+settle() { local i=0; while [ "$i" -lt 600 ] && { [ -z "$(ls "$HIGHNESS_STATE"/setup/results/*.tsv 2>/dev/null)" ] || ls -d "$HIGHNESS_STATE"/setup/lock-* >/dev/null 2>&1; }; do sleep 0.1; i=$((i + 1)); done; }
 OLD='it stops if the Claude config dir it was installed from is removed (installed by an older highness)'
 
 # --- sorting: every state setup.sh and crew.sh can print ------------------------------------
@@ -98,9 +98,11 @@ assert_eq "nothing to do: nothing printed" '' "$(k rows)"
 
 # --- the hook: reads the last result, measures nothing itself --------------------------------
 rm -rf "$HIGHNESS_STATE"; rows machine watch stale "$OLD" machine board missing 'Review queue'
-printf '#!/bin/sh\necho x >>"$CALLS"\nsleep 3\ncat "$ROWS"\n' >"$CACHE/hi-crew/0.1.9/lib/setup.sh"
-s=$SECONDS; assert_eq "no result yet: nothing said" '' "$(said)"
-[ $((SECONDS - s)) -lt 3 ]; assert_status "and it does not wait for the check" 0 $?
+# Order, not seconds, so a loaded box changes nothing: the check still runs, held at a gate, when the hook
+# returns. A hook that waits for it sits there until the check gives up, and finds that mark.
+printf '#!/bin/sh\necho x >>"$CALLS"\ni=0; until [ -e "$CALLS.gate" ] || [ $i -ge 600 ]; do sleep 0.1; i=$((i + 1)); done\n[ -e "$CALLS.gate" ] || : >"$CALLS.gave-up"\ncat "$ROWS"\n' >"$CACHE/hi-crew/0.1.9/lib/setup.sh"
+assert_eq "no result yet: nothing said" '' "$(said)"
+assert_eq "and it does not wait for the check" '' "$(ls "$CALLS.gave-up" 2>/dev/null)"; : >"$CALLS.gate"
 settle
 printf '#!/bin/sh\necho x >>"$CALLS"\ncat "$ROWS"\n' >"$CACHE/hi-crew/0.1.9/lib/setup.sh"
 : >"$CALLS"; txt=$(said)
@@ -127,7 +129,7 @@ f=$(ls "$HIGHNESS_STATE"/setup/results/*.tsv); rm -f "$HIGHNESS_STATE/setup/seen
 for head in '#	0.1.9	1000' "#	0.1.8	$(date +%s)"; do
   { printf '%s\n' "$head"; sed 1d "$f"; } >"$f.n"; mv "$f.n" "$f"; : >"$CALLS"
   assert_contains "result '$head': still said" "$(said)" 'is gone'
-  i=0; while [ ! -s "$CALLS" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; settle
+  i=0; while [ ! -s "$CALLS" ] && [ "$i" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done; settle
   assert_eq "and a check started" x "$(cat "$CALLS")"
 done
 # No jq is a fault too, so the hook needs none.

@@ -104,7 +104,7 @@ cat >"$T/bin/gh" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >>"$FAKE/calls"
 for a in "$@"; do case "$a" in name=*) name=${a#name=} ;; esac; done
-[ ! -f "$FAKE/$name.sleep" ] || sleep 30
+[ ! -f "$FAKE/$name.sleep" ] || { sleep 300; : >"$FAKE/$name.gave-up"; }
 [ -f "$FAKE/$name.json" ] || { echo 'HTTP 502' >&2; exit 1; }
 jq -c '{data: {repository: {issues: {pageInfo: {hasNextPage: false, endCursor: null}, nodes: .}}}}' "$FAKE/$name.json"
 EOF
@@ -149,10 +149,10 @@ for d in 06 07 08 09 10; do echo "- r$d" >>"$G/docs/domain.md"; commit_on "$G" "
 git -C "$G" update-ref refs/remotes/origin/main HEAD
 has 'due: the pulse line says the tickets were not counted' "$(cd "$G" && bash "$D" due --section 2>/dev/null | jq -r .next)" \
   '5 merged changes to docs/domain.md, idea tickets not counted (no answer from the forge)'
-touch "$FAKE/g.sleep"; t0=$(date +%s)
+touch "$FAKE/g.sleep"
 out=$(cd "$G" && HI_IDEAS_TIMEOUT=1 bash "$D" due 2>"$T/err"); rc=$?
 check 'due: a forge that hangs: the row stays' "$rc|$(printf '%s' "$out" | cut -f4,5,6)" "0|5	0	yes"
-[ $(($(date +%s) - t0)) -lt 15 ] && ok 'due: a forge that hangs is left' || no 'due: waited for a hung forge'
+[ -e "$FAKE/g.gave-up" ] && no 'due: waited for a hung forge' || ok 'due: a forge that hangs is left'
 has 'due: a forge that hangs is said' "$(cat "$T/err")" 'no answer in 1 s'
 rm "$FAKE/g.sleep"
 # Another tracker holds no idea tickets: no query, nothing said.

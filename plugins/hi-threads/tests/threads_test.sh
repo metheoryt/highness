@@ -103,7 +103,7 @@ check 'hook-stop: off by config' "$(ls "$DIR/cursors" | tr '\n' ,)" 's1,'
 rm -f "$HIGHNESS_CONFIG"
 reply '{"ops":[]}'
 stop "$TR" | CLAUDE_CODE_ENTRYPOINT=cli bash "$TH" hook-stop
-n=0; while { [ ! -f "$DIR/cursors/s2" ] || [ -d "$DIR/s-s2.lock" ]; } && [ $n -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+n=0; while { [ ! -f "$DIR/cursors/s2" ] || [ -d "$DIR/s-s2.lock" ]; } && [ $n -lt 600 ]; do sleep 0.1; n=$((n + 1)); done
 check 'hook-stop: starts the job in the background' "$([ -f "$DIR/cursors/s2" ] && echo yes)" 'yes'
 
 # Comments: a closed thread with a ticket gets one, with a token masked; replay posts none.
