@@ -52,6 +52,7 @@ has 'and no line of its merge; a line withdrawn before the merge is none either'
 hasnt 'a merge written under no rung is written' "$out" "$(pr 5)"
 did 2 merge "$(pr 21) (squash)" '' >/dev/null; has 'the lines not withdrawn are counted and pointed to' "$(done_)" '2 merges written down as the ticket and the plan say, each with its way back: --all'
 has 'the line of another pull request, on the same ticket, is not its own' "$(done_)" 'NOTHING WRITTEN DOWN on 3'
+n=$(done_ | sed -n 1p); w=$(did 1 deploy 'never' ''); box undone "$w" 'did not run' --not-done >/dev/null; check 'never done: neither decided nor taken back' "$(done_ | sed -n 1p)" "$n"; has 'and said on its line' "$(done_)" 'NOT DONE'
 work 30 inbox; merged 30 agent; log "$(jq -nc --arg p "$(pr 30)" --arg r "$T/root" '{kind: "report", crew: "did", entry: "K-30", id: "d-before", did: "merge", where: $p, on: "authority: the words of then", back: "revert", root: $r}')"
 hasnt 'a merge written down by the version before, with no pull request of its own' "$(done_)" "$(pr 30)"
 log "$(jq -nc --arg p "$(pr 12)" '{kind: "report", crew: "watch", entry: "K-12", did: "the PR was merged", result: "PR merged: \($p)", confirmed_by: "forge", at: "2020-01-01T00:00:00Z"}')"

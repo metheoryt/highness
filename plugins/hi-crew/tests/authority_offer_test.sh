@@ -32,6 +32,8 @@ start; earned money; check 'held on purpose: never' "$(offer)" ''
 start; for n in 1 2 3 4 5; do ans store "$n" 10 300; done; for n in 1 2 3; do done_on "d-$n" "q-store-$n" 9; done; check 'not yet three weeks: nothing' "$(offer)" ''
 start; earned store; bash "$C" record K-1 '{"model":"old"}'; ticket K-2 "$T/root" ctx_a; bash "$C" record K-2 '{"model":"new"}'; ans store 9 2 300 A K-2; check 'another model since: the record starts again' "$(offer)" ''
 start; earned store; ans store 7 70 300 B; has 'one that changed it more than eight weeks ago does not bar it for good' "$(offer)" 'the store?'
+start; earned store; for n in 1 2; do log "$(jq -nc --arg a "$(at 30)" '{kind: "report", crew: "watch", entry: "K-1", did: "the PR was merged", result: "PR merged: https://forge/1", at: $a}')"; done
+check 'a merged ticket counts once, its lines not beside it: nothing' "$(offer)" ''
 start; for n in 1 2 3; do ticket "K-1$n" "$T/root" ctx_a; ans store "$n" 40 300 A "K-1$n"; ans store "9$n" 39 300 A "K-1$n"
   log "$(jq -nc --arg k "K-1$n" --arg a "$(at 30)" '{kind: "report", crew: "watch", entry: $k, did: "the PR was merged", result: "PR merged: https://forge/\($k)", at: $a}')"; done
 has 'a merged pull request is what came of an answer too' "$(offer)" 'the store?'

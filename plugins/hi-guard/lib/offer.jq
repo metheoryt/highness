@@ -45,7 +45,8 @@ def span: if . >= 172800 then "\(. / 86400 | floor) days" elif . >= 7200 then "\
         | [$did[] | select(.at > $from and (.on as $on | $ids | index($on)))] as $c
         | [$a | group_by(.key)[] | .[0].key as $k | (min_by(.at).at) as $first
             | [$merged[] | select(.key == $k and .at > $first)] | select(. != []) | min_by(.at)] as $landed
-        | ([($c, $landed)[] | select(old)] | length) as $stood
+        # A ticket counts once when it merged: its merge may have a line too.
+        | ([$landed[], ($c[] | select(.entry as $e | any($landed[]; .key == $e) | not)) | select(old)] | length) as $stood
         | select(($a | length) >= 5 and ($a | min_by(.at) | old) and all($a[]; .changed | not)
             and all($settled[]; .at <= $from or (here(.key) | not) or (.rungs | index($id) | not))
             and all($did[]; .off == null or (.entry as $e | $keys | index($e) | not))

@@ -15,8 +15,8 @@ def item_of: [(. // "") | capture("\\[item (?<i>[A-Za-z0-9_-]+)\\]\\s*$") | .i] 
 # The line of a merge: the merge rung, or one whose place opens with the pull request's url (a list's own rung
 # for a public repo, an answer that said to merge, an older brief's words).
 def bare: tostring | gsub("^\\s+|[\\s/]+$"; "");
-# A line written before highness#583 has no `pr`: its place then says it.
-def merges: (.pr // ([.where | tostring | scan("^\\s*https?://[^\\s()<>,;]+/(?:pull|pull-requests|merge_requests)/[0-9]+")][0]) // "" | bare) as $p
+# A line written before highness#583 has no `pr`: when it speaks of a merge, its place says which.
+def merges: (.pr // ([select(.did | tostring | test("\\bmerg"; "i")) | .where | tostring | scan("^\\s*https?://[^\\s()<>,;]+/(?:pull|pull-requests|merge_requests)/[0-9]+")][0]) // "" | bare) as $p
   | .rung == "merge" or ($p != "" and (.where | bare | startswith($p) and (.[($p | length):] | test("^[0-9]") | not)));
 def rung: .rung // (if (.on | tostring | startswith("authority:")) then "other" else null end);
 
@@ -55,6 +55,7 @@ def rung: .rung // (if (.on | tostring | startswith("authority:")) then "other" 
       elif .merges == "person" then "person"
       elif .merges == null then "unknown" else "silent" end)}]) as $merged
 | [$answers[] | select(.status != "superseded" and .at >= $since and here(place(.key)))] as $asked
+| [$did[] | select($undone[.id // ""].not_done | not)] as $did
 | [$did[] | rung | select(. != null)] as $rungs
 | def by: group_by(.) | map({n: length, r: .[0]}) | sort_by(-.n) | map("\(.r) \(.n)") | join(", ");
   ([$did[] | select($undone[.id])] | length) as $back

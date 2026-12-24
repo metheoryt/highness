@@ -2318,7 +2318,7 @@ cmd_offer() {
         w=$(printf '%s' "$list" | jq -r --arg i "$2" '[.rungs[] | select(.id == $i)][0].source')
         printf 'yes: nothing has moved yet. Now set "degree": "%s" on "%s" in the authority list' "$(fact "$o" to)" "$2"
         # A list of one's own replaces the shipped one whole, so one rung alone would drop every other ask.
-        case "$w" in default|crew.merge) printf ': it is not in a list of your own (%s), so put the whole list there first, as `authority` in your own config: bash %s --root %s list | jq .rungs\n' "$w" "$(q "$HERE/authority.sh")" "$(q "$place")" ;;
+        case "$w" in default|crew.merge) printf ': it is not in a list of your own (%s), so put the whole list there first, as `authority` in your own config, under repos."<owner>/<repo>" when it is for this repo alone: bash %s --root %s list | jq '"'"'[.rungs[] | select(.source != "crew.merge" or .id == "%s")]'"'"'\n' "$w" "$(q "$HERE/authority.sh")" "$(q "$place")" "$2" ;;
           *) printf ' it comes from (%s)\n' "$w" ;; esac
       fi ;;
     *)
