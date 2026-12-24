@@ -6,7 +6,8 @@ description: Show what waits for the person as files (workers' questions, prepar
 # hi-crew:inbox
 
 **Session rules** (`${CLAUDE_PLUGIN_ROOT}/reference/session.md`, read before the first reply): chat
-in the user's language, Read one file per call, 2–4 options per question.
+in the user's language (no words of theirs yet: `session.language` in their config), Read one file
+per call, 2–4 options per question.
 
 ```bash
 C="${CLAUDE_PLUGIN_ROOT}/lib/crew.sh"
