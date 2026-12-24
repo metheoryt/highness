@@ -99,6 +99,8 @@ only probably, shares its mistakes with every agent of its model family, and tak
 instructions. (metheoryt, 2026-12-22)
 Leans on: Claude Code. (metheoryt, 2026-12-22)
 
+- highness is not tied to one maker's agent: in anything new the work is in a plain script, and each agent's hook or skill only calls it, so another agent needs its own thin call and nothing else. What was built before stays as it is until it is rebuilt. (metheoryt, 2026-12-24) Held by: nothing.
+
 ## Session
 One agent conversation, shown in a **tab**. In a session the person works with agents: settles
 what workers are stuck on, talks a plan through. A session is not a moving part (see *Entry*); its
@@ -121,6 +123,7 @@ Code: `config.sh` (`root`, `trusted`), `umbrella.sh`.
 - An umbrella counts only when the person names it. `plugins/hi-crew/tests/authority_test.sh::unnamed umbrella: its list widens nothing`
 - A context is one folder: what lies in it belongs to it, what lies outside does not. One repository alone is its own context; a worktree kept elsewhere belongs through the clone it was made from; a repository used in two contexts has a clone in each and follows each one's settings. (metheoryt, 2026-12-24) Held by: nothing; not built: #615.
 - Of the clones in a context's folder only those its list names are worked in; any other only stands there: the root's rules hold in it, and highness never updates, edits or cleans it, starts no worker from it and does not take it for the repository (a copy a team rolls out from). (metheoryt, 2026-12-24) Held by: nothing; not built: #615.
+- The clones a context's list names are fresh when an agent reads them: refreshed on the person's message once 15 minutes have passed, the agent waiting for it up to a limit and told when they stayed old; local work is never touched. (metheoryt, 2026-12-24) Held by: nothing; not built: #654.
 - A root says whose it is: `own` (a change concerns the person only), `member` (the agent proposes no change to what the team shares) or `team` (a change for the team is a pull request); unset reads as `member`. (metheoryt, 2026-12-24) Held by: nothing; not built: #615.
 - A context is made from a list of repositories, cloned fresh into its folder; the person's older clones are neither moved nor changed, and local files they pick are copied by a script that shows no contents. (metheoryt, 2026-12-24) Held by: nothing; not built: #618.
 - Nothing works across machines: no shared view and no messages between them. (metheoryt, 2026-12-24) Held by: nothing.
