@@ -117,7 +117,8 @@ pass_hold() (
   if [ -n "$run" ]; then
     who=$(run_holder "$run" </dev/null)
     case "${who%%"$TAB"*}" in
-      pass) put '.mine = true | del(.none)'; printf '%s\t%s\n' "$run" "$h"; exit 0 ;;
+      pass) h=$(printf '%s' "$who" | cut -f2); printf '%s\n' "$h" >"$DIR/handles/$run"
+        put --arg r "$run" --arg h "$h" '.run = $r | .handle = $h | .mine = true | del(.none)'; printf '%s\t%s\n' "$run" "$h"; exit 0 ;;
       terminal)
         pass_close "$h"
         put '.mine = false | del(.none, .handle)'

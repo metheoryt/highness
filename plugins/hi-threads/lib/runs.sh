@@ -43,7 +43,8 @@ run_holder() {
         elif (.error.code? // "") | test("^terminal_(handle_stale|not_found|gone)$") then "none" else "unknown" end' 2>/dev/null)
       title=$(printf '%s' "$t" | jq -r '.result.terminal.title // "" | gsub("\\s+"; " ")' 2>/dev/null)
       [ "$h" != "${ORCA_TERMINAL_HANDLE:-}" ] || st=self
-      [ "$st" != terminal ] || ! pass_pane "$h" || st=pass ;;
+      # Known by its title too: the record of it may be lost, and nobody would look there.
+      [ "$st" != terminal ] || { [ "$title" != "$PASS_TITLE" ] && ! pass_pane "$h"; } || st=pass ;;
     '!null') h=''; [ ! -s "$DIR/handles/$1" ] || st=none ;;
   esac
   # A chat's own Run, or a session whose terminal got a new handle: Orca knows the caller.

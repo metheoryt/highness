@@ -309,6 +309,38 @@ It prints nothing when nothing waits. The place of work is the umbrella above th
 checkout. The files stay in the state directory (`~/.local/state/highness/crew/inbox`): their text can be
 private. Only your own file turns it on: a repo's file cannot.
 
+### Work with every chat closed
+
+By default a worker belongs to the chat that started it: with that chat closed nothing new starts under it, and what
+happens there waits for it. With this in your own config, beside `crew.inbox`, the watch needs no chat:
+
+```json
+{"crew": {"unattended": true, "inbox": true, "close_out": true}}
+```
+
+For each place of work the watch keeps one tab open in Orca, `highness: holds a Run, safe to close`. It runs no agent and
+no prompt, and drops whatever is typed into it; Orca starts and resumes workers only for a live tab, and this is it.
+Closed by hand, it is there again after the next look. The Run `crew.autostart.run` names becomes this one once no chat
+has held it for ten minutes; it is never taken from a chat. Tickets started from then on, by the label or from a
+chat, go under it. A chat that started one is still told how it goes while it is open.
+
+What the watch sees there goes to one of two places:
+
+- **The log alone** (`crew.sh events`): started, resumed, told to continue, reported, merged, closed out.
+- **The inbox**, as what stands still: a start that failed, a worker that could not be resumed, was lost twice, says it is
+  stuck or stopped with nothing said, a dialog, a call open too long, a pull request that cannot be read or was closed
+  unmerged, people's words or an approval, a close-out that could not finish, a step whose outcome is not known. One item
+  for each cause; it goes away by itself when the cause does, and `crew.sh inbox seen <id>` puts it away before that.
+
+With `close_out` on, a ticket that ends with no pull request ("already done", "stopped", an investigation) is closed out
+too, once its forge says there is none. Its workspace goes only when clean and holding no commit the trunk lacks. Its
+issue is never closed: with nothing said on it about what it waits for, that is an item.
+
+`crew.sh inbox --count` then also says when the watch itself stopped looking (three looks missed): `the watch is silent for 45 min`.
+
+The way back: take the setting out. The tab is closed at the next look, new tickets go under the chat as before, and
+`crew.sh run --take <run>` (`crew.sh runs` lists them) gives a session the Run the watch held.
+
 ### When everything stops at once
 
 Orca reopens the coordinator's tab with its chat, and a hook gives that session its Run back in the new

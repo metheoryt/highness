@@ -137,7 +137,13 @@
 #                                     worker reported is closed in the tracker where its PR closes it,
 #                                     its workspace released, its report told to the coordinator, and
 #                                     its facts closed. Safe to repeat, and beside a chat doing the same
-#   crew.sh restored                  SessionStart(resume) hook, payload on stdin: a coordinator's
+#   crew.sh hold-runs                 the watch's own (lib/pass.sh), only with `crew.unattended` and
+#                                     `crew.inbox` true in the person's own file: a Run for each place of
+#                                     work, held by a tab that runs nothing, under which tickets start and
+#                                     go on with every chat closed; what stands still there becomes an item
+#   crew.sh stand-sweep               the same: closes the items whose cause is gone
+#   crew.sh stand <KEY> <what>        a script's own word that a ticket stands still; exit 1: its Run is a chat's
+#   crew.sh restored                SessionStart(resume) hook, payload on stdin: a coordinator's
 #                                     session brought back after a crash gets its Run on the terminal
 #                                     it has now and, only when its last turn was cut off or a message
 #                                     of the person never reached it, one message that says so

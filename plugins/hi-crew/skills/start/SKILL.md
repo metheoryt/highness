@@ -152,6 +152,8 @@ Below, `$O` stands for that executable.
    register it from the umbrella or the repo whose team file applies. Never take another session's Run to start a
    ticket: Orca would stop waking that session for its workers. Taking one over is
    `/hi-crew:pulse`'s step (`bash "$C" run --take <run>`), never Orca's `run-use`.
+   With `crew.unattended` true in the user's own config the start puts the ticket under the Run the watch holds itself, so its
+   work needs no chat; this session is told how it goes while it is open, and none of that waits for it.
 5. **Spec:** write the brief to a file in the scratchpad, then
    `bash "$C" spec --key <KEY> --title '<title>' --brief-file <file> --root "$(bash "$C" root)" --repo id:<repo-id> > <spec-file>`
    (`--repo` as in step 6: that clone's own file may forbid the merge the root allows; it reads the team's settings at the coordinator root, and keeps a copy at

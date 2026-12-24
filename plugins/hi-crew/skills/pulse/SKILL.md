@@ -151,7 +151,8 @@ this skill" printed above, two levels up.
    nothing in any goal's `risen` and no held autostart: say there is nothing on the person and stop.
 2. **Who coordinates what**: `bash "$C" runs` (TSV: run, holder, its terminal, its tab title, repos,
    open tickets, open asks, `autostart` or `-`). holder: `self` this session, `terminal` another live session, `none` no
-   session (it closed), `unknown` a chat or a bot may hold it, or Orca did not say, `gone` Orca no
+   session (it closed), `pass` the watch itself (`crew.unattended`: leave it, its work needs no session), `unknown` a chat or a
+   bot may hold it, or Orca did not say, `gone` Orca no
    longer has the Run. A fresh session takes over here, with `bash "$C" run --take <run>`, the only
    way to take a Run (never `run-use`); it prints the Run's open tickets, goals and questions:
    - **unasked**, only when this session has no Run (`bash "$C" run` prints nothing) and exactly one
@@ -193,7 +194,7 @@ this skill" printed above, two levels up.
 3. **Last reports**: `bash "$C" reports` — the latest `worker_done` per dispatch. A report no
    session handled lands here; record what it names (`pr`, `head`).
    When `bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get --user .crew.inbox` is `true`, also `bash "$C" inbox`: what
-   waits for the person as files, `to sign` and `to talk over`. An item is the same thing as the ask, step,
+   waits for the person as files, `to sign`, `to talk over` and `stands still`. An item is the same thing as the ask, step,
    report or finding it came from: show it once, under "Waiting on you". One that only the inbox still has (a closed ticket's
    report) is shown from `bash "$C" inbox show <id>`, which names the command that answers it. Take an answer to an item as
    `/hi-crew:inbox` says: from this session, whoever coordinates the worker.

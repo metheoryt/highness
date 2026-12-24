@@ -1,6 +1,6 @@
 ---
 name: inbox
-description: Show what waits for the person as files (workers' questions, prepared steps, what reports left, findings) and take their answer in this session, whichever session started the worker and whether or not it is still open; also list what agents decided and changed without them, each with its way back, and turn "ask me about everything" on or off. Only with `crew.inbox` true in the person's own config. Use when the user asks "what waits for me", "what's in my inbox", "let's go through the inbox", "what did you change on my word", "what did you decide without me", "ask me about everything", «спрашивай обо всём», «что меня ждёт», «разберём входящие», «ответить на вопросы воркеров», «что сделали без меня», or picks an item by its id.
+description: Show what waits for the person as files (workers' questions, prepared steps, what reports left, findings, what stands still) and take their answer in this session, whichever session started the worker and whether or not it is still open; also list what agents decided and changed without them, each with its way back, and turn "ask me about everything" on or off. Only with `crew.inbox` true in the person's own config. Use when the user asks "what waits for me", "what's in my inbox", "let's go through the inbox", "what did you change on my word", "what did you decide without me", "ask me about everything", «спрашивай обо всём», «что меня ждёт», «разберём входящие», «ответить на вопросы воркеров», «что сделали без меня», or picks an item by its id.
 ---
 
 # hi-crew:inbox
@@ -19,8 +19,9 @@ does (they keep it in their own config) and stop.
 
 ## One item
 
-1. `bash "$C" inbox`: the items of this place of work, `to sign` and `to talk over`. Show them short, and let the user
-   pick; with only one, go on with it.
+1. `bash "$C" inbox`: the items of this place of work, `to sign`, `to talk over` and `stands still`. Show them short, and let the
+   user pick; with only one, go on with it. A first line that says the watch is silent comes first: nothing moves until it
+   looks again; offer `/hi-crew:setup`.
 2. `bash "$C" inbox show <id>`: the whole item and the command that answers it.
 3. **Object first.** Before you show it, read the ticket with its comments, and what the item rests on. Then show
    the item and, when you disagree with its recommendation, say so first, in a sentence or two with the reason. When you
@@ -39,6 +40,10 @@ does (they keep it in their own config) and stop.
      never reword their message to fit.
    - **a report**: once they have read it, `bash "$C" inbox seen <id>`; when they have words for it,
      `{"body": "<their words>", "reply": "<their words>"}` and `inbox answer`.
+   - **what stands still** (kind `stand`): no question, so no answer. Look into it yourself first, reading only: the place it
+     names, `bash "$C" get <KEY>`, the log, the worker's tab, the pull request. Then say in a few lines what you found and
+     what you would do, and do it on their word. It goes away with its cause at a later look; once they have it in hand,
+     `bash "$C" inbox seen <id>`.
    - **a finding**: `{"answer": "yes"|"no", "reply": "<their words>"}` and `inbox answer`.
 
 6. Say in one line what the command printed. `answered already` (exit 3): another session was first; show what was
