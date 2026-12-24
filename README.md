@@ -76,6 +76,8 @@ only, since it runs a command and starts agents:
   the ticket stays open.
 - Each ticket is tried once (`autostart/tried/<KEY>` in the state dir). One line per start or skip
   goes to `autostart/log`. `crew.sh autostart --dry-run` shows what it would do.
+- One pass runs at a time, apart from the look that began it, so a start that hangs holds nothing else
+  of the watch and is never cut off. After 30 minutes another pass goes on without it.
 - **The lock.** Right after a worker starts, before it reads the ticket, the watch takes the ticket
   (`crew.sh take`), so another machine's autostart or a session told to take it sees it taken.
   With a tracker configured, the default moves it to `active` and comments

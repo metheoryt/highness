@@ -482,12 +482,25 @@ act_said() { # <meta>
 # Send the outcome of a run no session waited for, and tell the coordinator.
 act_tell() { # <KEY> <id>
   local m; m=$(act_meta "$1" "$2")
-  deliver "$1"
-  event "$1" "$(jq -r '.answer.run // ""' "$m" | grep . || cmd_get --any "$1" 2>/dev/null | jq -r '.run // empty')" \
+  # The event first: once kept it is told whatever hangs, and the answer is kept already.
+  event_kept "${HI_WATCH_LIMIT:-60}" "$1" "$(jq -r '.answer.run // ""' "$m" | grep . || cmd_get --any --last "$1" 2>/dev/null | jq -r '.run // empty')" \
     "$(jq -r .workspace "$m")" "$(act_said "$m")" '' "action $2"
+  deliver "$1"
 }
 
-# The watch's part: settle what neither relay nor the runner did. It never runs an action.
+# The watch's part: settle what neither relay nor the runner did. It never runs an action. Detached from
+# the look and never cut off: an action settled and not told yet would be told to no one.
+act_tick() {
+  act_pending | while IFS="$TAB" read -r key id ask; do act_alive "$(act_meta "$key" "$id")" || echo "$id"; done | grep . >/dev/null || return 0
+  watch_detach bash "$HERE/crew.sh" action-sweep
+}
+cmd_action_sweep() {
+  need_jq
+  HI_NO_BIND=1; export HI_NO_BIND
+  unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID
+  mkdir -p "$DIR/watch" && runner_lock "$DIR/watch/actions.lock" || return 0
+  act_sweep
+}
 act_sweep() {
   local key id ask
   act_pending | while IFS="$TAB" read -r key id ask; do

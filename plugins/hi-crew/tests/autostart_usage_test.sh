@@ -99,9 +99,9 @@ check 'usage-save writes the cache' "$(jq -r '.five_hour.used_percentage, (.upda
 echo '{"model":{}}' | CLAUDE_CONFIG_DIR="$T/acct" bash "$C" usage-save
 check 'usage-save: a session without rate_limits keeps the last figure' "$(jq -r '.five_hour.used_percentage' "$T/acct/highness-usage.json")" 12
 
-# --- the watch runs autostart last
+# --- the watch runs autostart
 reset; cfg '{}'
-bash "$C" watch >/dev/null 2>&1
+HI_WATCH_FOREGROUND=1 bash "$C" watch >/dev/null 2>&1
 check 'watch: starts labelled tickets' "$(starts)" 2
 
 exit $fail

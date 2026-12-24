@@ -396,7 +396,9 @@
 #                                     exits 1 so no agent ever starts
 #   crew.sh watch-install [<cron>]    create or update that automation (default every 10 minutes)
 #   crew.sh autostart [--dry-run]     start ready tickets that carry the opt-in label into free
-#                                     slots, under a coordinator's Run (the watch runs it last; off
+#                                     slots, under a coordinator's Run (the watch runs it, detached, as
+#                                     it does `budget-pass`, hold.sh pass on that account, and
+#                                     `action-sweep`, lib/action.sh; one pass at a time; off
 #                                     unless crew.autostart.enabled, see "autostart" below).
 #                                     --dry-run writes no config or autostart state: the slots,
 #                                     then would-start lines, a note where a real pass would copy
@@ -3590,7 +3592,7 @@ watch_ticket() {
 watch_tickets() {
   local all t key n once=${HI_WATCH_AT_ONCE:-5} each
   # Reading the facts asks Orca about the workers: hung, what it last said of them serves.
-  all=$(timed "$limit" cmd_list </dev/null) || all=$(cmd_list --last </dev/null)
+  all=$(step cmd_list </dev/null) || all=$(cmd_list --last </dev/null)
   [ -n "$all" ] || return 0
   n=$(printf '%s\n' "$all" | wc -l | tr -d ' ')
   each=$((${HI_WATCH_TOTAL:-240} / ((n + once - 1) / once)))
@@ -3623,7 +3625,7 @@ watch_skipped() {
   told=$(sed -n 3p "$note" 2>/dev/null)
   printf '%s\n%s\n%s\n' "$since" $((n + 1)) "$told" >"$note"
   [ "$n" -ge 2 ] && [ -z "$told" ] || return 0
-  timed "$limit" event "$1" "$(printf '%s' "$2" | jq -r '.run // empty')" "$(printf '%s' "$2" | jq -r ".pr // ($WS_PATH)")" \
+  step event "$1" "$(printf '%s' "$2" | jq -r '.run // empty')" "$(printf '%s' "$2" | jq -r ".pr // ($WS_PATH)")" \
     "the watch could not finish looking at it since $since: the forge, the tracker or Orca does not answer about it" \
     '' "skipped $since" && printf '%s\n%s\ntold\n' "$since" $((n + 1)) >"$note"
 }
@@ -3663,20 +3665,20 @@ cmd_watch() {
   # First, so no ticket's trouble below can keep it from running: the rise check and its stamp.
   rise_check
   # The approved actions whose runner and relay both died: their outcome is told, nothing is run.
-  act_sweep >/dev/null 2>&1 </dev/null || :
+  act_tick || :
   # The starts that died midway: finished or undone (start.sh). Then those cut off with no trace of
   # it in the facts, then every event no one was woken with yet, tried again.
   start_sweep "$limit" || :
-  as_cut
   # Orca hung: cut off at the limit, as each ticket below is; what is owed stays owed.
+  step as_cut </dev/null || :
   finding_drop
-  timed "$limit" ev_sweep </dev/null || :
+  step ev_sweep </dev/null || :
   # The channels (lib/channel.sh): a poll of each, detached, so a hung chat never holds the look, on
   # the account autostart uses. With none set, one config read per umbrella.
   [ -z "$(bash "$HERE/channel.sh" list 2>/dev/null </dev/null)" ] \
-    || bash "$HERE/channel.sh" tick "${HI_ACCOUNT:-$(as_account)}" >/dev/null 2>&1 </dev/null || :
+    || bash "$HERE/channel.sh" tick "$(look_account)" >/dev/null 2>&1 </dev/null || :
   # The open tickets' Runs' messages, read once per pass: the workers' worker_done below.
-  msgs=$(timed "$limit" inbox 2>/dev/null) && printf '%s' "$msgs" | jq -e 'type == "array"' >/dev/null 2>&1 || msgs='[]'
+  msgs=$(step inbox 2>/dev/null) && printf '%s' "$msgs" | jq -e 'type == "array"' >/dev/null 2>&1 || msgs='[]'
   # The first message from a worker that the coordinator has not reported on: it owes a report. One
   # sent to a Dispatch (a helper's, to its worker) is not the coordinator's.
   m=$(reg state coordinator 2>/dev/null </dev/null | jq -r '.reported_at // empty' 2>/dev/null)
@@ -3688,43 +3690,81 @@ cmd_watch() {
   [ -z "$m" ] || batch_seen "${m#*"$(printf '\t')"}" "${m%%"$(printf '\t')"*}"
   watch_tickets
   # A finding about how the work goes (lib/findings.sh): at most one a day comes to the person.
-  timed "$limit" finding_tell </dev/null || :
+  step finding_tell </dev/null || :
   # The budget hold (lib/hold.sh): pause the autostarted workers of an account over the person's
-  # reserve, resume them when it is back. Before the slot count, which returns early exactly when
-  # every slot holds a running worker. Only with autostart on, or while a worker is held.
+  # reserve, resume them when it is back. Detached: a resume types into a worker or relaunches it, so
+  # it is never cut off midway. Only with autostart on, or while a worker is held.
   if [ "$(as_get enabled)" = true ] || [ -n "$(bash "$HERE/hold.sh" held)" ]; then
-    bash "$HERE/hold.sh" pass "${HI_ACCOUNT:-$(as_account)}" >/dev/null 2>&1 || :
+    watch_detach bash "$HERE/crew.sh" budget-pass || :
   fi
   # The Runs whose session did not come back (lib/restored.sh): another coordinator hears of each once.
-  timed "$limit" runs_unheld </dev/null || :
+  step runs_unheld </dev/null || :
   # The workers lost without reporting (lib/lost.sh): resumed by a runner of its own, detached.
-  lost_tick || :
+  HI_WATCH_LIMIT=$(step_limit) lost_tick || :
   # The tickets that merged and whose worker reported (lib/closeout.sh): closed out by a runner of its
   # own, detached. Off by default, and then it costs one config read.
   closeout_tick || :
-  # Last, with the PR states just read: start labelled tickets into free slots (off by default).
-  cmd_autostart >/dev/null 2>&1 || :
-  # The recurring background jobs (lib/jobs.sh): one due job that fits the budget starts, detached.
-  bash "$HERE/jobs.sh" tick >/dev/null 2>&1 </dev/null || :
+  # With the PR states just read: start labelled tickets into free slots (off by default). Detached: a
+  # start is never cut off midway. Off, it only clears what an earlier pass noted.
+  if [ "$(as_get enabled)" = true ]; then watch_detach bash "$HERE/crew.sh" autostart || :
+  else cmd_autostart >/dev/null 2>&1 || :; fi
+  # The recurring background jobs (lib/jobs.sh): one due job that fits the budget starts. The tick asks
+  # for the budget, minutes when a turn must refresh it, so it is detached too.
+  watch_detach bash "$HERE/jobs.sh" tick || :
   # The reader over quiet sessions (lib/turns.sh), detached, on the account autostart uses; off by
   # default, and then it costs one config read.
-  bash "$HERE/turns.sh" tick "$([ "$(bash "$CONFIG" get --user .turns.enabled 2>/dev/null)" != true ] || printf '%s' "${HI_ACCOUNT:-$(as_account)}")" >/dev/null 2>&1 </dev/null || :
+  bash "$HERE/turns.sh" tick "$([ "$(bash "$CONFIG" get --user .turns.enabled 2>/dev/null)" != true ] || look_account)" >/dev/null 2>&1 </dev/null || :
   ev_prune
-  # Then what runs now, for the status line's ⚙️.
-  slots_stamp >/dev/null 2>&1 || :
+  # Then what runs now, for the status line's ⚙️ (autostart stamps it again after a start).
+  step slots_stamp >/dev/null 2>&1 </dev/null || :
 }
 
-# watch_detach <foreground> <subcommand>: crew.sh <subcommand>, detached from the look, which its automation
-# ends (as jobs.sh start does); in the foreground when <foreground> is not empty.
+# What a look does itself is cut off at a limit, and what must not be cut off midway runs detached
+# (watch_detach), so no hung call keeps the rest of the look from running (highness#562).
+#
+# step <command...>: a part of the look, for $limit seconds at most. Once one was cut off, a forge or
+# Orca is down and the later ones would each wait for it too: they get a quarter of the limit, so that
+# all of them fit in the automation's 600 s. In cmd_watch's variables: w, limit.
+step() {
+  local rc
+  timed "$(step_limit)" "$@"; rc=$?
+  [ "$rc" -ne 124 ] || touch "$w/lock/slow" 2>/dev/null
+  return "$rc"
+}
+step_limit() { if [ -e "$w/lock/slow" ]; then echo $(((limit + 3) / 4)); else echo "$limit"; fi; }
+
+# look_account: the account autostart uses (as_account), asked once in a look.
+look_account() {
+  [ -s "$w/lock/account" ] || printf '%s\n' "${HI_ACCOUNT:-$(HI_WATCH_LIMIT=$(step_limit) as_account)}" >"$w/lock/account"
+  cat "$w/lock/account"
+}
+
+# cmd_budget_pass: the look's budget pass, in a process of its own.
+cmd_budget_pass() { need_jq; bash "$HERE/hold.sh" pass "${HI_ACCOUNT:-$(as_account)}"; }
+
+# runner_lock <lock dir>: a detached runner's lock (watch_lock), given back when this process ends. Exit 1:
+# another one is at it.
+runner_lock() {
+  watch_lock "$1" || return 1
+  RUNNER_LOCK=$1
+  trap '! runner_holds || rm -rf "$RUNNER_LOCK"' EXIT
+}
+# runner_holds: the lock is still this process's; one that hung for 30 minutes lost it.
+runner_holds() { [ "$(cat "$RUNNER_LOCK/pid" 2>/dev/null)" = "$$" ]; }
+
+# watch_detach <command...>: run detached from the look, which its automation ends (as jobs.sh start does);
+# in the foreground when HI_WATCH_FOREGROUND is not empty (tests). From a subshell, so that it is no child of
+# the look, whose `wait` for its own parts would wait for it too.
 watch_detach() {
-  if [ -n "$1" ]; then bash "$HERE/crew.sh" "$2"
-  elif command -v setsid >/dev/null 2>&1; then
-    setsid nohup bash "$HERE/crew.sh" "$2" </dev/null >/dev/null 2>&1 &
-  else
-    set -m 2>/dev/null
-    nohup bash "$HERE/crew.sh" "$2" </dev/null >/dev/null 2>&1 &
-    set +m 2>/dev/null
-  fi
+  if [ -n "${HI_WATCH_FOREGROUND:-}" ]; then "$@" </dev/null >/dev/null 2>&1; return; fi
+  (
+    if command -v setsid >/dev/null 2>&1; then setsid nohup "$@" </dev/null >/dev/null 2>&1 &
+    else
+      # No setsid (macOS): job control puts it in a process group of its own.
+      set -m 2>/dev/null
+      nohup "$@" </dev/null >/dev/null 2>&1 &
+    fi
+  )
 }
 
 PROMPT_MARK="$HERE/prompt-mark.sh"
@@ -4155,7 +4195,7 @@ cmd_setup_status() {
 #                                "<n>/<period>" (a period as a due: 12h, 1d, 2w) starts only while
 #                                fewer than n such tickets started in the last period
 #                                (autostart/starts, one line per start: epoch, key, the goal or
-#                                direction it served). Over it, the ticket is skipped like one under
+#                                direction it served, its Dispatch). Over it, the ticket is skipped like one under
 #                                a parked goal: no try spent, no slot taken (docs/domain.md,
 #                                Direction). No budget sets no limit (metheoryt, 2026-12-22); nor
 #                                does one not in that form, which the dry run names
@@ -4402,7 +4442,7 @@ as_profiles() { # <account list json>
 # dir's usage cache is frozen, and every pass would hold (highness#59).
 as_account() {
   local list profiles h p s d best='' bt=0 t
-  list=$("$(orca_cmd)" account list --agent claude --json 2>/dev/null) || list=''
+  list=$(timed "${HI_WATCH_LIMIT:-60}" "$(orca_cmd)" account list --agent claude --json 2>/dev/null </dev/null) || list=''
   h=$(printf '%s' "$list" | jq -r '(.result.claude // .result // {}) as $c
     | ($c.accounts // [])[] | select(.id == $c.activeAccountId) | .home // empty' 2>/dev/null | sed -n 1p) || h=''
   [ -n "$h" ] && [ -d "$h" ] && { printf '%s\n' "${h%/}"; return; }
@@ -4529,7 +4569,26 @@ as_usage() {
 as_failed() {
   as_log failed "$1" "$2"
   [ -z "${AS_DRY:-}" ] || return 0
-  event "$1" "${run:-}" "${url:-$AS_DIR/log}" "an unattended start failed: $2" && rm -f "$AS_DIR/starting/$1"
+  event_kept "$AS_LIMIT" "$1" "${run:-}" "${url:-$AS_DIR/log}" "an unattended start failed: $2" '' "$(as_try "$1")" && rm -f "$AS_DIR/starting/$1"
+}
+
+# What autostart may wait for, in seconds: each question asked before a start, and each message. Never the
+# start itself: a worker may already run.
+AS_LIMIT=${HI_AUTOSTART_LIMIT:-120}
+
+# as_try <key>: this one try at the ticket, in the same words whoever tells how it ended (as_start, as_cut,
+# start_mend), so that it is told once wherever one of them was cut off; nothing when none is under way.
+as_try() {
+  [ ! -f "$AS_DIR/starting/$1" ] || printf 'autostart %s %s' "$(cat "$AS_DIR/tried/$1" 2>/dev/null)" "$(cat "$AS_DIR/starting/$1")"
+}
+
+# as_running <pid> <starting file>: the pass that makes this start still runs. A hung one may take hours; after
+# one, the pid counts only while it is an autostart's (it may be another process's by then).
+as_running() {
+  [ -n "$1" ] && kill -0 "$1" 2>/dev/null || return 1
+  [ -n "$(find "$2" -mmin +60 2>/dev/null)" ] || return 0
+  case "$(ps -ww -p "$1" -o args= 2>/dev/null)" in *'crew.sh autostart'*) return 0 ;; esac
+  return 1
 }
 
 # as_cut: the starts whose process died between the ticket's one try and its outcome
@@ -4539,7 +4598,7 @@ as_cut() {
   for f in "$AS_DIR"/starting/*; do
     [ -f "$f" ] || continue
     IFS="$TAB" read -r pid run url <"$f"
-    [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null || [ -n "$(find "$f" -mmin +60 2>/dev/null)" ] || continue
+    ! as_running "$pid" "$f" || continue
     [ "$run" != - ] || run=''
     key=${f##*/}
     t=$(start_raw "$key" 2>/dev/null) || t='{}'
@@ -4548,7 +4607,7 @@ as_cut() {
     # Only the telling was cut off.
     if d=$(printf '%s' "$t" | jq -re '.dispatch // empty'); then
       start_counted "$key"
-      event "$key" "$run" "${url:-$key}" "started by autostart in $(printf '%s' "$t" | jq -r "$WS_PATH") ($d)" && rm -f "$f"
+      event "$key" "$run" "${url:-$key}" "started by autostart in $(printf '%s' "$t" | jq -r "$WS_PATH") ($d)" '' "$(as_try "$key")" && rm -f "$f"
       continue
     fi
     AS_DRY='' as_failed "$key" "the start was cut off, so whether a worker runs is not known: look for its workspace in Orca; not retried (rm $AS_DIR/tried/$key to retry)" >/dev/null
@@ -4566,9 +4625,10 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
   label=$(as_get label) || label=auto
   # The team's branch template (crew.branch), when it has one: exit 1 is unset, 2 an error.
   branch_err=$(mktemp "${TMPDIR:-/tmp}/hi-crew-branch.XXXXXX") || return 1
-  named=$(bash "$HERE/crew.sh" branch --key "$key" --title "$title" --root "$root" --repo "$repo" \
-    --type "$(printf '%s' "$c" | jq -r '.type // empty')" 2>"$branch_err")
+  named=$(timed "$AS_LIMIT" bash "$HERE/crew.sh" branch --key "$key" --title "$title" --root "$root" --repo "$repo" \
+    --type "$(printf '%s' "$c" | jq -r '.type // empty')" 2>"$branch_err" </dev/null)
   case $? in
+    124) rm -f "$branch_err"; as_log note "$key" "its branch name was not told within $AS_LIMIT s; the next pass tries again"; return 1 ;;
     0) why=$(sed -n 's/^crew: //;1p' "$branch_err"); [ -z "$why" ] || as_log note "$key" "$why" ;;
     1) named='' ;;
     # It spends no try, so every pass comes here: told when the reason is new, logged each time.
@@ -4582,7 +4642,7 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
   # Folder trust (highness#197): a worker in an untrusted repo sits on the dialog until Orca
   # fails its Dispatch. No person is here to say yes, so the ticket waits, its one try kept, and
   # `held` asks for the yes (highness#553).
-  out=$(bash "$HERE/crew.sh" trust "$repo" ${5:+--dry-run} 2>/dev/null)
+  out=$(timed "$AS_LIMIT" bash "$HERE/crew.sh" trust "$repo" ${5:+--dry-run} 2>/dev/null </dev/null)
   if [ $? = 1 ]; then
     as_unloaded "$key" "$repo: its main checkout is not trusted in the workers' Claude config; on the person's yes: crew.sh trust $repo --grant" untrusted
     return 1
@@ -4594,7 +4654,8 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
   # not started, its one try kept. Cannot tell counts as no, like a usage nobody can read.
   worker_config "$root"
   case "$AGENT" in
-    claude*|'') why=$(bash "$HERE/crew.sh" loads "$repo" 2>/dev/null) || { as_unloaded "$key" "$why"; return 1; } ;;
+    claude*|'') why=$(timed "$AS_LIMIT" bash "$HERE/crew.sh" loads "$repo" 2>/dev/null </dev/null) \
+      || { as_unloaded "$key" "${why:-whether a worker in $repo loads hi-crew was not told within $AS_LIMIT s}"; return 1; } ;;
   esac
   # A small ticket's own model and effort (highness#552). Not known: this ticket waits, its try kept.
   ticket_small "$(jq -cn --arg k "$key" --arg r "$repo" '{key: $k, repo: $r}')" "$root" 1 \
@@ -4634,10 +4695,12 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
     *) as_failed "$key" "${err#start: }; not retried (rm $AS_DIR/tried/$key to retry)"; return 1 ;;
   esac
   path=$(printf '%s' "$out" | jq -r '.workspace // ""')
-  event "$key" "$run" "${url:-$path}" "started by autostart in $path${unseen:+; $unseen}" && rm -f "$AS_DIR/starting/$key"
   as_log started "$key" "$path"
-  # What a direction's budget counts (as_budget_why): the start, with the goal it served then.
-  [ -z "${6:-}" ] || printf '%s\t%s\t%s\n' "${HI_NOW:-$(date +%s)}" "$key" "$6" >>"$AS_DIR/starts"
+  # What a direction's budget counts (as_budget_why): the start, with the goal it served then. Its
+  # Dispatch says so to start_counted, when this process dies before the last line.
+  [ -z "${6:-}" ] || printf '%s\t%s\t%s\t%s\n' "${HI_NOW:-$(date +%s)}" "$key" "$6" "$(printf '%s' "$out" | jq -r '.dispatch // ""')" >>"$AS_DIR/starts"
+  event_kept "$AS_LIMIT" "$key" "$run" "${url:-$path}" "started by autostart in $path${unseen:+; $unseen}" '' "$(as_try "$key")" && rm -f "$AS_DIR/starting/$key"
+  return 0
 }
 
 # ---- take: the coordinator takes the ticket (its lock) as its worker starts (highness#40) ----
@@ -4913,13 +4976,22 @@ cmd_autostart() {
   case "$root" in ("~"|"~/"*) root="$HOME${root#\~}" ;; esac
   [ -d "$root" ] || { as_log skip - "crew.autostart.root $root is not a directory"; return 0; }
   label=$(as_get label) || label=auto
+  # One pass at a time, whoever runs it; a dry run starts nothing.
+  if [ -z "$dry" ]; then
+    mkdir -p "$AS_DIR"
+    runner_lock "$AS_DIR/lock" || { echo "crew: another pass of autostart is at work (pid $(cat "$AS_DIR/lock/pid" 2>/dev/null)); nothing done" >&2; return 0; }
+  fi
   max=$(as_num "$(as_get max_active)" 3)
-  busy=$(as_busy | awk 'NF')
+  busy=$(timed "$AS_LIMIT" as_busy </dev/null); rc=$?
+  # Cut off, it has named only some of the workers.
+  [ $rc -ne 124 ] || { as_log skip - "which slots are busy was not told within $AS_LIMIT s; nothing started"; return 0; }
+  busy=$(printf '%s\n' "$busy" | awk 'NF')
   nbusy=0; [ -z "$busy" ] || nbusy=$(printf '%s\n' "$busy" | wc -l | tr -d ' ')
   free=$(( ${max%.*} - nbusy ))
   [ -z "$dry" ] || printf 'slots\t%s free of %s\tbusy: %s\n' "$free" "${max%.*}" "$(printf '%s' "$busy" | paste -sd, -)"
   [ "$free" -gt 0 ] || { as_unhold; return 0; }
-  rh=$(as_coordinator); rc=$?
+  rh=$(timed "$AS_LIMIT" as_coordinator </dev/null); rc=$?
+  [ $rc -ne 124 ] || { rc=2; rh="cannot tell who holds the Run (no answer within $AS_LIMIT s)"; }
   if [ $rc -eq 0 ]; then
     run=${rh%%"$TAB"*}; handle=${rh#*"$TAB"}
   else
@@ -4949,8 +5021,10 @@ cmd_autostart() {
   fi
   # Its stderr's last line goes into the skip line: the log is the only record of why it failed.
   errf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-cands.XXXXXX") || errf=/dev/null
-  if ! cands=$(as_candidates "$root" "$label" 2>"$errf"); then
+  cands=$(timed "$AS_LIMIT" as_candidates "$root" "$label" 2>"$errf" </dev/null); rc=$?
+  if [ $rc -ne 0 ]; then
     why=$(awk 'NF' "$errf" 2>/dev/null | tail -1 | cut -c1-300)
+    [ $rc -ne 124 ] || why="no answer within $AS_LIMIT s"
     [ "$errf" = /dev/null ] || rm -f "$errf"
     as_log skip - "the candidates command failed in $root${why:+: $why}"; return 0
   fi
@@ -4989,12 +5063,16 @@ cmd_autostart() {
     [ -z "$dry" ] || as_note_budget "$goal"
     why=$(as_budget_why "$goal" "$passed")
     if [ -n "$why" ]; then as_unloaded "$key" "$why" over-budget; continue; fi
+    # Hung for 30 minutes since it began: another pass is at work, and the slots counted above are old.
+    [ -n "$dry" ] || runner_holds || return 0
     # A real start is in autostart/starts already; a dry run's would-start is counted here.
     as_start "$c" "$root" "$run" "$handle" "$dry" "$goal" && { n=$((n + 1)); [ -z "$dry" ] || passed="$passed$NL$goal"; }
   done <<EOF
 $cands
 EOF
   [ -n "$dry" ] || mv "$AS_DIR/unloaded.new" "$AS_DIR/unloaded" 2>/dev/null || rm -f "$AS_DIR/unloaded"
+  # The look that began this pass has stamped its slots already.
+  [ -n "$dry" ] || [ "$n" -eq 0 ] || timed "$AS_LIMIT" slots_stamp >/dev/null 2>&1 </dev/null || :
   return 0
 }
 
@@ -5810,6 +5888,8 @@ case "$sub" in
   watch) cmd_watch ;;
   watch-install) cmd_watch_install "$@" ;;
   autostart) cmd_autostart "$@" ;;
+  budget-pass) cmd_budget_pass ;;
+  action-sweep) cmd_action_sweep ;;
   take) cmd_take "$@" ;;
   usage) cmd_usage "$@" ;;
   account) need_jq; as_account ;;

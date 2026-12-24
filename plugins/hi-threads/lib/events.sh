@@ -212,6 +212,15 @@ event() {
      lines: [{key: $k, run: $r, pr: $p, what: $w}]}' | ev_new "$id" "${5:-}"
 }
 
+# event_kept <seconds> <event's arguments>: event, cut off after so long: Orca may hang. Exit 0 also when it was
+# cut off with the event kept, since ev_sweep tells it then.
+event_kept() {
+  local s=$1 once=${7:-$(date +%s).$$.$RANDOM.$RANDOM} id; shift
+  timed "$s" event "$1" "$2" "$3" "$4" "${5:-}" "$once" </dev/null && return 0
+  id=$(event_id "$1$NL$once")
+  [ -e "$DIR/watch/due/$id.json" ] || [ -e "$DIR/watch/sent/$id" ]
+}
+
 # ev_sweep: every event still due, tried again: one that arrived after all is settled, one Orca did
 # not take is sent, and one it cannot be asked about waits for the next look.
 ev_sweep() {

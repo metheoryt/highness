@@ -7,6 +7,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 C="$HERE/../lib/crew.sh"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export HIGHNESS_STATE="$T/state" HIGHNESS_CONFIG="$T/user.json" XDG_CONFIG_HOME="$T/xdg" ORCA_TERMINAL_HANDLE=term_coord
+export HI_WATCH_FOREGROUND=1  # the look waits for its sweep of the actions
 export HI_WT_SH="$T/no-wt.sh" HI_GUARD="$T/none" HI_CLAUDE_DIRS="$T/none" FAKE_T="$T"
 unset ORCA_AGENT_SESSION_ID HI_NO_BIND HI_ACTION_WAIT HI_ACTION_SETSID
 fail=0
@@ -110,6 +111,7 @@ for mode in 1 0; do
   bash "$C" watch
   check "relay killed ($mode): the watch leaves a live run alone" "$(meta .status) $(sent)" 'running 0'
   touch "$T/go"; until_ok "relay killed ($mode): the coordinator is told" test -s "$T/o/told"
+  until_ok "relay killed ($mode): the worker is told" test -s "$T/o/sent"
   has "relay killed ($mode): the worker hears the outcome" "$(cat "$T/o/sent")" "reply q1 hi-crew ran action $a once"
   check "relay killed ($mode): the coordinator is told" "$(cat "$T/o/told")" "K-1: action $a ran: it succeeded"
   check "relay killed ($mode): one run, one send, one choice" "$(ran) $(sent) $(picks)" '1 1 yes false'
@@ -121,6 +123,7 @@ fresh ctx_live; a=$(bash "$C" action K-1 "$T/slow.sh")
 out=$(HI_ACTION_WAIT=0 relay); rc=$?
 has 'long run: relay leaves it running, exit 0' "$rc $out" "0 action $a still runs"
 touch "$T/go"; until_ok 'long run: settled without relay' test -s "$T/o/told"
+until_ok 'long run: the worker is told' test -s "$T/o/sent"
 check 'long run: one run, one send' "$(ran) $(sent)" '1 1'
 
 # --- the runner dies
@@ -155,6 +158,17 @@ for open in 1 0; do
   bash "$C" watch; bash "$C" watch
   check "an older record (open: $open): interrupted, told once, not run" "$(meta .status) $(sent) $(wc -l <"$T/o/told" | tr -d ' ') $(ran)" "interrupted $open 1 "
 done
+
+# Orca hangs as the outcome is told: the look ends without it, and once Orca answers it is told once (highness#562).
+printf '#!/bin/sh\nwhile [ -e "%s/hung" ]; do : >"%s/hanging"; sleep 0.2; done\nexec "%s" "$@"\n' "$T" "$T" "$ORCA_CLI_COMMAND" >"$T/bin/hungorca"; chmod +x "$T/bin/hungorca"
+fresh ctx_live; a=$(bash "$C" action K-1 "$T/quick.sh"); m="$S/actions/K-1/$a.json"
+jq '. + {status: "running", ran_at: "2026-01-01T00:00:00Z"}' "$m" >"$T/m" && cp "$T/m" "$m"; touch "$T/hung"
+HI_WATCH_LIMIT=3 HI_WATCH_FOREGROUND='' ORCA_CLI_COMMAND="$T/bin/hungorca" bash "$C" watch 2>/dev/null
+until_ok 'Orca hangs, and the look has ended: the sweep waits for it' test -e "$T/hanging"
+check 'Orca hangs: told to no one yet' "$(sent) $(cat "$T/o/told" 2>/dev/null)" '0 '
+rm "$T/hung"; until_ok 'Orca answers: the sweep ends' test ! -e "$S/watch/actions.lock"
+bash "$C" watch; bash "$C" watch
+check 'Orca answers: told once, sent once, not run' "$(sent) $(wc -l <"$T/o/told" | tr -d ' ') $(ran)" '1 1 '
 
 # --- the workspace is ahead of the PR
 fresh ctx_live; a=$(bash "$C" action K-1 "$T/quick.sh"); commit 'Merge main'

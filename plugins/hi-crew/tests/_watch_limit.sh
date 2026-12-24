@@ -3,6 +3,8 @@
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_autostart.sh"
 # Long enough for a healthy ticket, short enough to wait for; paced, below, raises it on a slow box.
 export HI_WATCH_LIMIT=8 HI_JOBS_SETSID=0
+# What the look runs detached is waited for, so a test reads it when the look returns.
+export HI_WATCH_FOREGROUND=1
 D="$S/watch"
 # The forge: it answers with the PR's file, and hangs on a PR while hang-<n> exists. A hung call notes when
 # it finds another one still hanging: they hang side by side (order, not seconds: load changes nothing). It
