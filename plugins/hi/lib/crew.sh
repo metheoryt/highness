@@ -2266,7 +2266,7 @@ cmd_authority_now() {
   spec_rules "$root" "$clone" "$([ -n "$clone" ] || echo 1)"
   printf 'The authority list for %s, as it is now:\n- %s\n%s\n' "$1" "$R_MERGE" "$R_ASK"
   inbox_on || return 0
-  ids=$(bash "$HERE/authority.sh" --root "$root" --clone "$clone" ids)
+  ids=$(bash "$HERE/authority.sh" --root "$root" --clone "${clone:--}" ids)
   printf -- '- What you may decide yourself, by id (inbox did, "authority: <id>"): %s\n' "${ids:-nothing now}"
 }
 
@@ -3078,10 +3078,10 @@ changes() { # <before> <after> <approval goes to: worker | coordinator>
 # merge_right <facts>: the degree of the merge rung for that ticket, as the authority list is now; nothing when it
 # cannot be read.
 merge_right() { bash "$HERE/authority.sh" --root "$(facts_root "$1")" --clone "$(ticket_clone "$1" "$(facts_root "$1")")" merge 2>/dev/null || true; }
-# merge_who <facts> <merge_right>: whom the list lets merge, agent or person; nothing when it could not be read, or
-# where the worker does not write its decisions down.
+# merge_who <facts> <merge_right>: whom the list lets merge, agent or person; nothing when it could not be read, when
+# the ticket's clone is not known, or where the worker does not write its decisions down.
 merge_who() {
-  [ "$(fact "$1" asks)" = file ] || return 0
+  [ "$(fact "$1" asks)" = file ] && ticket_clone "$1" "$(facts_root "$1")" >/dev/null || return 0
   case "$2" in alone|veto) echo agent ;; '') ;; *) echo person ;; esac
 }
 

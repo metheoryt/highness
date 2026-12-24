@@ -290,8 +290,8 @@ decision your authority list gives it, what in it left the ticket or the plan, a
 did`). It is refused when the list, read at that moment, leaves that kind to you.
 
 `inbox done [--since 7d] [--all]` shows it for one place of work: what left its ticket or plan first, then what was
-changed outside a pull request, then the merges counted by goal, a merged pull request nobody wrote a line about named
-as that. It shows ten changes at most; when there are more, its first lines say so and how to have agents ask first
+changed outside a pull request, then the merges counted by goal, with the link of each one your list has the agent merge
+and nobody wrote a line about. It shows ten changes at most; when there are more, its first lines say so and how to have agents ask first
 (Authority, below). `--all` lists every one. It sees only the pull requests of hi-crew's tickets, and only what
 the worker wrote. A deep review's worker still asks for its verdict through the session that started it, and a
 worker started before this keeps asking the way it began.

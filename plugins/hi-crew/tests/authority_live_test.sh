@@ -20,6 +20,12 @@ has 'moved to the person: read at the next look' "$(now)" "a person's: the code 
 has 'and what it would write is refused' "$(did 'authority: code')" 'code is not yours now (pick)'
 conf '[{"id":"x","can":"x","degree":"maybe"}]'; out=$(bash "$C" authority now K-1 2>/dev/null); check 'a list with an error: nothing printed, a failure' "$?[$out]" '2[]'
 has 'and nothing written down' "$(did 'authority: code')" 'the authority list has an error'
+conf "$LIST"; bash "$C" record K-3 "$(jq -nc --arg r "$T/root" '{title: "One", root: $r, workspace: "", asks: "file", pr: "https://forge/o/r/pull/3"}')"
+out=$(now K-3); has 'the clone not known: it does not merge' "$out" '- Never merge.'; has 'nor is merging among what it may decide' "$out" '<id>"): code (alone)'
+hasnt 'nor under its id' "$out" 'merge (veto)'; jq -nc '{what: "x", where: "y", on: "authority: merge", departs: "", back: "z"}' >"$T/did.json"
+has 'nor is it written down' "$(box did K-3 "$T/did.json")" 'merge is not yours now (person)'
+echo '{"state":"merged"}' >"$T/merged"; jq --arg f "$T/merged" '.crew.pr_state = "cat \($f)"' "$HIGHNESS_CONFIG" >"$T/c.json"; cp "$T/c.json" "$HIGHNESS_CONFIG"; bash "$C" close K-3 >/dev/null 2>&1
+check 'nor is the agent named as who merges' "$(jq -r 'select(.entry == "K-3" and .crew == "close") | "\(.result) \(.merges)"' "$T/state/log.jsonl")" 'PR merged: https://forge/o/r/pull/3 null'
 check 'no such ticket: a failure' "$(now K-9 >/dev/null; echo $?)" 2
 
 echo '--- ask about everything'

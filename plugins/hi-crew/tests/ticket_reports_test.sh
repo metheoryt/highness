@@ -76,7 +76,7 @@ check 'watch: who merges is not said of a worker that writes nothing down' "$(wh
 # Who merges is read when the merge is seen, not when the worker started (highness#583).
 cp "$HIGHNESS_CONFIG" "$T/user.was" 2>/dev/null || echo '{}' >"$T/user.was"
 for n in 21 22 23; do
-  bash "$C" record "K-$n" "{\"pr\":\"https://forge/pr/$n\",\"run\":\"run_1\",\"root\":\"$ROOT\",\"asks\":\"file\"}"
+  bash "$C" record "K-$n" "{\"pr\":\"https://forge/pr/$n\",\"run\":\"run_1\",\"root\":\"$ROOT\",\"workspace\":\"$ROOT\",\"asks\":\"file\"}"
   echo '{"state":"open","ci":"success","head":"aaaaaaaaaa"}' >"$ROOT/state-$n.json"
 done
 jq '.crew.merge = "on_green"' "$T/user.was" >"$HIGHNESS_CONFIG"; bash "$C" watch

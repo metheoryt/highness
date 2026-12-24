@@ -24,7 +24,8 @@
 #                                             (alone or veto), matched by the rung's `match`
 #   --clone D, after --root and before the verb: the clone the ticket is worked in, when it is
 #   another repo than the root's (an umbrella's child). Its own files may only narrow what the root
-#   says (highness#616). `check` takes its --repo as that clone.
+#   says (highness#616). `check` takes its --repo as that clone. `--clone -`: it is not known which, so
+#   its own never cannot be read, and merging is a person's.
 #
 # The list: `authority` in the config, an array of rungs ordered from atomic work up to strategy:
 #   id      a short name, to find a rung across sources (`merge` is the merge rung)
@@ -76,9 +77,10 @@ q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
 ROOT=''
 if [ "${1:-}" = --root ]; then ROOT=${2:-}; shift 2; fi
-CLONE=''
+CLONE='' CLONE_LOST=''
 if [ "${1:-}" = --clone ]; then
-  [ -z "${2:-}" ] || CLONE=$(cd "$2" 2>/dev/null && pwd -P) || CLONE=''
+  [ "${2:-}" != - ] || CLONE_LOST=1
+  [ -z "${2:-}" ] || [ -n "$CLONE_LOST" ] || CLONE=$(cd "$2" 2>/dev/null && pwd -P) || CLONE=''
   shift 2
 fi
 if [ -n "$ROOT" ]; then cd "$ROOT" 2>/dev/null || die "no root directory: $ROOT"; fi
@@ -175,7 +177,7 @@ effective() {
   # The file being there is the word: one that does not read still says "ask".
   f=$(ask_all_file)
   [ ! -e "$f" ] || { all=$(jq -r '.at // empty' "$f" 2>/dev/null) && [ -n "$all" ] || all='a time not known'; }
-  jq -nc --arg all "$all" --argjson base "$base" --arg src "$src" --argjson clone "${clone:-null}" --argjson m "$mrung" \
+  jq -nc --arg all "$all" --arg nowhere "$CLONE_LOST" --argjson base "$base" --arg src "$src" --argjson clone "${clone:-null}" --argjson m "$mrung" \
      --arg cfile "$team" --arg gfile "$gfile" --arg never "$never" --arg how "$how" --arg lost "$lost" --arg cmerge "$cmerge" --arg unmerged "$unmerged" "$JQ_DEFS"'
     ([$base | bad($src)] + [($clone // [])[].list | bad("repo file")]
      + (if $m.error then [$m.error] else [] end)) as $errors
@@ -200,6 +202,8 @@ effective() {
            end)
     | (if $never == "" then . else .rungs |= map(if .id == "merge" and .degree != "person"
          then . + {degree: "person", source: "repo", why: "crew.merge is never in \($never)", held: null} else . end) end)
+    | (if $nowhere == "" then . else .rungs |= map(if .id == "merge" and .degree != "person"
+         then . + {degree: "person", why: "the clone the ticket is worked in is not known", held: null} else . end) end)
     | {set: ($src != "default" or $clone != null), rungs, ignored, errors: $errors,
        unnamed: (if $how == "" then null else "\($lost) in \($cfile) grants nothing: \($how)" end),
        unmerged: (if $unmerged == "" then null else $unmerged end),

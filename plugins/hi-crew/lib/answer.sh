@@ -266,7 +266,7 @@ DID_FORM='{"what": "<the change, one line>",
 did_rung() {
   local root list out
   root=$(facts_root "$1")
-  list=$(bash "$HERE/authority.sh" --root "$root" --clone "$(ticket_clone "$1" "$root")" list) && [ -n "$list" ] \
+  list=$(bash "$HERE/authority.sh" --root "$root" --clone "$(ticket_clone "$1" "$root" || echo -)" list) && [ -n "$list" ] \
     || die 'inbox did: the authority list could not be read, so do not do it yet: ask'
   out=$(printf '%s' "$list" | jq -c --arg n "$2" '([.rungs[] | select(.id == $n)][0]) as $r
     | if .errors != [] then {no: "the authority list has an error (\(.errors | join("; ")))"}
