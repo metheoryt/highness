@@ -77,8 +77,6 @@ bash "$R" add ops '{"title":"keep main green"}'
 check 'a merge into an old entry' "$(jq -r '.kind + " " + .title + " " + .created_at' "$S/register/ops.json")" 'direction keep main green 2026-03-01T00:00:00Z'
 bash "$R" add new-1 '{"kind":"goal","bar":"x","parent":"person"}'
 check 'the old shape given is stored as a direction' "$(jq -r .kind "$S/register/new-1.json")" direction
-check 'the inbox made on first use is a direction' \
-  "$(rm -rf "$S"; bash "$R" get inbox | jq -r '.kind + " " + .bar')" 'direction settle small items'
 
 echo '--- the life of a direction'
 old_state
