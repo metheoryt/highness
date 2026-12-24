@@ -19,6 +19,16 @@ fresh; a=$(bash "$C" action K-1 "$T/step.sh" "$T/it.json")
 HI_NOW=$(($(date +%s) + 3600)) bash "$C" inbox sweep; check 'never asked about: notified all the same, later' "$(notes)" 1
 box settled "$a" 'they said no'
 check 'a no in chat: settled, not run after' "$(count) $(bash "$C" action-show K-1 | cut -f2)" ' settled'
+bash "$C" relay K-1 --action "$a" --head "$(git -C "$T/ws" rev-parse HEAD)" "$T/reply" >/dev/null 2>&1
+check 'a yes after that runs nothing' "$? $(bash "$C" action-show K-1 | cut -f2)" '2 settled'
+s=$(bash "$C" spec --key K-1 --title T --root "$T/root" --repo "path:$T/ws" --no-profile 2>/dev/null)
+has 'the next worker is not told it was approved' "$s" "Action $a, never approved and never run, settled as: they said no"
+fresh; a=$(bash "$C" action K-1 "$T/step.sh" "$T/it.json"); bash "$C" ask K-1 --action "$a" >/dev/null 2>&1
+bash "$C" relay K-1 --action "$a" --head 0000000000000000000000000000000000000000 "$T/reply" >/dev/null 2>&1
+check 'a yes to another HEAD runs nothing: the step still waits' "$(count) $(bash "$C" action-show K-1 | cut -f2)" '📥 1 sign prepared'
+jq --arg a "$a" '.depends_on = [$a]' "$T/q.json" >"$T/q4.json"; bash "$C" ask K-1 "$T/q4.json" >/dev/null 2>&1
+bash "$C" relay K-1 --action "$a" --head "$(git -C "$T/ws" rev-parse HEAD)" "$T/reply" >/dev/null 2>&1
+check 'a yes to a step answers its question, not a newer one that rests on it' "$(jq -r '.answer.ask' "$T/state/crew/actions/K-1/$a.json") $(id_of question | cut -c1-2) $(count)" 'msg_0 q- 📥 1 sign'
 fresh; a=$(bash "$C" action K-1 "$T/step.sh" "$T/it.json")
 jq --arg a "$a" '.depends_on = [$a]' "$T/q.json" >"$T/q4.json"; bash "$C" ask K-1 "$T/q4.json" >/dev/null 2>&1
 bash "$C" relay K-1 --id msg_0 "$T/reply" >/dev/null 2>&1

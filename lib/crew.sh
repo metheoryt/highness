@@ -1831,8 +1831,9 @@ act_ask() {
   id=$(jq -r '.answer.ask // empty' "$(act_meta "$1" "$2")" 2>/dev/null)
   [ -z "$id" ] || { printf '%s\n' "$id"; return 0; }
   m=$(inbox) || m='[]'
-  printf '%s' "${m:-[]}" | jq -r --arg a "$2" "$JQ_ANSWER"'. as $m | map(select((.type == "question" or .type == "decision_gate")
-      and ((.body // "") + (.payload // "") | contains($a)))) | map(select(. as $q | any($m[]; answers($q)) | not))
+  # A question that says which item it is about (lib/inbox.sh) may name the action as what it rests on.
+  printf '%s' "${m:-[]}" | jq -r --arg a "$2" "$JQ_ANSWER$JQ_ITEM"'. as $m | map(select((.type == "question" or .type == "decision_gate")
+      and ((.body | item_of) as $i | if $i then $i == $a else ((.body // "") + (.payload // "") | contains($a)) end))) | map(select(. as $q | any($m[]; answers($q)) | not))
     | sort_by(.created_at) | reverse | .[].id' \
     | while IFS= read -r id; do   # read to the end: a break would kill jq, and the id be printed too
         [ -z "$got$(ans_of "$1" "$id")$(relayed_last "$1" 'select(.ask == $v) | .at' "$id")" ] || continue
@@ -2286,12 +2287,12 @@ decided() {
   a=$(for f in "$(act_dir "$1")"/*.json; do
     [ -f "$f" ] || continue
     jq -r 'select(.status != "prepared")
-      | "- Action \(.id), approved \((.approved.at // .ran_at // .prepared_at)[:10]): "
+      | if .status == "settled" then "- Action \(.id), never approved and never run, settled as: \(.reason | gsub("\\s+"; " ")). Unless that is the person saying no, prepare a new one if it is still needed"
+        else "- Action \(.id), approved \((.approved.at // .ran_at // .prepared_at)[:10]): "
         + ({applied: "it ran and succeeded; never prepare it again",
             running: "it runs now, its outcome comes to you",
-            settled: "never run, settled without an answer to its question (\(.reason)): unless that is the person saying no, prepare a new one if it is still needed",
             interrupted: "its outcome is unknown: check what it did before anything else"}[.status]
-           // "it did not go through (\(.status)): still needed, prepare a new one and ask for that one")' "$f"
+           // "it did not go through (\(.status)): still needed, prepare a new one and ask for that one") end' "$f"
   done)
   [ -n "$c$a" ] || return 0
   printf '## Already decided\n\nThe person already settled this on this ticket. It binds you: never ask it again. Only a new fact\nthat changes one of these makes a new question, which names the decision it reopens. The whole asks:\n`%s choices %s`; an action: `%s action-show %s <id>`.\n\n' \
