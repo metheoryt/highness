@@ -3,7 +3,8 @@
 #
 #   crew.sh link <KEY> <goal> '{"waits_on": ["<ticket key or pull request url>", ...]}'
 #       "I start B once A has merged": on B's linked entry, before B has a worker and A a pull request. Autostart
-#       starts B, by its label like any other, only once each of them has merged. The entry goes with the start.
+#       starts B, by its label like any other, only once each of them has merged. The entry goes with the start; it
+#       is one that names B alone, so a start of another ticket never takes it along.
 #   crew.sh tell <KEY> merged
 #       "Tell me here when it has merged", for a ticket under the Run the watch holds itself (pass.sh), whose news
 #       goes into no chat: this session's Run is put on the ticket's facts (`tell`), and gets one message when its
@@ -12,28 +13,32 @@
 #   $DIR/autostart/promised/<entry>   why that start cannot come as things stand, once told. Each pass of
 #                                     autostart that sees otherwise removes it, and with it the item (pass_gone)
 
-# waits_merged <waits, a line each> <root>: exit 0 each has merged; 1 not yet, 2 one never will: why, on stdout.
+# waits_merged <waits, a line each> <root> <the promise's time>: exit 0 each has merged; 1 not yet, 2 one never
+# will: why, on stdout.
 waits_merged() {
-  local a t pr open why='' rc=0
+  local a t pr open past why='' rc=0
   while IFS= read -r a; do
     [ -n "$a" ] || continue
-    open=1
+    open=1 past=''
     case "$a" in
       http*) pr=$a t=$(jq -cn --arg r "$2" '{root: $r}') ;;
       *) if ! t=$(cmd_get --last "$a" 2>/dev/null </dev/null); then
            open=''
            t=$(cmd_get --any --last "$a" 2>/dev/null </dev/null) || { [ $rc -ne 0 ] || rc=1 why="it waits on $a, which has had no worker here yet"; continue; }
+           # A round that had ended before the promise is not what was promised.
+           ! waits_past "$a" "$3" || past=1
          fi
          pr=$(fact "$t" pr) ;;
     esac
     if [ -z "$pr" ]; then
-      [ -n "$open" ] || { printf 'it waits on %s, which ended with no pull request\n' "$a"; return 2; }
-      [ $rc -ne 0 ] || rc=1 why="it waits on $a, which has no pull request yet"
+      [ -n "$open$past" ] || { printf 'it waits on %s, which ended with no pull request\n' "$a"; return 2; }
+      [ $rc -ne 0 ] || { rc=1 why="it waits on $a, which has no pull request yet"; [ -z "$past" ] || why="it waits on $a, which has had no worker since"; }
       continue
     fi
     case "$(wait_state "$t" "$pr" 2>/dev/null </dev/null)" in
       merged) ;;
-      closed) printf 'it waits on %s, whose pull request was closed without a merge\n' "$a"; return 2 ;;
+      closed) [ -n "$past" ] || { printf 'it waits on %s, whose pull request was closed without a merge\n' "$a"; return 2; }
+        [ $rc -ne 0 ] || rc=1 why="it waits on $a, which has had no worker since" ;;
       open) [ $rc -ne 0 ] || rc=1 why="it waits on $a, which has not merged yet" ;;
       *) [ $rc -ne 0 ] || rc=1 why="it waits on $a, and whether that merged could not be read" ;;
     esac
@@ -44,8 +49,27 @@ EOT
   return $rc
 }
 
+# waits_past <KEY> <time>: its last round was closed before that time.
+waits_past() {
+  reg log read --entry "$1" --kind decision 2>/dev/null | jq -es --arg t "$2" 'map(select(.crew == "closed")) | last | (.at // "") < $t' >/dev/null
+}
+
+# waits_said <json with waits_on>: what of it the one who promises should know now, on stderr.
+waits_said() {
+  local a t
+  for a in $(printf '%s' "$1" | jq -r '.waits_on[] | select(startswith("http") | not)'); do
+    ! cmd_get --last "$a" >/dev/null 2>&1 </dev/null || continue
+    if ! t=$(cmd_get --any --last "$a" 2>/dev/null </dev/null); then
+      warn "link: $a has no worker here: only a pull request of its worker here counts. When someone else does it, name that pull request's url instead"
+    elif [ -n "$(fact "$t" pr)" ]; then
+      warn "link: the last round of $a is closed here, with $(fact "$t" pr): when that has merged the wait is over already. For a round still to come, link once it has started"
+    fi
+  done
+}
+
 # as_promises <candidates> <linked entries> <root> <run> <dry>: each start that waits on another ticket. Printed: the
-# candidates not to start now, "<key><TAB><why>". One that cannot come as things stand is told, once.
+# candidates not to start now, "<key><TAB><why>". One that cannot come as things stand is told, once. Each is asked for
+# HI_PROMISE_LIMIT seconds at most (default 20), so a hung forge holds only what waits on it.
 as_promises() {
   local e id ref key why rc note
   [ -n "$5" ] || for note in "$AS_DIR"/promised/*; do
@@ -53,12 +77,15 @@ as_promises() {
     [ ! -f "$note" ] || printf '%s\n' "$2" | jq -e --arg i "${note##*/}" 'select(.id == $i and (.waits_on // []) != [])' >/dev/null 2>&1 || rm -f "$note"
   done
   printf '%s\n' "$2" | jq -c 'select((.waits_on // []) != [])' | while IFS= read -r e; do
+    # The ticket promised is the first ref: any more only name what it is about.
     id=$(fact "$e" id); ref=$(printf '%s' "$e" | jq -r '.refs[0] // .id'); note="$AS_DIR/promised/$id"
-    key=$(printf '%s\n' "$1" | jq -rs --argjson e "$e" "$REFS"'map(select({key, url} as $c | [$e] | linked_to($c) | length > 0) | .key) | .[0] // empty')
-    why=$(waits_merged "$(printf '%s' "$e" | jq -r '.waits_on[]')" "$3" </dev/null); rc=$?
-    [ $rc -eq 0 ] || [ -z "$key" ] || printf '%s\t%s\n' "$key" "$why"
-    # Merged, and autostart does not have it: no later pass would say so. One it tried was told as it failed.
-    [ $rc -ne 0 ] || [ -n "$key" ] || { rc=2; why='what it waited on has merged, but it is not among the tickets autostart may start (closed, taken, or without its label)'; }
+    key=$(printf '%s\n' "$1" | jq -rs --arg r "$ref" "$REFS"'map(select({key, url} as $c | [{refs: [$r]}] | linked_to($c) | length > 0) | .key) | .[0] // empty')
+    why=$(timed "${HI_PROMISE_LIMIT:-20}" waits_merged "$(printf '%s' "$e" | jq -r '.waits_on[]')" "$3" "$(fact "$e" updated_at)" </dev/null); rc=$?
+    case $rc in
+      0) why=$(as_stuck "$key" "$(fact "$e" updated_at)"); [ -z "$why" ] || { rc=2; why="what it waited on has merged, but $why"; } ;;
+      1|2) [ -z "$key" ] || printf '%s\t%s\n' "$key" "$why" ;;
+      *) rc=1; [ -z "$key" ] || printf '%s\t%s\n' "$key" 'it waits on another ticket, and whether that merged was not told in time' ;;
+    esac
     [ -z "$5" ] || continue
     if [ $rc -ne 2 ]; then rm -f "$note"; continue; fi
     [ "$(cat "$note" 2>/dev/null)" != "$why" ] || continue
@@ -66,8 +93,21 @@ as_promises() {
     mkdir -p "$AS_DIR/promised" && printf '%s\n' "$why" >"$note" || continue
     # An item lies under a ticket's key; a ref may be a url.
     [ -n "$key" ] || case "$ref" in *[!A-Za-z0-9._-]*|.*) key=_watch ;; *) key=$ref ;; esac
-    EV_CAUSE="promise $id" event "$key" "$4" "$ref" "the promised start of $ref will not come: $why. Correct what it waits on, or take it back: crew.sh link $ref inbox '{\"waits_on\": []}'" </dev/null >/dev/null || rm -f "$note"
+    EV_CAUSE="promise $id" event_kept "$AS_LIMIT" "$key" "$4" "$ref" "the promised start of $ref will not come: $why. Correct that, or take it back: crew.sh link $ref inbox '{\"waits_on\": []}'" </dev/null >/dev/null || rm -f "$note"
   done
+}
+
+# as_stuck <key of the candidate, or empty> <the promise's time>: why autostart does not start a ticket whose wait is
+# over; nothing when it will. What the pass before said of it (as_unloaded), but a wait or a budget, which end by themselves.
+as_stuck() {
+  local at
+  [ -n "$1" ] || { echo 'it is not among the tickets autostart may start (closed, taken, or without its label)'; return; }
+  # A try since the promise was told as it failed.
+  if at=$(cat "$AS_DIR/tried/$1" 2>/dev/null); then
+    [ "$at" \> "$2" ] || echo "autostart tried it before and does not again (rm $AS_DIR/tried/$1 to let it)"
+    return
+  fi
+  awk -F'\t' -v k="$1" '$1 == k && !f && $2 !~ /^it waits on / && $2 !~ /unattended starts is spent$/ { print $2; f = 1 }' "$AS_DIR/unloaded" 2>/dev/null
 }
 
 # tell <KEY> merged
@@ -94,7 +134,7 @@ tell_asked() (
   t=$(start_raw "$1") || return 0
   printf '%s' "$t" | jq -e '(.tell // []) != []' >/dev/null || return 0
   for r in $(printf '%s' "$t" | jq -r '.tell[]'); do
-    EV_CAUSE='' event "$1" "$r" "$3" "$2 (this session asked to hear of it once)" '' "tell $r $(fact "$t" created_at)" </dev/null || return 1
+    EV_CAUSE='' event "$1" "$r" "$3" "$2 (this session asked to hear of it once)" '' "tell $r $(fact "$t" created_at) $2 $3" </dev/null || return 1
   done
   cmd_record "$1" '{"tell": null}'
 )

@@ -15,6 +15,8 @@ check 'first seen merged: it comes all the same' "$(sent run:run_a | grep -c 'pr
 has 'merged already: said at once' "$(as_a tell T-2 merged 2>&1)" 'is merged already'
 ticket T-3; look; as_a tell T-3 merged >/dev/null; pr T-3 closed; look; look
 check 'it ends another way: that word comes instead' "$(sent run:run_a | grep -c 'closed without a merge.*pr/T-3')" 1
+as_a tell T-3 merged >/dev/null 2>&1; bash "$C" record T-3 '{"pr":"https://forge/pr/T-3b"}'; pr T-3b open; look; as_a tell T-3 merged >/dev/null; pr T-3b merged; look
+check 'asked again for its next pull request: told again' "$(sent run:run_a | grep -c 'PR merged.*pr/T-3b')" 1
 ticket T-4; bash "$C" record T-4 '{"pr":""}'; as_a tell T-4 merged >/dev/null; bash "$C" close T-4 >/dev/null 2>&1; look
 check 'closed with no pull request: so too' "$(sent run:run_a | grep -c 'closed with no merge')" 1
 ticket T-5; look

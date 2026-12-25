@@ -1203,13 +1203,15 @@ cmd_link() {
     waits=1
     [ "$(as_get enabled)" = true ] || warn "link: autostart is off (crew.autostart.enabled), so nothing starts $ref once that has merged"
     [ ! -f "$AS_DIR/tried/$ref" ] || warn "link: autostart tried $ref before and does not again: rm $AS_DIR/tried/$ref"
+    waits_said "$more"
   fi
-  # One line per holder, id<TAB>parent<TAB>ticket key; or "ambiguous".
-  hits=$(reg list --kind pointer | jq -rs --arg ref "$ref" "$REFS"'
+  # One line per holder, id<TAB>parent<TAB>ticket key; or "ambiguous". A wait is kept on an entry of this one thing.
+  hits=$(reg list --kind pointer | jq -rs --arg ref "$ref" --argjson w "$(printf '%s' "$more" | jq 'has("waits_on")')" "$REFS"'
     (map(names[]) + [$ref] | full_refs) as $full
     | ($ref | canon | fits($full)) as $f
     | if ($f | length) > 1 then "ambiguous" else ($f[0] // ($ref | canon)) as $r
       | [.[] | select(refs($full) | any(. == $r))] | (map(select(has("key"))) | if length > 0 then . else null end) // .
+      | map(select(($w | not) or has("key") or has("waits_on") or (refs($full) | length) == 1))
       | .[] | [.id, .parent // "inbox", .key // ""] | @tsv end') || exit 2
   [ "$hits" != ambiguous ] || die "link: $ref fits more than one thing on the register; give its url"
   t=$(printf '%s\n' "$hits" | cut -f3 | grep -v '^$' | sed -n 1p)
@@ -5309,10 +5311,10 @@ cmd_autostart() {
   fi
   # The goals the tickets serve (as_goal_of): a register that cannot be read starts nothing.
   linked=$(linked_entries 2>&1) || { as_log skip - "the register could not be read: $(printf '%s\n' "$linked" | tail -1 | cut -c1-300)"; return 0; }
-  # Those that wait for another ticket to merge (promise.sh). Not told in time: none of them may start.
+  # Those that wait for another ticket to merge (promise.sh). Not told: none may start, for one that waits may be any.
   if printf '%s\n' "$linked" | jq -e -s 'any(.[]; (.waits_on // []) != [])' >/dev/null 2>&1 || [ -d "$AS_DIR/promised" ]; then
-    waits=$(timed "$AS_LIMIT" as_promises "$cands" "$linked" "$root" "$run" "$dry" </dev/null) \
-      || { as_log skip - "what the tickets wait on was not told within $AS_LIMIT s; nothing started"; return 0; }
+    waits=$(as_promises "$cands" "$linked" "$root" "$run" "$dry" </dev/null) \
+      || { as_log skip - 'what the tickets wait on could not be read; nothing started'; return 0; }
   fi
   as_unhold
   [ -n "$dry" ] || rm -f "$AS_DIR/unloaded.new"

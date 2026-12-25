@@ -227,7 +227,7 @@ end the turn once.
 (`crew.autostart.enabled`) and B a ticket it covers, write the promise down, in this order, since a label with no
 wait starts B at once: `bash "$C" link <B> <goal or inbox> '{"waits_on":["<A>"]}'` (A's key, or a pull request url),
 then what the worker should know beyond the ticket as a comment on it, then autostart's label, when the team lets
-you set it. A line on stderr says when nothing would start it. The watch starts B after the merge, and what
+you set it. Lines on stderr say when nothing would start it, or when A's key does not mean what you think: act on them. The watch starts B after the merge, and what
 prevents it becomes an item. Take it back with `'{"waits_on":[]}'` and the label off. Without autostart, say that B
 starts only if this session is open to do it.
 

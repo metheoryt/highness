@@ -339,7 +339,7 @@ itself is told of that Run's tickets as before. Two things can be asked for ahea
 - **A start that waits**, `crew.sh link <B> <goal> '{"waits_on": ["<A>"]}'` (say "start B once A has merged"), then autostart's
   label on B. The watch starts B once A has merged, with every chat closed, within the same budget, slots and goals as
   any labelled ticket. `<A>` is a ticket key, which needs no pull request yet, or a pull request url. When A ends without
-  a merge, or B is not a ticket autostart may start by then, that is an item. It needs `crew.autostart.enabled`.
+  a merge, or autostart cannot start B by then (no label, a parked goal), that is an item. It needs `crew.autostart.enabled`.
 
 What the watch sees there goes to one of two places:
 
