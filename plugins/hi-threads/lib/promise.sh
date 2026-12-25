@@ -111,7 +111,7 @@ as_keeps() {
 }
 
 # as_stuck <the candidate, or empty> <linked entries> <the promise's time>: what a person must change before autostart
-# starts a ticket whose wait is over, asked now; nothing when there is nothing. What may end by itself (a budget, an
+# starts a ticket whose wait is over; nothing when there is nothing. What may end by itself (a budget, an
 # account, an answer that did not come) is no such thing: `held` says it, as for any labelled ticket.
 as_stuck() {
   local at key why
@@ -124,6 +124,8 @@ as_stuck() {
   fi
   why=$(as_skip_why "$1") || why=''
   [ -n "$why" ] || why=$(as_goal_why "$(as_goal_of "$1" "$2")")
+  # Its repo not trusted, no hi-crew in a worker there: only a start finds that, so the pass before said it.
+  [ -n "$why" ] || why=$(awk -F'\t' -v k="$key" '$1 == k && $3 == "person" && !f { print $2; f = 1 }' "$AS_DIR/unloaded" 2>/dev/null)
   [ -z "$why" ] || printf '%s\n' "$why"
 }
 

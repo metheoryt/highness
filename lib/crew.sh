@@ -1229,6 +1229,8 @@ cmd_link() {
       # One that names more is no place for a wait, nor for what is said with it. It follows to a goal, as without the
       # wait, but the inbox beside a wait is no goal named: it stays where it is.
       [ "$n$goal" != manyinbox ] || ! printf '%s' "$more" | jq -e 'has("waits_on")' >/dev/null || continue
+      # Another wait: what was told of the old one is over.
+      ! reg get "$id" | jq -e --slurpfile m <(printf '%s' "$more") '($m[0] | has("waits_on")) and .waits_on != $m[0].waits_on' >/dev/null || rm -f "$AS_DIR/promised/$id"
       reg get "$id" | jq -c --arg g "$goal" --arg n "$n" --slurpfile m <(printf '%s' "$more") \
         '{parent: $g} + (. as $e | $m[0] | if $n == "many" and has("waits_on") then {}
             # The same wait said again is as old as it was.
@@ -1312,7 +1314,8 @@ facts_put() {
   if [ -n "$e" ]; then
     e=$(printf '%s\n' "$e" | jq -cs --slurpfile now <(printf '%s' "$now") --slurpfile add <(printf '%s' "$2") --arg key "$1" "$REFS"'
       ({key: $key} + $now[0] + $add[0]) as $t
-      | linked_to($t) | select(length > 0)
+      # One that waits for a merge (promise.sh) goes with its own ticket only, not with one that names that ticket too.
+      | linked_to($t) | map(select((.waits_on // []) == [] or ([.] | linked_to($t | del(.refs)) | length > 0))) | select(length > 0)
       | goal_of as $g
       | {ids: map(.id), add: ($add[0]
           + (if $g != null and ($add[0] | has("parent") | not) and ($now[0].parent // "inbox") == "inbox" then {parent: $g} else {} end)
@@ -4519,10 +4522,11 @@ as_unhold() { [ -n "${AS_DRY:-}" ] || rm -f "$AS_DIR/held"; }
 # A ticket whose goal is not live (as_goal_why) is kept here the same way, its log kind not-live, and
 # so is one the candidates command itself skips (as_skip_why): its kind, skip, is a third field, since
 # such a reason is only ever the current row's.
-as_unloaded() { # <key> <why> [<log kind>, default unloaded]
+as_unloaded() { # <key> <why> [<log kind>, default unloaded] [person: only a person can change it (promise.sh)]
   local line="$1	$2"
   if [ -n "${AS_DRY:-}" ]; then as_log "${3:-unloaded}" "$1" "$2; not started"; return; fi
   [ "${3:-}" != skip ] || line="$line	skip"
+  [ "${4:-}" != person ] || line="$line	person"
   grep -qxF -- "$line" "$AS_DIR/unloaded" 2>/dev/null || as_log "${3:-unloaded}" "$1" "$2; not started, its one try kept"
   mkdir -p "$AS_DIR" && printf '%s\n' "$line" >>"$AS_DIR/unloaded.new"
 }
@@ -4927,7 +4931,7 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
   # Not known, and the start would spend the one try on what may be an untrusted repo.
   [ $rc -ne 124 ] || { as_unloaded "$key" "whether $repo is trusted was not told within $AS_LIMIT s"; return 1; }
   if [ $rc = 1 ]; then
-    as_unloaded "$key" "$repo: its main checkout is not trusted in the workers' Claude config; on the person's yes: crew.sh trust $repo --grant" untrusted
+    as_unloaded "$key" "$repo: its main checkout is not trusted in the workers' Claude config; on the person's yes: crew.sh trust $repo --grant" untrusted person
     return 1
   fi
   case "$out" in
@@ -4937,8 +4941,8 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
   # not started, its one try kept. Cannot tell counts as no, like a usage nobody can read.
   worker_config "$root"
   case "$AGENT" in
-    claude*|'') why=$(timed "$AS_LIMIT" bash "$HERE/crew.sh" loads "$repo" 2>/dev/null </dev/null) \
-      || { as_unloaded "$key" "${why:-whether a worker in $repo loads hi-crew was not told within $AS_LIMIT s}"; return 1; } ;;
+    claude*|'') why=$(timed "$AS_LIMIT" bash "$HERE/crew.sh" loads "$repo" 2>/dev/null </dev/null); rc=$?
+      [ $rc -eq 0 ] || { as_unloaded "$key" "${why:-whether a worker in $repo loads hi-crew was not told within $AS_LIMIT s}" unloaded "$([ $rc -ne 1 ] || echo person)"; return 1; } ;;
   esac
   # A small ticket's own model and effort (highness#552). Not known: this ticket waits, its try kept.
   ticket_small "$(jq -cn --arg k "$key" --arg r "$repo" '{key: $k, repo: $r}')" "$root" 1 \

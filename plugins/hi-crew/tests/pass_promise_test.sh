@@ -50,6 +50,8 @@ bash "$C" link B-1 g2 '{"waits_on":["A-1"]}' 2>/dev/null
 check 'but it goes under the goal too' "$(bash "$REG" list --kind pointer | jq -r 'select((.refs // []) | index("B-1")) | .parent' | sort -u)" g2
 has 'a wait takes no other ref' "$(bash "$C" link B-1 inbox '{"waits_on":["A-1"],"refs":["A-1"]}' 2>&1)" 'without refs'
 has 'nor later' "$(bash "$C" link B-1 inbox '{"refs":["A-1"]}' 2>&1)" 'no refs beside it'
+bash "$C" record A-1 '{"refs":["B-1","A-1"],"pr":"https://forge/pr/A-1"}' >/dev/null
+check 'a ticket that names it takes its wait not along' "$(bash "$REG" list --kind pointer | jq -c 'select(.id | startswith("ref-")) | .waits_on')" '["A-1"]'
 on ".crew.pr_state = \"sleep 60\""; with_pr; echo '{"key":"N-1","title":"No wait","url":"https://t/N-1","created":"2026-01-02"}' >>"$CANDS"; HI_PROMISE_LIMIT=1 HI_WATCH_LIMIT=2 look
 check 'a forge that hangs holds only what waits on it' "$(b)|$(grep -c N-1 "$T/starts")" '0|1'
 promise A-1; bash "$C" close A-1 >/dev/null 2>&1; sleep 1; bash "$C" link B-1 inbox '{"waits_on":[]}' 2>/dev/null; bash "$C" link B-1 inbox '{"waits_on":["A-1"]}' 2>/dev/null; look
@@ -61,6 +63,10 @@ promise A-1; sleep 1; bash "$C" close A-1 >/dev/null 2>&1; sleep 1; bash "$G" op
 has 'moved to another goal since: the promise is as old as it was' "$(stands)" 'which ended with no pull request'
 bash "$C" link B-1 g3 '{"waits_on":["A-1"]}' >/dev/null 2>&1; look; bash "$C" stand-sweep; check 'and so is the same wait said again' "$(stands | grep -c 'promised start')" 1
 promise A-1; with_pr; pr A-1 closed; look; echo x >"$T/pr/A-1"; look; bash "$C" stand-sweep; check 'its state cannot be read later: what was told stands' "$(stands | grep -c 'promised start')" 1
+bash "$C" link B-1 inbox '{"waits_on":["https://forge/pull/8"]}' >/dev/null 2>&1; echo x >"$T/pr/8"; look; bash "$C" stand-sweep
+check 'another wait, not known: what was told of the old one goes' "$(stands | grep -c 'promised start')" 0
+promise A-1; with_pr; printf 'B-1\tits repo is not trusted\tperson\n' >"$S/autostart/unloaded"
+pr A-1 merged; look; has 'merged, and a person must change something: an item' "$(stands)" 'not trusted'
 promise A-1; with_pr; echo "$B" | jq -c '. + {skip: "blocked by A-1"}' >"$CANDS"; look; pr A-1 merged; look
 has 'merged, and the candidates command still says no: an item' "$(stands)" 'blocked by A-1'
 promise A-1; with_pr; echo "$B" | jq -c '. + {skip: "blocked by A-1"}' >"$CANDS"; look; pr A-1 merged; echo "$B" >"$CANDS"; look
