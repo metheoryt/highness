@@ -52,16 +52,18 @@ echo '--- corrections'
 reset; fault '@slower @quicker' check | faults
 for s in slower quicker; do jq -nc --arg w "$s" --arg c "$WS/$s" --arg at "$(at 2)" '{kind: "feedback", at: $at, session: "s", cwd: $c, text: "go \($w) here"}' | bash "$R" log append -; done
 run >/dev/null; has 'two of them are a fault too' "$(issues '.[0].body')" 'in 2 of'
+fault '@slower @quicker' check 0 'Other words' | faults; run >/dev/null; check 'the same two, named otherwise a week on: no second ticket' "$(issues) $(logged weekly-fault | wc -l | tr -d ' ')" '1 1'
 has 'the reader being off is said, not a zero' "$(cat "$FAKE/faults.in")" 'the reader of corrections is off here'
 
 reset; for s in slower quicker; do jq -nc --arg w "$s" --arg c "$WS/one" --arg at "$(at 2)" '{kind: "feedback", at: $at, session: $w, cwd: $c, text: "go \($w) here"}' | bash "$R" log append -; done
 GIT_COMMITTER_DATE=$(at 2) git -C "$T/um/api" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 'Revert "speed"'
-fault '@slower @quicker @revert' check | faults
+fault '@slower @quicker @revert @flag' check | faults
 run >/dev/null; has 'a revert is shown' "$(cat "$FAKE/faults.in")" 'Revert'
 check 'but one with a correction in one workspace may be one piece of work: no ticket' "$(issues)" 0
 jq -nc --arg r "$T/um" --arg at "$(at 3)" '{kind: "report", at: $at, crew: "did", id: "d-1", root: $r, did: "set the flag"}' | bash "$R" log append -
 jq -nc --arg at "$(at 2)" '{kind: "report", at: $at, crew: "undone", change: "d-1", did: "put it back"}' | bash "$R" log append -
 run >/dev/null; has 'what an agent changed and someone took back is shown' "$(cat "$FAKE/faults.in")" 'set the flag: put it back'
+check 'nor do a revert and a change taken back add up' "$(issues)" 0
 
 echo '--- counted again'
 # many <n>: 100 sessions in 100 workspaces, the first n with the fault
@@ -101,6 +103,8 @@ check 'closed by another change: counted again, after that one' "$(logged weekly
 scene 60 58 not_planned
 check 'closed as not planned: no change to count' "$(logged weekly-recount | jq -r .verdict) $(ls "$G"/comment-* 2>/dev/null)" 'no change was made '
 check 'and it stays closed' "$(issues '.[0].state')" closed
+HI_NOW=$((HI_NOW + 86400)); shut "$(at 0)"; HI_NOW=$((HI_NOW + 30 * 86400)); many 3; run >/dev/null
+check 'closed later by a real change: counted then' "$(logged weekly-recount | jq -r .verdict | tail -n 1)" helped
 scene 4 2
 check 'too few: unknown' "$(logged weekly-recount | jq -r .verdict)" unknown
 has 'never fixed' "$(cat "$G/comment-1")" 'not known to be fixed'
@@ -115,4 +119,7 @@ reset; many 60; echo PUBLIC >"$G/vis"; fault '@plain' | faults; run >/dev/null; 
 l=$(logged weekly-line | jq -r .line); bash "$WK" answer "$l" yes >/dev/null; bash "$WK" done "$l" 'the wrapper is named'
 HI_NOW=$((HI_NOW + 30 * 86400)); many 58; run >/dev/null
 has 'what did not help comes to the person' "$(bash "$WK" sheet "$T/um")" 'Did not help: Name the wrapper instead.'
+HI_NOW=$((HI_NOW + 86400)); l=$(logged weekly-line | jq -r .line | tail -n 1); bash "$WK" answer "$l" yes >/dev/null; bash "$WK" done "$l" 'a check stops it'
+HI_NOW=$((HI_NOW + 30 * 86400)); many 3; run >/dev/null
+check 'and the second change is counted too' "$(logged weekly-recount | jq -r .verdict | tr '\n' ' ')" 'did not help helped '
 finish weekly_faults

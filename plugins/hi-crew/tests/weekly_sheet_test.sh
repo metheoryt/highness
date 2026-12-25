@@ -82,17 +82,23 @@ reset; mkdir -p "$T/lib"; cp "$L"/* "$T/lib/" 2>/dev/null
 cat >"$T/lib/crew.sh" <<'XX'
 echo "$*" >>"$FAKE/offers"
 case "$*" in *--section) jq -nc --arg n "$(cat "$FAKE/asked")" '{section: "authority", title: "let agents do it? asked \($n) times", next: "x", rung: "code", to: "alone"}' ;;
-  *no*) echo '{"kind": "decision", "crew": "offer", "word": "no", "rung": "code"}' | HIGHNESS_NOW=$(jq -nr --argjson t "$HI_NOW" '$t | todate') bash "$(dirname "$0")/register.sh" log append - ;; esac
+  *) [ ! -f "$FAKE/moved" ] || { echo 'crew: authority offer: code is not what is offered now' >&2; exit 2; }
+    jq -nc --arg r "$4" '{kind: "decision", crew: "offer", word: "no", rung: "code", root: $r}' | HIGHNESS_NOW=$(jq -nr --argjson t "$HI_NOW" '$t | todate') bash "$(dirname "$0")/register.sh" log append - ;; esac
 XX
 W0=$WK; WK=$T/lib/weekly.sh
 echo 6 >"$FAKE/asked"; run >/dev/null; has 'is a line' "$(sheet)" 'asked 6 times'
 HI_NOW=$((HI_NOW + 7 * 86400)); echo 7 >"$FAKE/asked"; run >/dev/null; check 'one line, whatever its counts' "$(logged weekly-line | wc -l | tr -d ' ')" 1
 bash "$WK" answer "$(logged weekly-line | jq -r .line)" no >/dev/null
 has 'a no is told to the record it came from' "$(cat "$FAKE/offers")" "--root $T/um no code"
+HI_NOW=$((HI_NOW + 7 * 86400)); run >/dev/null; check 'after a no, a record begun again is a new line' "$(logged weekly-line | wc -l | tr -d ' ')" 2
+jq -nc --arg at "$(at 0)" '{kind: "decision", at: $at, crew: "offer", word: "no", rung: "code", root: "/another"}' | bash "$R" log append -
+run >/dev/null; check 'a word given in another project changes nothing here' "$(logged weekly-line | wc -l | tr -d ' ')" 2
+touch "$FAKE/moved"; l=$(first rung); has 'one not offered any more can still be answered' "$(bash "$WK" answer "$l" yes)" 'nothing moves'
+hasnt 'and leaves the sheet' "$(sheet)" "$l"
 WK=$W0
 
 echo '--- whose words'
-reset; typed a "$WS/one" 'please be quick'; typed b "$WS/two" 'You are working inside Orca, a brief'; typed b "$WS/two" 'and now fix the tests'
+reset; typed a "$WS/one" 'please be quick'; typed b "$WS/two" '<system-reminder>x</system-reminder>'; typed b "$WS/two" '<system-reminder>x</system-reminder> You are working inside Orca, a brief'; typed b "$WS/two" 'and now fix the tests'
 run >/dev/null; has 'the person is heard' "$(cat "$FAKE/faults.in")" '[USER] please be quick'
 hasnt 'a coordinator in a worker session is not the person' "$(cat "$FAKE/faults.in")" 'and now fix the tests'
 
