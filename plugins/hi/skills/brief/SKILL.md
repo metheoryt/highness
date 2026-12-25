@@ -76,13 +76,15 @@ keeps for them, and `# source: personal`, their own notes); both are theirs.
    `git log` on the touched paths, the tracker the intent text names, earlier review threads. Look
    for this only to judge whether a bold idea (below) holds.
 3. **CI**, for a GitHub PR: `gh pr checks <number> --repo <repo>` → `CI: passing`, `CI: failing —
-   <name>: <reason>`, `CI: pending` or `CI: none`. Anything but passing opens the brief, before the
-   items; while it fails, no approval is recommended.
+   <name>: <reason>`, `CI: pending`, `CI: none` (it says no checks are reported) or `CI: not read — <why>` (any
+   other error). Anything but passing is the brief's first line; failing or not read, no approval is
+   recommended.
 4. **The diff** is read through one `hi:reviewer` subagent per slice (step 1; Agent tool,
    `subagent_type: "hi:reviewer"`), all launched in one message (at most six at a time; more go in
    waves of six). Each gets `PHASE=review`, `PLUGIN=${CLAUDE_PLUGIN_ROOT}`, `WT=<the checkout>`,
    `BASE_SHA`, `HEAD_SHA`, `INTENT` (1 above), `THREADS` (`bash "$R" threads <repo> <number>` for a
-   GitHub PR, else none), `CI`, `VOICE` (the person's own `review.voice` file, when set), `GIST=yes`,
+   GitHub PR, else none), `CI`, `VOICE` (the person's own `review.voice` file, when
+   set, as an absolute path: `~/` is the home directory), `GIST=yes`,
    and, of several slices, `SLICE` (its paths, one per line) and `SLICE_OF` (`<i> of <k>`). Their `GIST` lines are your reading of the diff: pick the items from
    them, and read only the hunks an item needs yourself (`git diff "$BASE" "$HEAD" -- <path>`). Their
    `FINDINGS` and `UNANCHORED` lines are step 5's candidates. A slice that failed is retried once;
@@ -138,7 +140,7 @@ approval is recommended. Every confirmed one is shown, the most serious first.
 
 In the chat's language, plain words, no identifiers the person did not use:
 
-1. **Context from zero**, three to five lines: what this system is, what the PR changes and why,
+1. **CI**, one line, when it is anything but passing; then **context from zero**, three to five lines: what this system is, what the PR changes and why,
    as if the person had never seen it.
 2. **The items**, numbered. Each: what happens (with the file and lines when it helps), how it fits
    the intent of the system, **your own view and recommendation**, then the question to the person.
@@ -205,8 +207,8 @@ Every call below runs in the checkout, with
    option the verdict that follows from what the person decided, marked recommended:
    **Approve** / **Request changes** / **Comment** / **Terminal only** (nothing posted). The
    person's own PR (the author is `ME`) → **Comment** / **Terminal only**: GitHub refuses the
-   others there; with nothing to post on it, say so in one line and ask nothing. Otherwise no point and
-   no defect of theirs → **Bare approve** (no body) / **Comment** (the body alone) / **Terminal only**.
+   others there; with nothing to post on it, say so in one line and ask nothing. Otherwise no point, no
+   defect and no pending draft of theirs → **Bare approve** (no body) / **Comment** (the body alone) / **Terminal only**.
    Where step 3 or 5 recommends no approval, the first option is not an approval, and the question says
    why. The answer is
    the yes: no second question. Edits ("drop 2", "softer on 3") → render again and ask again.
