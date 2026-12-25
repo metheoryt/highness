@@ -72,6 +72,10 @@ this skill" printed above, two levels up.
    the person's word answers one ("A finding", step 3). `Accepted, not done yet`: they said yes and the change
    is still to be made; make it. A `finding-kind-…` line says a kind turned itself off: say it once, when it is
    marked `new`. An entry in `risen` for a missed report, with a `missed` finding on the same goal, is one item.
+   **The weekly look** (section `weekly look`, `lib/weekly.sh`): the lines of this week's sheet, each a yes or a no. Take
+   the person's word for each: `bash "$C" weekly answer <line> yes|no '<their words>'`. A yes prints what is to be done: do
+   it, or make it a ticket, then `bash "$C" weekly done <line> '<what was changed, where>'`.
+
    Sections `sections` and `threads check`: a command a repo's shared file names (its digest
    sections, its forge sections, its live-check commands) that waits for the person's acceptance.
    Show `next` whole, with the value it prints: that value is what the line accepts. Run the

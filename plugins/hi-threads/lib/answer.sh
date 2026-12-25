@@ -188,6 +188,7 @@ inbox_cmd_answer() {
   [ -z "$again" ] || [ "$kind" = question ] || die "inbox answer: --again is a second answer to a question, and $id is a $kind"
   case "$kind" in
     finding) answer_finding "$id" "$it"; return ;;
+    sheet) die "inbox answer: $id is the weekly sheet: each line has its own yes or no, crew.sh weekly answer <line> yes|no '<their words>' (crew.sh inbox show $id)" ;;
     stand) die "inbox answer: $id is what stands still, no question: act on what it names. It goes away with its cause; once in hand: crew.sh inbox seen $id" ;;
   esac
   msg=$id

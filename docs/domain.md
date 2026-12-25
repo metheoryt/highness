@@ -38,7 +38,7 @@ Two posts do it. The **assistant** watches the head: where they asked twice, ans
 already known, or did by hand what should have been done for them, and offers what would make that
 lighter. The **keeper of the department's order** watches the work: where agents stumble again and
 again though the head never saw it, and which rules no longer pay. Both only propose; the head
-changes the rules until they hand that over. (metheoryt, 2026-12-23; not built: #601)
+changes the rules until they hand that over. (metheoryt, 2026-12-23; both are the *Weekly look*)
 Staff do not come to the head with raw questions either: they go to the assistant, who settles what
 the head's own rules and past decisions already answer, holds back what is not ripe, drops what has
 fallen away, and lays the rest on the head's desk ready to decide: what to sign, what to talk over,
@@ -301,7 +301,7 @@ Leans on: the tracker. (metheoryt, 2026-12-22)
 - A coordinating session with nothing to do but wait on its workers offers an open idea to talk through. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/ideas_test.sh::start: a coordinator only waiting offers one idea` (wording), `plugins/hi-crew/tests/ideas_test.sh::list: oldest-updated first`
 - An idea never rises as undecided: it is no debt, and is brought back when work touches it, not on a clock. (metheoryt, 2026-12-21) `plugins/hi-crew/tests/ideas_test.sh::sections: an idea is never due work`, `plugins/hi-crew/tests/ideas_test.sh::candidates: an idea never starts on its own`, `plugins/hi-crew/tests/autostart_take_test.sh::default candidates, no tracker set: an idea never starts on its own`
 - On the person's request, the open ideas of the repos they work in are gathered, grouped by theme and talked through, each ending in a decision (it becomes work, a ticket or a step in a goal's plan; merges with another; stays; or closes) written back to the tracker. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/ideas_test.sh::umbrella: each listed clone's ideas, with its repo`, `plugins/hi/tests/design_test.sh::ideas: grouped by theme` (wording), `plugins/hi/tests/design_test.sh::ideas: each ends in one of four decisions` (wording), `plugins/hi/tests/design_test.sh::ideas: written back before the next theme` (wording), `plugins/hi-crew/tests/ideas_test.sh::unlabel: the label taken off`, `plugins/hi-crew/tests/ideas_test.sh::close: --github move done closes it, with no tracker set`
-- Once a week a fresh agent is given an occasion for ideas (an oddity in our own data, what others tried and failed at, a constraint taken away, another field); at most three reach the person, checked against what exists. (metheoryt, 2026-12-23) Held by: nothing; not built: #601.
+- Once a week a fresh agent is given an occasion for ideas (an oddity in our own data, what others tried and failed at, a constraint taken away, another field); at most three reach the person, checked against what exists. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/weekly_sheet_test.sh::one line for the effort, three rules, three ideas at most`
 
 ## Recurring job
 A pointer to work whose source is its runs (metheoryt, 2026-12-22): it runs on a schedule, its due
@@ -589,7 +589,7 @@ Fact: one agent doing both found 10 live defects on four of those changes where 
 - A look that could not run is said in the pull request, never passed for "nothing found". (metheoryt, 2026-12-23) `plugins/hi-crew/tests/look_not_test.sh::no usable answer: said`, `plugins/hi-crew/tests/look_not_test.sh::a failed second pass: said, the first one stands`
 - What was fixed after a look is looked at again only when it is itself substantial; the trunk merged in does not count. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/look_test.sh::a small fix: no look of its own`, `plugins/hi-crew/tests/look_test.sh::a substantial fix: a look of its own`, `plugins/hi-crew/tests/look_test.sh::the trunk merged in: no look`
 - Every look, its remarks, their answers and what went without one are in the log, for the weekly look (#601). (metheoryt, 2026-12-23) `plugins/hi-crew/tests/look_test.sh::the record: what #601 reads`
-- The look itself is measured now and then on past changes with a known defect, among clean ones. (metheoryt, 2026-12-23; when it runs: not built: #601) `plugins/hi-crew/tests/look_test.sh::look-trial: the same look, its record apart`
+- The look itself is measured now and then on past changes with a known defect, among clean ones. (metheoryt, 2026-12-23; when it runs: not built: #670) `plugins/hi-crew/tests/look_test.sh::look-trial: the same look, its record apart`
 
 ## Lock
 A barrier at a **door** (a place an agent can reach: a server, the forge, a cluster, a store of
@@ -698,14 +698,19 @@ Fact: two of two planted contradictions were found, and none in a session that k
 One pass a week over the traces of the work (denials, repeated tool errors, reverts, the person's
 corrections), read by an agent that did not do it. It is the two posts of the opening at work: the
 keeper of order over the department, the assistant over the person's effort. It only proposes.
-Not: a *Look* at one change, or a retro (which it replaces). Code: none yet.
+Not: a *Look* at one change, or a retro (which it replaces). A script counts over the transcripts and does every write; a
+model only names causes. A piece of work is a workspace, else a session. Code: `weekly.sh`, `traces.jq`, `project.sh`
+(shared with the sweep), the prompts `weekly-faults.md`, `weekly-rules.md`, `weekly-ideas.md`.
 Makes up for: rules pile up and nobody asks which no longer pay; the agent that did the work does not see where it stumbled.
 
-- Seen twice in separate work, a fault becomes a ticket with one small change; the same count is run again after it, and what did not help is undone. (metheoryt, 2026-12-23) Held by: nothing; not built: #601.
-- At most three rules a week are proposed for removal, and one thing that would spare the person effort; a rule against a rare, costly failure is never proposed because nothing happened. (metheoryt, 2026-12-23) Held by: nothing; not built: #601.
-- All it brings the person in a week, ideas and offers of other parts included, is one sheet of at most five lines; what did not fit waits for the next. (metheoryt, 2026-12-24) Held by: nothing; not built: #601.
-- A new rule names what it displaces, so the body of rules does not grow. (metheoryt, 2026-12-23) Held by: nothing; not built: #601.
-- A new mechanism ships as the smallest version that counts its own use, with the date or count at which it is looked at again; it is not extended before that. (metheoryt, 2026-12-23) Held by: nothing; not built: #601.
+- Seen twice in separate work, a fault becomes a ticket with one small change; the same count is run again after it, and what did not help is undone. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/weekly_faults_test.sh::one ticket` `plugins/hi-crew/tests/weekly_faults_test.sh::the ticket is open again`
+- Too few cases to tell is said as unknown, never as fixed. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/weekly_faults_test.sh::too few: unknown`
+- A ticket it files carries counts and no words of the person's; the cases stay on the machine. (metheoryt, 2026-12-25) `plugins/hi-crew/tests/weekly_faults_test.sh::a text in the words of the person is no ticket`
+- At most three rules a week are proposed for removal, and one thing that would spare the person effort; a rule against a rare, costly failure is never proposed because nothing happened. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/weekly_sheet_test.sh::a rule against something rare and costly is not proposed`
+- All it brings the person in a week, ideas and offers of other parts included, is one sheet of at most five lines; what did not fit waits for the next, what was not answered is archived, and what was declined does not come back. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/weekly_sheet_test.sh::five on the sheet` `plugins/hi-crew/tests/weekly_sheet_test.sh::the declined one does not come back`
+- The sheet needs no inbox: the pulse always shows it, the inbox too when it is on. (metheoryt, 2026-12-25) `plugins/hi-crew/tests/weekly_sheet_test.sh::the pulse has it all the same`
+- A new rule names what it displaces, so the body of rules does not grow. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/weekly_faults_test.sh::a new rule that displaces none`
+- A new mechanism ships as the smallest version that counts its own use, with the date or count at which it is looked at again; it is not extended before that. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/weekly_sheet_test.sh::after both: extend, leave or remove`
 
 ## Pulse
 What waits on the person, grouped by goal: driven goals first, then directions past their bar,
