@@ -294,7 +294,7 @@ sw_note_repo() {
 # sw_repos: the main checkouts known on this machine, each once: those wt.sh worked in, the person's umbrellas with
 # their clones (config `umbrellas`), and Orca's.
 sw_repos() {
-  local r c o u seen=''
+  local r seen=''
   while IFS= read -r r; do
     [ -n "$r" ] && [ -d "$r" ] || continue
     r=$(git -C "$r" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
@@ -303,7 +303,15 @@ sw_repos() {
     seen="$seen$r$NL"
     printf '%s\n' "$r"
   done <<EOF
-$(cat "$SW_DIR/repos" 2>/dev/null
+$(sw_known)
+EOF
+}
+
+# sw_known: what sw_repos goes through, as each source spells it. A function of its own: bash 3.2 cannot
+# read a `case` inside $( ).
+sw_known() {
+  local u o c
+  cat "$SW_DIR/repos" 2>/dev/null
   bash "$HERE/config.sh" list --user .umbrellas 2>/dev/null | while IFS= read -r u; do
     case "$u" in '~') u=$HOME ;; '~/'*) u="$HOME/${u#??}" ;; esac
     [ -d "$u" ] || continue
@@ -311,8 +319,9 @@ $(cat "$SW_DIR/repos" 2>/dev/null
     (cd "$u" && bash "$UMBRELLA_SH" repos --paths) 2>/dev/null </dev/null
   done
   o=$(bash "$ORCA_SH" resolve 2>/dev/null) && command -v "$o" >/dev/null 2>&1 &&
-    "$o" repo list --json 2>/dev/null </dev/null | jq -r '.result.repos[]?.path // empty' | while IFS= read -r c; do bash "$ORCA_SH" posix "$c"; done)
-EOF
+    "$o" repo list --json 2>/dev/null </dev/null | jq -r '.result.repos[]?.path // empty' |
+      while IFS= read -r c; do bash "$ORCA_SH" posix "$c"; done
+  return 0
 }
 
 # sw_lock: one removing sweep at a time. A dead one's lock is taken over.
