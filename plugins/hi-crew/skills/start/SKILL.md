@@ -228,7 +228,8 @@ end the turn once.
 wait starts B at once: `bash "$C" link <B> <goal or inbox> '{"waits_on":["<A>"]}'` (A's key, or a pull request url),
 then what the worker should know beyond the ticket as a comment on it, then autostart's label, when the team lets
 you set it. Lines on stderr say when nothing would start it, or when A's key does not mean what you think: act on them. The watch starts B after the merge, and what
-prevents it becomes an item. Take it back with `'{"waits_on":[]}'` and the label off. Without autostart, say that B
+prevents it becomes an item. To take it back, the label off first, then `'{"waits_on":[]}'` with the goal B
+serves already (another one moves it). Without autostart, say that B
 starts only if this session is open to do it.
 
 **"Tell me here when it has merged."** Only when the user asks for it: with `crew.unattended`,
