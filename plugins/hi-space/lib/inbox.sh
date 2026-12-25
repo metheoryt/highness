@@ -33,9 +33,11 @@
 #                                  or what stands still (s-…: pass.sh; _watch for one of no ticket)
 #   $DIR/actions/<KEY>/<id>.json   a step is its action (action.sh), what the person reads in `.item`
 #   $DIR/inbox/.findings/<id>.json only where a finding (findings.sh) belongs and its folder
+#   $DIR/inbox/.week/<id>.json     the same of the weekly sheet (weekly.sh), one a place of work: its lines are in the log
 # Nothing says "open": that is computed at every read (inbox_open). A question or a step is closed by an
 # answer in answers.sh to a text that names its id, a step also by its run; the ticket's close settles
-# both. A report waits, whatever became of its ticket, until `seen`. A finding is what findings.sh says.
+# both. A report waits, whatever became of its ticket, until `seen`. A finding is what findings.sh says. The sheet
+# leaves with its last line answered, or when the next one comes.
 #
 # Three kinds are to come, each with its own ticket (an overdue entry, a chat, setup): a kind says what
 # it must have in INBOX_LACKS and what closes it in inbox_open.
@@ -113,12 +115,12 @@ inbox_gone() {
   jq -c 'select(.status == "settled" or (.kind == "question" and .closed != null)) | .id, (.ask // empty)' "${all[@]}" | jq -sc .
 }
 
-# inbox_open: every item with no answer, of every place, one JSON object a line, a finding's as it is kept.
+# inbox_open: every item with no answer, of every place, one JSON object a line, a finding's and a sheet's as it is kept.
 inbox_open() {
   local f k out steps=() items=() found=() ans=()
   for f in "$DIR"/inbox/*/*.json; do [ ! -f "$f" ] || items+=("$f"); done
   for f in "$DIR"/actions/*/*.json; do [ ! -f "$f" ] || steps+=("$f"); done
-  for f in "$DIR"/inbox/.findings/*.json; do [ ! -f "$f" ] || found+=("$f"); done
+  for f in "$DIR"/inbox/.findings/*.json "$DIR"/inbox/.week/*.json; do [ ! -f "$f" ] || found+=("$f"); done
   [ ${#found[@]} -eq 0 ] || cat "${found[@]}"
   out=$([ ${#items[@]} -eq 0 ] || jq -c 'select(.closed == null)' "${items[@]}"
     [ ${#steps[@]} -eq 0 ] || jq -c 'select(.status == "prepared" and .item != null and .item.closed == null)
@@ -272,24 +274,25 @@ cmd_inbox() {
   ! pass_on || silent=$(pass_silent)
   if [ -n "$count" ]; then
     inbox_open | jq -rs --arg r "$root" --arg s "$silent" 'map(select(.root == $r or (.root // "") == ""))
-      | [(map(select(.folder | IN("talk", "stand") | not)) | length | select(. > 0) | "\(.) sign"), (map(select(.folder == "talk")) | length | select(. > 0) | "\(.) talk"),
-         (map(select(.folder == "stand")) | length | select(. > 0) | "\(.) stuck"), ($s | select(. != ""))]
+      | [(map(select(.folder | IN("talk", "stand", "week") | not)) | length | select(. > 0) | "\(.) sign"), (map(select(.folder == "talk")) | length | select(. > 0) | "\(.) talk"),
+         (map(select(.folder == "stand")) | length | select(. > 0) | "\(.) stuck"),
+         (map(select(.folder == "week")) | select(length > 0) | "week"), ($s | select(. != ""))]
       | select(length > 0) | "📥 \(join(" "))"'
     return
   fi
   [ -z "$silent" ] || printf '%s: nothing starts, resumes or is noticed until it looks again (/hi-crew:setup checks it)\n' "$silent"
   inbox_open | jq -c --arg r "$root" 'select(.root == $r or (.root // "") == "")' | inbox_full | jq -rs '
-    def part($n; $f): [.[] | select((.folder | if IN("talk", "stand") then . else "sign" end) == $f)] | sort_by(.at)
+    def part($n; $f): [.[] | select((.folder | if IN("talk", "stand", "week") then . else "sign" end) == $f)] | sort_by(.at)
       | if length == 0 then empty else "\($n) (\(length))", (.[] | "  \(.id)  \(.at[:16] | sub("T"; " "))  \(.kind)\(if .ticket then "  " + .ticket else "" end)  \(.title | gsub("[[:cntrl:]]+"; " "))"
           + (if (.root // "") == "" then "  (of no known place of work)" else "" end)) end;
-    if length == 0 then "nothing waits" else part("to sign"; "sign"), part("to talk over"; "talk"), part("stands still"; "stand") end'
+    if length == 0 then "nothing waits" else part("to sign"; "sign"), part("to talk over"; "talk"), part("stands still"; "stand"), part("once a week"; "week") end'
 }
 
 # inbox_file <what> <id>: the file that holds that item.
 inbox_file() {
   local f
   case "$2" in ''|*[!A-Za-z0-9_-]*) die "$1: bad item id: '$2'" ;; esac
-  for f in "$DIR"/inbox/*/"$2.json" "$DIR"/inbox/.findings/"$2.json" "$DIR"/actions/*/"$2.json"; do
+  for f in "$DIR"/inbox/*/"$2.json" "$DIR"/inbox/.findings/"$2.json" "$DIR"/inbox/.week/"$2.json" "$DIR"/actions/*/"$2.json"; do
     [ ! -f "$f" ] || { printf '%s\n' "$f"; return 0; }
   done
   die "$1: no item $2 (crew.sh inbox)"
@@ -306,6 +309,11 @@ inbox_cmd_show() {
   it=$(inbox_item 'inbox show' "$1") || exit 2
   it=$(printf '%s\n' "$it" | inbox_full); [ -n "$it" ] || die "inbox show: $1 no longer holds"
   k=$(fact "$it" ticket); id=$1
+  if [ "$(fact "$it" kind)" = sheet ]; then
+    bash "$HERE/weekly.sh" sheet "$(fact "$it" root)" || exit 2
+    printf '\n---\neach line has its own yes or no: crew.sh weekly answer <line> yes|no '"'<their words>'"'. All of a line: crew.sh weekly show <line>. What is left unanswered goes with the next sheet\n'
+    return
+  fi
   inbox_text "$it"
   printf '\n---\n%s, %s, since %s\n' "$(fact "$it" kind)${k:+ of $k}" "$(case "$(fact "$it" folder)" in (talk) echo 'to talk over' ;; (stand) echo 'stands still' ;; (*) echo 'to sign' ;; esac)" "$(fact "$it" at)"
   case "$(fact "$it" kind)" in
@@ -323,6 +331,7 @@ inbox_cmd_move() {
   [ $# -eq 2 ] && { [ "$2" = talk ] || [ "$2" = sign ]; } || die 'usage: inbox move <id> talk|sign'
   it=$(inbox_item 'inbox move' "$1") || exit 2
   [ "$(fact "$it" kind)" != stand ] || die "inbox move: $1 is what stands still, not something to sign or talk over (crew.sh inbox show $1)"
+  [ "$(fact "$it" kind)" != sheet ] || die "inbox move: $1 is the weekly sheet, which has a folder of its own"
   f=$(inbox_file 'inbox move' "$1") || exit 2
   case "$f" in
     "$DIR"/actions/*) act_note "$f" "$(jq -c --arg f "$2" '{item: (.item + {folder: $f})}' "$f")" ;;
