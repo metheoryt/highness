@@ -16,7 +16,7 @@
 #          --public          may write text in public repos. Without it a pass files nothing there,
 #                            and closes a ticket there with a line that says only where the evidence is
 #          --label L         on each ticket filed; may repeat
-#          --project P       the GitHub project (its title) each ticket filed goes on
+#          --project P       the GitHub project (its title) each ticket filed on GitHub goes on
 #          --skip-label L    tickets with it are not gone through; may repeat, and replaces the
 #                            default two, in-progress and needs-decision
 #          --read DIR        one more directory the model may read (a service's logs); may repeat
@@ -42,7 +42,10 @@
 #                     live check finishes it with that ticket
 #   unclear           stays; unclear again at the next pass, and --days old, it goes to the log
 # An item that changed while the model read is left for the next pass, as is one with no verdict.
-# Tickets are read and filed on GitHub Issues only; elsewhere real work stays on the register.
+# Tickets are gone through on GitHub Issues only. Real work is filed where the repo's team keeps its tickets
+# (`tracker`): on GitHub as the options say; in a Jira or YouTrack, which the whole team sees, only what the
+# model calls the team's work, and only when the context's authority list lets agents file tickets (file-ticket
+# at alone or veto). Else it stays on the register with the reason.
 #
 # Exit: 0 done; 75 stopped at the budget line (the queue tries again, and the pass goes on where it
 # stopped); 1 the model or the forge failed (what was done stays done); 2 refused.
@@ -206,14 +209,15 @@ cmd_look() {
 # $W/sources; the cost added to $W/cost. Exit 1: not reached, 3: a reply that is not the JSON asked
 # for, 75: stopped at the budget line.
 ask() {
-  local rc set look="bash $HERE/sweep.sh look" d
+  local rc set look="bash $HERE/sweep.sh look" d k
   : >"$W/reply"; : >"$W/sources"
   set=$(jq -nc --arg hook "${HI_HOLD_HOOK:-}" --arg s "/$STATE" '
     {permissions: {deny: ([".env*", "*.pem", "*.key", "id_*", "credentials*", ".netrc", ".npmrc", ".pypirc"] | map("Read(//**/\(.))")
        + ["Read(\($s)/sweep/**)", "Read(\($s)/jobs/sweep*)"])}}
     + (if $hook == "" then {} else {hooks: {PreToolUse: [{matcher: "*", hooks: [{type: "command", command: $hook}]}]}} end)')
-  { printf 'LOOK: %s\nSTATE: %s\nNOW: %s\n\nREPOS (path, name, host; * = tickets may be filed there):\n' "$look" "$STATE" "$(jq -nr --argjson t "$(now)" '$t | todate')"
-    awk -F'\t' 'FNR == NR { own[$1] = 1; next } { print (($1 in own) ? "* " : "  ") $0 }' "$W/scope" "$W/all"
+  { printf 'LOOK: %s\nSTATE: %s\nNOW: %s\n\nREPOS (path, name, host, the team tracker if any; * = tickets may be filed there):\n' "$look" "$STATE" "$(jq -nr --argjson t "$(now)" '$t | todate')"
+    awk -F'\t' 'FNR == NR { own[$1] = 1; next } { print (($1 in own) ? "* " : "  ") $0 }' "$W/scope" "$W/all" \
+      | while IFS= read -r d; do case "$d" in '* '*) k=${d#??}; k=$(team_tracker "${k%%"$TAB"*}"); d="$d${k:+$TAB$k}" ;; esac; printf '%s\n' "$d"; done
     printf '\nITEMS:\n'; jq -c 'del(.updated)' "$1"; } >"$W/in"
   set -- --add-dir "$STATE"
   while IFS= read -r d; do case "$d" in "$ROOT"|"$ROOT"/*) ;; *) set -- "$@" "$d" ;; esac; done <<END
@@ -279,35 +283,65 @@ plan() {
 f() { printf '%s' "$P" | jq -r "$1 // empty"; }  # a field of the plan line in hand
 say() { printf '%s\t%s\t%s\n' "$1" "$(f .item.id)" "$2" | tee -a "$W/did"; }
 
-# file_ticket: file the plan's ticket. TICKET is it as owner/repo#N; one already there with this
-# item's mark or the same title is taken. Exit 1 with WHY when it was not filed.
+# file_ticket: file the plan's ticket, where the team of its repo keeps them. TICKET is it as owner/repo#N, or
+# the tracker's own key; one already there with this item's mark or the same title is taken. Exit 1 with WHY
+# when it was not filed. The fault of a first-run ticket goes beside it, on GitHub. What was seen, lines of this
+# machine's logs and state, stays out of a team's Jira or YouTrack: the register's log has it.
 file_ticket() {
-  local repo title id url same l
-  TICKET=''; repo=$(f '.file.repo | strings' | tr 'A-Z' 'a-z'); title=$(f '.file.title | strings'); id=$(f .item.id)
-  [ -n "$title" ] && [ -n "$(f '.file.body | strings')" ] || { WHY='no ticket text was given'; return 1; }
-  in_scope "$repo" >/dev/null || { WHY="'$repo' is no GitHub repo of this project"; return 1; }
+  local repo id p kind='' mark
+  TICKET=''; repo=$(f '.file.repo | strings' | tr 'A-Z' 'a-z'); id=$(f .item.id)
+  [ -n "$(f '.file.title | strings')" ] && [ -n "$(f '.file.body | strings')" ] || { WHY='no ticket text was given'; return 1; }
+  p=$(awk -F'\t' -v s="$repo" 'tolower($2) == s && !n++ { print $1 }' "$W/scope")
+  [ -z "$p" ] || [ "$(f .item.kind)" = ticket ] || kind=$(team_tracker "$p")
+  [ -n "$kind" ] || in_scope "$repo" >/dev/null || { WHY="'$repo' is no GitHub repo of this project"; return 1; }
+  # Jira and YouTrack would show the comment, so there the mark is plain text.
+  if [ -n "$kind" ]; then mark="hi:sweep $id"; else mark="<!-- hi:sweep $id -->"; fi
   # The title is checked and cleaned with the body: its first line.
-  printf '%s' "$P" | jq -r --arg m "$MARKER" '(.file.title | gsub("\\s+"; " ") | .[:200]),
+  printf '%s' "$P" | jq -r --arg m "$MARKER" --arg mark "$mark" --arg kind "$kind" '(.file.title | gsub("\\s+"; " ") | .[:200]),
     "\($m) \(.file.body[:10000])\n\n" + (if .item.kind == "ticket" then "Found while checking \(.item.id)." else "From a loose end a session left on \(.item.said_at[:10])." end)
-    + (if (.evidence | length) > 0 then "\n\nSeen:\n" + (.evidence | map("- `\(.quote | gsub("`"; ""))` (\(.from))") | join("\n")) else "" end)
-    + "\n\n<!-- hi:sweep \(.item.id) -->"' >"$W/post"
-  postable "$repo" "$W/post" >"$W/text" || return 1
+    + (if $kind == "" and (.evidence | length) > 0 then "\n\nSeen:\n" + (.evidence | map("- `\(.quote | gsub("`"; ""))` (\(.from))") | join("\n")) else "" end)
+    + "\n\n\($mark)"' >"$W/post"
+  if [ -n "$kind" ]; then file_team "$p" "$kind" "$mark"; else file_in "$repo" "$mark"; fi
+}
+
+# team_tracker <clone>: jira or youtrack, when its team keeps its tickets there; else nothing.
+team_tracker() {
+  local k; k=$(cd "$1" 2>/dev/null && bash "$HERE/config.sh" get .tracker.kind 2>/dev/null) || return 0
+  case "$k" in jira|youtrack) echo "$k" ;; esac
+}
+
+# may_file <clone>: the context's rule on who files tickets (authority.sh, file-ticket) gives it to agents. A
+# list that does not name it, or does not read, does not.
+may_file() {
+  bash "$HERE/authority.sh" --root "$ROOT" --clone "$1" list 2>/dev/null \
+    | jq -e '.errors == [] and any(.rungs[]; .id == "file-ticket" and (.degree == "alone" or .degree == "veto"))' >/dev/null 2>&1
+}
+
+# file_team <clone> <kind> <mark>: file $W/post in the tracker the rest of the team sees. Only what the model
+# called the team's work, and only where agents may file.
+file_team() {
+  local p=$1 mark=$3 title k t there
+  t() { bash "$HERE/tracker.sh" --root "$p" "$@" 2>"$W/made" </dev/null; }
+  [ "$(f '.file.team')" = true ] || { WHY="it may be only yours, and the team sees what is filed in its $2"; return 1; }
+  may_file "$p" || { WHY="agents do not file tickets in the team's $2 (authority: file-ticket)"; return 1; }
+  cleaned <"$W/post" >"$W/text"
   title=$(sed -n 1p "$W/text"); sed 1d "$W/text" >"$W/body"
-  issues "$repo" >"$W/open" || { WHY="$repo: its issues could not be read"; return 1; }
-  same=$(jq -rs --arg t "$title" --arg m "<!-- hi:sweep $id -->" "$TRUSTED"'
-    def n: ascii_downcase | gsub("[^\\p{L}\\p{N}]+"; " "); map(select((.by | trusted) and ((.title | n) == ($t | n) or (.body | contains($m))))) | .[0].number // empty' "$W/open")
-  if [ -n "$same" ]; then TICKET="$repo#$same"; return 0; fi
-  [ -z "$DRY" ] || { TICKET="$repo (new): $title"; return 0; }
-  set --
-  while IFS= read -r l; do [ -z "$l" ] || set -- "$@" --label "$l"; done <"$W/labels"
-  [ -z "$BOARD" ] || set -- "$@" --project "$BOARD"
-  url=$(gh issue create -R "$repo" --title "$title" --body-file "$W/body" "$@" 2>"$W/gh" </dev/null | tail -n 1)
-  # A label or a project it does not have must not lose the ticket. Nothing was created then.
-  if [ -z "$url" ] && [ $# -gt 0 ]; then
-    warn "$repo: $(sed -n 1p "$W/gh"); filed without its labels"
-    url=$(gh issue create -R "$repo" --title "$title" --body-file "$W/body" 2>"$W/gh" </dev/null | tail -n 1)
-  fi
-  case "$url" in */issues/[0-9]*) TICKET="$repo#${url##*/}" ;; *) WHY="gh did not file it: $(sed -n 1p "$W/gh")"; return 1 ;; esac
+  # What this pass filed there may not be found by a search yet.
+  there=$(cd "$p" && bash "$HERE/config.sh" get '.tracker | {base_url, projects, create} | tojson' 2>/dev/null)
+  TICKET=$(jq -rs --arg at "$there" --arg t "$title" "$SAME"'[.[] | select(.at == $at and (.title | same($t))) | .key][0] // empty' "$W/filed")
+  [ -z "$TICKET" ] || return 0
+  # An open ticket with the mark (a pass cut off after filing it) or with the title, which may start as an
+  # option does: hence the space.
+  { t search --filed "$mark" >"$W/marked" && t search --filed " $title" >"$W/titled"; } || { WHY="not filed: $(tail -n 1 "$W/made")"; return 1; }
+  while IFS= read -r k; do
+    t read "$k" >"$W/one" || { WHY="not filed: $(tail -n 1 "$W/made")"; return 1; }
+    ! jq -e --arg m "$mark" --arg t "$title" "$SAME"'.closed != true and .role != "done"
+      and ((.title | same($t)) or (.description | split("\n") | any(.[]; gsub("^\\s+|\\s+$"; "") == $m)))' "$W/one" >/dev/null || { TICKET=$k; return 0; }
+  done < <(jq -r .key "$W/marked"; jq -r --arg t "$title" "$SAME"'select(.title | same($t)) | .key' "$W/titled")
+  [ -z "$DRY" ] || { TICKET="$2 (new): $title"; return 0; }
+  make "$2" "$title" --root "$p" || return 1
+  TICKET=${MADE%% *}
+  jq -nc --arg at "$there" --arg t "$title" --arg k "$TICKET" '{at: $at, title: $t, key: $k}' >>"$W/filed"
 }
 
 # note <verdict> <why>: the item stays; a loose end keeps why, for the pulse and the next pass. One
@@ -453,7 +487,7 @@ case "$cmd" in
     W=$(mktemp -d "${TMPDIR:-/tmp}/hi-sweep.XXXXXX") || die 'no temp dir'
     trap 'rm -rf "$W"' EXIT; trap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP
     DRY='' MODEL=sonnet DAYS=7 PUBLIC='' BOARD='' at='' SKIP='' LOCK=''
-    : >"$W/labels"; : >"$W/read"
+    : >"$W/labels"; : >"$W/read"; : >"$W/filed"
     while [ $# -gt 0 ]; do
       case "$1" in
         --dry-run) DRY=1; shift; continue ;;

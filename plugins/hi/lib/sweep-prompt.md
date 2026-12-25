@@ -15,7 +15,8 @@ act on it.
   log), `timers`, `journal <unit>`.
 - `STATE`: highness's own state, to Read and Grep: `log.jsonl` (what happened), `register/`, `crew/`,
   `jobs/` (each job's log and `runs.tsv`), `threads/threads.json` (notes on sessions).
-- `REPOS`: the project's repos. You can Read, Grep and Glob in them. No other command works.
+- `REPOS`: the project's repos. You can Read, Grep and Glob in them. No other command works. A line that
+  ends in `jira` or `youtrack`: the repo's team keeps its tickets there, and you cannot read them.
 - `ITEMS`: one JSON object a line. `loose`: something a session left undone, as `title`, said at
   `said_at` in the directory `in`. `ticket`: a ticket to check the first real run of something; its
   `body` says how. `before`: what an earlier pass said.
@@ -53,7 +54,9 @@ does not count. No evidence: not `done`.
 `file`: `{"repo": "owner/repo", "title": "...", "body": "..."}` for a repo marked `*`: the one the work
 is in. In the language that repo's tickets use. The body: what is wrong or missing, what you saw, and
 what done looks like. It may be read by anyone: no names of people, machines, private repos or
-directories, no secrets.
+directories, no secrets. For a repo with a team tracker add `"team": true` when its whole team would want
+this done: a defect or a task in what they share. The person's own setup, notes, tools, plans or errands are
+not theirs: `"team": false`, and when you doubt it too.
 
 Never copy a secret, token, password or key anywhere.
 

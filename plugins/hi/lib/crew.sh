@@ -2391,6 +2391,7 @@ spec_render() {
       line = rep(line, "{{MARKER}}", ENVIRON["MARKER"])
       line = rep(line, "{{MERGE}}", ENVIRON["MERGE"])
       line = rep(line, "{{CREW}}", ENVIRON["CREW"])
+      line = rep(line, "{{TRACKER}}", ENVIRON["TRACKER"])
       if (line == "{{BRIEF}}") { print ENVIRON["BRIEF"]; next }
       if (line == "{{PREFERENCES}}") { if (ENVIRON["PREFS"] != "") print ENVIRON["PREFS"]; next }
       if (line == "{{PROCESS}}") {

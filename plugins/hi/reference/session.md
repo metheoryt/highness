@@ -45,7 +45,8 @@ The methods used while building (`/hi:debug`, `/hi:tdd`) do not count: they go w
 here or in a worker, and never move the build by themselves.
 
 A worker needs a ticket. Before handing off, find it, or file it, in the repo's tracker (the
-`tracker` the highness config names, else a GitHub issue), carrying what was settled here.
+`tracker` the highness config names, else a GitHub issue; `lib/tracker.sh create` of this plugin files
+in either), carrying what was settled here.
 
 A hi-crew worker is where the building lands: it builds its own ticket itself and starts no
 worker under this rule.

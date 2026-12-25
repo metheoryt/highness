@@ -264,7 +264,7 @@ faults() {
 # file_fault <fault json> <its id>: a GitHub ticket; TICKET, or WHY not. Exit 3: it could be one, but this pass has
 # filed its MAX_FILED (FILED).
 file_fault() {
-  local repo same title l
+  local repo
   TICKET='' WHY=''
   repo=$(printf '%s' "$1" | jq -r '.repo | ascii_downcase'); [ -n "$repo" ] && in_scope "$repo" >/dev/null || repo=$REPO
   [ -n "$repo" ] || { WHY='its fix is in no GitHub repo of the project, and the job names none (--repo)'; return 1; }
@@ -274,24 +274,7 @@ file_fault() {
     .title, "\($m) \(.cause)\n\n**Seen** in \(.works) of \($of) separate pieces of work in \($d) days, \(many(.cases; "case")), on \(.dates | join(", ")). The cases stay on the machine that counted them: `weekly.sh show \($id)`.\n\n**Smallest change** (\({tool: "fix the tool, or remove the line that causes it", check: "a check", reword: "a line reworded", rule: "a new rule"}[.how])): \(.change)"
       + (if .displaces then "\n\n**It displaces:** \(.displaces)" else "" end)
       + "\n\nFour weeks after this closes the same count is run again, and its result is commented here.\n\n<!-- hi:weekly \($id) -->"' >"$W/post"
-  postable "$repo" "$W/post" >"$W/text" || return 1
-  title=$(sed -n 1p "$W/text"); sed 1d "$W/text" >"$W/body"
-  issues "$repo" >"$W/open" || { WHY="$repo: its issues could not be read"; return 1; }
-  same=$(jq -rs --arg t "$title" --arg m "<!-- hi:weekly $2 -->" "$TRUSTED"' def n: ascii_downcase | gsub("[^\\p{L}\\p{N}]+"; " ");
-    map(select((.by | trusted) and ((.title | n) == ($t | n) or (.body | contains($m))))) | .[0].number // empty' "$W/open")
-  if [ -n "$same" ]; then TICKET="$repo#$same"; return 0; fi
-  [ "$FILED" -lt "$MAX_FILED" ] || return 3
-  [ -z "$DRY" ] || { TICKET="$repo (new)"; FILED=$((FILED + 1)); return 0; }
-  set --
-  while IFS= read -r l; do [ -z "$l" ] || set -- "$@" --label "$l"; done <"$W/labels"
-  [ -z "$BOARD" ] || set -- "$@" --project "$BOARD"
-  l=$(gh issue create -R "$repo" --title "$title" --body-file "$W/body" "$@" 2>"$W/gh" </dev/null | tail -n 1)
-  # A label or a project it does not have must not lose the ticket. Nothing was created then.
-  if [ -z "$l" ] && [ $# -gt 0 ]; then
-    warn "$repo: $(sed -n 1p "$W/gh"); filed without its labels"
-    l=$(gh issue create -R "$repo" --title "$title" --body-file "$W/body" 2>"$W/gh" </dev/null | tail -n 1)
-  fi
-  case "$l" in */issues/[0-9]*) TICKET="$repo#${l##*/}"; FILED=$((FILED + 1)) ;; *) WHY="gh did not file it: $(sed -n 1p "$W/gh")"; return 1 ;; esac
+  file_in "$repo" "<!-- hi:weekly $2 -->" "$MAX_FILED"
 }
 
 # listed: a shape whose every denial was of what the person's authority list gives the agent says so, as `list`: the

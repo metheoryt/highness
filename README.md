@@ -538,7 +538,7 @@ an umbrella it covers every clone, less those with a sweep of their own.
 | It finds | What happens |
 |---|---|
 | done, or made pointless | the loose end leaves for the log; the ticket is commented and closed. Only with evidence |
-| real work, or a fault | filed as a ticket. A first-run ticket stays open until a run after the fix goes well |
+| real work, or a fault | filed as a ticket, where the repo's team keeps them (below). A first-run ticket stays open until a run after the fix goes well |
 | an open ticket covers it | the loose end leaves for that ticket |
 | only you can settle it | it stays on the register, with what you have to do; when an open ticket carries it, it leaves once that ticket closes |
 | not happened yet | it stays for the next pass |
@@ -552,8 +552,14 @@ and Claude Code refuses it the rest. Texts by people with no rights in a repo ar
 script checks each verdict and does every write. Evidence is a line copied from what a lookup returned in
 that same pass, found again in the run's record; for a ticket, one for each unticked box, or, with no boxes, for each numbered step or bullet. In a public
 repo it files nothing and writes no evidence unless the job's command says `--public`, and never a text that
-names a private repo of the project; token-shaped strings, home paths and the machine's name are taken out. Tickets on
-Jira or YouTrack are neither read nor filed: that work stays on the register.
+names a private repo of the project; token-shaped strings, home paths and the machine's name are taken out.
+
+In a repo whose `tracker` is Jira or YouTrack the whole team sees what is filed, so a loose end becomes a ticket
+there only when the model called it the team's work, not yours alone, and the context's authority list has
+`file-ticket` at `alone` or `veto`. Otherwise it stays on the register with the reason and the title. An open ticket with the same
+title is taken instead of a second one. The lines the pass saw as
+evidence stay in the register's log. Tickets already there are not gone through. On GitHub the job and its
+options are your word, and `file-ticket` is not asked.
 It needs a Claude Code with `--restricted` (2.1.355 has it).
 
 ### Channels
@@ -889,8 +895,19 @@ The verbs: `status`, `sections` (the person's open tickets, as `pulse.sections` 
 JSON, with its role, issue type, description and comments), `move <KEY> <role>`, `comment <KEY>` (the body
 on stdin), and `search [--not <KEY>...] <words> [--or <words>]...` (tickets in any status that hold all the
 words of a part, at most 15 a part; on GitHub pull requests too; `--not` keeps tickets out of the output). `--github <owner/repo>` before
-`comment`, `read`, `move`, `unlabel` or `search` runs it on that GitHub repo, whatever tracker is
+`comment`, `read`, `move`, `unlabel`, `search` or `create` runs it on that GitHub repo, whatever tracker is
 configured.
+
+**Filing a ticket** is one call for all three:
+`create [--label <L>]... [--board <B>] [--project <KEY>] <title>`, the body on stdin, prints `<key> <url>`. What can
+refuse it does so before anything is made: a label the tracker does not have (a tag in YouTrack), a field it
+requires; the message is the tracker's own, exit 5. When the tracker did not answer, the ticket may exist: search
+before filing again. `--board` puts a GitHub issue on that project, after it is made; when that fails the ticket
+stands and stderr says so. With no `kind` and an origin on github.com it files there. On Jira and YouTrack
+`tracker.create` says what to file with: `{"project": "AB", "type": "Bug", "fields": {"customfield_7": {"value": "x"}}}`.
+`project` defaults to the only one in `projects`; `type` (Jira) to `Task`; `fields` are those your tracker requires,
+on YouTrack a list of its `customFields` objects. The call asks nobody: whether an agent may file is the rung
+`file-ticket` of the authority list.
 
 **Ideas** (GitHub Issues only): an idea is a ticket carrying the label `ideas_label` (default
 `idea`). It never rises: `sections` and `candidates` leave it out. `ideas <KEY>` names at most three
@@ -1031,8 +1048,8 @@ against the enforcers (hi-guard, Claude Code permissions, the forge); it enforce
   `judges-work` at `veto` (a change to what judges the work, beyond the tests of what the ticket changes: the worker
   makes it and says so in the pull request) and `file-ticket` at `pick`: filing a ticket for a problem the worker
   found outside its ticket. The spec always has the worker list such a problem under "Found along
-  the way" in its pull request and never fix it silently; the rung decides only whether it may also
-  file one (`alone` in a context whose agents keep the tracker, `person` where only people file).
+  the way" in its pull request and never fix it silently; the rung decides whether it may also
+  file one, and whether a sweep files in a team's Jira or YouTrack (`alone` in a context whose agents keep the tracker, `person` where only people file).
   A list that names no filing makes the worker propose it in its ask. Two more rungs at `pick`
   come from the check every worker makes on a fresh ticket before its direction (is the need
   real, is this the right change): `reframe-ticket`, building a different change than the ticket
