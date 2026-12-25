@@ -179,7 +179,7 @@ quote it back in one line and say where the lens lives. Never write the lens you
 From the person's answers, draft their review in the PR's language, in the voice of
 `${CLAUDE_PLUGIN_ROOT}/reference/voice.md` and then their own (`bash "$CFG" get --user .review.voice`, a file,
 when set), which wins; read both first. One comment per point they decided to
-make and per defect they kept, anchored to the file and line where it applies, and tickets they
+make and per defect they kept, and a one-sentence body (`voice.md` §D), anchored to the file and line where it applies, and tickets they
 want filed. Show it. Filing the tickets is the person's, through their own tools.
 
 ### Posting it
@@ -205,14 +205,17 @@ Every call below runs in the checkout, with
    option the verdict that follows from what the person decided, marked recommended:
    **Approve** / **Request changes** / **Comment** / **Terminal only** (nothing posted). The
    person's own PR (the author is `ME`) → **Comment** / **Terminal only**: GitHub refuses the
-   others there; with nothing to post on it, say so in one line and ask nothing. Otherwise no body
-   and no comments → **Bare approve** / **Terminal only**. The answer is
+   others there; with nothing to post on it, say so in one line and ask nothing. Otherwise no point and
+   no defect of theirs → **Bare approve** (no body) / **Comment** (the body alone) / **Terminal only**.
+   Where step 3 or 5 recommends no approval, the first option is not an approval, and the question says
+   why. The answer is
    the yes: no second question. Edits ("drop 2", "softer on 3") → render again and ask again.
 4. **Build.** The body to `$D/<number>.body.md` and the comments to `$D/<number>.comments.json`
    with the Write tool (a JSON array of `{path, line, side, body}`, plus `start_line` for a span; `side`
    is `LEFT` for a line numbered on the base side), then
    `bash "$R" payload --event <APPROVE|REQUEST_CHANGES|COMMENT> --body-file … --comments-file … > "$D/<number>.payload.json"`
-   (a bare approve: `--event APPROVE` alone). Exit 2 → fix what its stderr names, build again.
+   (a bare approve: `--event APPROVE` alone). Exit 2 → fix what its stderr names and build again;
+   a changed word of the review goes back to 3.
 5. **Post**, once:
 
    ```bash
