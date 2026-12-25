@@ -1226,8 +1226,13 @@ cmd_link() {
     ! printf '%s' "$more" | jq -e '(.refs // []) != []' >/dev/null || ! printf '%s\n' "$hits" | cut -f3 | grep -x waits >/dev/null \
       || die "link: $ref waits for a merge, on an entry of that one ticket: no refs beside it"
     printf '%s\n' "$hits" | while IFS="$(printf '\t')" read -r id was n _; do
+      # One that names more is no place for a wait, nor for what is said with it. It follows to a goal, as without the
+      # wait, but the inbox beside a wait is no goal named: it stays where it is.
+      [ "$n$goal" != manyinbox ] || ! printf '%s' "$more" | jq -e 'has("waits_on")' >/dev/null || continue
       reg get "$id" | jq -c --arg g "$goal" --arg n "$n" --slurpfile m <(printf '%s' "$more") \
-        '{parent: $g} + ($m[0] | if $n == "many" then del(.waits_on, .waits_since) else . end) + {refs: ((.refs // []) + ($m[0].refs // []) | reduce .[] as $r ([]; if index([$r]) then . else . + [$r] end))}' \
+        '{parent: $g} + (. as $e | $m[0] | if $n == "many" and has("waits_on") then {}
+            # The same wait said again is as old as it was.
+            elif .waits_since and .waits_on == $e.waits_on and $e.waits_since then del(.waits_since) else . end) + {refs: ((.refs // []) + ($m[0].refs // []) | reduce .[] as $r ([]; if index([$r]) then . else . + [$r] end))}' \
         | reg add "$id" - || exit 2
       printf 'crew: %s serves %s (was %s)\n' "$ref" "$goal" "$was" >&2
     done || exit 2

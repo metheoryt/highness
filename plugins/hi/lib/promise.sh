@@ -14,7 +14,7 @@
 #                                     autostart that sees otherwise removes it, and with it the item (pass_gone)
 
 # waits_merged <waits, a line each> <root> <the promise's time>: exit 0 each has merged; 1 not yet, 2 one never
-# will: why, on stdout.
+# will, 3 not known: why, on stdout.
 waits_merged() {
   local a t pr open past why='' rc=0
   while IFS= read -r a; do
@@ -40,7 +40,7 @@ waits_merged() {
       closed) [ -n "$past" ] || { printf 'it waits on %s, whose pull request was closed without a merge\n' "$a"; return 2; }
         [ $rc -ne 0 ] || rc=1 why="it waits on $a, which has had no worker since" ;;
       open) [ $rc -ne 0 ] || rc=1 why="it waits on $a, which has not merged yet" ;;
-      *) [ $rc -ne 0 ] || rc=1 why="it waits on $a, and whether that merged could not be read" ;;
+      *) rc=3 why="it waits on $a, and whether that merged could not be read" ;;
     esac
   done <<EOT
 $1
@@ -72,7 +72,7 @@ waits_said() {
 # HI_PROMISE_LIMIT seconds at most (default 20), and after AS_LIMIT in all none is asked, so a hung forge holds only
 # what waits on it.
 as_promises() {
-  local e id ref key why rc note since end=$((SECONDS + AS_LIMIT))
+  local e id ref key c why rc note since end=$((SECONDS + AS_LIMIT))
   [ -n "$5" ] || for note in "$AS_DIR"/promised/*; do
     # Started, or taken back.
     [ ! -f "$note" ] || printf '%s\n' "$2" | jq -e --arg i "${note##*/}" 'select(.id == $i and (.waits_on // []) != [])' >/dev/null 2>&1 || rm -f "$note"
@@ -80,15 +80,18 @@ as_promises() {
   printf '%s\n' "$2" | jq -c 'select((.waits_on // []) != [])' | while IFS= read -r e; do
     # The ticket promised is the first ref: any more only name what it is about.
     id=$(fact "$e" id); ref=$(printf '%s' "$e" | jq -r '.refs[0] // .id'); note="$AS_DIR/promised/$id"
-    key=$(printf '%s\n' "$1" | jq -rs --arg r "$ref" "$REFS"'map(select({key, url} as $c | [{refs: [$r]}] | linked_to($c) | length > 0) | .key) | .[0] // empty')
+    c=$(printf '%s\n' "$1" | jq -cs --arg r "$ref" "$REFS"'map(select({key, url} as $c | [{refs: [$r]}] | linked_to($c) | length > 0)) | .[0] // empty')
+    key=''; [ -z "$c" ] || key=$(fact "$c" key)
     since=$(fact "$e" waits_since); rc=124
     [ "$SECONDS" -ge "$end" ] || { why=$(timed "${HI_PROMISE_LIMIT:-20}" waits_merged "$(printf '%s' "$e" | jq -r '.waits_on[]')" "$3" "$since" </dev/null); rc=$?; }
     case $rc in
-      0) why=$(as_stuck "$key" "$since"); [ -z "$why" ] || { rc=2; why="what it waited on has merged, but $why"; } ;;
-      1|2) [ -z "$key" ] || printf '%s\t%s\n' "$key" "$why" ;;
-      *) rc=1; [ -z "$key" ] || printf '%s\t%s\n' "$key" 'it waits on another ticket, and whether that merged was not told in time' ;;
+      0) why=$(as_stuck "$c" "$2" "$since"); [ -z "$why" ] || { rc=2; why="what it waited on has merged, but $why"; } ;;
+      1|2|3) [ -z "$key" ] || printf '%s\t%s\n' "$key" "$why" ;;
+      *) rc=3; [ -z "$key" ] || printf '%s\t%s\n' "$key" 'it waits on another ticket, and whether that merged was not told in time' ;;
     esac
     [ -z "$5" ] || continue
+    # Not known now: what was told stands.
+    [ $rc -ne 3 ] || continue
     if [ $rc -ne 2 ]; then rm -f "$note"; continue; fi
     [ "$(cat "$note" 2>/dev/null)" != "$why" ] || continue
     # The note first: the item rests on it, and the watch may look for it at any moment.
@@ -107,18 +110,21 @@ as_keeps() {
   printf '%s\n' "$g"
 }
 
-# as_stuck <key of the candidate, or empty> <the promise's time>: why autostart does not start a ticket whose wait is
-# over; nothing when it will. What the pass before said of it (as_unloaded), but what ends by itself: a wait, a budget,
-# an answer that did not come.
+# as_stuck <the candidate, or empty> <linked entries> <the promise's time>: what a person must change before autostart
+# starts a ticket whose wait is over, asked now; nothing when there is nothing. What may end by itself (a budget, an
+# account, an answer that did not come) is no such thing: `held` says it, as for any labelled ticket.
 as_stuck() {
-  local at
+  local at key why
   [ -n "$1" ] || { echo 'it is not among the tickets autostart may start (closed, taken, or without its label)'; return; }
+  key=$(fact "$1" key)
   # A try since the promise was told as it failed.
-  if at=$(cat "$AS_DIR/tried/$1" 2>/dev/null); then
-    [ "$at" \> "$2" ] || echo "autostart tried it before and does not again (rm $AS_DIR/tried/$1 to let it)"
+  if at=$(cat "$AS_DIR/tried/$key" 2>/dev/null); then
+    [ "$at" \> "$3" ] || echo "autostart tried it before and does not again (rm $AS_DIR/tried/$key to let it)"
     return
   fi
-  awk -F'\t' -v k="$1" '$1 == k && !f && $2 !~ /^it waits on / && $2 !~ /unattended starts is spent$|was not told within|could not be read/ { print $2; f = 1 }' "$AS_DIR/unloaded" 2>/dev/null
+  why=$(as_skip_why "$1") || why=''
+  [ -n "$why" ] || why=$(as_goal_why "$(as_goal_of "$1" "$2")")
+  [ -z "$why" ] || printf '%s\n' "$why"
 }
 
 # tell <KEY> merged
