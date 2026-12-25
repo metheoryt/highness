@@ -32,3 +32,14 @@ cat >"$T/bin/ps" <<'SH'
 exit $rc
 SH
 chmod +x "$T/bin/ps"; export PATH="$T/bin:$PATH"
+# chat: a session of the person is open, term_a, with a Run of its own; as_a: a command from it.
+chat() { : >"$T/live/term_a"; printf term_a >"$T/bound/run_a"; echo term_a >"$S/handles/run_a"; }
+as_a() { (cd "$T/root" && ORCA_TERMINAL_HANDLE=term_a bash "$C" "$@"); }
+# ticket <key>: started from the chat; its Dispatch in D, its pull request open.
+ticket() {
+  mkdir -p "$T/ws/$1"; printf 'Do it.\n' >"$T/spec"
+  as_a start "$1" --title "By hand" --spec-file "$T/spec" --repo "path:$T/root" --base main --workspace "$T/ws/$1" --root "$T/root" --decided >/dev/null 2>"$T/err" || cat "$T/err"
+  D=$(bash "$C" get --last "$1" | jq -r .dispatch); echo '{"state":"open"}' >"$T/pr/$1"
+  bash "$C" record "$1" "{\"pr\":\"https://forge/pr/$1\"}"
+}
+pr() { echo "{\"state\":\"$2\"}" >"$T/pr/$1"; }

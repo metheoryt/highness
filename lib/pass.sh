@@ -23,9 +23,10 @@
 #                            its pane is in, when that is not the place itself}
 #   $DIR/pass/<place>.fails  one line a look that could not hold it, since the last that did
 #
-# What happens in such a Run is told to nobody who could miss it (pass_told, from ev_try): it goes to the log,
-# $DIR/watch/events, and, unless its caller marked it as plain news (EV_CAUSE=news), becomes an item of the
-# inbox, kind `stand`: what stands, since when, where to look. EV_CAUSE is what it rests on, "<word> <which>":
+# What happens in such a Run is sent to no chat (highness#677), but to one that took that Run itself; one word a
+# person asked for comes by promise.sh. It goes (pass_told, from ev_try) to the log, $DIR/watch/events, and, unless
+# its caller marked it as plain news (EV_CAUSE=news), becomes an item of the inbox, kind `stand`: what stands,
+# since when, where to look. EV_CAUSE is what it rests on, "<word> <which>":
 # one item for each, and pass_gone says when it no longer holds. With none it waits until the person has seen
 # it, or its ticket closes.
 #
@@ -270,7 +271,7 @@ pass_told() {
     pass_stand "$key" "$cause" "$(pass_place "$run")" "$key: $what" "$pr" "$(printf '%s' "$2" | jq -r .body)" "$1" || return 1
   fi
   ev_line "$1" "$who" && ev_done "$1" || return 1
-  pass_news "$1" "$2" "$key" "$run"
+  pass_copy "$1" "$2" "$run"
   return 0
 }
 # pass_unrun <id> <event json>: a due event of no ticket (a mention in a channel), with the setting on and no chat open:
@@ -283,18 +284,15 @@ pass_unrun() {
 }
 pass_place() { pass_all | jq -r --arg r "$1" 'select(.run == $r or ((.was // []) | index($r)) != null) | .root' | sed -n 1p; }
 
-# pass_news <id> <event json> <KEY> <run>: a copy for the chat that started the ticket, or that holds the Run now,
-# while one is open. Nothing waits for it.
-pass_news() {
-  local r who
-  for r in "$(fact "$(start_raw "$3" 2>/dev/null)" started_from)" "$4"; do
-    [ -n "$r" ] || continue
-    who=$(run_holder "$r" </dev/null)
-    [ "${who%%"$TAB"*}" = terminal ] || continue
-    ev_send "$1" "run:$r" "$(printf '%s' "$who" | cut -f2)" "$(printf '%s' "$2" | jq -r .subject)" \
-      "$(printf '%s' "$2" | jq -r .body) (For your information: the watch has it in hand, or in the inbox.)" </dev/null
-    return 0
-  done
+# pass_copy <id> <event json> <run>: a copy for a chat that took that Run itself (`run --take`): it coordinates it,
+# as any chat with a Run does. No other chat is sent anything. Nothing waits for it.
+pass_copy() {
+  local who
+  who=$(run_holder "$3" </dev/null)
+  [ "${who%%"$TAB"*}" = terminal ] || return 0
+  ev_send "$1" "run:$3" "$(printf '%s' "$who" | cut -f2)" "$(printf '%s' "$2" | jq -r .subject)" \
+    "$(printf '%s' "$2" | jq -r .body) (For your information: the watch has it in hand, or in the inbox.)" </dev/null
+  return 0
 }
 
 # pass_stand <KEY> <cause> <place> <title> <where> <what is known> [<event id>]: the item. The same cause again
@@ -409,6 +407,7 @@ pass_gone() {
       [ -f "$AS_DIR/tried/$key" ] || [ -f "$AS_DIR/failed/$key" ] || return 0
       [ -f "$AS_DIR/cands" ] && [ "$(sed -n 1p "$AS_DIR/cands")" -gt "$(printf '%s' "$1" | jq -r '.at | fromdateiso8601')" ] || return 1
       ! grep -xF -- "$key" "$AS_DIR/cands" >/dev/null; return ;;
+    promise) [ ! -f "$AS_DIR/promised/$which" ]; return ;;   # promise.sh keeps that note
     again) [ -n "$d" ]; return ;;   # a start by hand that never ran
     issue) pass_issue_done "$key"; return ;;
   esac

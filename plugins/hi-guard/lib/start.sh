@@ -531,7 +531,7 @@ EOF
 cmd_start() {
   need_jq
   local key='' title='' spec='' repo='' base='' parent='' extra='{}' type='' slug='' branch='' named_branch='' ws='' root='' named=1
-  local own run='' handle='' model='' effort='' decided='' take=plain setup_t=420 timeout='' name dir='' fields bad sf werr wout rc place
+  local run='' handle='' model='' effort='' decided='' take=plain setup_t=420 timeout='' name dir='' fields bad sf werr wout rc place
   local AGENT MODEL EFFORT WFLAGS WFIELD WHY SLABEL SMODEL SEFFORT LEFT='' left='' runner=''
   [ $# -gt 0 ] && case "$1" in -*) ;; *) key=$1; shift ;; esac
   while [ $# -gt 0 ]; do
@@ -568,10 +568,8 @@ cmd_start() {
   [ -n "$root" ] || { root=$(cmd_root); named=$(root_pinned); }
   [ -d "$root" ] || die "start: the root is not a directory: '$root'"
   if [ -z "$run" ]; then
-    # The watch's own Run, when it holds one (pass.sh): this session hears of the ticket while it is open.
-    own=$(cmd_run) || own=''
-    if pass_under start "$root"; then [ -z "$own" ] || [ "$own" = "$run" ] || extra=$(printf '%s' "$extra" | jq -c --arg o "$own" '. + {started_from: $o}')
-    else run=$own; fi
+    # The watch's own Run, when it holds one (pass.sh): this session is sent nothing of the ticket.
+    pass_under start "$root" || run=$(cmd_run) || run=''
     [ -n "$run" ] || die 'start: this session has no hi-crew Run yet (crew.sh run <run_id>, /hi-crew:start step 4)'
   fi
   [ -n "$handle" ] || handle=${ORCA_TERMINAL_HANDLE:-$(cat "$DIR/handles/$run" 2>/dev/null)}
