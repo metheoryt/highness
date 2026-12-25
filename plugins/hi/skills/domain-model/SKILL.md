@@ -122,7 +122,8 @@ Then, for each answer:
   `bash "${CLAUDE_PLUGIN_ROOT}/lib/forge.sh" status` prints it as `user`, when the person answering
   is the account the session runs as; otherwise ask them.
 - **A fix the code or a doc needs**: an issue in the repo's tracker (the one the team's config
-  names; else the forge's issues), one per fix, saying what the rule is, what the code does and how
+  names; else the forge's issues), filed with
+  `bash "${CLAUDE_PLUGIN_ROOT}/lib/tracker.sh" create <title>`, the body on stdin, one per fix, saying what the rule is, what the code does and how
   it was reproduced. The rule gets `not built: #N`. File only what the person's answer asks to fix.
 - **No answer yet**: the question stays out of the file (the form says why), unless the repo's own
   form gives open questions a place: then it goes there, in that form's shape. The next run finds
