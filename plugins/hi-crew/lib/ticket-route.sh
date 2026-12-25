@@ -1,5 +1,5 @@
-# ticket-route.sh — which tracker a ticket is in, from its facts: what retro.sh comments through and
-# crew.sh close takes the active label off through. Sourced, with HERE, CONFIG and WS_PATH (ws.sh) set.
+# ticket-route.sh — which tracker a ticket is in, from its facts: what crew.sh comments through and
+# close takes the active label off through. Sourced, with HERE, CONFIG and WS_PATH (ws.sh) set.
 
 fact() { printf '%s' "$1" | jq -r --arg k "$2" '.[$k] // empty | if type == "string" then . else tojson end'; }
 

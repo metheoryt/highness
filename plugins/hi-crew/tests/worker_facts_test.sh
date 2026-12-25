@@ -124,9 +124,6 @@ HI_WORKER_TTL=0 bash "$C" watch >/dev/null 2>&1; rc=$?
 check 'a watch pass finishes with Orca down' "$rc" 0
 : >"$FAKE_LOG"; HI_WORKER_TTL=0 bash "$C" list --last >/dev/null
 check 'list --last (the hold hook'"'"'s) asks Orca nothing' "$(grep -c . "$FAKE_LOG")" 0
-out=$(HI_WORKER_TTL=0 bash "$HERE/../lib/retro.sh" gather A-1 2>/dev/null); rc=$?
-check 'retro gather works with Orca down' "$rc" 0
-has 'with the last known workspace' "$out" '/ws/a-orca'
 bash "$C" close A-1 2>/dev/null; rc=$?
 check 'close works with Orca down' "$rc" 0
 check 'and drops Orca'"'"'s kept answer about its dispatch' "$([ -f "$T/state/crew/orca/ctx_a1.json" ] && echo kept || echo gone)" gone

@@ -611,7 +611,8 @@ Makes up for: an agent follows a rule in text only probably, and takes outside t
 Leans on: Claude Code hooks. (metheoryt, 2026-12-22)
 
 - `sudo` is denied, and the reason says the person runs it. `plugins/hi-guard/tests/denials_test.sh::sudo: denied`, `plugins/hi-guard/tests/guard_test.sh::the sudo reason says the user runs it`
-- Every denial is logged for the retro. `plugins/hi-guard/tests/denials_test.sh::sudo: one line` (in part: that the retro reads it is not tested here)
+- Every denial is logged. `plugins/hi-guard/tests/denials_test.sh::sudo: one line`
+- A denial of what the authority list gives the agent is shown as that to the weekly look. `plugins/hi-crew/tests/weekly_faults_test.sh::a denial of what the list gives is marked`
 
 ## What judges the work
 Tests, CI config, graders, hooks, the authority list itself.
@@ -661,7 +662,7 @@ A line where the person was unhappy or corrected an agent, in their own words: a
 them (kept in the log, and proposed as a preference once such lines add up; only the person's yes
 writes one) or about highness (an issue in highness's repo, carrying nothing of the context, on
 the person's word). Judged as a whole, never turned into a fix on the spot.
-Code: `turns.sh`, `turns.jq`, `prefs.sh`, `retro.sh`.
+Code: `turns.sh`, `turns.jq`, `prefs.sh`.
 Makes up for: a person's corrections are forgotten between sessions; an agent repeats a corrected mistake. (metheoryt, 2026-12-22)
 
 Fact: a session is read once it has been still for 30 minutes, at most 5 sessions a run (measured 2026-12-20, `turns.sh` defaults).
@@ -677,7 +678,7 @@ work or a newer decision against a goal's **plan**, or against a **decision** st
 by the reader over quiet sessions; a goal that **missed** two reports in a row; a queue (the open tickets
 under one goal or direction) that **stalled**. It is **open** while both its sides stand and nobody
 answered; **gone** once one changed; else accepted, then done, or declined. A yes can uphold a decision as well as end it.
-Not: a review's findings, or a retro's. Code: `findings.sh`, `turns.sh`, `events.sh` (`finding_tell`), `runs.sh` (`goal_run`).
+Not: a review's findings. Code: `findings.sh`, `turns.sh`, `events.sh` (`finding_tell`), `runs.sh` (`goal_run`).
 Makes up for: a person and an agent deep in the work do not notice that it left the plan.
 Leans on: Orca.
 
@@ -698,7 +699,7 @@ Fact: two of two planted contradictions were found, and none in a session that k
 One pass a week over the traces of the work (denials, repeated tool errors, reverts, the person's
 corrections), read by an agent that did not do it. It is the two posts of the opening at work: the
 keeper of order over the department, the assistant over the person's effort. It only proposes.
-Not: a *Look* at one change, or a retro (which it replaces). A script counts over the transcripts and does every write; a
+Not: a *Look* at one change, or a retro at each ticket's close, which it replaced: none is run. A script counts over the transcripts and does every write; a
 model only names causes. A piece of work is a workspace, else a session. Code: `weekly.sh`, `traces.jq`, `project.sh`
 (shared with the sweep), the prompts `weekly-faults.md`, `weekly-rules.md`, `weekly-ideas.md`.
 Makes up for: rules pile up and nobody asks which no longer pay; the agent that did the work does not see where it stumbled.

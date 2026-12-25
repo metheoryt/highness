@@ -248,7 +248,7 @@ closeout_tell() {
   printf '%s' "$1" | jq -c --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg k "$key" --arg r "$run" --arg p "${pr:-$ws}" --arg s "$said" --arg how "$how" '
     (if .body == null then "its text is no longer in Orca'"'"'s inbox; its subject: \(.subject)" else "\(.subject)\n\(.body)" end) as $rep
     | {at: $at, round: false, cause: "news", subject: "\($k): closed out \($how)",
-       body: ("hi-crew watch: closed out \($how) on \($p): \($s). Nothing is left to close or release for it, and no retro is owed. "
+       body: ("hi-crew watch: closed out \($how) on \($p): \($s). Nothing is left to close or release for it. "
          + "Tell the person only what its worker'"'"'s report leaves for them, or that the workspace stays and why. The report:\n\($rep)"),
        lines: [{key: $k, run: $r, pr: $p, what: "closed out \($how): \($s). Its worker'"'"'s report: \($rep)"}]}' \
     | ev_new "$(event_id "$key${NL}closeout done $d0")" '' || { WHY='its report could not be kept for the coordinator'; return 1; }
