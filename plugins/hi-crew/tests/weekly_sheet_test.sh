@@ -145,8 +145,10 @@ rm "$FAKE/down"; echo '{"drops": 1}' >"$FAKE/rules"; : >"$FAKE/calls"; run >/dev
 none; run >/dev/null; check 'the next asks only what was missing' "$(grep -c faults "$FAKE/calls") $(grep -c rules "$FAKE/calls")" '1 2'
 check 'and brings what the first one found' "$(of ease)" 1
 reset; ease cost; echo '{"lines": [{"is": "l77", "worth": "x"}]}' >"$FAKE/sheet"; run >/dev/null; check 'a weighing that names no line it was given fails' "$? $(sheet)" '1 nothing waits'
-weigh '{lines: [{is: .[0].n}], left: map({is: .n, why: "x"})}'; rm "$FAKE/sheet"; run >/dev/null; check 'as does one with no reason for the line it keeps' "$? $(sheet)" '1 nothing waits'
-rm "$FAKE/weigh"; : >"$FAKE/calls"; run >/dev/null; check 'the next pass only weighs' "$(cat "$FAKE/calls") $(of ease)" 'sheet 1'
+weigh '{lines: [.[] | select(.type == "ease") | {is: .n}], left: map({is: .n, why: "x"})}'; rm "$FAKE/sheet"; run >/dev/null; check 'as does one with no reason for the line it keeps' "$? $(sheet)" '1 nothing waits'
+(cd "$T/um" && bash "$WK" offer '{"type": "goal", "key": "g", "text": "Ship?", "do": "open it"}') >/dev/null; run >/dev/null; check 'also when a line is owed' "$? $(sheet)" '1 nothing waits'
+weigh '(.[] | select(.type == "goal")) as $g | {lines: ([{is: $g.n, worth: "w"}] + map({is: .n})), left: map({is: .n, why: "x"})}'; run >/dev/null; check 'one named as kept is not left out' "$(of goal) $(of ease) $(logged weekly-sheet | jq -c .left)" '1 0 {}'
+reset; ease cost; echo '{"lines": 1}' >"$FAKE/sheet"; run >/dev/null; rm "$FAKE/sheet"; : >"$FAKE/calls"; run >/dev/null; check 'the next pass only weighs' "$(cat "$FAKE/calls") $(of ease)" 'sheet 1'
 reset; mkdir -p "$T/state/held"; echo '{"via": "job", "key": "weekly"}' >"$T/state/held/x.json"
 printf '#!/bin/sh\nexit 1\n' >"$T/no-budget"; HI_JOB=weekly run >/dev/null; check 'stopped at the budget line: the queue tries again' $? 75
 finish weekly_sheet

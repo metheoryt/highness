@@ -46,9 +46,9 @@ run --public >/dev/null; check 'and does with --public' "$(issues)" 1
 reset; failed a "$WS/one" "$GATE"; failed b "$WS/two" "$GATE"; fault '@plain' | faults
 out=$(run --dry-run); has 'a dry run says what it would do' "$out" 'acme/api (new)'
 check 'and does nothing' "$(issues) $(bash "$R" log read | wc -l | tr -d ' ')" '0 0'
-w='alpha bravo charlie delta echo foxtrot golf'; for x in $w; do failed a "$WS/one" "error: it went $x"; failed b "$WS/two" "error: it went $x"; done
-{ for x in $w; do fault "@$x" tool '' "It goes $x"; done; } | jq -c 'if .title == "It goes golf" then .repo = null else . end' | faults
-run >/dev/null; check 'five tickets a pass, and what can be no ticket is still a line' "$(issues) $(logged weekly-line | jq -r .text)" '5 It goes golf (2 pieces of work)'
+w='red green blue amber violet olive cyan'; for x in $w; do failed a "$WS/one" "error: it went $x"; failed b "$WS/two" "error: it went $x"; done
+{ for x in $w; do fault "@$x" tool '' "It goes $x"; done; } | jq -c 'if .title == "It goes cyan" then .repo = null else . end' | faults
+run >/dev/null; check 'five tickets a pass, and what can be no ticket is still a line' "$(issues) $(logged weekly-line | jq -r .text)" '5 It goes cyan (2 pieces of work)'
 reset; failed a "$WS/one" "$GATE"; failed b "$WS/two" "$GATE"
 fault nothing | faults; run >/dev/null; check 'a cause with no trace behind it' "$(issues)" 0
 
