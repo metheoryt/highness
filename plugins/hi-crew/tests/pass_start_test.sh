@@ -18,17 +18,15 @@ has 'from the tab' "$(tail -1 "$T/starts")" "--from $(pane)"
 has 'which the log says' "$(log)" 'the watch resumed it'
 check 'and no item says' "$(stands)" ''
 
-# --- started from a chat: under the Run of the watch, the chat hears of it while it is open
+# --- started from a chat: under the Run of the watch (that it hears nothing: pass_quiet_test.sh)
 alone; look; : >"$T/live/term_a"; printf 'Do it.\n' >"$T/spec"
 start() { (cd "$T/root" && ORCA_TERMINAL_HANDLE=term_a bash "$C" start "$1" --title "By hand" --spec-file "$T/spec" --repo "path:$T/root" --base main --workspace "$T/ws/$1" --root "$T/root" --decided); }
 mkdir -p "$T/ws/C-1" "$T/ws/C-2"; start C-1 >/dev/null 2>"$T/err" || cat "$T/err"
 check 'a chat starts a ticket: under the Run of the watch' "$(bash "$C" get --last C-1 | jq -r .run)" "$(prun)"
 check 'the chat keeps its own Run' "$(held_by run_a)" term_a
-msg c1 worker_done "$(prun)" "$(bash "$C" get --last C-1 | jq -r .dispatch)" 'All is done'; look
-has 'it is told what happens' "$(sent run:run_a)" 'its worker reported'
-rm "$T/live/term_a"; : >"$T/sent"; : >"$T/mail"; msg c2 escalation "$(prun)" "$(bash "$C" get --last C-1 | jq -r .dispatch)" 'I am stuck'; look
+rm "$T/live/term_a"; msg c2 escalation "$(prun)" "$(bash "$C" get --last C-1 | jq -r .dispatch)" 'I am stuck'; look
 check 'closed: nothing is sent into its Run' "$(cat "$T/sent")" ''
-has 'and what stands is an item all the same' "$(stands)" 'its worker needs someone'
+has 'what stands is an item all the same' "$(stands)" 'its worker needs someone'
 
 # --- the way back
 R=$(prun); H=$(pane); on 'del(.crew.unattended)'; look

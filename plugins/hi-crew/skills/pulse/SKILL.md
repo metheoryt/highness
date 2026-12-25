@@ -152,7 +152,7 @@ this skill" printed above, two levels up.
    nothing in any goal's `risen` and no held autostart: say there is nothing on the person and stop.
 2. **Who coordinates what**: `bash "$C" runs` (TSV: run, holder, its terminal, its tab title, repos,
    open tickets, open asks, `autostart` or `-`). holder: `self` this session, `terminal` another live session, `none` no
-   session (it closed), `pass` the watch itself (`crew.unattended`: leave it, its work needs no session), `unknown` a chat or a
+   session (it closed), `pass` the watch itself (`crew.unattended`: leave it, its work needs no session and sends none any news), `unknown` a chat or a
    bot may hold it, or Orca did not say, `gone` Orca no
    longer has the Run. A fresh session takes over here, with `bash "$C" run --take <run>`, the only
    way to take a Run (never `run-use`); it prints the Run's open tickets, goals and questions:

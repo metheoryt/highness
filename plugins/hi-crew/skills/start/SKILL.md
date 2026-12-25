@@ -1,6 +1,6 @@
 ---
 name: start
-description: Start a worker agent on a ticket — in its own Orca workspace, with a spec built from the ticket and the team's process, under the person's hi-crew Run so its questions reach them — and relay what the worker asks or reports. Use when the user says "start <KEY>", "give <KEY> to an agent", "hand this open PR to a worker", "run these tickets in parallel", or when Orca wakes this session with a hi-crew worker's question or report.
+description: Start a worker agent on a ticket — in its own Orca workspace, with a spec built from the ticket and the team's process, under the person's hi-crew Run so its questions reach them — and relay what the worker asks or reports. Use when the user says "start <KEY>", "start B once A has merged", "tell me here when <KEY> has merged", "give <KEY> to an agent", "hand this open PR to a worker", "run these tickets in parallel", or when Orca wakes this session with a hi-crew worker's question or report.
 ---
 
 # hi-crew:start
@@ -153,7 +153,8 @@ Below, `$O` stands for that executable.
    ticket: Orca would stop waking that session for its workers. Taking one over is
    `/hi-crew:pulse`'s step (`bash "$C" run --take <run>`), never Orca's `run-use`.
    With `crew.unattended` true in the user's own config the start puts the ticket under the Run the watch holds itself, so its
-   work needs no chat; this session is told how it goes while it is open, and none of that waits for it.
+   work needs no chat, and this session is sent nothing of it: its questions and report are in the inbox
+   (`/hi-crew:inbox`), plain news in the log. Do not look for news in between, and bring none up unasked.
 5. **Spec:** write the brief to a file in the scratchpad, then
    `bash "$C" spec --key <KEY> --title '<title>' --brief-file <file> --root "$(bash "$C" root)" --repo id:<repo-id> > <spec-file>`
    (`--repo` as in step 6: that clone's own file may forbid the merge the root allows; it reads the team's settings at the coordinator root, and keeps a copy at
@@ -213,7 +214,7 @@ Below, `$O` stands for that executable.
    After a compaction `crew.sh reentry` puts the spec's binding rules back into the worker's context;
    this session gets its Run, open tickets and driven goals the same way.
 7. Tell the user in one or two lines: the ticket, the goal it serves, the workspace, what the worker will do, that its
-   questions come here. Then the ideas step 5 printed, one line each (the idea, its link, why it
+   questions come here (with `crew.unattended`: that they wait in the inbox). Then the ideas step 5 printed, one line each (the idea, its link, why it
    matched); none, say nothing of ideas; ideas skipped or not looked for, say so in one line, with
    why. Then **end your turn** (after the idle offer below, when
    it applies). Never poll; Orca wakes you.
@@ -221,6 +222,20 @@ Below, `$O` stands for that executable.
 Several tickets: step 1 for each, the budget once for all of them, steps 2–3 for each with one
 question for every untrusted repo and every unclear goal among them, then steps 4–6 for each, then
 end the turn once.
+
+**"Start B once A has merged."** Never promise it from memory: this session may be closed by then. With autostart on
+(`crew.autostart.enabled`) and B a ticket it covers, write the promise down, in this order, since a label with no
+wait starts B at once: `bash "$C" link <B> <goal or inbox> '{"waits_on":["<A>"]}'` (A's key, or a pull request url),
+then what the worker should know beyond the ticket as a comment on it, then autostart's label, when the team lets
+you set it. Lines on stderr say when nothing would start it, or when A's key does not mean what you think: act on them. The watch starts B after the merge, and what
+prevents it becomes an item. To take it back, the label off first, then `'{"waits_on":[]}'` with the goal B
+serves already (another one moves it). Without autostart, say that B
+starts only if this session is open to do it.
+
+**"Tell me here when it has merged."** Only when the user asks for it: with `crew.unattended`,
+`bash "$C" tell <KEY> merged`. One message comes (`… (this session asked to hear of it once)`): say it in one line, go
+back to the question the talk was on, and close or release nothing. Without that setting the news of this session's
+tickets comes anyway.
 
 **Re-link a running ticket** when the user says it serves another goal (or none):
 `bash "$C" link <KEY> <goal>` (`inbox` unlinks it). It refuses a key with no open facts, and a

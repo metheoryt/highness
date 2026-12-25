@@ -43,9 +43,13 @@
 #                                     owner/repo#n) now serves <goal> (its entry's `parent`);
 #                                     `inbox` unlinks it. An open ticket's key, url or PR moves the
 #                                     ticket; else an entry holding the ref is moved or made, with
-#                                     title, session, cwd and more refs from <json>. A `parent` in
+#                                     title, session, cwd and more refs from <json>, and `waits_on`:
+#                                     the tickets (keys) or pull requests (urls) that must merge
+#                                     before autostart starts it (lib/promise.sh). A `parent` in
 #                                     any record must be such a goal: not another ticket, not a goal
 #                                     done or dropped
+#   crew.sh tell <KEY> merged         this session hears once that the ticket merged, or ended without
+#                                     it, when its Run is the watch's own (lib/promise.sh)
 #   crew.sh batch-report <did> [<skipped>]   the coordinator handled a batch: one report about
 #                                     its register entry `coordinator` (a recurring job, parent
 #                                     the person, due a day from the first batch it has not
@@ -1169,8 +1173,8 @@ REFS='
 # entries that hold the ref are moved, or one is made: a pointer with no `key`, so nothing takes
 # it for a worker's. It keeps what does not go stale (refs, title, session, cwd), never a status.
 cmd_link() {
-  [ $# -eq 2 ] || [ $# -eq 3 ] || die 'usage: link <ref> <goal> [<json>: title, session, cwd, refs]'
-  local ref=$1 goal=$2 more=${3:-'{}'} was bad hits t id n
+  [ $# -eq 2 ] || [ $# -eq 3 ] || die 'usage: link <ref> <goal> [<json>: title, session, cwd, refs, waits_on]'
+  local ref=$1 goal=$2 more=${3:-'{}'} was bad hits t id n waits=''
   need_jq
   fold_old
   case "$ref" in
@@ -1185,36 +1189,59 @@ cmd_link() {
   bad=$(printf '%s' "$more" | jq -r --arg ref "$ref" "$REFS"'
     if ($ref | canon) == null then "\($ref | tojson) is not a ticket key, a PR or issue url, or owner/repo#n"
     elif type != "object" then "the third argument must be a JSON object"
-    else [(keys - ["title", "session", "cwd", "refs"])[] | "\(.) is not kept: an entry holds title, session, cwd and refs; the rest is read live"]
+    else [(keys - ["title", "session", "cwd", "refs", "waits_on"])[] | "\(.) is not kept: an entry holds title, session, cwd, refs and waits_on; the rest is read live"]
       + [("title", "session", "cwd") as $f | select(has($f) and (.[$f] | type) != "string") | "\($f) must be text"]
       + (if has("refs") and ((.refs | type) != "array" or any(.refs[]; canon == null)) then ["refs must be a list of refs"] else [] end)
+      + (if has("waits_on") and ((.waits_on | type) != "array" or any(.waits_on[]; type != "string"
+            or (test("^https?://[^\\s]+/(pulls?|merge_requests)/[0-9]+$") or test("^[A-Za-z0-9][A-Za-z0-9._-]*-[0-9]+$") | not)))
+         then ["waits_on must be a list of ticket keys or pull request urls"] else [] end)
+      + (if (.waits_on // []) != [] and (.refs // []) != [] then ["a wait is on an entry of one ticket: give waits_on without refs"] else [] end)
       | join("; ") end' 2>/dev/null) || die 'link: the third argument must be a JSON object'
   [ -z "$bad" ] || die "link: $bad"
   bad=$(live_goal "$goal")
   [ -z "$bad" ] || die "link: $bad; nothing written"
-  # One line per holder, id<TAB>parent<TAB>ticket key; or "ambiguous".
+  if printf '%s' "$more" | jq -e '(.waits_on // []) != []' >/dev/null; then
+    waits=1
+    [ "$(as_get enabled)" = true ] || warn "link: autostart is off (crew.autostart.enabled), so nothing starts $ref once that has merged"
+    [ ! -f "$AS_DIR/tried/$ref" ] || warn "link: autostart tried $ref before and does not again: rm $AS_DIR/tried/$ref"
+    waits_said "$more"
+    # When it was promised: what ended before that is not what was meant (waits_merged).
+    more=$(printf '%s' "$more" | jq -c --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '. + {waits_since: $at}')
+  fi
+  # One line per holder, id<TAB>parent<TAB>one or many<TAB>ticket key; or "ambiguous". `one`: it names this one thing,
+  # so it may hold a wait; `waits`: it does.
   hits=$(reg list --kind pointer | jq -rs --arg ref "$ref" "$REFS"'
     (map(names[]) + [$ref] | full_refs) as $full
     | ($ref | canon | fits($full)) as $f
     | if ($f | length) > 1 then "ambiguous" else ($f[0] // ($ref | canon)) as $r
       | [.[] | select(refs($full) | any(. == $r))] | (map(select(has("key"))) | if length > 0 then . else null end) // .
-      | .[] | [.id, .parent // "inbox", .key // ""] | @tsv end') || exit 2
+      | .[] | [.id, .parent // "inbox", (if (.waits_on // []) != [] then "waits" elif (refs($full) | length) == 1 then "one" else "many" end), .key // ""] | @tsv end') || exit 2
   [ "$hits" != ambiguous ] || die "link: $ref fits more than one thing on the register; give its url"
-  t=$(printf '%s\n' "$hits" | cut -f3 | grep -v '^$' | sed -n 1p)
+  t=$(printf '%s\n' "$hits" | cut -f4 | grep -v '^$' | sed -n 1p)
   if [ -n "$t" ]; then
     [ $# -eq 2 ] || die "link: $ref is the open ticket $t's; its facts change by record"
     cmd_link "$t" "$goal"; return 0
   fi
   if [ -n "$hits" ]; then
-    printf '%s\n' "$hits" | while IFS="$(printf '\t')" read -r id was _; do
-      reg get "$id" | jq -c --arg g "$goal" --slurpfile m <(printf '%s' "$more") \
-        '{parent: $g} + $m[0] + {refs: ((.refs // []) + ($m[0].refs // []) | reduce .[] as $r ([]; if index([$r]) then . else . + [$r] end))}' \
+    ! printf '%s' "$more" | jq -e '(.refs // []) != []' >/dev/null || ! printf '%s\n' "$hits" | cut -f3 | grep -x waits >/dev/null \
+      || die "link: $ref waits for a merge, on an entry of that one ticket: no refs beside it"
+    printf '%s\n' "$hits" | while IFS="$(printf '\t')" read -r id was n _; do
+      # One that names more is no place for a wait, nor for what is said with it. It follows to a goal, as without the
+      # wait, but the inbox beside a wait is no goal named: it stays where it is.
+      [ "$n$goal" != manyinbox ] || ! printf '%s' "$more" | jq -e 'has("waits_on")' >/dev/null || continue
+      # Another wait: what was told of the old one is over.
+      ! reg get "$id" | jq -e --slurpfile m <(printf '%s' "$more") '($m[0] | has("waits_on")) and .waits_on != $m[0].waits_on' >/dev/null || rm -f "$AS_DIR/promised/$id"
+      reg get "$id" | jq -c --arg g "$goal" --arg n "$n" --slurpfile m <(printf '%s' "$more") \
+        '{parent: $g} + (. as $e | $m[0] | if $n == "many" and has("waits_on") then {}
+            # The same wait said again is as old as it was.
+            elif .waits_since and .waits_on == $e.waits_on and $e.waits_since then del(.waits_since) else . end) + {refs: ((.refs // []) + ($m[0].refs // []) | reduce .[] as $r ([]; if index([$r]) then . else . + [$r] end))}' \
         | reg add "$id" - || exit 2
       printf 'crew: %s serves %s (was %s)\n' "$ref" "$goal" "$was" >&2
     done || exit 2
-    return 0
+    # All of them name more than this ticket: the wait gets an entry of its own.
+    [ -n "$waits" ] && ! printf '%s\n' "$hits" | cut -f3 | grep -v '^many$' >/dev/null || return 0
   fi
-  [ "$goal" != inbox ] || die "link: $ref is linked to no goal"
+  [ "$goal" != inbox ] || [ -n "$waits" ] || die "link: $ref is linked to no goal"
   # Its id: the ref in a file name's letters, behind `ref-`, so it is never a ticket key's.
   t=$(jq -nr --arg ref "$ref" "$REFS"'"ref-" + ($ref | canon | ltrimstr("//") | gsub("[^a-z0-9._-]"; "-") | .[:180])')
   id=$t; n=1
@@ -1287,7 +1314,8 @@ facts_put() {
   if [ -n "$e" ]; then
     e=$(printf '%s\n' "$e" | jq -cs --slurpfile now <(printf '%s' "$now") --slurpfile add <(printf '%s' "$2") --arg key "$1" "$REFS"'
       ({key: $key} + $now[0] + $add[0]) as $t
-      | linked_to($t) | select(length > 0)
+      # One that waits for a merge (promise.sh) goes with its own ticket only, not with one that names that ticket too.
+      | linked_to($t) | map(select((.waits_on // []) == [] or ([.] | linked_to($t | del(.refs)) | length > 0))) | select(length > 0)
       | goal_of as $g
       | {ids: map(.id), add: ($add[0]
           + (if $g != null and ($add[0] | has("parent") | not) and ($now[0].parent // "inbox") == "inbox" then {parent: $g} else {} end)
@@ -1468,6 +1496,9 @@ cmd_close() {
       + (if $pr != "" and ($s == "merged" or $s == "closed") then {result: "PR \($s): \($pr)", confirmed_by: "forge"} else {} end)
       + (if $pr != "" and $s == "merged" and $who != "" then {merges: $who} else {} end)')"
   idle_ticket "$1" "$t" "$(printf '%s' "$pr" | jq -r '.state? // empty' 2>/dev/null)"
+  # Asked to be told of its merge (promise.sh), and the watch has not said it: the last moment to.
+  tell_asked "$1" "$([ "$(printf '%s' "$pr" | jq -r '.state? // empty' 2>/dev/null)" = merged ] && echo 'PR merged' || echo 'closed with no merge seen')" "$(printf '%s' "$t" | jq -r ".pr // ($WS_PATH)")" \
+    || die "close: $1: a session that asked to hear of it could not be told; nothing closed"
   # The rest under the start's lock, and only on the entry this close is about: while the forge was asked,
   # another session may have closed the ticket, which is all this one wanted, or started it again. Then its
   # facts and notes are not this close's to write or remove.
@@ -3657,6 +3688,11 @@ watch_ticket() {
     return 0
   fi
   rm -f "$w/$key.unread"
+  # Its state, not the event below: a pull request first seen merged is no change (promise.sh).
+  case "$(printf '%s' "$now" | jq -r '.state // ""')" in
+    merged) tell_asked "$key" 'PR merged' "$pr" || return 0 ;;
+    closed) tell_asked "$key" 'PR closed without a merge' "$pr" || return 0 ;;
+  esac
   ws_sync "$t" </dev/null
   fp=$(patterns_json "$(facts_root "$t")"); [ -n "$fp" ] || fp='[]'
   ip=$(patterns_json "$(facts_root "$t")" bot_ignore_patterns); [ -n "$ip" ] || ip='[]'
@@ -4486,10 +4522,11 @@ as_unhold() { [ -n "${AS_DRY:-}" ] || rm -f "$AS_DIR/held"; }
 # A ticket whose goal is not live (as_goal_why) is kept here the same way, its log kind not-live, and
 # so is one the candidates command itself skips (as_skip_why): its kind, skip, is a third field, since
 # such a reason is only ever the current row's.
-as_unloaded() { # <key> <why> [<log kind>, default unloaded]
+as_unloaded() { # <key> <why> [<log kind>, default unloaded] [person: only a person can change it (promise.sh)]
   local line="$1	$2"
   if [ -n "${AS_DRY:-}" ]; then as_log "${3:-unloaded}" "$1" "$2; not started"; return; fi
   [ "${3:-}" != skip ] || line="$line	skip"
+  [ "${4:-}" != person ] || line="$line	person"
   grep -qxF -- "$line" "$AS_DIR/unloaded" 2>/dev/null || as_log "${3:-unloaded}" "$1" "$2; not started, its one try kept"
   mkdir -p "$AS_DIR" && printf '%s\n' "$line" >>"$AS_DIR/unloaded.new"
 }
@@ -4894,7 +4931,7 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
   # Not known, and the start would spend the one try on what may be an untrusted repo.
   [ $rc -ne 124 ] || { as_unloaded "$key" "whether $repo is trusted was not told within $AS_LIMIT s"; return 1; }
   if [ $rc = 1 ]; then
-    as_unloaded "$key" "$repo: its main checkout is not trusted in the workers' Claude config; on the person's yes: crew.sh trust $repo --grant" untrusted
+    as_unloaded "$key" "$repo: its main checkout is not trusted in the workers' Claude config; on the person's yes: crew.sh trust $repo --grant" untrusted person
     return 1
   fi
   case "$out" in
@@ -4904,8 +4941,8 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
   # not started, its one try kept. Cannot tell counts as no, like a usage nobody can read.
   worker_config "$root"
   case "$AGENT" in
-    claude*|'') why=$(timed "$AS_LIMIT" bash "$HERE/crew.sh" loads "$repo" 2>/dev/null </dev/null) \
-      || { as_unloaded "$key" "${why:-whether a worker in $repo loads hi-crew was not told within $AS_LIMIT s}"; return 1; } ;;
+    claude*|'') why=$(timed "$AS_LIMIT" bash "$HERE/crew.sh" loads "$repo" 2>/dev/null </dev/null); rc=$?
+      [ $rc -eq 0 ] || { as_unloaded "$key" "${why:-whether a worker in $repo loads hi-crew was not told within $AS_LIMIT s}" unloaded "$([ $rc -ne 1 ] || echo person)"; return 1; } ;;
   esac
   # A small ticket's own model and effort (highness#552). Not known: this ticket waits, its try kept.
   ticket_small "$(jq -cn --arg k "$key" --arg r "$repo" '{key: $k, repo: $r}')" "$root" 1 \
@@ -5212,7 +5249,7 @@ take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
 
 cmd_autostart() {
   need_jq
-  local dry='' root label max run handle rh busy nbusy free cands c key skip why errf linked goal n=0 passed='' rc
+  local dry='' root label max run handle rh busy nbusy free cands c key skip why errf linked goal n=0 passed='' rc waits=''
   AS_NOTED=''
   [ "${1:-}" = --dry-run ] && dry=1
   AS_DRY=$dry
@@ -5289,6 +5326,11 @@ cmd_autostart() {
   fi
   # The goals the tickets serve (as_goal_of): a register that cannot be read starts nothing.
   linked=$(linked_entries 2>&1) || { as_log skip - "the register could not be read: $(printf '%s\n' "$linked" | tail -1 | cut -c1-300)"; return 0; }
+  # Those that wait for another ticket to merge (promise.sh). Not told: none may start, for one that waits may be any.
+  if printf '%s\n' "$linked" | jq -e -s 'any(.[]; (.waits_on // []) != [])' >/dev/null 2>&1 || [ -d "$AS_DIR/promised" ]; then
+    waits=$(as_promises "$cands" "$linked" "$root" "$run" "$dry" </dev/null) \
+      || { as_log skip - 'what the tickets wait on could not be read; nothing started'; return 0; }
+  fi
   as_unhold
   [ -n "$dry" ] || rm -f "$AS_DIR/unloaded.new"
   while IFS= read -r c; do
@@ -5313,6 +5355,8 @@ cmd_autostart() {
     esac
     # The candidates command says it cannot start here: no try spent and no slot taken.
     if [ -n "$skip" ]; then as_unloaded "$key" "$skip" skip; continue; fi
+    why=$(printf '%s\n' "$waits" | awk -F'\t' -v k="$key" '$1 == k && !f { print $2; f = 1 }')
+    if [ -n "$why" ]; then as_unloaded "$key" "$why" waits; continue; fi
     # Not a step of a live goal: no try spent and no slot taken, so it starts once the goal is.
     goal=$(as_goal_of "$c" "$linked") || goal=''
     why=$(as_goal_why "${goal:-?}")
@@ -5878,7 +5922,7 @@ cmd_resume() {
 # never started are taken over, any other open facts refuse.
 cmd_adopt() {
   need_jq
-  local key='' pr='' title='' ws='' repo='' brief_file='' root='' bgs=() view state o r n own run='' handle='' named
+  local key='' pr='' title='' ws='' repo='' brief_file='' root='' bgs=() view state o r n run='' handle='' named
   local branch head row rows sel cur bf sf setup_err wout out rc spec_args model='' effort='' kept AGENT MODEL EFFORT WFLAGS WFIELD WHY SLABEL SMODEL SEFFORT
   [ $# -gt 0 ] && case "$1" in -*) ;; *) key=$1; shift ;; esac
   while [ $# -gt 0 ]; do
@@ -5901,11 +5945,9 @@ cmd_adopt() {
   start_guard adopt "$key"
   named=1; [ -n "$root" ] || { root=$(cmd_root); named=$(root_pinned); }
   [ -d "$root" ] || die "adopt: the root is not a directory: '$root'"
-  # The watch's own Run, when it holds one (pass.sh): this session hears of the ticket while it is open.
-  own=$(cmd_run) || own=''
-  pass_under adopt "$root" || run=$own
+  # The watch's own Run, when it holds one (pass.sh): this session is sent nothing of the ticket.
+  pass_under adopt "$root" || run=$(cmd_run) || run=''
   [ -n "$run" ] || die 'adopt: this session has no hi-crew Run yet (crew.sh run <run_id>, /hi-crew:start step 4)'
-  [ "$own" != "$run" ] || own=''
   [ -n "$handle" ] || handle=${ORCA_TERMINAL_HANDLE:-$(cat "$DIR/handles/$run" 2>/dev/null)}
   # The model and effort an earlier worker on this ticket started with, as a pair, when it ran the same
   # agent: a handover keeps them, a failed one run again too. None: the ticket's label, then the config.
@@ -5993,10 +6035,10 @@ cmd_adopt() {
   rm -f "$bf"
   worker_flags "$ws" "$AGENT" "$MODEL" "$EFFORT"   # again: the workspace, known by now, may name its model
   (cmd_record "$key" "$(jq -nc --arg t "$title" --arg r "$repo" --arg w "$ws" --arg b "$branch" --arg pr "$pr" --arg h "$head" \
-      --arg root "$root" --arg s "$DIR/specs/$key.md" --arg run "$run" --arg a "$AGENT" --arg m "$MODEL" --arg e "$EFFORT" --arg own "$own" \
+      --arg root "$root" --arg s "$DIR/specs/$key.md" --arg run "$run" --arg a "$AGENT" --arg m "$MODEL" --arg e "$EFFORT" \
       --arg un "$(! pass_on || echo yes)" '
       {title: $t, repo: $r, workspace: $w, branch: $b, pr: $pr, head: $h, root: $root, spec: $s, run: $run,
-       agent: $a, model: $m, effort: $e, handover: true} + (if $own == "" then {} else {started_from: $own} end)
+       agent: $a, model: $m, effort: $e, handover: true}
         + (if $un == "" then {} else {unattended: true} end)')") || { rm -f "$sf"; die 'adopt: could not record the facts; nothing started'; }
   start_worker adopt "$key" "$key: $title (handover)" "$ws" "$root" "$run" "$handle" "$AGENT" "$sf" ${WFLAGS[@]+"${WFLAGS[@]}"}
 }
@@ -6112,6 +6154,7 @@ cmd_dispatch() {
 . "$HERE/replace.sh"
 . "$HERE/restored.sh"
 . "$HERE/pass.sh"
+. "$HERE/promise.sh"
 
 # A state written by a newer highness: refused, never misread (the SessionStart reentry hook shows
 # the reason at the session's start).
@@ -6146,6 +6189,7 @@ case "$sub" in
   goals) cmd_goals "$@" ;;
   groups) cmd_groups "$@" ;;
   link) cmd_link "$@" ;;
+  tell) cmd_tell "$@" ;;
   batch-report) cmd_batch_report "$@" ;;
   close) cmd_close "$@" ;;
   pr) cmd_pr "$@" ;;
