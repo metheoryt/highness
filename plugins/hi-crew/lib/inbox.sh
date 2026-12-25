@@ -18,8 +18,8 @@
 #                                        worker_done; {"left": ""} when it leaves nothing
 #   crew.sh inbox [--for-person] [--root <dir>]   the items with no answer, by folder, oldest first, for the place
 #                                        of work <dir> (default: the cwd) is in
-#   crew.sh inbox --count [--root <dir>] one short line for a status line; nothing when nothing waits, or
-#                                        when the setting is off. Reads no log, no register, no Orca
+#   crew.sh inbox --count [--for-person] [--root <dir>]   one short line for a status line; nothing when
+#                                        nothing waits, or when the setting is off. Reads no log, no register, no Orca
 #   crew.sh inbox show [--for-person] <id>   the whole item, and what answers it
 #   crew.sh inbox answer | did | done | undone   answer.sh
 #   crew.sh inbox move <id> talk|sign    the other folder, on the person's word
@@ -28,9 +28,9 @@
 #                                        answered it in the worker's own session, or said no to a step no
 #                                        question asked for
 #
-# With --for-person the listing and `show` have the scripts' own words in the person's language (words.sh), and so has the
-# count, always. Without it they are English whatever the language: the one form a script reads. So are the files, what
-# is mailed to an agent and every refusal.
+# With --for-person the listing, the count and `show` have the scripts' own words in the person's language (words.sh).
+# Without it they are English whatever the language: the one form a script reads. So are the files, what is mailed to an
+# agent and every refusal.
 #
 # Files, each naming its place (`root`), its `folder` and its `kind`:
 #   $DIR/inbox/<KEY>/<id>.json     a question (q-…; o-…: one asked through Orca alone) or a report (r-…)
@@ -310,7 +310,7 @@ cmd_inbox() {
       --count) count=1; shift ;;
       --for-person) mine=1; shift ;;
       --root) root=${2:-}; [ -d "$root" ] || die "inbox: not a directory: '$root'"; shift 2 ;;
-      *) die "usage: inbox [--count | --for-person] [--root <dir>] | show [--for-person] <id> | answer <id> [--head <sha> | --again] <reply-file> | did <KEY> <file.json> | undone <id> '<how>' [--not-done] | done [--since <when>] [--all] | move <id> talk|sign | seen <id> | settled <id> '<how>' | report <KEY> <file.json>" ;;
+      *) die "usage: inbox [--count] [--for-person] [--root <dir>] | show [--for-person] <id> | answer <id> [--head <sha> | --again] <reply-file> | did <KEY> <file.json> | undone <id> '<how>' [--not-done] | done [--since <when>] [--all] | move <id> talk|sign | seen <id> | settled <id> '<how>' | report <KEY> <file.json>" ;;
     esac
   done
   if [ -n "$count" ]; then inbox_on || return 0; else inbox_need inbox; fi
@@ -318,13 +318,13 @@ cmd_inbox() {
   # An item whose place is not known is shown in every one, never hidden.
   # A watch that stopped looking says nothing by itself (pass.sh).
   ! pass_on || silent=$(pass_silent)
-  if [ -n "$count$mine" ]; then words_load; else WORDS='[]'; fi
+  if [ -n "$mine" ]; then words_load; else WORDS='[]'; fi
   if [ -n "$count" ]; then
     inbox_open | jq -rs --arg r "$root" --arg s "$silent" --argjson words "$WORDS" "$JQ_SAY"'map(select(.root == $r or (.root // "") == ""))
-      | [(map(select(.folder | IN("talk", "stand", "week") | not)) | length | select(. > 0) | "\(.) sign"), (map(select(.folder == "talk")) | length | select(. > 0) | "\(.) talk"),
-         (map(select(.folder == "stand")) | length | select(. > 0) | "\(.) stuck"),
-         (map(select(.folder == "week")) | select(length > 0) | "week"), ($s | select(. != ""))]
-      | select(length > 0) | "📥 \(map(say) | join(" "))"'
+      | [(map(select(.folder | IN("talk", "stand", "week") | not)) | length | select(. > 0) | "\(.) \("sign" | say)"), (map(select(.folder == "talk")) | length | select(. > 0) | "\(.) \("talk" | say)"),
+         (map(select(.folder == "stand")) | length | select(. > 0) | "\(.) \("stuck" | say)"),
+         (map(select(.folder == "week")) | select(length > 0) | "week" | say), ($s | select(. != "") | say)]
+      | select(length > 0) | "📥 \(join(" "))"'
     return
   fi
   [ -z "$silent" ] || printf '%s: nothing starts, resumes or is noticed until it looks again (/hi-crew:setup checks it)\n' "$silent" | said_lines

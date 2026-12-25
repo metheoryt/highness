@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# What is addressed to the person is in their language (lib/words.sh, highness#693): what a worker writes for them, the
+# words around it and what the watch writes itself, shown with --for-person. What a script reads, and everything with no
+# language set, stays as it was.
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_inbox.sh"
+L="$HERE/../lib"; R="$L/words/russian.json"
+unset HIGHNESS_NOW
+ru() { jq -c '.session.language = "Russian"' "$HIGHNESS_CONFIG" >"$T/u" && mv "$T/u" "$HIGHNESS_CONFIG"; }
+SAY=$(HERE=$L; . "$L/words.sh"; printf '%s' "$JQ_SAY")
+say() { jq -rR --argjson words "$(jq -c . "$R")" "$SAY say"; }   # a text a line
+# latin <text>: the English words left in it, without commands with their <places>, paths, ids and what a test names as a name.
+latin() { printf '%s\n' "$1" | sed -E 's/crew\.sh [a-z-]+( (show|answer|seen|action-show))?( --head)?//g; s/<[^<>]*>//g; s#https?://[^ ]*##g; s#/[A-Za-z][^ ]*##g; s/[a-z]*-?[0-9a-f]{8,}[0-9-]*//g; s/K-[0-9]|--head|HEAD|Orca|Claude|ctx_[a-z]|o\/r#7|values\.md//g' \
+  | grep -oE '[A-Za-z]{2,}' | sort -u | tr '\n' ' '; }
+
+# --- the table
+check 'each pair is two texts with the same holes' "$(jq -r '.[] | select((length != 2) or (map([scan("\\{[0-9]\\}|<[0-9]>")] | sort) | .[0] != .[1])) | .[0]' "$R")" ''
+check 'and stands there once' "$(jq -r 'map(.[0]) | group_by(.)[] | select(length > 1) | .[0]' "$R")" ''
+# The scripts with their quoting taken off, so that a text reads as it is written.
+cat "$L"/*.sh | sed -e "s/'\"'\"'/'/g" -e 's/\\"/"/g' -e 's/\\`/`/g' -e "s/\\\\u0027/'/g" >"$T/lib"
+# A part stands in them whole, or in at most three pieces where a script puts it together (a plural, a word it picks).
+gone=$(jq -r '.[] | .[0] | splits("\\{[0-9]\\}|<[0-9]>|\n") | select(test("[a-z]{3}")) | gsub("^[ ]+|[ ]+$"; "")' "$R" | sort -u | awk '
+  NR == FNR { lib = lib $0 "\n"; next }
+  { rest = $0; for (n = 0; rest != "" && n < 3; n++) { for (l = length(rest); l > 0 && !index(lib, substr(rest, 1, l)); l--); if (l == 0) break; rest = substr(rest, l + 1) }
+    if (rest != "") print }' "$T/lib" -)
+check 'nothing in it is written nowhere any more' "$gone" ''
+
+# --- everything the watch may say of a ticket has a pair. Not for the person: plain news, notes, what a worker is told, keys.
+cat >"$T/not" <<'EOF'
+^(asked|closeout|dialog|hold|pr|unread|tool|slept|waits|skipped|X1X1closeout done) X1
+^(cannot tell whether a worker|hi-crew is not loaded|effort 'X1'|model 'X1'|Orca passes no|no tracker highness reads|whether it carries the label)
+^(continue after the|a new Task and Dispatch: |Orca skips its runs |the watch told it to continue$|crew: X1: X1: |the computer (went to sleep|or Orca restarted)|the watch resumed it$|X1: the watch told it to continue$)
+^(started by autostart in X1 \(X1\)$|its start was cut off after its worker started; )
+^its worker was lost \(X1\) with a question still open
+^X1 (has no session now|is held by a chat)
+^(groups: |query|s register| )
+is keptX1$|^PR #X1 is X1, but|^its new Dispatch X1X1 is recorded, but [^;]*$|^X1another open ticket|to settle, X1 it now$
+EOF
+texts() {
+  local f; for f in crew lost closeout start pass hold action; do awk -f "$HERE/_watch_texts.awk" "$L/$f.sh"; done
+  [ ! -f "$L/promise.sh" ] || awk -f "$HERE/_watch_texts.awk" "$L/promise.sh"
+  sed -n '/^_reason_text/,/^}/p' "$L/wt.sh" | awk -f "$HERE/_watch_texts.awk"
+}
+texts | sed -e 's/%s/X1/g' -e 's/\\n$//' -e 's/^X1: //' | grep -E '[a-zA-Z]+ [a-zA-Z0-9]+ [a-zA-Z0-9]+' | sort -u >"$T/texts"
+[ "$(grep -c . "$T/texts")" -gt 100 ] && ok 'the texts of the watch are found' || no "only $(grep -c . "$T/texts") texts found"
+check 'each has its pair' "$(say <"$T/texts" | paste -d '\t' "$T/texts" - | awk -F'\t' '$1 == $2 { print $1 }' | grep -vE -f "$T/not")" ''
+check 'a new one with none would be seen' "$(echo 'its worker went for a walk' | say)" 'its worker went for a walk'
+has 'what a tool said is left as it is' "$(echo 'the watch could not resume it: gh: not logged in; loses' | say)" 'gh: not logged in; loses'
+
+# --- a question, written by the worker in the person's language
+fresh
+RQ='{"title":"Где хранить разбор","text":"Разбору нужно место, где он держит данные.","takes":"minute","undoable":true,"depends_on":["o/r#7"],
+  "points":[{"question":"Файл или таблица?","options":[{"name":"Файл","loses":"скорость на больших данных","leans_on":"values.md"},{"name":"Таблица","loses":"простоту","leans_on":"no rule: скорость vs простота"}],
+  "recommended":"Файл","doubt":"Скорость не измерена.","shows":"Страница открывается медленно."}]}'
+echo "$RQ" >"$T/rq.json"; bash "$C" ask K-1 "$T/rq.json" >/dev/null; ID=$(id_of question)
+PLAIN=$(box --root "$T/root"; box show "$ID"); PCOUNT=$(count)
+check 'no language: --for-person changes nothing' "$(box --for-person --root "$T/root"; box show --for-person "$ID")" "$PLAIN"
+check 'nor is a worker told anything of one' "$(bash "$C" ask --help | grep -c 'What the person\|what the person reads')" 0
+echo "Do it." >"$T/brief"
+SPEC=$(bash "$C" spec --key K-1 --title One --brief-file "$T/brief" --root "$T/root" --no-profile 2>/dev/null); has 'its spec is there' "$SPEC" 'Do it.'; hasnt 'nor in its spec' "$SPEC" 'what the person reads in'; hasnt 'and no mark is left there' "$SPEC" '{{LANGUAGE'
+ru
+check 'with it, the plain form a script reads is the same' "$(box --root "$T/root"; box show "$ID")" "$PLAIN"
+S=$(box show --for-person "$ID"); LIST=$(box --for-person --root "$T/root")
+has 'a question: its words' "$S" 'Рекомендация: Файл'; has 'the trade-off' "$S" 'правила нет: скорость против простота'; has 'and whether it can be undone' "$S" 'Потом это можно отменить.'
+check 'no English in it but names and commands' "$(latin "$S")" ''
+has 'the listing' "$LIST" 'на подпись (1)'; check 'no English there' "$(latin "$LIST")" ''
+check 'the count' "$PCOUNT|$(count)|$(box --count --for-person --root "$T/root")" "📥 1 sign|📥 1 sign|📥 1 на подпись"
+has 'what an agent is mailed keeps one form' "$(jq -r '.[0].body' "$T/messages")" 'loses: скорость'
+has 'the worker is told, in the form' "$(bash "$C" ask --help)" 'Write what the person reads in Russian'
+SPEC2=$(bash "$C" spec --key K-1 --title One --brief-file "$T/brief" --root "$T/root" --no-profile 2>/dev/null); has 'and in its spec' "$SPEC2" 'Write what the person reads in Russian'
+check 'which is else the same' "$(printf '%s\n' "$SPEC2" | awk '/^- Write what the person reads in/ { s = 1; next } s && /^  / { next } { s = 0; print }')" "$SPEC"
+printf '%s' '{"body":"Файл","points":[{"picked":"ФАЙЛ","reply":"файл, конечно"}]}' >"$T/ra"
+bash "$C" inbox answer "$ID" "$T/ra" >/dev/null 2>&1; check 'an option is known by its name whatever its capitals' "$(bash "$C" choices K-1 | jq -r '"\(.picked) \(.as_recommended)"')" 'ФАЙЛ true'
+
+# --- a step, a report, a finding's frame, a file that cannot be read
+fresh; ru
+echo '{"title":"Убрать старую таблицу","text":"Её больше никто не читает.","undoable":false,"depends_on":[]}' >"$T/ri.json"
+A=$(bash "$C" action K-1 "$T/step.sh" "$T/ri.json"); S=$(box show --for-person "$A")
+has 'a step: what a yes does' "$S" 'после вашего «да»'; has 'that it cannot be undone' "$S" 'НЕЛЬЗЯ отменить'; has 'its check' "$S" 'НЕЗАВИСИМО НЕ ПРОВЕРЕНО'
+check 'no English in it but names and commands' "$(latin "$S")" ''
+has 'and a script still finds it cannot be undone' "$(box show "$A")" 'It CANNOT be undone afterwards.'
+echo '{"title":"Готово","text":"Разбор переписан.","left":"Включить его на сервере.","undoable":true,"depends_on":[]}' >"$T/rr.json"
+bash "$C" inbox report K-1 "$T/rr.json" >/dev/null; S=$(box show --for-person "$(id_of report)")
+has 'a report: what it leaves' "$S" 'Осталось вам: Включить'; check 'no English in it but names and commands' "$(latin "$S")" ''
+echo broken >"$T/state/crew/inbox/K-1/q-broken.json"; has 'a file that cannot be read' "$(box --for-person --root "$T/root")" 'не читается: '
+
+# --- what stands still
+stand() { jq -nc --arg t "$1" --arg b "$2" --arg r "$T/root" '{id: "s-1", kind: "stand", ticket: "K-1", root: $r, at: "2026-01-01T00:00:00Z", folder: "stand", cause: "lost x", where: "/w", depends_on: [], title: $t, text: $b}' >"$T/state/crew/inbox/K-1/s-1.json"; }
+W='its worker ended its turn 75 min ago with no report and no question: look whether it is stuck'
+stand "K-1: $W" "hi-crew watch: $W on https://x/pull/1"; S=$(box show --for-person s-1)
+has 'a stall' "$S" 'K-1: агент остановился 75 мин назад'; has 'its text' "$S" 'Наблюдатель: агент остановился'; check 'no English in it but names and commands' "$(latin "$S")" ''
+has 'and in the plain form its own words' "$(box show s-1)" "$W"
+W='merged and reported, but the watch could not close it out: its issue could not be read (gh: no access). It is tried again at every look'
+stand "K-1: $W" "$W"; has 'one in another, with what a tool said' "$(box show --for-person s-1)" 'K-1: влито, отчёт есть, но наблюдатель не смог закрыть тикет: не удалось прочитать задачу (gh: no access). Он'
+
+# --- a language with no table: the worker writes in it, the fixed words are English
+fresh; jq -c '.session.language = "Klingon"' "$HIGHNESS_CONFIG" >"$T/u" && mv "$T/u" "$HIGHNESS_CONFIG"
+bash "$C" ask K-1 "$T/q.json" >/dev/null; has 'a language with no table: English words' "$(box --for-person --root "$T/root")" 'to sign (1)'
+has 'and the worker writes in it' "$(bash "$C" ask --help)" 'reads in Klingon'
+jq -c '.session.language = "../../x"' "$HIGHNESS_CONFIG" >"$T/u" && mv "$T/u" "$HIGHNESS_CONFIG"; has 'one that is no name reads no file' "$(box --for-person --root "$T/root" 2>&1)" 'to sign (1)'
+
+[ "$fail" = 0 ] && echo 'words: all passed'
+exit $fail

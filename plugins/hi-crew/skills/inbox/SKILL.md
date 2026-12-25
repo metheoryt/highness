@@ -19,10 +19,12 @@ does (they keep it in their own config) and stop.
 
 ## One item
 
-1. `bash "$C" inbox`: the items of this place of work, `to sign`, `to talk over` and `stands still`. Show them short, and let the
+1. `bash "$C" inbox --for-person`: the items of this place of work, `to sign`, `to talk over` and `stands still`, these words
+   in the user's `session.language` when they set one. Show them short, and let the
    user pick; with only one, go on with it. A first line that says the watch is silent comes first: nothing moves until it
    looks again; offer `/hi-crew:setup`.
-2. `bash "$C" inbox show <id>`: the whole item and the command that answers it.
+2. `bash "$C" inbox show --for-person <id>`: the whole item and the command that answers it. `picked` in a reply file is the
+   option's name as it stands there.
 3. **Object first.** Before you show it, read the ticket with its comments, and what the item rests on. Then show
    the item and, when you disagree with its recommendation, say so first, in a sentence or two with the reason. When you
    agree, say nothing about it. An item whose ground is gone (the ticket closed, the thing done) is said as that.

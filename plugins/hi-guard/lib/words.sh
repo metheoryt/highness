@@ -1,8 +1,9 @@
 # words.sh — sourced by crew.sh and prefs.sh: the scripts' own words, as the person reads them (highness#693).
 #
 # Every file, log and message keeps the English a script wrote, so whatever reads one back has one form. The words are
-# put in the person's language (`session.language` in their own file) only where they are shown to them: the inbox's count,
-# and its listing and `inbox show` with --for-person. What a worker writes for them it writes in their language itself (worker-spec.md).
+# put in the person's language (`session.language` in their own file) only where they are shown to them: the inbox's
+# listing, its count and `inbox show`, each with --for-person. What a worker writes for them it writes in their language
+# itself (worker-spec.md).
 #
 #   words/<language>.json   [["<the English a script writes>", "<the same in that language>"], …]. In both:
 #                             {1}  a part that is not translated: a name, a command, somebody's words
