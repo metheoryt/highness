@@ -57,7 +57,16 @@ mkdir -p "$T/um/api/.claude"; echo '{"crew": {"merge": "never"}}' >"$T/um/api/.c
 jq -nc '{crew: {merge: "on_green"}}' >"$HIGHNESS_CONFIG"; rm "$T"/claude/projects/p/*
 failed a "$WS/one" "$GATE" '' 1 'gh pr merge 1'; failed b "$WS/two" "$GATE" '' 1 'gh pr merge 2'; run >/dev/null
 hasnt 'nor when the clone keeps it from the agent' "$(cat "$FAKE/faults.in")" '"list"'
+rm "$T"/claude/projects/p/*; failed a "$T/um" "$GATE" '' 1 'gh pr merge 1'; failed b "$T/um" "$GATE" '' 1 'gh pr merge 2'; run >/dev/null
+hasnt 'nor when it may have been about that clone' "$(cat "$FAKE/faults.in")" '"list"'
+rm "$T"/claude/projects/p/*; failed a "$WS/one" "$GATE" '' 1 'gh pr merge 1'; failed b "$WS/two" "$GATE" '' 1 'gh pr merge 2'
 rm -r "$T/um/api/.claude"; run >/dev/null; has 'which without that it is given' "$(cat "$FAKE/faults.in")" '"list":"merge (alone)'
+git -C "$T/um/api" worktree add -q "$T/live" -b live; mkdir "$T/live/.claude"; echo '{"crew": {"merge": "never"}}' >"$T/live/.claude/highness.json"
+failed c "$T/live" "$GATE" '' 1 'gh pr merge 3'; run >/dev/null; hasnt 'a workspace of its own word is heard' "$(cat "$FAKE/faults.in")" '"list"'
+git -C "$T/um/api" worktree remove --force "$T/live"; rm "$T"/claude/projects/p/*
+jq '.authority = [{id: "trees", can: "add a tree", degree: "alone", match: "tree add"}, {id: "tags", can: "tag", degree: "alone", match: "git tag"}]' "$HIGHNESS_CONFIG" >"$T/n" && mv "$T/n" "$HIGHNESS_CONFIG"
+failed a "$WS/one" "$GATE" '' 1 'git tag x'; failed b "$WS/two" "$GATE" '' 1 'git tree add y'; run >/dev/null
+has 'two things the list gives, stopped by one message, are both named' "$(cat "$FAKE/faults.in")" '"list":"tags (alone): tag; trees (alone): add a tree"'
 
 echo '--- corrections'
 reset; for s in slower quicker; do jq -nc --arg w "$s" --arg c "$WS/one" --arg at "$(at 2)" '{kind: "feedback", at: $at, session: $w, cwd: $c, text: "go \($w) here"}' | bash "$R" log append -; done

@@ -94,7 +94,8 @@ see() {
 # ── the traces ───────────────────────────────────────────────────────────────
 
 # places: $W/where, for each directory a session began in: the piece of work it is, or `-` when each session
-# there is one of its own (a main checkout), and the clone it is of. A directory of no repo of the project is left out. A
+# there is one of its own (a main checkout), and the checkout whose settings
+# held there: the workspace while it stands, else its clone. A directory of no repo of the project is left out. A
 # workspace that is gone is known by the name of its repo in its path.
 places() {
   local d m t
@@ -103,7 +104,7 @@ places() {
       m=$(main_of "$d") || continue
       case "$m" in "$ROOT"|"$ROOT"/*) ;; *) cut -f1 "$W/scope" | grep -xF -- "$m" >/dev/null || continue ;; esac
       t=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null) && [ -n "$t" ] && t=$(cd "$t" && pwd -P) || t=$m
-      if [ "$t" = "$m" ]; then printf '%s\t-\t%s\n' "$d" "$m"; else printf '%s\t%s\t%s\n' "$d" "$t" "$m"; fi
+      if [ "$t" = "$m" ]; then printf '%s\t-\t%s\n' "$d" "$m"; else printf '%s\t%s\t%s\n' "$d" "$t" "$t"; fi
     else
       printf '%s\n' "$d" | awk -F'\t' -v OFS='\t' 'FNR == NR { n = $1; sub(/.*\//, "", n); is[n] = $1; next }
         { k = split($0, p, "/"); for (i = 2; i < k - 1; i++) if ((p[i] == "workspaces" || p[i] == "worktrees") && (p[i + 1] in is)) {
@@ -281,20 +282,22 @@ file_fault() {
 
 # listed: a shape whose every denial was of what the person's authority list gives the agent says so, as `list`: the
 # list and an enforcer disagree (authority.sh conflicts, by a rung's `match`). Each denial is held against the list as it
-# is in the clone it was in, which may narrow it.
+# is where it was, which may narrow it.
 listed() {
   local c
   jq -c --rawfile w "$W/where" '($w | split("\n") | map(select(. != "") | split("\t") | {(.[0]): .[2]}) | add // {}) as $w
     | select(.k == "denied") | {clone: ($w[.cwd] // "-"), command: .full, rule: .id, by: "x"}' "$W/rows" >"$W/denied" || return 1
   jq -r .clone "$W/denied" | sort -u | while IFS= read -r c; do
-    set --; [ "$c" = "$ROOT" ] || set -- --clone "$c"
+    # Begun in an umbrella's root, it is not known which clone it was about: the strictest of them counts (`-`).
+    set -- --clone "$c"
+    if [ "$c" = "$ROOT" ]; then if [ -f "$ROOT/repos.txt" ]; then set -- --clone -; else set --; fi; fi
     jq -c --arg c "$c" 'select(.clone == $c)' "$W/denied" | bash "$HERE/authority.sh" --root "$ROOT" "$@" conflicts 2>/dev/null
   done | jq -c 'capture("^(?<rung>.*?) — denied by x \\((?<id>[^)]*)\\)")' >"$W/theirs"
   jq -c --slurpfile t "$W/theirs" --slurpfile r "$W/rows" '. as $s
     | if .kind != "denied" then . else
         [$r[] | select({k, tool, sig} == {k: $s.kind, tool: $s.tool, sig: $s.sig}) | .id] as $ids
-        | ([$t[] | select(.id as $i | $ids | index([$i]))] | group_by(.rung) | map(select((map(.id) | unique | length) == ($ids | length))) | .[0][0].rung) as $all
-        | if $all then .list = $all else . end end' "$W/named" >"$W/new" && mv "$W/new" "$W/named"
+        | [$t[] | select(.id as $i | $ids | index([$i]))] as $m
+        | if ($m | map(.id) | unique | length) == ($ids | length) then .list = ($m | map(.rung) | unique | join("; ")) else . end end' "$W/named" >"$W/new" && mv "$W/new" "$W/named"
 }
 
 # step_faults: the first call: what keeps going wrong becomes tickets, and one line for the person at most.
