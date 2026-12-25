@@ -41,7 +41,7 @@ gh_norm() {
     | {key: "\($r)-\(.number)", title: (.title // ""),
        status: (if $s == "CLOSED" then "closed" else ($l // "open") end),
        role: (if $s == "CLOSED" then "done" elif $l then role_of($l; "todo") else "todo" end),
-       url, updated: .updatedAt, created: .createdAt, labels: [.labels[]?.name]}
+       url, updated: .updatedAt, created: .createdAt, labels: [.labels[]?.name], closed: ($s == "CLOSED")}
       + (if has("milestone") then {milestone: (.milestone.title // null)} else {} end)'
 }
 

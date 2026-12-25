@@ -231,13 +231,19 @@ check 'an open ticket with the title is taken' "$(gone n .ticket)|$(made)" 'AB-1
 jq -c '.fields.status = {name: "Done", statusCategory: {key: "done"}}' "$G/jira" >"$G/n" && mv "$G/n" "$G/jira"
 loose o 'it broke again'; model "[$(work o true)]"; run >/dev/null
 check 'a done one is not' "$(gone o .ticket)" AB-2
-loose k 'real work'; model "[$(work k true 'Other words')]"; run >/dev/null
-check 'one this loose end was filed as is found by its mark' "$(gone k .ticket)|$(made)" 'AB-1|2'
+loose o 'it broke again'; model "[$(work o true 'Other words')]"; run >/dev/null
+check 'one this loose end was filed as is found by its mark' "$(gone o .ticket)|$(made)" 'AB-2|2'
+loose k 'brought back'; model "[$(work k true 'Quite other words')]"; run >/dev/null
+check '  and not when it is closed' "$(gone k .ticket)" AB-3
+loose s 'rejected before'; jq -c 'if .key == "AB-3" then .fields.status = {name: "Rejected", statusCategory: {key: "done"}} else . end' "$G/jira" >"$G/n" && mv "$G/n" "$G/jira"
+jq '.tracker.statuses = {Done: "done"}' "$T/um/api/.claude/highness.json" >"$G/n" && mv "$G/n" "$T/um/api/.claude/highness.json"
+model "[$(work s true 'Quite other words')]"; run >/dev/null
+check 'nor one in a finished status the config does not name' "$(gone s .ticket)" AB-4
 touch "$G/jira.down"; loose r 'while it is down'; model "[$(work r true 'New thing')]"; run >/dev/null
 has 'a tracker that cannot be searched gets no ticket' "$(entry r .sweep.why)" 'not filed: tracker: jira at https://jira.example.com answered HTTP 500: down'
-for d in '' pick person; do
-  reset; rule "$d"; loose k 'real work'; model "[$(work k true)]"; run >/dev/null
-  has "file-ticket at '${d:-nothing said}': it waits on the person" "$(entry k '.sweep.verdict + " " + .sweep.why')" "person agents do not file tickets in the team's jira"
+for deg in '' pick person; do
+  reset; rule "$deg"; loose k 'real work'; model "[$(work k true)]"; run >/dev/null
+  has "file-ticket at '${deg:-nothing said}': it waits on the person" "$(entry k '.sweep.verdict + " " + .sweep.why')" "person agents do not file tickets in the team's jira"
   check '  and the tracker is not even asked' "$([ -e "$G/jira.calls" ] && echo asked || echo none)" none
 done
 reset; rule alone; repo api "$(issue 1 'Check the first run of D' x)"
@@ -250,6 +256,10 @@ run >/dev/null; check "the tracker in the umbrella's file, file-ticket at veto: 
 hasnt 'what was seen on this machine stays out of it' "$(cat "$G/jira")" boom
 check '  and in the log' "$(gone k '.evidence[0].quote')" 'Traceback: boom at 3'
 rm -r "$T/um/.claude"
+for deg in alone pick person; do
+  reset; rule "$deg"; loose k 'real work'; model "[$(work k true)]"; run >/dev/null
+  check "on GitHub, file-ticket set to $deg" "$(entry k .sweep.verdict)|$(jq length "$G/acme_api.json")" "$([ "$deg" = alone ] && echo '|1' || echo 'person|0')"
+done
 
 echo '--- a public repo'
 reset; echo PUBLIC >"$G/vis-acme_api"

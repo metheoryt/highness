@@ -43,7 +43,7 @@
 #   unclear           stays; unclear again at the next pass, and --days old, it goes to the log
 # An item that changed while the model read is left for the next pass, as is one with no verdict.
 # Tickets are gone through on GitHub Issues only. Real work is filed where the repo's team keeps its tickets
-# (`tracker`): on GitHub as the options say; in a Jira or YouTrack, which the whole team sees, only what the
+# (`tracker`): on GitHub as the options say, unless a list of the context's own keeps file-ticket to people; in a Jira or YouTrack, which the whole team sees, only what the
 # model calls the team's work, and only when the context's authority list lets agents file tickets (file-ticket
 # at alone or veto). Else it stays on the register with the reason.
 #
@@ -301,7 +301,9 @@ file_ticket() {
     "\($m) \(.file.body[:10000])\n\n" + (if .item.kind == "ticket" then "Found while checking \(.item.id)." else "From a loose end a session left on \(.item.said_at[:10])." end)
     + (if $kind == "" and (.evidence | length) > 0 then "\n\nSeen:\n" + (.evidence | map("- `\(.quote | gsub("`"; ""))` (\(.from))") | join("\n")) else "" end)
     + "\n\n\($mark)"' >"$W/post"
-  if [ -n "$kind" ]; then file_team "$p" "$kind" "$mark"; else file_in "$repo" "$mark"; fi
+  if [ -n "$kind" ]; then file_team "$p" "$kind" "$mark"; return; fi
+  ! kept "$p" || { WHY="agents do not file tickets here (authority: file-ticket)"; return 1; }
+  file_in "$repo" "$mark"
 }
 
 # team_tracker <clone>: jira or youtrack, when its team keeps its tickets there; else nothing.
@@ -315,6 +317,12 @@ team_tracker() {
 may_file() {
   bash "$HERE/authority.sh" --root "$ROOT" --clone "$1" list 2>/dev/null \
     | jq -e '.errors == [] and any(.rungs[]; .id == "file-ticket" and (.degree == "alone" or .degree == "veto"))' >/dev/null 2>&1
+}
+# kept <clone>: a list of someone's own (not highness's default) keeps filing to people. On GitHub that alone
+# stops a pass: the job with its options is the person's word otherwise.
+kept() {
+  bash "$HERE/authority.sh" --root "$ROOT" --clone "$1" list 2>/dev/null \
+    | jq -e 'any(.rungs[]; .id == "file-ticket" and .source != "default" and (.degree == "pick" or .degree == "person"))' >/dev/null 2>&1
 }
 
 # file_team <clone> <kind> <mark>: file $W/post in the tracker the rest of the team sees. Only what the model
@@ -330,17 +338,13 @@ file_team() {
   there=$(cd "$p" && bash "$HERE/config.sh" get '.tracker | {base_url, projects, create} | tojson' 2>/dev/null)
   TICKET=$(jq -rs --arg at "$there" --arg t "$title" "$SAME"'[.[] | select(.at == $at and (.title | same($t))) | .key][0] // empty' "$W/filed")
   [ -z "$TICKET" ] || return 0
-  # The mark: this loose end was filed by a pass that was cut off. The title: an open ticket has it.
-  t search "$mark" >"$W/found" || { WHY="not filed: $(tail -n 1 "$W/made")"; return 1; }
+  # An open ticket with the mark (a pass cut off after filing it) or with the title.
+  { t search --filed "$mark" >"$W/marked" && t search --filed "$title" >"$W/titled"; } || { WHY="not filed: $(tail -n 1 "$W/made")"; return 1; }
   while IFS= read -r k; do
     t read "$k" >"$W/one" || { WHY="not filed: $(tail -n 1 "$W/made")"; return 1; }
-    ! jq -e --arg m "$mark" '.description | split("\n") | any(.[]; gsub("^\\s+|\\s+$"; "") == $m)' "$W/one" >/dev/null || { TICKET=$k; return 0; }
-  done < <(jq -r .key "$W/found")
-  t search "$title" >"$W/found" || { WHY="not filed: $(tail -n 1 "$W/made")"; return 1; }
-  while IFS= read -r k; do
-    t read "$k" >"$W/one" || { WHY="not filed: $(tail -n 1 "$W/made")"; return 1; }
-    [ "$(jq -r .role "$W/one")" = done ] || { TICKET=$k; return 0; }
-  done < <(jq -r --arg t "$title" "$SAME"'select(.title | same($t)) | .key' "$W/found")
+    ! jq -e --arg m "$mark" --arg t "$title" "$SAME"'.closed != true and .role != "done"
+      and ((.title | same($t)) or (.description | split("\n") | any(.[]; gsub("^\\s+|\\s+$"; "") == $m)))' "$W/one" >/dev/null || { TICKET=$k; return 0; }
+  done < <(jq -r .key "$W/marked"; jq -r --arg t "$title" "$SAME"'select(.title | same($t)) | .key' "$W/titled")
   [ -z "$DRY" ] || { TICKET="$2 (new): $title"; return 0; }
   make "$2" "$title" --root "$p" || return 1
   TICKET=${MADE%% *}

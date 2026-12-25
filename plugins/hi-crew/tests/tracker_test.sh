@@ -667,6 +667,16 @@ has "jira create: each one, in Jira's words" "$(cat "$T/err")" "Field 'priority'
 printf '' | body nothing.json; reset; route POST rest/api/2/issue '' nothing.json
 file create T; check "jira create: no answer → exit 5" "$?" 5
 has "jira create: which is not a no" "$(cat "$T/err")" 'the ticket may be there all the same'
+reset; route POST rest/api/2/issue 502 nothing.json
+file create T; has "jira create: nor is a gateway's error" "$(cat "$T/err")" 'the ticket may be there all the same'
+team "$(printf '%s' "$JIRA" | jq -c '.tracker.create = {project: "ZZ"}')"
+jq -nc '{issues: [range(30) | {key: "ZZ-\(.)", fields: {summary: "T", status: {name: "Done"}}}]}' | body many.json
+reset; route POST rest/api/3/search/jql 200 many.json
+check "jira search --filed: every match, where create files" "$(run search --filed late | grep -c .)|$(sent | jq -r .jql)" '30|project in ("ZZ") AND text ~ "late" ORDER BY updated DESC'
+check "jira search: at most 15" "$(run search late | grep -c .)" 15
+team "$JIRA"; mkdir -p "$T/plain"
+reset; route POST rest/api/2/issue 201 made.json
+check "a second --root wins" "$(cd / && printf x | bash "$TR" --root "$T/plain" --root "$T/root" create T)" 'AB-24 https://example.atlassian.net/browse/AB-24'
 file create --board Plans T; check "jira create: --board → exit 3" "$?" 3
 
 team '{"tracker": {"kind": "youtrack", "base_url": "https://youtrack.example.com", "create": {"project": "ab", "fields": [{"name": "Type", "$type": "SingleEnumIssueCustomField", "value": {"name": "Bug"}}]}}}'

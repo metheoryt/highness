@@ -16,7 +16,8 @@
 #                                              who that is), type (the issue type as the tracker names
 #                                              it: Jira's, YouTrack's Type field, a GitHub issue type;
 #                                              null when none), description, comments [{author,
-#                                              created, body}]
+#                                              created, body}], closed (the tracker counts it finished,
+#                                              whatever role its status has)
 #   tracker.sh [--root DIR] move <KEY> <role>  move the ticket to a status of that role
 #   tracker.sh [--root DIR] comment <KEY>      comment the ticket with stdin
 #   tracker.sh [--root DIR] create [--label L]... [--board B] [--project KEY] [--] <title>
@@ -65,6 +66,9 @@
 #                                              follows it, until the first word), so a reader who
 #                                              must not see one never does (hi:finder). No kind set
 #                                              and an origin on github.com: that repo's issues
+#                                              --filed, before the rest (Jira, YouTrack): every match,
+#                                              not 15, and only in the project `create` files in, to
+#                                              see whether a ticket is there already
 #   tracker.sh [--root DIR] unlabel <KEY> <LABEL>
 #                                              take a label off a GitHub issue (an idea that
 #                                              becomes work loses its idea label)
@@ -135,11 +139,11 @@ usage() { die 3 'usage: tracker.sh [--root DIR] status | sections | candidates [
 command -v jq >/dev/null 2>&1 || die 3 'jq is required'
 
 GITHUB=''
-if [ "${1:-}" = --root ]; then
+while [ "${1:-}" = --root ]; do   # a later one wins, from where the first led
   [ -n "${2:-}" ] || usage
   cd "$2" 2>/dev/null || die 4 "no such directory: $2"
   shift 2
-fi
+done
 if [ "${1:-}" = --github ]; then
   case "${2:-}" in */*) GITHUB=$2 ;; *) usage ;; esac
   case "${3:-}" in comment|read|move|unlabel|search|create) ;; *) usage ;; esac
@@ -325,12 +329,16 @@ create_config() { # <object|array>
   [ -z "$bad" ] || die 4 "tracker.create $bad"
   CREATE_FIELDS=$(printf '%s' "$c" | jq -c --arg t "$1" '.fields // (if $t == "array" then [] else {} end)')
   CREATE_TYPE=$(printf '%s' "$c" | jq -r '.type // empty')
-  [ -n "$PROJECT" ] || PROJECT=$(printf '%s' "$c" | jq -r --argjson p "$PROJECTS" '.project // (if ($p | length) == 1 then $p[0] else empty end)')
+  create_project "$c"
+}
+# PROJECT, when not named: tracker.create's, else the only one of tracker.projects.
+create_project() { # <tracker.create>
+  [ -n "$PROJECT" ] || PROJECT=$(printf '%s' "$1" | jq -r --argjson p "$PROJECTS" '.project // (if ($p | length) == 1 then $p[0] else empty end)')
   [ -n "$PROJECT" ] || die 4 "create: which project? Name it with --project or set tracker.create.project (tracker.projects: $(printf '%s' "$PROJECTS" | jq -r 'if length == 0 then "none" else map(tostring) | join(", ") end'))"
 }
-# After the call that makes the ticket: no answer is not a no.
+# After the call that makes the ticket: no answer, or a gateway's, is not a no.
 created() {
-  [ "$CODE" != 000 ] || die 5 "$KIND at $BASE did not answer: the ticket may be there all the same, so search for it before filing it again"
+  case "$CODE" in 000|5*) die 5 "$KIND at $BASE did not answer (HTTP $CODE): the ticket may be there all the same, so search for it before filing it again" ;; esac
   check
 }
 
@@ -349,7 +357,12 @@ case "$VERB" in
   create) t_create "$TITLE" "$BODY" ;;
   ideas) [ $# -le 1 ] || usage; t_ideas "${1:-}" ;;
   search)
-    NOT='[]'
+    NOT='[]' MOST=15
+    if [ "${1:-}" = --filed ]; then
+      [ "$KIND" != github ] || die 3 'search: --filed is for Jira and YouTrack'
+      shift; MOST=100000; create_project "$(cfg_json create '{}')"
+      PROJECTS=$(jq -nc --arg p "$PROJECT" '[$p]')
+    fi
     skip() { NOT=$(printf '%s' "$NOT" | jq -c --arg k "$1" '. + [$k]'); }
     while [ "${1:-}" = --not ]; do
       [ -n "${2:-}" ] || usage
@@ -391,7 +404,7 @@ EOF
         def id: ascii_downcase | sub("[?#].*$"; "") as $u | (if $u == "" then . else $u end)
           | sub("/+$"; "") | sub("^.*/"; "") | if $kind == "github" then sub("^.*[^0-9]"; "") else . end;
         ($not | map(id)) as $skip | select((.key | id) as $k | $skip | index([$k]) | not)' "${f%.rc}" \
-        | awk 'NR <= 15'
+        | awk -v n="$MOST" 'NR <= n'
     done | awk '!seen[$0]++'
     exit "$rc" ;;
   unlabel) [ $# -eq 2 ] || usage

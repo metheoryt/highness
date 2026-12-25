@@ -189,7 +189,8 @@ the team process below moves them at merge.
   you also file a ticket for it, Asking below says; link a ticket you file from that heading.
   Where Asking does not name filing, propose it in your ask. File one with
   `{{TRACKER}} create [--label <label>] '<title>'`, the body on stdin; where tickets are GitHub issues,
-  name the repo it belongs to: `{{TRACKER}} --github <owner/repo> create …`.
+  name the repo it belongs to: `{{TRACKER}} --github <owner/repo> create …`,
+  and for a repo with a tracker of its own: `{{TRACKER}} --root <its checkout> create …`.
 {{/TICKET}}
 {{#FRESH}}
 

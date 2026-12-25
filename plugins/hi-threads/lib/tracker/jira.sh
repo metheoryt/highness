@@ -59,7 +59,7 @@ jira_norm() {
     | {key, title: ($f.summary // ""), status: ($f.status.name // ""),
        role: role_of($f.status.name; cat_role($cat) // "active"),
        url: "\($base)/browse/\(.key)", updated: $f.updated, created: $f.created,
-       labels: ($f.labels // [])}
+       labels: ($f.labels // []), closed: ($cat == "done")}
       + (if $sf != "" then {sprint: in_active_sprint($f[$sf])} else {} end)
       + (if .handed then {handed} else {} end)'
 }

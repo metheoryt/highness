@@ -530,7 +530,8 @@ names a private repo of the project; token-shaped strings, home paths and the ma
 In a repo whose `tracker` is Jira or YouTrack the whole team sees what is filed, so a loose end becomes a ticket
 there only when the model called it the team's work, not yours alone, and the context's authority list has
 `file-ticket` at `alone` or `veto`. Otherwise it stays on the register with the reason and the title. An open ticket with the same
-title is taken instead of a second one. The lines the pass saw as evidence stay in the register's log. Tickets already there are not gone through.
+title is taken instead of a second one. On GitHub
+a `file-ticket` you set yourself to `pick` or `person` stops filing too. The lines the pass saw as evidence stay in the register's log. Tickets already there are not gone through.
 It needs a Claude Code with `--restricted` (2.1.355 has it).
 
 ### Channels

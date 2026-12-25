@@ -29,7 +29,7 @@ yt_norm() {
     | {key: .idReadable, title: (.summary // ""), status: $st,
        role: role_of($st; (if .resolved then "done" else "active" end)),
        url: "\($base)/issue/\(.idReadable)", updated: (.updated | ms2iso), created: (.created | ms2iso),
-       labels: [.tags[]?.name]} + (if .handed then {handed} else {} end)'
+       labels: [.tags[]?.name], closed: (.resolved != null)} + (if .handed then {handed} else {} end)'
 }
 
 yt_projects() { printf '%s' "$PROJECTS" | jq -r 'map(if test(" ") then "{\(.)}" else . end) | if length > 0 then "project: " + join(", ") else empty end'; }
