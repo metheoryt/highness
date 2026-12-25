@@ -336,7 +336,15 @@ no prompt, and drops whatever is typed into it; Orca starts and resumes workers 
 Closed by hand, or left with a bare shell in it by a restart of Orca, it is
 opened anew at the next look, with the same Run. The Run `crew.autostart.run` names becomes this one once no chat
 has held it for ten minutes; it is never taken from a chat. Tickets started from then on, by the label or from a
-chat, go under it. A chat that started one is still told how it goes while it is open.
+chat, go under it, and no news of them goes into a chat: a conversation stays about its own subject. A chat that holds a Run
+itself is told of that Run's tickets as before. Two things can be asked for ahead:
+
+- **One word in this chat**, `crew.sh tell <KEY> merged` (say "tell me here when it has merged"): one message when the
+  ticket's pull request merges, or when it ends without that; then nothing more.
+- **A start that waits**, `crew.sh link <B> <goal> '{"waits_on": ["<A>"]}'` (say "start B once A has merged"), then autostart's
+  label on B. The watch starts B once A has merged, with every chat closed, within the same budget, slots and goals as
+  any labelled ticket. `<A>` is a ticket key, which needs no pull request yet, or a pull request url. When A ends without
+  a merge, or autostart cannot start B by then (no label, a parked goal), that is an item. It needs `crew.autostart.enabled`.
 
 What the watch sees there goes to one of two places:
 

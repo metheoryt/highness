@@ -35,6 +35,7 @@ cat >"$T/not" <<'EOF'
 ^(branch|workspace): (no temporary file|the root is not|--)
 ^(no spec file|no temp file|the (root|workspace) is not a directory|this session has no hi-crew Run|someone else holds it|its ticket could not be read; not locked yet)
 ^(cannot read the state of X1: its|its PR is still open: the issue|its workspace X1 is already gone$|X1 has the issue now: it keeps|X1 is X1, not merged: its|X1 move X1 )
+^The worker was (not sent this: its pane|sent this as a new round)
 ^(groups: |query|s register| )
 is keptX1$|^PR #X1 is X1, but|^its new Dispatch X1X1 is recorded, but [^;]*$|^X1another open ticket|to settle, X1 it now$
 EOF
@@ -75,6 +76,9 @@ check 'which is else the same' "$(printf '%s\n' "$SPEC2" | awk '/^- Write what t
 printf '%s' '{"body":"Файл","points":[{"picked":"ФАЙЛ","reply":"файл, конечно"}]}' >"$T/ra"
 bash "$C" inbox answer "$ID" "$T/ra" >/dev/null 2>&1; check 'an option is known by its name whatever its capitals' "$(bash "$C" choices K-1 | jq -r '"\(.picked) \(.as_recommended)"')" 'ФАЙЛ true'
 
+sed 's/no rule: скорость vs /No  rule : скорость vs. /' "$T/rq.json" >"$T/rq2.json"; fresh; ru; bash "$C" ask K-1 "$T/rq2.json" >/dev/null
+has 'a trade-off in any form the check takes' "$(box show --for-person "$(id_of question)")" 'правила нет, выбор: скорость или простота'
+
 # --- a step, a report, a finding's frame, a file that cannot be read
 fresh; ru
 echo '{"title":"Убрать старую таблицу","text":"Её больше никто не читает.","undoable":false,"depends_on":[]}' >"$T/ri.json"
@@ -95,6 +99,11 @@ has 'a stall' "$S" 'K-1: агент остановился 75 мин назад'
 has 'and in the plain form its own words' "$(box show s-1)" "$W"
 W='merged and reported, but the watch could not close it out: its issue could not be read (gh: no access). It is tried again at every look'
 stand "K-1: $W" "$W"; has 'one in another, with what a tool said' "$(box show --for-person s-1)" 'K-1: влито, отчёт есть, но наблюдатель не смог закрыть тикет: не удалось прочитать задачу (gh: no access). Он'
+stand 'K-1: CI failed on build (the worker does not have it)' 'hi-crew watch: CI failed on build on https://x/pull/1. The worker was not sent this: its pane term_1 waits on a Claude Code dialog. Only the person can answer it, there; once they have, send this on to the worker.'
+has 'one its worker was not sent: the place, and why' "$(box show --for-person s-1)" 'Наблюдатель: CI не прошёл на build. Где: https://x/pull/1. Агенту это не отправлено: его вкладка term_1 ждёт ответа на диалог Claude Code. Ответить'
+W="merged and reported, but the watch could not close it out: its issue could not be read ($(printf 'gh said no %.0s' $(seq 40))). It is tried again at every look"
+jq -c --arg t "K-1: $W" --arg b "hi-crew watch: $W on /w" '.title = $t[:300] | .text = $b' "$T/state/crew/inbox/K-1/s-1.json" >"$T/s" && cp "$T/s" "$T/state/crew/inbox/K-1/s-1.json"
+has 'a title cut when it was kept' "$(box show --for-person s-1 | sed -n 1p)" 'K-1: влито, отчёт есть, но наблюдатель не смог закрыть тикет: не удалось прочитать задачу (gh said no'
 W='an unattended start failed: worker-start: gh: no access (its workspace /w/k stays: the same start uses it again while it is clean); not retried (rm /s/tried/K-1 to retry)'
 stand "K-1: $W" "$W"; S=$(box show --for-person s-1); has 'a start that failed' "$S" 'K-1: запуск без человека не удался: Orca не запустила агента: gh: no access (рабочее место /w/k остаётся'
 check 'no English in it but what the tool said' "$(latin "$S")" 'access gh no rm '

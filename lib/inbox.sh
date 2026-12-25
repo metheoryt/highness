@@ -177,7 +177,11 @@ inbox_full() {
 JQ_SAID="$JQ_SAY"'
   def said_item: if $words == [] then . else "\(.ticket // ""): " as $k
     | if (.kind | IN("stand", "unread", "finding", "sheet")) or .by != null
-      then (if .title then .title |= (if startswith($k) then $k + (.[($k | length):] | say) else say end) else . end) | (if .text then .text |= say else . end)
+      # The title of a stall is cut when it is kept (pass_stand), and a pair fits a text whole: it stands in .text.
+      then (if .kind == "stand" and (.title | length) >= 300 and (.where // "") != ""
+          then .where as $w | (.title | ltrimstr($k)) as $cut | (.text | ltrimstr("hi-crew watch: ") | split(" on \($w)")[0]) as $all
+            | if ($all | gsub("[[:cntrl:]]+"; " ") | startswith($cut)) then .title = $k + $all else . end else . end)
+        | (if .title then .title |= (if startswith($k) then $k + (.[($k | length):] | say) else say end) else . end) | (if .text then .text |= say else . end)
         | if .by == "close-out" then .left |= say else . end
       # Asked through Orca alone (inbox_strays): the last part is the note, all before it is the worker speaking.
       elif .kind == "question" and .points == null
@@ -186,10 +190,12 @@ JQ_SAID="$JQ_SAY"'
 
 # INBOX_TEXT: an item as the person and Orca's `ask` have it (jq -r; $check: a step's check line; $words: words.sh).
 INBOX_TEXT="$JQ_SAID"'
+  def trade_off: . as $l | [capture("^\\s*no\\s+rule\\s*:\\s*(?<a>.*\\S)\\s+vs\\.?\\s+(?<b>\\S.*)$"; "i")][0]
+    | if . == null or $words == [] then $l else "no rule: \(.a) vs \(.b)" | say end;
   def line($l; $v): if ($v // "") == "" then empty else "\($l | say): \($v)" end;
   said_item | .title, "", (.text // empty), (line("Left for you"; .left) | "\n" + .),
   (.points // [] | to_entries[] | .key as $n | .value | "", "\($n + 1). \(.question)",
-    (.options[] | "   - \(.name)", "     \("loses" | say): \(.loses)", "     \("leans on" | say): \(.leans_on | if test("^\\s*no rule:") then say else . end)"),
+    (.options[] | "   - \(.name)", "     \("loses" | say): \(.loses)", "     \("leans on" | say): \(.leans_on | trade_off)"),
     "   \("Recommended" | say): \(.recommended)", "   \("Unsure" | say): \(.doubt)", "   \("A wrong choice would show" | say): \(.shows)"),
   (if .kind == "step" then "", ("A prepared step, \(.id): it runs once, on your yes, at the HEAD you are shown (crew.sh action-show \(.ticket) \(.id))." | say), "\("Its check" | say): \($check | say)" else empty end),
   "", (if .undoable == null then empty else (if .undoable then "It can be undone afterwards." else "It CANNOT be undone afterwards." end | say) end),
@@ -232,8 +238,9 @@ person_rule() {
   printf '%s\n' "- Write what the person reads in $l: a question with its options, what each loses, your doubt; what a report leaves
   them; a prepared step's title and text. Plain words: what it is about first, and no internals they did not ask
   about. Left as they are: names, commands, paths, code, quoted words, the keys of the file, \`minute\` and \`talk\`, and
-  the form \`no rule: <what> vs <what>\` around words in $l. All else you write (tickets, pull requests, commits,
-  messages to agents) stays in the team's language. Their answer may come in any language."
+  the form \`no rule: <what> vs <what>\` around words in $l. An escalation and a \`worker_done\` that did not succeed
+  reach them word for word: those in $l too. All else you write (tickets, pull requests, commits,
+  other messages to agents) stays in the team's language. Their answer may come in any language."
 }
 
 cmd_ask() {
