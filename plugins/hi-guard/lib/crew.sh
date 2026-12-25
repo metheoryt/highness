@@ -4067,14 +4067,14 @@ slept_continue() {
         or (.type != "question" and .type != "decision_gate"
             and (.type != "escalation" or ((.payload // "{}" | fromjson? // {}) | (.stopReason // "") != ""))))' >/dev/null 2>&1 || return 0
   # A restart leaves the Run on a dead terminal until a session or the watch's own pane holds it again: the
-  # next look speaks from that one, and the notice is not used up now.
+  # next look speaks from that one, and the notice is not used up now, nor when Orca does not say who holds it.
   if [ "${lost#* }" = restart ]; then
     m=$(run_holder "$run" </dev/null)
-    case "$m" in none"$TAB"*|gone"$TAB"*) return 0 ;; esac
-    handle=$(printf '%s' "$m" | cut -f2)
+    case "${m%%"$TAB"*}" in self|terminal|pass) handle=$(printf '%s' "$m" | cut -f2) ;; esac
+    case "$handle" in term_*) ;; *) return 0 ;; esac
   fi
   mkdir -p "$DIR/watch/$key.slept" && mkdir "$c" 2>/dev/null && : >"$c/claimed" || return 0
-  case "$handle" in term_*) ;; *) handle=$(cat "$DIR/handles/$run" 2>/dev/null) || handle='' ;; esac
+  [ -n "$handle" ] || handle=$(cat "$DIR/handles/$run" 2>/dev/null) || handle=''
   code='no coordinator terminal'
   if [ -n "$handle" ]; then
     out=$("$(orca_cmd)" orchestration send --to "dispatch:$d" --from "$handle" --type status --delivery immediate \
