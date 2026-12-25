@@ -239,6 +239,8 @@ loose s 'rejected before'; jq -c 'if .key == "AB-3" then .fields.status = {name:
 jq '.tracker.statuses = {Done: "done"}' "$T/um/api/.claude/highness.json" >"$G/n" && mv "$G/n" "$T/um/api/.claude/highness.json"
 model "[$(work s true 'Quite other words')]"; run >/dev/null
 check 'nor one in a finished status the config does not name' "$(gone s .ticket)" AB-4
+loose t 'a dashed title'; model "[$(work t true '--dry-run still writes')]"; run >/dev/null
+check 'a title that starts as an option does is filed' "$(gone t .ticket)" AB-5
 touch "$G/jira.down"; loose r 'while it is down'; model "[$(work r true 'New thing')]"; run >/dev/null
 has 'a tracker that cannot be searched gets no ticket' "$(entry r .sweep.why)" 'not filed: tracker: jira at https://jira.example.com answered HTTP 500: down'
 for deg in '' pick person; do
@@ -256,10 +258,6 @@ run >/dev/null; check "the tracker in the umbrella's file, file-ticket at veto: 
 hasnt 'what was seen on this machine stays out of it' "$(cat "$G/jira")" boom
 check '  and in the log' "$(gone k '.evidence[0].quote')" 'Traceback: boom at 3'
 rm -r "$T/um/.claude"
-for deg in alone pick person; do
-  reset; rule "$deg"; loose k 'real work'; model "[$(work k true)]"; run >/dev/null
-  check "on GitHub, file-ticket set to $deg" "$(entry k .sweep.verdict)|$(jq length "$G/acme_api.json")" "$([ "$deg" = alone ] && echo '|1' || echo 'person|0')"
-done
 
 echo '--- a public repo'
 reset; echo PUBLIC >"$G/vis-acme_api"

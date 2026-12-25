@@ -6,7 +6,7 @@
 #   weekly.sh run [options] [<dir>]    one pass over the project at <dir> (default the cwd). A job of the queue
 #                                      (jobs.sh), off until the person adds it
 #   weekly.sh traces [<dir>]           what is counted, with no model: works, cases, kind, tool, shape
-#   weekly.sh sheet [<dir>]            the lines that wait for the person's word, numbered
+#   weekly.sh sheet [<dir>]            the lines that wait for the person's word, the most important first
 #   weekly.sh answer <line> yes|no ['<their words>']   the person's answer; a yes prints what is to be done
 #   weekly.sh done <line> '<what was changed, where>'  a yes was carried out
 #   weekly.sh show <fault or line>     all of it, with the cases of a fault. Stays on this machine
@@ -17,7 +17,7 @@
 #   weekly.sh offer '<json>'           another part's line for the sheet: {"type": "goal", "key", "text", "do"}
 #   weekly.sh section [<dir>]          the pulse's lines
 #
-# Options of run: --dry-run    ask the models, write and file nothing, say what would be done
+# Options of run: --dry-run    ask the models, write and file nothing, say what would be done and show the sheet
 #                 --model M    default opus
 #                 --repo R     owner/repo for the tickets whose fix is in no repo of the project
 #                 --public     may write text in public repos; without it such a ticket is a line of the sheet
@@ -30,9 +30,10 @@
 # first; where that cannot be, it is a line of the sheet. Four weeks after the ticket closed the same shapes are counted again and
 # the result is commented: helped, did not help (the ticket is opened again), or unknown.
 #
-# Everything for the person is one sheet of at most MAX_LINES lines a week: an item of the inbox with
-# `crew.inbox` on, and always a section of the pulse, so nobody needs the inbox for it. What did not fit waits
-# for the next sheet; what was not answered when the next one comes is archived. No line comes twice.
+# Everything for the person is one sheet a week: an item of the inbox with `crew.inbox` on, and always a section of
+# the pulse, so nobody needs the inbox for it. No number bounds it: a last call reads all that was found and
+# keeps what is worth their time (highness#685), the most important first, each with what it changes for them. A
+# sheet with no line says that nothing was. What was not answered when the next one comes is archived. No line comes twice.
 #
 # Store: records in the register's log, each with its `root`: weekly-run, weekly-fault, weekly-recount, weekly-line,
 # weekly-sheet, weekly-answer, weekly-done, weekly-dropped, weekly-again. $STATE/weekly/<project>.pass: the steps an
@@ -47,8 +48,7 @@ STATE="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}"
 DIR="$STATE/weekly"
 TAB=$(printf '\t')
 DAYS=28          # what a count covers: transcripts are deleted after 30 days by default
-MAX_LINES=5
-MAX_FILED=5
+MAX_FILED=5      # tickets a pass
 . "$HERE/hi-lib.sh"
 . "$HERE/project.sh"
 
@@ -61,34 +61,47 @@ cfg() { bash "$HERE/config.sh" get --user "$1" 2>/dev/null; }
 own_jobs() { :; }
 command -v jq >/dev/null 2>&1 || die 'jq is required'
 
-# log <json>: one record of this project; with --dry-run nothing is kept.
-log() { [ -n "${DRY:-}" ] || printf '%s' "$1" | jq -c --arg r "$ROOT" --arg at "$(iso "$(now)")" '{at: $at} + . + {root: $r}' | reg log append - || { warn 'the log could not be written'; return 1; }; }
+# log <json>: one record of this project; with --dry-run it is kept for this pass alone.
+log() {
+  printf '%s' "$1" | jq -c --arg r "$ROOT" --arg at "$(iso "$(now)")" '{at: $at} + . + {root: $r}' \
+    | if [ -n "$DRY" ]; then cat >>"$W/dry"; else reg log append -; fi || { warn 'the log could not be written'; return 1; }
+}
+records() { reg log read && cat "$W/dry"; }
 
 # ── the view ─────────────────────────────────────────────────────────────────
 
-# VIEW: the log to {lines, faults, sheet, runs, again, dropped} of this project. A line is waiting (on no sheet
-# yet), open (on the last sheet), archived, declined, accepted or done.
+# VIEW: the log to {lines, faults, sheet, runs, again, dropped} of this project. A line is waiting (not weighed
+# yet), left (not worth a line), open (on the last sheet), archived, declined, accepted or done. One that says the
+# same as another is `into` it and shares its fate, and is in the `covers` of that one. `heard`: its answer, for the models, null before the person could
+# give one; `unsaid`: why it was left out, which may be in their words and so goes to the last call alone.
 VIEW='
   def words: ascii_downcase | gsub("[^\\p{L}\\p{N}]+"; " ") | gsub("^ | $"; "");
   def view: ($now - 56 * 86400 | todate) as $old | [.[] | select(.root == $root)] as $log
     | def of($c): $log | map(select(.crew == $c));
       (of("weekly-answer") | map({(.line): .}) | add // {}) as $a | (of("weekly-done") | map({(.line): .}) | add // {}) as $d
     | of("weekly-sheet") as $s | ($s | map(.lines[]) | unique) as $told | ($s[-1].lines // []) as $last
+    | ($s | map(.worth) | add // {}) as $worth | ($s | map(.into) | add // {}) as $into | ($s | map(.left) | add // {}) as $left
+    | (($s[-1].at // "") > ($now - 6 * 86400 | todate)) as $young
     | (of("weekly-recount") | group_by(.fault) | map({(.[0].fault): .[-1]}) | add // {}) as $r
+    | (of("weekly-line") | unique_by(.line) | sort_by(.at) | map(($into[.line] // .line) as $l | . + {answer: $a[$l], made: $d[$l], into: $into[.line], worth: $worth[.line],
+         status: (if $a[$l].answer == "no" then "declined" elif $d[$l] then "done" elif $a[$l] then "accepted"
+           elif $last | index([$l]) then "open" elif $told | index([$l]) then "archived" elif $left[$l] then "left" else "waiting" end)}
+         | .heard = ({declined: "no", accepted: "yes", done: "yes", archived: "no answer", left: "not brought", open: (if $young then null else "no answer" end)}[.status])
+         | .unsaid = (if .status == "left" then $left[$l] else null end))) as $lines
+    | ($lines | map(.line as $l | . + {covers: [$lines[] | select(.into == $l) | .text]})) as $lines
+    | ($lines | map(select(.type == "fault" and .status == "left") | .key)) as $unsaid
     # held: nothing new to say of it. One whose change helped, or of which too little was seen, is new again after eight
-    # weeks; one with no shape to count at once, since only reading can find it again.
-    | def held: .recount == null or (.recount.verdict | IN("helped", "unknown") | not) or (.recount.at > $old and .sigs != []);
+    # weeks, and so is one whose line was left out; one with no shape to count at once, since only reading can find it again.
+    | def held: if .fault as $f | $unsaid | index([$f]) then .at > $old else .recount == null or (.recount.verdict | IN("helped", "unknown") | not) or (.recount.at > $old and .sigs != []) end;
     {sheet: ($s[-1] // null), runs: of("weekly-run"), dropped: of("weekly-dropped"),
-       lines: (of("weekly-line") | unique_by(.line) | sort_by(.at) | map(. as $l | . + {answer: $a[.line], made: $d[.line],
-         status: (if $a[$l.line].answer == "no" then "declined" elif $d[$l.line] then "done" elif $a[$l.line] then "accepted"
-           elif $last | index([$l.line]) then "open" elif $told | index([$l.line]) then "archived" else "waiting" end)})),
+       lines: $lines,
        faults: (of("weekly-fault") | map(. + {recount: $r[.fault]}) | map(. + {held: held})),
        again: (of("weekly-again") | unique_by(.name))};'
 # see <jq args…> <program over the view>
 see() {
   local p=${!#}
   set -- "${@:1:$(($# - 1))}"
-  reg log read | jq -cs --arg root "$ROOT" --argjson now "$(now)" "$@" "$VIEW view | $p"
+  records | jq -cs --arg root "$ROOT" --argjson now "$(now)" "$@" "$VIEW view | $p"
 }
 
 # ── the traces ───────────────────────────────────────────────────────────────
@@ -209,7 +222,7 @@ END
     "$W/result" >"$W/reply" 2>/dev/null || return 3
 }
 
-answered() { see '.lines[] | {type, text, answer: ({declined: "no", accepted: "yes", done: "yes"}[.status])}'; }
+answered() { see '.lines[] | {type, text} + (if .heard then {answer: .heard} else {} end)'; }
 language() { local l; l=$(cfg .session.language); printf '%s\n' "${l:-English}"; }
 
 # ── what comes of it ─────────────────────────────────────────────────────────
@@ -226,7 +239,6 @@ line() {
   log "$(printf '%s' "$rec" | jq -c --arg i "$id" '{kind: "report", crew: "weekly-line", line: $i} + .')" || return 1
   say "line	$(printf '%s' "$rec" | jq -r '"\(.type)\t\(.text)"')"
 }
-waiting() { see --arg t "$1" '[.lines[] | select(.status == "waiting" and .type == $t)] | length'; }
 
 # A revert and a change taken back name no workspace, so each may be the trace of a piece of work counted already:
 # the three are never added up, the largest counts.
@@ -249,7 +261,8 @@ faults() {
     | sort_by(-.works, -.cases)[]' "$W/reply"
 }
 
-# file_fault <fault json> <its id>: a GitHub ticket; TICKET, or WHY not.
+# file_fault <fault json> <its id>: a GitHub ticket; TICKET, or WHY not. Exit 3: it could be one, but this pass has
+# filed its MAX_FILED (FILED).
 file_fault() {
   local repo
   TICKET='' WHY=''
@@ -261,7 +274,7 @@ file_fault() {
     .title, "\($m) \(.cause)\n\n**Seen** in \(.works) of \($of) separate pieces of work in \($d) days, \(many(.cases; "case")), on \(.dates | join(", ")). The cases stay on the machine that counted them: `weekly.sh show \($id)`.\n\n**Smallest change** (\({tool: "fix the tool, or remove the line that causes it", check: "a check", reword: "a line reworded", rule: "a new rule"}[.how])): \(.change)"
       + (if .displaces then "\n\n**It displaces:** \(.displaces)" else "" end)
       + "\n\nFour weeks after this closes the same count is run again, and its result is commented here.\n\n<!-- hi:weekly \($id) -->"' >"$W/post"
-  file_in "$repo" "<!-- hi:weekly $2 -->"
+  file_in "$repo" "<!-- hi:weekly $2 -->" "$MAX_FILED"
 }
 
 # listed: a shape whose every denial was of what the person's authority list gives the agent says so, as `list`: the
@@ -284,9 +297,10 @@ listed() {
         | if ($m | map(.id) | unique | length) == ($ids | length) then .list = ($m | map(.rung) | unique | join("; ")) else . end end' "$W/named" >"$W/new" && mv "$W/new" "$W/named"
 }
 
-# step_faults: the first call: what keeps going wrong becomes tickets, and one line for the person at most.
+# step_faults: the first call: what keeps going wrong becomes tickets, and what would spare the person effort a line.
 step_faults() {
-  local r f id n=0
+  local r f id
+  FILED=0
   talk; shapeless || return 1
   # A shape of a known fault is that fault's: it is counted again there.
   see '[.faults[] | select(.held) | .sigs[]]' >"$W/taken"
@@ -304,20 +318,20 @@ step_faults() {
   ask weekly-faults.md "$W/in" faults; r=$?; [ "$r" = 0 ] || return "$r"
   faults >"$W/faults" || return 3
   while IFS= read -r f <&4; do
-    [ "$n" -lt "$MAX_FILED" ] || { say "left	$(printf '%s' "$f" | jq -r .title) (the next pass finds it again)"; continue; }
-    n=$((n + 1)); id=$(printf '%s' "$f" | jq -c '.sigs, .refs')
+    id=$(printf '%s' "$f" | jq -c '.sigs, .refs')
     # The same shapes filed anew, after its change was counted, are another fault.
     id="f-$(name_of "$ROOT$TAB$id$(see --argjson f "$f" '[.faults[] | select(.sigs == $f.sigs and .refs == $f.refs and (.held | not))] | length | select(. > 0)')")"
-    if file_fault "$f" "$id"; then :; else
+    file_fault "$f" "$id"; r=$?
+    [ "$r" != 3 ] || { say "left	$(printf '%s' "$f" | jq -r .title) (the next pass finds it again)"; continue; }
+    if [ "$r" != 0 ]; then
       line "$(printf '%s' "$f" | jq -c --arg id "$id" --arg w "$WHY" '{type: "fault", key: $id, text: "\(.title) (\(.works) pieces of work)", do: "\(.change) [no ticket was filed: \($w)]"}')" || return 1
     fi
     log "$(printf '%s' "$f" | jq -c --arg id "$id" --arg t "$TICKET" --argjson c "$(cat "$W/count")" --arg d "$DAYS" '{kind: "report", crew: "weekly-fault", fault: $id, ticket: $t,
       before: {works, cases, of: $c.of, days: ($d | tonumber)}} + del(.works, .cases, .quotes)')" || return 1
     say "fault	$id	$(printf '%s' "$f" | jq -r '"\(.works) works, \(.cases) cases\t\(.title)"')	${TICKET:-on the sheet: $WHY}"
   done 4<"$W/faults"
-  [ "$(waiting ease)" = 0 ] || return 0
-  f=$(jq -c '.ease | objects | select(all(.seen, .do; type == "string" and test("\\S"))) | {type: "ease", key: (.do | ascii_downcase | gsub("[^\\p{L}\\p{N}]+"; " ")), text: "\(.seen) → \(.do)", do: .do, why: (.why // "")}' "$W/reply")
-  [ -z "$f" ] || line "$f"
+  jq -c '.ease | arrays | .[] | objects | select(all(.seen, .do; type == "string" and test("\\S"))) | {type: "ease", key: (.do | ascii_downcase | gsub("[^\\p{L}\\p{N}]+"; " ")), text: "\(.seen) → \(.do)", do: .do, why: (.why // "")}' "$W/reply" >"$W/ease"
+  while IFS= read -r f <&4; do line "$f" || return 1; done 4<"$W/ease"
 }
 
 # has_words <file> <words>: they stand in it, white space aside, and it is in a place that was looked at.
@@ -334,16 +348,14 @@ END
 # A rule against something rare and costly is never proposed because nothing happened.
 COSTLY='secret|token|password|credential|\bkeys?\b|publish|publicly|public repo|force-push|irreversib|cannot be undone|destroy|data loss|lose work|lost work|spend|money|payment|production|секрет|парол|токен|публик|необратим|деньг'
 
-# step_rules: up to three instructions to remove, each found word for word where the model says it stands.
+# step_rules: instructions to remove, each found word for word where the model says it stands.
 step_rules() {
-  local r d g room why
-  room=$((3 - $(waiting drop))); [ "$room" -gt 0 ] || return 0
+  local r d g why
   { printf 'LANGUAGE: %s\n\nPLACES:\n' "$(language)"; { echo "$ROOT"; cut -f1 "$W/scope"; cat "$W/read"; } | sort -u
     printf '\nDID NOT HELP:\n'; see '.faults[] | select(.recount.verdict == "did not help") | {fault, title, change}'; printf '\nANSWERED:\n'; answered; } >"$W/in"
   ask weekly-rules.md "$W/in" drops read; r=$?; [ "$r" = 0 ] || return "$r"
   jq -c '.drops[] | objects' "$W/reply" >"$W/drops"
   while IFS= read -r d <&4; do
-    [ "$room" -gt 0 ] || break
     why=''; g=$(printf '%s' "$d" | jq -r '.ground | strings')
     if ! printf '%s' "$d" | jq -e '(.quote | type == "string" and length >= 20) and (.file | type) == "string" and (.why | type == "string" and test("\\S"))' >/dev/null; then why='no quote, file or reason'
     elif ! has_words "$(printf '%s' "$d" | jq -r .file)" "$(printf '%s' "$d" | jq -r .quote)"; then why='its words are not in that file'
@@ -362,7 +374,6 @@ step_rules() {
     case "$g" in stale|no-help) [ -n "$why" ] || ! printf '%s' "$d" | jq -r .quote | grep -iE "$COSTLY" >/dev/null || why='it guards against something rare and costly' ;; esac
     if [ -n "$why" ]; then say "not kept	$(printf '%s' "$d" | jq -r '.why // "a rule" | tostring | .[:100]'): $why"; continue; fi
     line "$(printf '%s' "$d" | jq -c '{type: "drop", key: "\(.file) \(.quote | gsub("\\s+"; " "))", text: "\(.why) (\(.ground))", do: "Remove from \(.file): \(.quote | gsub("\\s+"; " "))", file, quote, ground, other, fault}')" || return 1
-    room=$((room - 1))
   done 4<"$W/drops"
 }
 
@@ -372,14 +383,13 @@ A constraint taken away: pick one thing everyone here takes for given (a person 
 Another field: how a kitchen, a hospital ward, an editorial office, a workshop or an air crew handles the thing that costs the most here, and what of it would carry over.'
 
 step_ideas() {
-  local r i room n
-  room=$((3 - $(waiting idea))); [ "$room" -gt 0 ] || return 0
+  local r i n
   n=$(see '.runs | length')
-  { printf 'LANGUAGE: %s\nROOM: %s\n\nOCCASION: %s\n' "$(language)" "$room" "$(printf '%s\n' "$OCCASIONS" | sed -n "$((n % 4 + 1))p")"
+  { printf 'LANGUAGE: %s\n\nOCCASION: %s\n' "$(language)" "$(printf '%s\n' "$OCCASIONS" | sed -n "$((n % 4 + 1))p")"
     printf '\nNUMBERS:\n'; cat "$W/count"; jq -c '{kind, tool, sig, works: (.works | length), cases}' "$W/shapes" | awk 'NR <= 25'
     printf '\nPLACES:\n'; { echo "$ROOT"; cut -f1 "$W/scope"; cat "$W/read"; } | sort -u; printf '\nANSWERED:\n'; answered; see '.dropped[] | {type: "idea", text: .idea, answer: "dropped: \(.why)"}'; } >"$W/in"
   ask weekly-ideas.md "$W/in" ideas read; r=$?; [ "$r" = 0 ] || return "$r"
-  jq -c --argjson n "$room" '[.ideas[] | objects | select((.idea | type) == "string" and (.idea | test("\\S")))][:$n][]
+  jq -c '.ideas[] | objects | select((.idea | type) == "string" and (.idea | test("\\S")))
     | {type: "idea", key: (.idea | ascii_downcase | gsub("[^\\p{L}\\p{N}]+"; " ")), text: (.idea + (if (.try | type) == "string" then " (\(.try))" else "" end)), do: "Try it: \(.try // .idea)", checked}' "$W/reply" >"$W/ideas"
   while IFS= read -r i <&4; do line "$i" || return 1; done 4<"$W/ideas"
   jq -c "$CLEAN"'.dropped // [] | arrays | .[:10][] | objects | select(all(.idea, .why; type == "string")) | {kind: "report", crew: "weekly-dropped", idea: (.idea | one | mask | .[:300]), why: (.why | one | mask | .[:300])}' "$W/reply" >"$W/ideas"
@@ -434,7 +444,7 @@ step_recount() {
       [ "$v" != 'did not help' ] || gh issue reopen "${t##*#}" -R "${t%#*}" >/dev/null 2>"$W/gh" </dev/null || warn "$t was not opened again: $(sed -n 1p "$W/gh")"
     fi
     if [ -z "$t" ] && [ "$v" = 'did not help' ]; then
-      line "$(printf '%s' "$f" | jq -c --arg id "$id" --arg did "$did" --argjson a "$after" '{type: "fault", key: "\($id) undo \(.recount.at // "")", text: "Did not help: \($did) (before in \(.before.works) of \(.before.of) pieces of work, after in \($a.works) of \($a.of))", do: "Undo it and try another kind of change"}')" || return 1
+      line "$(printf '%s' "$f" | jq -c --arg id "$id" --arg did "$did" --argjson a "$after" '{type: "fault", key: "\($id) undo \(.recount.at // "")", text: "Did not help: \($did) (before in \(.before.works) of \(.before.of) pieces of work, after in \($a.works) of \($a.of))", do: "Undo it and try another kind of change", owed: true}')" || return 1
     fi
     log "$(jq -nc --arg i "$id" --arg v "$v" --argjson a "$after" '{kind: "report", crew: "weekly-recount", fault: $i, verdict: $v, after: $a}')" || return 1
     say "recount	$id	$v	${t:-on no ticket}"
@@ -444,36 +454,56 @@ step_recount() {
 # step_due: the mechanisms to look at again, and the kind of decision whose record says it should move.
 step_due() {
   local a o
-  reg log read | jq -cs --arg root "$ROOT" --argjson now "$(now)" --arg today "$(iso "$(now)" | cut -c1-10)" "$VIEW"'. as $all | view.again[] | . as $m
+  records | jq -cs --arg root "$ROOT" --argjson now "$(now)" --arg today "$(iso "$(now)" | cut -c1-10)" "$VIEW"'. as $all | view.again[] | . as $m
     | ([$all[] | select(.crew == $m.counts and .at >= $m.at)] | length) as $n
     | select((.uses != null and $n >= .uses) or (.on != null and $today >= .on))
-    | {type: "again", key: "\(.name) \(.at)", text: "\(.name): used \($n) time\(if $n == 1 then "" else "s" end) since \(.at[:10]). Extend it, leave it or remove it?", do: "yes: it stays as it is. Else say in the answer what changes, or that it goes, and make that a ticket"}' >"$W/again" || return 1
+    | {type: "again", key: "\(.name) \(.at)", text: "\(.name): used \($n) time\(if $n == 1 then "" else "s" end) since \(.at[:10]). Extend it, leave it or remove it?", do: "yes: it stays as it is. Else say in the answer what changes, or that it goes, and make that a ticket", owed: true}' >"$W/again" || return 1
   while IFS= read -r a <&4; do line "$a" || return 1; done 4<"$W/again"
   o=$(bash "$HERE/crew.sh" authority offer --root "$ROOT" --section 2>/dev/null </dev/null)
   [ -n "$o" ] || return 0
   # Named by the kind and the last word on it: its counts change every week, and after a no its record starts again.
-  line "$(reg log read | jq -cs --arg root "$ROOT" --argjson o "$o" '([.[] | select((.crew == "offer" or .crew == "weekly-done") and .rung == $o.rung and .root == $root) | .at] | last // "") as $said
-    | {type: "rung", key: "\($o.rung) \($o.to) \($said)", rung: $o.rung, text: $o.title, do: $o.next}')"
+  line "$(records | jq -cs --arg root "$ROOT" --argjson o "$o" '([.[] | select((.crew == "offer" or .crew == "weekly-done") and .rung == $o.rung and .root == $root) | .at] | last // "") as $said
+    | {type: "rung", key: "\($o.rung) \($o.to) \($said)", rung: $o.rung, text: $o.title, do: $o.next, owed: true}')"
 }
 
 # ── the sheet ────────────────────────────────────────────────────────────────
 
-# step_sheet: at most MAX_LINES of the lines that wait, one of each type before a second of any. Nothing waits:
-# no sheet, and the last one stands. Never two within six days: a pass run by hand adds to the next.
+# step_sheet: the last call weighs every line that waits against the others and against the answers so far: what is
+# worth the person's time, in their order, what says the same as another, and what is left out. A line another
+# part is owed (`owed`: a second look, a kind of decision, a goal, a change to undo) may be put in its place but not left
+# out. One the reply does not name waits, unless it keeps none at all: then all are left out. Never two sheets with lines within six days: a pass run by hand adds to the next.
 step_sheet() {
-  local ids id s
-  [ "$(see --arg t "$(iso "$(($(now) - 6 * 86400))")" '.sheet != null and .sheet.at > $t')" != true ] || return 0
-  ids=$(see --argjson n "$MAX_LINES" '["ease", "again", "rung", "goal", "fault", "drop", "idea"] as $order
-    | [.lines[] | select(.status == "waiting")] | group_by(.type) | map(to_entries[] | {n: .key, t: (.value.type as $t | $order | index([$t]) // 9), id: .value.line}) | sort_by(.n, .t) | .[:$n] | sort_by(.t) | map(.id)') || return 1
-  [ "$ids" != '[]' ] || return 0
-  s="sheet-$(name_of "$ROOT$TAB$ids")"
-  log "$(jq -nc --arg s "$s" --argjson l "$ids" '{kind: "report", crew: "weekly-sheet", sheet: $s, lines: $l}')" || return 1
-  say "sheet	$(printf '%s' "$ids" | jq length) lines"
-  [ -z "$DRY" ] || return 0
+  local ids id s r
+  s=$(see --arg t "$(iso "$(($(now) - 6 * 86400))")" 'if .sheet != null and .sheet.lines != [] and .sheet.at > $t then .sheet.at[:10] else "" end') || return 1
+  [ "$s" = '""' ] || { say "the sheet of $(printf '%s' "$s" | jq -r .) is the week's: what is new waits for the next"; return 0; }
+  see '[.lines[] | select(.status == "waiting")] | to_entries[] | {n: "l\(.key + 1)"} + .value' >"$W/cand" || return 1
+  if [ -s "$W/cand" ]; then
+    { printf 'LANGUAGE: %s\n\nANSWERED:\n' "$(language)"; see '.lines[] | select(.heard) | {type, text, answer: .heard} + (if .answer.reply then {words: .answer.reply} else {} end) + (if (.unsaid // "") != "" then {why: .unsaid} else {} end)'
+      printf '\nLINES:\n'; jq -c '{n, type, text, do, owed: (.owed == true)} + ({why: (.why // .checked)} | select(.why) // {})' "$W/cand"; } >"$W/in"
+    ask weekly-sheet.md "$W/in" lines; r=$?; [ "$r" = 0 ] || return "$r"
+  else echo '{"lines": []}' >"$W/reply"; fi
+  jq -c --slurpfile c "$W/cand" --arg due 'It is due this week, whatever else there is.' "$CLEAN"'
+    def cand($n): first($c[] | select(.n == $n)) // null;
+    [.lines[] | objects | . as $k | cand(.is) | select(.) | . + {worth: (($k.worth | strings | one | mask | .[:300]) // ""), with: (($k.with | arrays) // [])} | select(.owed or .worth != "")] as $k
+    | (reduce $k[] as $x ([]; if any(.[]; .n == $x.n) then . else . + [$x | if .worth == "" then .worth = $due else . end] end)) as $k
+    # Lines kept, but none it was given or none with a reason: no reply to say "nothing" on.
+    | if .lines != [] and $k == [] then empty else .
+    | ($k + [$c[] | select(.owed) | select(.n as $n | any($k[]; .n == $n) | not) | . + {worth: $due, with: []}]) as $k
+    | def free: select(.) | select(.owed != true) | select(.n as $n | any($k[]; .n == $n) | not) | .line;
+      [.lines[] | objects | .is] as $kept
+    | (reduce ($k[] | select(.owed != true) | .line as $l | .with[] | cand(.) | free | {l: ., to: $l}) as $x ({}; .[$x.l] //= $x.to)) as $into
+    | {lines: ($k | map(.line)), worth: ($k | map({(.line): .worth}) | add // {}), into: $into,
+       left: ([(if .lines == [] then $c[] | {is: .n} else empty end), (.left | arrays | .[] | objects) | . as $o | select(.is as $n | $kept | index([$n]) | not) | cand(.is) | free | select($into[.] == null) | {(.): (($o.why | strings | one | mask | .[:200]) // "")}] | add // {})}
+      end' "$W/reply" >"$W/sheet" || return 3
+  [ -s "$W/sheet" ] || return 3
+  ids=$(jq -c .lines "$W/sheet"); s="sheet-$(name_of "$ROOT$TAB$(now)$TAB$ids")"
+  log "$(jq -c --arg s "$s" '{kind: "report", crew: "weekly-sheet", sheet: $s} + .' "$W/sheet")" || return 1
+  say "sheet	$(printf '%s' "$ids" | jq length) lines, $(jq '.into | length' "$W/sheet") said by another, $(jq '.left | length' "$W/sheet") left out"
+  [ -z "$DRY" ] || { cmd_sheet; return 0; }
   # The inbox's own file of it: only where it belongs, so its count reads no log (inbox.sh).
   [ "$(cfg .crew.inbox)" = true ] || return 0
   id="$STATE/crew/inbox/.week"; mkdir -p "$id" || return 1
-  sheet_gone
+  sheet_gone; [ "$ids" != '[]' ] || return 0
   jq -nc --arg s "$s" --arg r "$ROOT" --arg at "$(iso "$(now)")" --argjson l "$ids" '{id: $s, kind: "sheet", root: $r, at: $at, folder: "week",
     title: "the week: \($l | length) line\(if ($l | length) == 1 then "" else "s" end) for a yes or a no"}' >"$id/.new.$$" && mv "$id/.new.$$" "$id/$s.json"
 }
@@ -497,7 +527,9 @@ cmd_run() {
   [ "$(see '.again | any(.name == "The weekly look")')" = true ] \
     || log "$(jq -nc --arg on "$(iso "$(($(now) + 28 * 86400))" | cut -c1-10)" '{kind: "report", crew: "weekly-again", name: "The weekly look", counts: "weekly-run", on: $on}')" || return 1
   [ -z "$(find "$pass" -mtime +1 2>/dev/null)" ] || rm -f "$pass"
-  for s in recount faults rules ideas due; do
+  for s in recount faults rules ideas due sheet; do
+    # What a stopped pass still has to say goes on the sheet of the one that ends it.
+    [ "$s" != sheet ] || [ "$rc" = 0 ] || break
     [ ! -f "$pass" ] || ! grep -x "$s" "$pass" >/dev/null || continue
     "step_$s"; r=$?
     case "$r" in
@@ -507,8 +539,6 @@ cmd_run() {
       *) warn "$s: the reply is not the JSON asked for"; rc=1 ;;
     esac
   done
-  # What a stopped pass still has to say goes on the sheet of the one that ends it.
-  if [ "$rc" = 0 ]; then step_sheet || rc=1; fi
   [ "$rc" != 0 ] || [ -n "$DRY" ] || rm -f "$pass"
   s=$(jq -cs --argjson c "$(cat "$W/count")" --argjson s "$(($(date +%s) - started))" '$c + {cost_usd: (map(.cost) | add // 0 | . * 100 | round / 100), tokens: (map(.tokens) | add // 0), calls: length, seconds: $s}' "$W/cost")
   [ "$rc" != 0 ] || log "$(printf '%s' "$s" | jq -c '{kind: "report", crew: "weekly-run"} + .')" || rc=1
@@ -530,6 +560,7 @@ cmd_answer() {
   local l st gone=''
   { [ $# -eq 2 ] || [ $# -eq 3 ]; } && { [ "$2" = yes ] || [ "$2" = no ]; } || die "usage: answer <line> yes|no ['<their words>']"
   root_of "$1"; l=$(status "$1"); [ -n "$l" ] || die "$1 is a fault, not a line"
+  [ "$(printf '%s' "$l" | jq -r .into)" = null ] || die "$1 is part of $(printf '%s' "$l" | jq -r .into): answer that one"
   st=$(printf '%s' "$l" | jq -r .status)
   case "$st:$2" in accepted:yes|done:yes|declined:no) echo 'answered so already'; return 0 ;; done:no) die "$1 was carried out already: $(printf '%s' "$l" | jq -r .made.did)" ;; esac
   # A kind of decision has its answer where its record is kept: that is what holds it back after a no.
@@ -545,18 +576,23 @@ cmd_answer() {
   [ "$(see 'any(.lines[]; .status == "open")')" = true ] || sheet_gone
   [ -z "$gone" ] || [ "$2" = no ] || { log "$(printf '%s' "$l" | jq -c '{kind: "report", crew: "weekly-done", line, rung, did: "nothing: it was not offered then"}')"; return; }
   [ "$2" = yes ] || { echo "no: $1 does not come back"; return 0; }
-  printf '%s' "$l" | jq -r '"yes: nothing is changed yet. To do: \(.do)\nThen: crew.sh weekly done \(.line) '"'<what was changed, where>'"'"'
+  see --arg i "$1" '(.lines[] | select(.line == $i)), (.lines[] | select(.into == $i)) | .do' >"$W/do"
+  printf '%s' "$l" | jq -r --slurpfile d "$W/do" '"yes: nothing is changed yet. To do: \($d | join("\nand: "))\nThen: crew.sh weekly done \(.line) '"'<what was changed, where>'"'"'
 }
 
 cmd_done() {
   [ $# -eq 2 ] && [ -n "$2" ] || die "usage: done <line> '<what was changed, where>'"
   root_of "$1"
-  [ "$(status "$1" | jq -r .status)" = accepted ] || die "done: the person has not said yes to $1, or it is done"
+  [ "$(status "$1" | jq -r 'select(.into == null) | .status')" = accepted ] || die "done: the person has not said yes to $1, or it is done"
   log "$(jq -nc --arg i "$1" --arg d "$2" '{kind: "report", crew: "weekly-done", line: $i, did: $d}')"
 }
 
+# ON_IT: the lines of the last sheet that are not answered, in its order.
+ON_IT='(.sheet.lines // []) as $o | [.lines[] | select(.status == "open" and .into == null)] | sort_by(.line as $l | $o | index([$l]))'
+NOTHING='Nothing worth your time this week'
 cmd_sheet() {
-  see '[.lines[] | select(.status == "open")] as $o | if $o == [] then "nothing waits" else "since \(.sheet.at[:10]):", ($o[] | "  \(.line)  \(.type)  \(.text)") end' | jq -r .
+  see --arg none "$NOTHING" '. as $v | ('"$ON_IT"') as $o | if $o != [] then "since \($v.sheet.at[:10]):", ($o[] | "  \(.line)  \(.type)  \(.text)", (.worth // empty | "      \(.)"), (.covers[] | "      with it: \(.)"))
+    elif $v.sheet != null and $v.sheet.lines == [] then "\($v.sheet.at[:10]): \($none)" else "nothing waits" end' | jq -r .
 }
 
 cmd_show() {
@@ -574,7 +610,7 @@ cmd_show() {
 cmd_readout() {
   see '. as $v | def n($s): map(select(.status == $s)) | length;
     "passes: \(.runs | length)\(if .runs == [] then "" else ", from \(.runs[0].at[:10]) to \(.runs[-1].at[:10]), $\(.runs | map(.cost_usd) | add * 100 | round / 100) and \(.runs | map(.seconds) | add / 60 | round) minutes in all" end)",
-    "proposals: \(.lines | length) made, \([.lines[] | select(.status != "waiting")] | length) shown; yes \(.lines | n("accepted") + n("done")), no \(.lines | n("declined")), no answer \(.lines | n("archived") + n("open")), waiting for a sheet \(.lines | n("waiting"))",
+    "proposals: \(.lines | length) made, \([.lines[] | select(.status | IN("waiting", "left") | not)] | length) shown, \(.lines | n("left")) left out; yes \(.lines | n("accepted") + n("done")), no \(.lines | n("declined")), no answer \(.lines | n("archived") + n("open")), waiting to be weighed \(.lines | n("waiting"))",
     (.lines | group_by(.type)[] | "  \(.[0].type): \(length), yes \(n("accepted") + n("done"))"),
     "what they changed:", (([.lines[] | select(.status == "done") | "  \(.text): \(.made.did)"] | if . == [] then ["  nothing yet"] else . end)[]),
     "faults filed: \(.faults | length)", (.faults[] | "  \(.fault) \(if .ticket == "" then "(no ticket)" else .ticket end)  \(.before.works) of \(.before.of): \(if .recount then "\(.recount.verdict)\(.recount.after | if . then ", then \(.works) of \(.of)" else "" end)" else "not counted again yet" end)  \(.title)")' | jq -r .
@@ -590,13 +626,15 @@ cmd_again() {
 
 cmd_offer() {
   printf '%s' "${1:-}" | jq -e 'type == "object" and .type == "goal" and all(.key, .text, .do; type == "string" and test("\\S"))' >/dev/null 2>&1 || die 'offer wants {"type": "goal", "key", "text", "do"}'
-  : >"$W/did"; line "$(printf '%s' "$1" | jq -c '{type, key, text, do}')"
+  : >"$W/did"; line "$(printf '%s' "$1" | jq -c '{type, key, text, do, owed: true}')"
 }
 
+# A sheet with nothing on it is told for two days: it waits for no word.
 cmd_section() {
-  see '.lines[] | select(.status == "open" or .status == "accepted")
+  see '. as $v | ('"$ON_IT"') + [$v.lines[] | select(.status == "accepted" and .into == null)] | .[]
     | {section: "weekly look", group: "you", id: "weekly-\(.line)", goal: "inbox", title: .text,
-       next: ((if .status == "open" then "Yes or no (crew.sh weekly answer \(.line) yes|no): " else "Accepted, not done yet: " end) + .do), since: .at}'
+       next: ((if .status == "open" then "\(.worth // "" | if . == "" then . else . + " " end)Yes or no (crew.sh weekly answer \(.line) yes|no): " else "Accepted, not done yet: " end) + .do + (.covers | map("\nWith it: \(.)") | join(""))), since: .at}'
+  see --arg none "$NOTHING" --arg t "$(iso "$(($(now) - 2 * 86400))")" '.sheet | select(. != null and .lines == [] and .at > $t) | {section: "weekly look", group: "done", id: "weekly-none", goal: "inbox", title: $none, next: "", since: .at}'
 }
 
 hi_state_format || exit 2
@@ -604,7 +642,7 @@ cmd=${1:-}; [ $# -eq 0 ] || shift
 W=$(mktemp -d "${TMPDIR:-/tmp}/hi-weekly.XXXXXX") || die 'no temp dir'
 trap 'rm -rf "$W"' EXIT; trap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP
 DRY='' MODEL=opus REPO='' PUBLIC='' BOARD='' ROOT='' LOCK='' at=''
-: >"$W/labels"; : >"$W/read"; : >"$W/err"
+: >"$W/dry"; : >"$W/labels"; : >"$W/read"; : >"$W/err"
 here() { ROOT=$(. "$HERE/threads-read.sh"; th_project "${1:-$PWD}"); [ -n "$ROOT" ] || die "no such directory: ${1:-}"; }
 case "$cmd" in
   run)

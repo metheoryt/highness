@@ -66,8 +66,9 @@ postable() {
   cat "$2.clean"
 }
 
-# file_in <owner/repo> <mark>: file $W/post (its first line the title) as an issue there. TICKET is it as
-# owner/repo#N; an open one with the mark or the same title is taken. Exit 1 with WHY when it was not filed.
+# file_in <owner/repo> <mark> [<most>]: file $W/post (its first line the title) as an issue there. TICKET is it as
+# owner/repo#N; an open one with the mark or the same title is taken. Exit 1 with WHY when it was not filed,
+# 3 when it could be but this pass has filed its <most> (FILED).
 file_in() {
   local title same
   postable "$1" "$W/post" >"$W/text" || return 1
@@ -76,9 +77,10 @@ file_in() {
   same=$(jq -rs --arg t "$title" --arg m "$2" "$TRUSTED$SAME"'
     map(select((.by | trusted) and ((.title | same($t)) or (.body | contains($m))))) | .[0].number // empty' "$W/open")
   if [ -n "$same" ]; then TICKET="$1#$same"; return 0; fi
-  [ -z "$DRY" ] || { TICKET="$1 (new): $title"; return 0; }
+  [ -z "${3:-}" ] || [ "${FILED:-0}" -lt "$3" ] || return 3
+  [ -z "$DRY" ] || { TICKET="$1 (new): $title"; FILED=$((${FILED:-0} + 1)); return 0; }
   make "$1" "$title" --root "$ROOT" --github "$1" || return 1
-  TICKET="$1#${MADE##*/}"
+  TICKET="$1#${MADE##*/}"; FILED=$((${FILED:-0} + 1))
 }
 SAME='def same($t): def n: ascii_downcase | gsub("[^\\p{L}\\p{N}]+"; " ") | gsub("^ | $"; ""); n == ($t | n);'
 

@@ -1,5 +1,5 @@
 # _weekly.sh: the shared start of the weekly_*_test.sh files (lib/weekly.sh, highness#601). Transcripts are written
-# by hand; the model and gh are fakes on PATH: `claude` answers each of the three prompts with a file,
+# by hand; the model and gh are fakes on PATH: `claude` answers each of the four prompts with a file,
 # `gh` keeps issues in files. The rest is the real thing.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -45,14 +45,15 @@ case "$1 $2" in
     echo "https://github.com/$repo/issues/$n" ;;
 esac
 EOF
-# claude: the reply is $FAKE/<faults|rules|ideas>; in it @word stands for the name (`n`) of the shape or
+# claude: the reply is $FAKE/<faults|rules|ideas|sheet>, with no `sheet` file what the jq program $FAKE/weigh makes of the lines, else all of them; in it @word stands for the name (`n`) of the shape or
 # case of the input that has the word.
 cat >"$T/bin/claude" <<'EOF'
 #!/usr/bin/env bash
-case "$*" in *'which faults'*|*'faults keep hitting'*) k=faults ;; *'no longer pay'*) k=rules ;; *) k=ideas ;; esac
+case "$*" in *'which faults'*|*'faults keep hitting'*) k=faults ;; *'no longer pay'*) k=rules ;; *'you weigh them'*) k=sheet ;; *) k=ideas ;; esac
 cat >"$FAKE/$k.in"; printf '%s\n' "$@" >"$FAKE/$k.args"; echo "$k" >>"$FAKE/calls"
 [ ! -f "$FAKE/down" ] || { echo 'no such model' >&2; exit 1; }
-r=$(cat "$FAKE/$k")
+if [ -f "$FAKE/$k" ]; then r=$(cat "$FAKE/$k")
+else r=$(sed -n 's/^{"n"/&/p' "$FAKE/$k.in" | jq -cs "$(cat "$FAKE/weigh" 2>/dev/null || echo '{lines: map({is: .n, worth: "worth it: \(.n)"})}')"); fi
 for w in $(printf '%s' "$r" | grep -o '@[a-z]*' | sort -u); do
   n=$(grep '^{"n":' "$FAKE/$k.in" | grep -- "${w#@}" | sed -n 's/^{"n":"\([a-z0-9]*\)".*/\1/p' | sed -n 1p)
   r=${r//$w/${n:-none}}
@@ -65,7 +66,7 @@ chmod +x "$T/bin/gh" "$T/bin/claude"; export PATH="$T/bin:$PATH"
 mkdir -p "$T/um"; printf 'api https://github.com/acme/api\n' >"$T/um/repos.txt"
 for d in um um/api other; do git init -q "$T/$d"; git -C "$T/$d" remote add origin "https://github.com/acme/${d##*/}.git"; done
 git -C "$T/um/api" -c user.name=t -c user.email=t@t commit -q --allow-empty -m one
-none() { echo '{"faults": [], "ease": null}' >"$FAKE/faults"; echo '{"drops": []}' >"$FAKE/rules"; echo '{"ideas": [], "dropped": []}' >"$FAKE/ideas"; }
+none() { echo '{"faults": [], "ease": []}' >"$FAKE/faults"; echo '{"drops": []}' >"$FAKE/rules"; echo '{"ideas": [], "dropped": []}' >"$FAKE/ideas"; }
 reset() {
   rm -rf "${T:?}/state" "${T:?}/fake" "${T:?}/gh" "$T"/claude/projects/p/*; mkdir -p "$FAKE" "$G"
   echo '[]' >"$G/acme_api.json"; echo '{}' >"$HIGHNESS_CONFIG"; none; HI_NOW=2000000000
@@ -83,7 +84,7 @@ failed() {
 typed() { jq -nc --arg c "$2" --arg p "$3" --arg at "$(at 1)" '{type: "user", cwd: $c, timestamp: $at, origin: {kind: "human"}, message: {role: "user", content: $p}}' >>"$T/claude/projects/p/$1.jsonl"; }
 fault() { jq -nc --arg o "$1" --arg h "${2:-tool}" --arg d "${3:-}" --arg t "${4:-The gate refuses the plain command}" '{of: ($o | split(" ")), title: $t, cause: "The instruction still names the plain command.", change: "Name the wrapper instead.", how: $h, displaces: (if $d == "" then null else $d end), repo: "acme/api"}'; }
 shut() { jq --arg a "$1" --arg r "${2:-completed}" '.[0] += {state: "closed", closed_at: $a, state_reason: $r}' "$G/acme_api.json" >"$G/n" && mv "$G/n" "$G/acme_api.json"; }
-faults() { jq -cs '{faults: ., ease: null}' >"$FAKE/faults"; }
+faults() { jq -cs '{faults: ., ease: []}' >"$FAKE/faults"; }
 run() { bash "$WK" run "$@" "$T/um" 2>&1; }
 logged() { bash "$R" log read | jq -c "select(.crew == \"$1\")"; }
 issues() { jq -r "${1:-length}" "$G/acme_api.json"; }
