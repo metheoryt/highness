@@ -119,7 +119,7 @@ reset; many 60; echo PUBLIC >"$G/vis"; fault '@plain' | faults; run >/dev/null; 
 l=$(logged weekly-line | jq -r .line); bash "$WK" answer "$l" yes >/dev/null; bash "$WK" done "$l" 'the wrapper is named'
 HI_NOW=$((HI_NOW + 30 * 86400)); many 58; run >/dev/null
 has 'what did not help comes to the person' "$(bash "$WK" sheet "$T/um")" 'Did not help: Name the wrapper instead.'
-HI_NOW=$((HI_NOW + 86400)); l=$(logged weekly-line | jq -r .line | tail -n 1); bash "$WK" answer "$l" yes >/dev/null; bash "$WK" done "$l" 'a check stops it'
+HI_NOW=$((HI_NOW + 86400)); l=$(logged weekly-line | jq -r 'select(.type == "fault") | .line' | tail -n 1); bash "$WK" answer "$l" yes >/dev/null; bash "$WK" done "$l" 'a check stops it'
 HI_NOW=$((HI_NOW + 30 * 86400)); many 3; run >/dev/null
 check 'and the second change is counted too' "$(logged weekly-recount | jq -r .verdict | tr '\n' ' ')" 'did not help helped '
 finish weekly_faults
