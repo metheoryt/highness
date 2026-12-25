@@ -58,29 +58,15 @@ STATE="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}"
 DIR="$STATE/sweep"
 TAB=$(printf '\t')
 . "$HERE/hi-lib.sh"
+. "$HERE/project.sh"
 
 die() { printf 'sweep: %s\n' "$*" >&2; exit 2; }
 warn() { printf 'sweep: %s\n' "$*" >&2; }
 now() { printf '%s\n' "${HI_NOW:-$(date +%s)}"; }
 reg() { bash "$HERE/register.sh" "$@"; }
-sum() { printf '%s' "$1" | cksum | cut -d' ' -f1; }
 command -v jq >/dev/null 2>&1 || die 'jq is required'
 
-# Token-shaped strings masked, and what names this machine or its person's home taken out.
-CLEAN='
-  def mask: gsub("(?<k>gh[pousr]_|github_pat_|glpat-|sk-|xox[abprs]-|AKIA|eyJ)[A-Za-z0-9_.=:-]{8,}"; "\(.k)***")
-    | gsub("(?<k>(?i)(password|passwd|token|secret|api[_-]?key)\\s*[:=]\\s*)[^\\s,;]+"; "\(.k)***");
-  def swap($a; $b): if $a == "" then . else split($a) | join($b) end;
-  def clean: mask | swap($home; "~") | gsub("/(home|Users)/[A-Za-z0-9._-]+"; "~")
-    | if ($host | length) < 3 then . else gsub("(?<![A-Za-z0-9-])" + ($host | gsub("(?<c>[.])"; "[.]")) + "(?![A-Za-z0-9-])"; "this-machine") end;
-  def one: gsub("\\s+"; " ") | gsub("^ | $"; "");'
-HOST=$(uname -n 2>/dev/null); HOST=${HOST%%.*}
-cleaned() { jq -Rrs --arg home "$HOME" --arg host "$HOST" "$CLEAN clean"; }
-
 # ── the project ──────────────────────────────────────────────────────────────
-
-# The main checkout of a directory, or the directory.
-main_of() { (. "$HERE/threads-read.sh"; r=$(_repo "$1"); [ -n "$r" ] || r=$1; cd "$r" 2>/dev/null && pwd -P); }
 
 # The projects with a sweep job of their own, one path a line.
 own_jobs() {
@@ -88,20 +74,6 @@ own_jobs() {
     | jq -r '.[]? | select(type == "object" and .recommended == "sweep") | .dir // empty' 2>/dev/null \
     | while IFS= read -r d; do case "$d" in "~"|"~/"*) d="$HOME${d#\~}" ;; esac; (cd "$d" 2>/dev/null && pwd -P); done
 }
-
-# project <dir>: $ROOT; $W/all, every repo a name said here can mean, and $W/scope, those this pass
-# goes through (path, owner/repo, host); $W/not, the clones that have a pass of their own.
-project() {
-  ROOT=$(main_of "${1:-$PWD}") || die "no such directory: ${1:-}"
-  bash "$HERE/umbrella.sh" project "$ROOT" >"$W/all" 2>/dev/null
-  own_jobs | awk -v r="$ROOT" '$0 != r' >"$W/not"
-  if [ -f "$ROOT/repos.txt" ]; then
-    awk -F'\t' 'FNR == NR { no[$0] = 1; next } !($1 in no)' "$W/not" "$W/all" >"$W/scope"
-    # An empty first file would make awk take the second for it.
-    [ -s "$W/not" ] || cp "$W/all" "$W/scope"
-  else awk -F'\t' -v r="$ROOT" '$1 == r' "$W/all" >"$W/scope"; fi
-}
-in_scope() { awk -F'\t' -v s="$1" -v f="${2:-1}" 'tolower($2) == tolower(s) && $3 == "github.com" { print $f; ok = 1 } END { exit !ok }' "$W/scope"; } # <owner/repo> [field]
 
 # ── the items ────────────────────────────────────────────────────────────────
 
@@ -125,14 +97,6 @@ loose_items() {
        in: $c, session, updated: .updated_at} + (if .sweep then {before: .sweep} else {} end)'
   done <"$W/ends"
 }
-
-# issues <owner/repo> [<error file>]: its open issues as GitHub has them now, pull requests left out.
-issues() {
-  gh api --hostname github.com --paginate "repos/$1/issues?state=open&per_page=100" 2>"${2:-$W/gh}" </dev/null \
-    | jq -cs 'flatten | map(select(type == "object" and (has("pull_request") | not))) | .[]
-        | {number, title, body: (.body // ""), url: .html_url, labels: [.labels[]?.name], by: .author_association, updated: .updated_at, created: .created_at}'
-}
-TRUSTED='def trusted: IN("OWNER", "MEMBER", "COLLABORATOR");'
 
 # The open first-run tickets of each repo, written by someone with rights there. Not one a worker
 # holds, nor one whose fault is still open.
@@ -238,12 +202,6 @@ cmd_look() {
 
 # ── the model ────────────────────────────────────────────────────────────────
 
-# held: the budget line stopped this job's model (hold.sh hook --worker leaves a marker).
-held() {
-  [ -n "${HI_JOB:-}" ] || return 1
-  cat "$STATE/held"/*.json 2>/dev/null | jq -se --arg j "$HI_JOB" 'any(.[]; .via == "job" and .key == $j)' >/dev/null 2>&1
-}
-
 # ask <batch file>: the verdicts, one JSON object, in $W/reply; what each tool returned in
 # $W/sources; the cost added to $W/cost. Exit 1: not reached, 3: a reply that is not the JSON asked
 # for, 75: stopped at the budget line.
@@ -320,29 +278,6 @@ plan() {
 
 f() { printf '%s' "$P" | jq -r "$1 // empty"; }  # a field of the plan line in hand
 say() { printf '%s\t%s\t%s\n' "$1" "$(f .item.id)" "$2" | tee -a "$W/did"; }
-
-public() { # <owner/repo>: it is, or nobody could say
-  local c="$W/vis-$(sum "$1")"
-  [ -s "$c" ] || gh repo view "$1" --json visibility --jq .visibility >"$c" 2>/dev/null </dev/null
-  [ "$(cat "$c")" != PRIVATE ] && [ "$(cat "$c")" != INTERNAL ]
-}
-
-# postable <owner/repo> <file>: the text as it may be written there, on stdout. A public repo takes
-# it only with --public, and only when it names no private repo of the project.
-postable() {
-  local slug p h
-  cleaned <"$2" >"$2.clean"
-  if public "$1"; then
-    [ -n "$PUBLIC" ] || { WHY="$1 is public, and this job may not write there (--public)"; return 1; }
-    while IFS="$TAB" read -r p slug h <&5; do
-      [ "$slug" != "$1" ] && jq -Rse --arg s "$slug" '($s | split("/") | last) as $n
-        | ascii_downcase | contains($s) or test("(^|[^a-z0-9_-])" + ($n | gsub("[.]"; "[.]")) + "\\s*(#[0-9]|:)")' "$2.clean" >/dev/null || continue
-      [ "$h" = github.com ] && ! public "$slug" || [ "$h" != github.com ] || continue
-      WHY="it names a private repo, and $1 is public"; return 1
-    done 5<"$W/all"
-  fi
-  cat "$2.clean"
-}
 
 # file_ticket: file the plan's ticket. TICKET is it as owner/repo#N; one already there with this
 # item's mark or the same title is taken. Exit 1 with WHY when it was not filed.
@@ -446,18 +381,6 @@ act() {
 }
 
 # ── a pass ───────────────────────────────────────────────────────────────────
-
-lock() {
-  local p
-  mkdir -p "$DIR" || return 1
-  if ! mkdir "$LOCK" 2>/dev/null; then
-    p=$(cat "$LOCK/pid" 2>/dev/null)
-    if [ -n "$p" ]; then kill -0 "$p" 2>/dev/null && return 1
-    else [ -n "$(find "$LOCK" -maxdepth 0 -mmin +1 2>/dev/null)" ] || return 1; fi
-    rm -rf "$LOCK"; mkdir "$LOCK" 2>/dev/null || return 1
-  fi
-  echo $$ >"$LOCK/pid"
-}
 
 cmd_run() {
   local rc=0 r n i pass left batch=${HI_SWEEP_BATCH:-8}

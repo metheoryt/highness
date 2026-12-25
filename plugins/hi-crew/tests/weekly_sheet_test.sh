@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# weekly.sh: what it proposes to the person: three rules, one ease, three ideas, on one sheet of five lines; the
+# answers; the inbox and the pulse; what is looked at again; the budget line.
+. "$(dirname "${BASH_SOURCE[0]}")/_weekly.sh"
+C="$L/crew.sh"
+M="$T/um/api/CLAUDE.md"
+rules() { # writes the instructions and the proposals to drop them
+  printf '%s\n' 'Always run the linter by hand before a commit.' 'Say which files you touched in the summary.' 'Name the branch after the ticket it serves.' \
+    'Keep the summary under ten lines, please.' 'Never commit a secret or a token to the repo.' 'See /no/such/place/notes.md for how to deploy.' >"$M"
+  echo 'lint-staged runs the linter before each commit' >"$T/um/api/hook.sh"
+  jq -nc --arg f "$M" --arg h "$T/um/api/hook.sh" '
+    def o: {file: $h, quote: "runs the linter before each commit"}; def d($q; $g; $o): {file: $f, quote: $q, ground: $g, other: $o, gone: null, fault: null, why: "drop \($q[:12])"};
+    {drops: [d("Never commit a secret or a token to the repo."; "stale"; o), d("Words that stand nowhere in the file"; "duplicate"; o), d("Say which files you touched in the summary."; "old"; o),
+      d("Keep the summary under ten lines, please."; "no-help"; null), d("Name the branch after the ticket it serves."; "stale"; {file: $h, quote: "words that are not there"}),
+      d("Always run the linter by hand before a commit."; "replaced"; o), (d("See /no/such/place/notes.md for how to deploy."; "stale"; null) | .gone = "/no/such/place/notes.md"),
+      d("Say which files you touched in the summary."; "duplicate"; o), d("Keep the summary under ten lines, please."; "duplicate"; o)]}' >"$FAKE/rules"
+}
+ideas() { jq -nc --arg p "$1" '{ideas: [range(5) | {idea: "\($p) idea \(.)", try: "try it", checked: "x"}], dropped: [{idea: "\($p) was tried", why: "it cost more"}]}' >"$FAKE/ideas"; }
+ease() { jq -nc --arg s "$1" '{faults: [], ease: {seen: "\($s) was asked again", do: "say \($s) at once", why: "twice"}}' >"$FAKE/faults"; }
+sheet() { bash "$WK" sheet "$T/um"; }
+of() { sheet | awk -v t="$1" '$2 == t' | wc -l | tr -d ' '; }
+first() { sheet | awk -v t="$1" '$2 == t { if (!n++) print $1 }'; }
+
+echo '--- the limits'
+rules; ideas a; ease cost
+out=$(run); check 'the pass ends well' $? 0
+check 'one line for the effort, three rules, three ideas at most' "$(logged weekly-line | jq -r .type | sort | uniq -c | awk '{ printf "%s%s ", $2, $1 }')" 'drop3 ease1 idea3 '
+check 'five on the sheet' "$(sheet | grep -c '^  ')" 5
+has 'a rule against something rare and costly is not proposed' "$out" 'it guards against something rare and costly'
+has 'nor one whose words are not there' "$out" 'its words are not in that file'
+has 'nor one whose proof is not there' "$out" 'what shows it is not where it is said to be'
+has 'nor on a ground of its own' "$out" 'no ground of the four'
+has 'nor as no help with no count behind it' "$out" 'no count shows that it did not help'
+check 'a dropped idea is kept with its reason' "$(logged weekly-dropped | jq -r .why)" 'it cost more'
+check 'the rules and ideas are read with files only' "$(grep -A1 -x -- --tools "$FAKE/rules.args" | sed -n 2p)" 'Read,Grep,Glob'
+
+echo '--- the answer'
+e=$(first ease); d=$(first drop)
+bash "$WK" done "$e" x >/dev/null 2>&1; check 'nothing is done before a yes' $? 2
+has 'a yes says what is to be done' "$(bash "$WK" answer "$e" yes)" 'To do: say cost at once'
+bash "$WK" done "$e" 'the reply says it' ; has 'and what was done is kept' "$(bash "$WK" readout "$T/um")" 'the reply says it'
+bash "$WK" answer "$d" no 'I want it' >/dev/null
+check 'both leave the sheet' "$(sheet | grep -c '^  ')" 3
+
+echo '--- the next week'
+run >/dev/null; check 'a second pass in the week brings no second sheet' "$(logged weekly-sheet | wc -l | tr -d ' ')" 1
+HI_NOW=$((HI_NOW + 7 * 86400)); ideas a; ease cost
+run >/dev/null
+hasnt 'the declined one does not come back' "$(sheet)" "$d"
+check 'the ones that did not fit come now' "$(of drop) $(of idea)" '1 1'
+hasnt 'what was answered yes does not either' "$(sheet)" "$e"
+has 'the model is told what was declined' "$(cat "$FAKE/rules.in")" '"answer":"no"'
+has 'the readout counts them' "$(bash "$WK" readout "$T/um")" 'yes 1, no 1, no answer'
+n=$(logged weekly-sheet | wc -l | tr -d ' '); HI_NOW=$((HI_NOW + 7 * 86400)); none; rm -f "$M"
+run >/dev/null; HI_NOW=$((HI_NOW + 7 * 86400)); run >/dev/null; m=$(logged weekly-sheet | wc -l | tr -d ' ')
+HI_NOW=$((HI_NOW + 7 * 86400)); logged weekly-line | jq -r .text | grep -c 'The weekly look' >/dev/null
+check 'nothing to say: no sheet' "$([ "$m" -le $((n + 1)) ] && echo yes)" yes
+
+echo '--- the inbox and the pulse'
+reset; ease cost; run >/dev/null; l=$(first ease)
+check 'with the inbox off there is no file' "$(ls "$T/state/crew/inbox/.week" 2>/dev/null)" ''
+has 'the pulse has it all the same' "$(bash "$C" sections --root "$T/um" 2>/dev/null | grep 'weekly look')" 'cost was asked again'
+reset; echo '{"crew": {"inbox": true}}' >"$HIGHNESS_CONFIG"; ease cost; run >/dev/null; l=$(first ease)
+box() { bash "$C" inbox "$@" 2>&1; }
+check 'the count names it apart' "$(box --count --root "$T/um")" '📥 week'
+check 'in its own place alone' "$(box --count --root "$T/other")" ''
+has 'its folder' "$(box --root "$T/um")" 'once a week (1)'
+s=$(ls "$T/state/crew/inbox/.week" | sed 's/\.json//')
+has 'shown with its lines' "$(box show "$s")" 'cost was asked again'
+echo '{"reply": "yes"}' >"$T/y"; has 'answered line by line' "$(box answer "$s" "$T/y")" 'each line has its own yes or no'
+bash "$C" weekly answer "$l" no >/dev/null; check 'the last answer takes it out' "$(box --count --root "$T/um")" ''
+
+echo '--- looked at again'
+reset; run >/dev/null; check 'nothing is due' "$(sheet)" 'nothing waits'
+(cd "$T/um" && bash "$WK" again '{"name": "The new gate", "counts": "gate-hit", "uses": 2}'); (cd "$T/um" && bash "$WK" again '{"name": "x"}') 2>/dev/null; check 'one with no date and no count is refused' $? 2
+for i in 1 2; do echo '{"kind": "report", "crew": "gate-hit"}' | HIGHNESS_NOW=$(at 0) bash "$R" log append -; [ "$i" = 2 ] || { HI_NOW=$((HI_NOW + 86400)); run >/dev/null; check 'after one use of two: not yet' "$(sheet)" 'nothing waits'; }; done
+run >/dev/null; has 'after both: extend, leave or remove' "$(sheet)" 'The new gate: used 2 times'
+HI_NOW=$((HI_NOW + 28 * 86400)); run >/dev/null; has 'the look itself, four weeks after its first pass' "$(sheet)" 'The weekly look: used'
+
+echo '--- a kind of decision to move'
+reset; mkdir -p "$T/lib"; cp "$L"/* "$T/lib/" 2>/dev/null
+cat >"$T/lib/crew.sh" <<'XX'
+echo "$*" >>"$FAKE/offers"
+case "$*" in *--section) jq -nc --arg n "$(cat "$FAKE/asked")" '{section: "authority", title: "let agents do it? asked \($n) times", next: "x", rung: "code", to: "alone"}' ;;
+  *) [ ! -f "$FAKE/moved" ] || { echo 'crew: authority offer: code is not what is offered now' >&2; exit 2; }
+    jq -nc --arg r "$4" '{kind: "decision", crew: "offer", word: "no", rung: "code", root: $r}' | HIGHNESS_NOW=$(jq -nr --argjson t "$HI_NOW" '$t | todate') bash "$(dirname "$0")/register.sh" log append - ;; esac
+XX
+W0=$WK; WK=$T/lib/weekly.sh
+echo 6 >"$FAKE/asked"; run >/dev/null; has 'is a line' "$(sheet)" 'asked 6 times'
+HI_NOW=$((HI_NOW + 7 * 86400)); echo 7 >"$FAKE/asked"; run >/dev/null; check 'one line, whatever its counts' "$(logged weekly-line | wc -l | tr -d ' ')" 1
+bash "$WK" answer "$(logged weekly-line | jq -r .line)" no >/dev/null
+has 'a no is told to the record it came from' "$(cat "$FAKE/offers")" "--root $T/um no code"
+HI_NOW=$((HI_NOW + 7 * 86400)); run >/dev/null; check 'after a no, a record begun again is a new line' "$(logged weekly-line | wc -l | tr -d ' ')" 2
+jq -nc --arg at "$(at 0)" '{kind: "decision", at: $at, crew: "offer", word: "no", rung: "code", root: "/another"}' | bash "$R" log append -
+run >/dev/null; check 'a word given in another project changes nothing here' "$(logged weekly-line | wc -l | tr -d ' ')" 2
+touch "$FAKE/moved"; l=$(first rung); has 'one not offered any more can still be answered' "$(bash "$WK" answer "$l" yes)" 'nothing moves'
+hasnt 'and leaves the sheet' "$(sheet)" "$l"
+HI_NOW=$((HI_NOW + 7 * 86400)); run >/dev/null; has 'offered again after that yes: a new line' "$(sheet)" 'asked 7 times'
+WK=$W0
+
+echo '--- whose words'
+reset; typed a "$WS/one" 'please be quick'; typed b "$WS/two" '<system-reminder>x</system-reminder>'; typed b "$WS/two" '<system-reminder>x</system-reminder> You are working inside Orca, a brief'; typed b "$WS/two" 'and now fix the tests'
+run >/dev/null; has 'the person is heard' "$(cat "$FAKE/faults.in")" '[USER] please be quick'
+hasnt 'a coordinator in a worker session is not the person' "$(cat "$FAKE/faults.in")" 'and now fix the tests'
+
+echo '--- another part brings a goal'
+reset; (cd "$T/um" && bash "$WK" offer '{"type": "goal", "key": "g", "text": "Ship the thing?", "do": "open the goal"}') >/dev/null
+run >/dev/null; has 'on the same sheet' "$(sheet)" 'Ship the thing?'
+
+echo '--- stopped and failed passes'
+reset; ease cost; ideas a; touch "$FAKE/down"; out=$(run); check 'a model that fails fails the pass' $? 1
+check 'and no sheet comes of it' "$(logged weekly-sheet)" ''
+rm "$FAKE/down"; echo '{"drops": 1}' >"$FAKE/rules"; : >"$FAKE/calls"; run >/dev/null; check 'one bad reply does too' $? 1
+none; run >/dev/null; check 'the next asks only what was missing' "$(grep -c faults "$FAKE/calls") $(grep -c rules "$FAKE/calls")" '1 2'
+check 'and brings what the first one found' "$(of ease)" 1
+reset; mkdir -p "$T/state/held"; echo '{"via": "job", "key": "weekly"}' >"$T/state/held/x.json"
+printf '#!/bin/sh\nexit 1\n' >"$T/no-budget"; HI_JOB=weekly run >/dev/null; check 'stopped at the budget line: the queue tries again' $? 75
+finish weekly_sheet
