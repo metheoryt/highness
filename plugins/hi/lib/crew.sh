@@ -377,9 +377,10 @@
 #                                     closes is told once, from any look, the first included: to the
 #                                     worker as a round, else the coordinator.
 #                                     A worker whose last turn ended on Claude Code's "Your computer
-#                                     went to sleep mid-response" error is told to continue, once
-#                                     per error, and the coordinator hears it was, or that it could
-#                                     not be told (slept_continue: never one that waits on an ask, a
+#                                     went to sleep mid-response" error, or that ended its turn to
+#                                     wait for background tasks a restart then killed, is told to
+#                                     continue, once per error or notice, and the coordinator hears
+#                                     it was, or that it could not be told (slept_continue: never one that waits on an ask, a
 #                                     dialog or the budget hold, or went on by itself).
 #                                     A ticket with no `pr` yet gets its PR looked up on its
 #                                     workspace's forge (lib/forge.sh) by the branch, and recorded when found (the worker records
@@ -3586,7 +3587,7 @@ watch_ticket() {
         '' "tool $since" && printf '%s\n' "$since" >"$w/$key.tool"
     fi
   fi
-  # A turn the computer's sleep cut off: the worker is told to continue, once.
+  # A turn the computer's sleep cut off, or background tasks a restart killed: the worker is told to continue, once.
   slept_continue "$t" </dev/null
   # What only a coordinator would read or notice, for a Run the watch holds itself (lib/pass.sh).
   if [ "$tk" = ticket ] && pass_is "$run"; then
@@ -3944,36 +3945,54 @@ on_prompt() { # <facts json>
   printf '%s\n' "$hs" | awk -F'\t' -v OFS='\t' '{ print $8 "Z", $6, $4 }'
 }
 
-# slept_error <transcript>: the uuid of Claude Code's "went to sleep mid-response" error when the
-# session's last turn ended on it, else nothing. The last user or assistant entry of the main
-# conversation decides: bookkeeping entries follow the error while the session sits idle, and a
-# session that went on has a later one. The text must be the whole message and the entry Claude
-# Code's own, so a worker that quotes the error does not count. From the transcript, not the
+# turn_lost <transcript>: "<uuid> sleep" when the session's last turn ended on Claude Code's "went to
+# sleep mid-response" error, "<uuid> restart" when it ended by itself, or on that error, and all that came after it is Claude
+# Code's notice that its background tasks died with the previous process, on which it starts no turn (measured
+# on 2.1.358: one notice for commands and monitors, one for each subagent, no new one at a second restart);
+# else nothing. A turn the restart cut off has the notice too, and Orca itself tells that worker to go on. The last
+# user or assistant entry of the main conversation decides: bookkeeping entries follow while the session sits
+# idle, and a session that went on has a later one. The text must be the whole message, or the whole summary,
+# and the entry Claude Code's own, so a worker that quotes it does not count. From the transcript, not the
 # hooks: a worker may not load them (highness#347), and StopFailure's line does not keep the error.
 SLEPT_TEXT='API Error: Your computer went to sleep mid-response. The response above may be incomplete.'
-slept_error() {
-  tail -n 400 "$1" 2>/dev/null | jq -nRr --arg e "$SLEPT_TEXT" '
+DIED_TEXT="didn't finish before the previous session ended"
+turn_lost() {
+  tail -n 400 "$1" 2>/dev/null | jq -nRr --arg e "$SLEPT_TEXT" --arg n "$DIED_TEXT" '
     [inputs | fromjson? | select(type == "object" and (.type == "user" or .type == "assistant") and .isSidechain != true)]
-    | last // {} | select(.isApiErrorMessage == true and .message.model == "<synthetic>")
-    | select((.message.content | if type == "array" then (map(.text? // "") | join("")) else . end) == $e)
-    | .uuid // empty' 2>/dev/null | grep -E '^[A-Za-z0-9-]+$'
+    | def slept: .isApiErrorMessage == true and .message.model == "<synthetic>"
+        and (.message.content | if type == "array" then (map(.text? // "") | join("")) else . end) == $e;
+      def notice: .type == "user" and .origin.kind? == "task-notification" and (.message.content | type) == "string"
+        and (.message.content | startswith("<task-notification>") and contains("\n<status>stopped</status>\n")
+          and ([capture("<summary>(?<s>[^\n]*)</summary>").s] | first // "" | test($n + "([.] Task ids: [^\n]*)?$")));
+      (map(notice | not) | rindex(true)) as $i | (if $i == null then {} else .[$i] end) as $before | last // {}
+    | if slept then "\(.uuid) sleep"
+      elif notice and ($before | (.type == "assistant" and .message.stop_reason == "end_turn") or slept) then "\(.uuid) restart"
+      else empty end' 2>/dev/null | grep -E '^[A-Za-z0-9-]+ (sleep|restart)$'
 }
 
 # slept_continue <facts json>: tell the worker of these facts to continue when the computer's sleep
-# cut its turn off, once per error, and tell the coordinator (highness#348). It types into a worker
+# cut its turn off (highness#348) or a restart killed the background tasks it ended its turn to wait for
+# (highness#674), once per error or notice, and tell the coordinator. It types into a worker
 # without a person's word, so whatever cannot be read counts against it: an Orca that does not
-# answer, an unreadable inbox. The claim is a directory named by the error's uuid: mkdir lets one
+# answer, an unreadable inbox. The claim is a directory named by that entry's uuid: mkdir lets one
 # pass through, and a later sleep is a new error. --delivery immediate refuses a worker that is
 # working, held or settled by then, where the default would queue the text.
 slept_continue() {
-  local t=$1 key run ws real d show pane tr id m gone handle out code n="cut off by the computer's sleep" c
+  local t=$1 key run ws real d show pane tr id lost m gone handle='' out code c
+  local n="cut off by the computer's sleep" sub="continue after the computer's sleep"
+  local say="the computer went to sleep and cut your last turn off mid-response; your session and your task are intact. Continue where you stopped: check what the interrupted step already did, then finish it."
   key=$(printf '%s' "$t" | jq -r .key); run=$(printf '%s' "$t" | jq -r '.run // empty')
   ws=$(printf '%s' "$t" | jq -r "$WS_PATH")
   [ -n "$ws" ] && real=$(cd "$ws" 2>/dev/null && pwd -P) && d=$(worker_dispatch "$t") || return 0
   show=$(worker_show "$d") || return 0
   printf '%s' "$show" | jq -e '.ok == true and ((.result.stage // "") | test("^(settled|terminal_missing)$") | not)
     and ((.result.state // "failed") | test("^(succeeded|failed|cancelled|canceled|abandoned|stopped)$") | not)' >/dev/null 2>&1 || return 0
-  tr=$(session_of "$ws" "$d") && tr=$(transcript_of "$ws" "$tr") && id=$(slept_error "$tr") || return 0
+  tr=$(session_of "$ws" "$d") && tr=$(transcript_of "$ws" "$tr") && lost=$(turn_lost "$tr") || return 0
+  id=${lost%% *}
+  if [ "${lost#* }" = restart ]; then
+    n='its background tasks died in a restart' sub='continue after the restart'
+    say="the computer or Orca restarted, and the background tasks you had running (commands, monitors, subagents) died with it: no result will come. Your session and your task are intact. Check what your last step and those tasks already did, start again what you still need, and go on with your task."
+  fi
   c="$DIR/watch/$key.slept/$id"
   if [ -d "$c" ]; then
     # Claimed by a look cut off before it told anyone: it may have typed, so it is never typed again.
@@ -3999,21 +4018,28 @@ slept_continue() {
     | all($m[]; .dispatch != $d or (.id as $i | $answered | index($i)) != null or settled($gone)
         or (.type != "question" and .type != "decision_gate"
             and (.type != "escalation" or ((.payload // "{}" | fromjson? // {}) | (.stopReason // "") != ""))))' >/dev/null 2>&1 || return 0
+  # A restart leaves the Run on a dead terminal until a session or the watch's own pane holds it again: the
+  # next look speaks from that one, and the notice is not used up now, nor when Orca does not say who holds it.
+  if [ "${lost#* }" = restart ]; then
+    # As everyone sees the Run: to a session in a new terminal Orca says it is its own, on the dead one.
+    m=$(unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID; run_holder "$run" </dev/null)
+    case "${m%%"$TAB"*}" in terminal|pass) handle=$(printf '%s' "$m" | cut -f2) ;; esac
+    case "$handle" in term_*) ;; *) return 0 ;; esac
+  fi
   mkdir -p "$DIR/watch/$key.slept" && mkdir "$c" 2>/dev/null && : >"$c/claimed" || return 0
-  handle=$(cat "$DIR/handles/$run" 2>/dev/null) || handle=''
+  [ -n "$handle" ] || handle=$(cat "$DIR/handles/$run" 2>/dev/null) || handle=''
   code='no coordinator terminal'
   if [ -n "$handle" ]; then
     out=$("$(orca_cmd)" orchestration send --to "dispatch:$d" --from "$handle" --type status --delivery immediate \
-      --subject "$key: continue after the computer's sleep" \
-      --body "hi-crew watch: the computer went to sleep and cut your last turn off mid-response; your session and your task are intact. Continue where you stopped: check what the interrupted step already did, then finish it." \
+      --subject "$key: $sub" --body "hi-crew watch: $say" \
       --json 2>/dev/null </dev/null)
     if printf '%s' "$out" | jq -e '.ok == true' >/dev/null 2>&1; then
       EV_CAUSE=news slept_tell "$c" "$n: the watch told it to continue"; return 0
     fi
     code=$(printf '%s' "$out" | jq -r '.error.code // empty' 2>/dev/null); [ -n "$code" ] || code='Orca did not answer'
-    # Nothing was typed. It may have gone on by itself meanwhile; busy with the error still its last
+    # Nothing was typed. It may have gone on by itself meanwhile; busy with the same still its last
     # entry is looked at once more on the next pass.
-    [ "$(slept_error "$tr")" = "$id" ] || return 0
+    [ "$(turn_lost "$tr")" = "$lost" ] || return 0
     if [ "$code" = recipient_busy ] && mkdir "$c.busy" 2>/dev/null; then rm -rf "$c"; return 0; fi
   fi
   slept_tell "$c" "$n, and the watch could not tell it to continue ($code): tell it yourself"

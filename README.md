@@ -213,6 +213,14 @@ per error, and tells its coordinator. It leaves alone a worker that went on by i
 question or dialog, or is paused by the budget, and any worker idle for another reason. It reads the
 error from the session's transcript, so it works for workers that do not load hi-crew.
 
+### After a restart
+
+A worker may end its turn while a command, a monitor or a subagent it started still runs in the background.
+A restart of the computer or of Orca kills that task; Orca brings the session back, and Claude Code only
+notes in it that the task did not finish. The next watch pass tells such a worker, once, that no result will
+come and to go on, and leaves alone the same workers as after a sleep. It speaks from the terminal that holds
+the worker's Run, so it waits until a session, or with `crew.unattended` the watch's own tab, holds it again.
+
 ### When a worker is lost
 
 A worker whose process or terminal host dies leaves its ticket standing. The watch resumes it without
