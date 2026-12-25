@@ -17,9 +17,8 @@
 #                      copy's format is written there.
 #   hi_plugin_enabled <plugin>
 #                      whether the person has that highness plugin enabled, for what needs more
-#                      than its scripts (its hooks, its consent: hi-guard's probe, hi's deep review
-#                      needing hi-crew's hooks). Exit 0 enabled, 1 not installed or disabled, 2
-#                      unknown (no `claude`, or `claude plugin list --json` failed). HI_CLAUDE: the
+#                      than its scripts (its hooks, its consent: hi-guard's probe).
+#                      Exit 0 enabled, 1 not installed or disabled, 2 unknown (no `claude`, or `claude plugin list --json` failed). HI_CLAUDE: the
 #                      claude binary. A yes or no only: never a path to that plugin's files.
 #
 #   timed <seconds> <command...>
