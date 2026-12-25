@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # review.sh — the deterministic parts of a review through /hi:brief: fetching a PR's head,
-# checking that an inline comment's anchor is in the diff, reading threads and the person's pending review, and
-# building and posting the one review. The model decides what to say; this decides what GitHub
+# checking that an inline comment's anchor is in the diff, reading threads and the person's
+# pending review, and building and posting the one review. The model decides what to say; this decides what GitHub
 # will accept, so a test can pin it.
 #
 #   review.sh head --pr N --base-ref B [--repo O/R]
@@ -316,8 +316,8 @@ cmd_slices() {
   rm -f "$d"
 }
 
-# submit: the post of a review, on the person's yes. It posts only what they saw: exit 4, posting nothing, when the PR's head is no longer --head, the payload's
-# sha256 is not --sha256 (the action pins its script, not the files it reads), or the person's own
+# submit: the post of a review, on the person's yes. It posts only what they saw:
+# exit 4, posting nothing, when the PR's head is no longer --head, the payload's sha256 is not --sha256 (the action pins its script, not the files it reads), or the person's own
 # pending review is not the one --seen-pending holds (one appeared, changed or went; with no
 # --seen-pending, any pending review). A pending review that matches is kept beside the payload,
 # deleted (GitHub holds one per person per PR), and put back when the post fails.

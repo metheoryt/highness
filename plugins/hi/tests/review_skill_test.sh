@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# hi's skills and agents: each has frontmatter, every reference/... and lib/... path they name exists in the plugin, the reviewer cannot write, and the rules the review stands on stay in
-# the text (a rewrite must not drop them). bash 3.2 compatible.
+# hi's skills and agents: each has frontmatter, every reference/... and lib/... path they name
+# exists in the plugin, the reviewer cannot write, and the rules the review stands on stay in the text (a rewrite must not drop them). bash 3.2 compatible.
 set -uo pipefail
 PLUGIN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 rc=0
@@ -61,8 +61,11 @@ has $S 'team intent from config' 'get .review.intent'
 has $S 'the person voice from user config only' 'get --user .review.voice'
 has $S 'never a silent retry' 'never retry silently'
 has $S 'brief asks the reviewers for a gist' 'GIST=yes'
-has $S 'brief verify is fresh' 'never one of step 3.3'"'"'s resumed'
+has $S 'brief verify is fresh' 'never one of step 3.4'"'"'s resumed'
 has $S 'reviewers read every diff, bot or no bot' '**The diff** is read through one `hi:reviewer` subagent per slice'
+has $S 'CI is read and said first' 'Anything but passing opens the brief'
+has $S 'no approval while CI fails' 'while it fails, no approval'
+has $S 'the default voice, then their own' 'reference/voice.md` and then their own'
 has $S 'every confirmed defect is shown' 'Every confirmed one is shown'
 has $S 'no approval of a diff not read in full' 'no approval is'
 has $A 'the gist only on request' 'Absent → no `GIST`'

@@ -51,7 +51,7 @@ A `HEAD` other than the JSON's `head` means a push since: read the PR again. No 
 the fetch failed → say in one line that the brief runs on the diff file alone, with no slices, no
 defects shown and no post; read the diff file and go on.
 
-**The slices:** `(cd <checkout> && bash "$R" slices "$BASE" "$HEAD")`; step 3.3 reads the diff through
+**The slices:** `(cd <checkout> && bash "$R" slices "$BASE" "$HEAD")`; step 3.4 reads the diff through
 reviewers, one per slice.
 
 ## 2. The lens
@@ -75,16 +75,19 @@ keeps for them, and `# source: personal`, their own notes); both are theirs.
 2. **Past problems**: what the touched code has been through, from what this session can reach:
    `git log` on the touched paths, the tracker the intent text names, earlier review threads. Look
    for this only to judge whether a bold idea (below) holds.
-3. **The diff** is read through one `hi:reviewer` subagent per slice (step 1; Agent tool,
+3. **CI**, for a GitHub PR: `gh pr checks <number> --repo <repo>` → `CI: passing`, `CI: failing —
+   <name>: <reason>`, `CI: pending` or `CI: none`. Anything but passing opens the brief, before the
+   items; while it fails, no approval is recommended.
+4. **The diff** is read through one `hi:reviewer` subagent per slice (step 1; Agent tool,
    `subagent_type: "hi:reviewer"`), all launched in one message (at most six at a time; more go in
    waves of six). Each gets `PHASE=review`, `PLUGIN=${CLAUDE_PLUGIN_ROOT}`, `WT=<the checkout>`,
    `BASE_SHA`, `HEAD_SHA`, `INTENT` (1 above), `THREADS` (`bash "$R" threads <repo> <number>` for a
-   GitHub PR, else none), `GIST=yes`, and, of several slices, `SLICE` (its paths, one per line) and
-   `SLICE_OF` (`<i> of <k>`). Their `GIST` lines are your reading of the diff: pick the items from
+   GitHub PR, else none), `CI`, `VOICE` (the person's own `review.voice` file, when set), `GIST=yes`,
+   and, of several slices, `SLICE` (its paths, one per line) and `SLICE_OF` (`<i> of <k>`). Their `GIST` lines are your reading of the diff: pick the items from
    them, and read only the hunks an item needs yourself (`git diff "$BASE" "$HEAD" -- <path>`). Their
    `FINDINGS` and `UNANCHORED` lines are step 5's candidates. A slice that failed is retried once;
    failing again, it is named in the brief as `not read: <paths>`, and no approval is recommended.
-4. **A second design**, only when `/hi:reflect` is among this session's skills (the
+5. **A second design**, only when `/hi:reflect` is among this session's skills (the
    `hi` plugin is installed) and the PR makes a design choice (more than a small fix):
    run it with the Skill tool. Its `PROBLEM` is the need from the tickets the PR names (1 above),
    never the PR's own description of its approach; no ticket that states the need → skip this.
@@ -105,7 +108,7 @@ never an item: defects go to step 5, apart, so the person's attention goes to th
 - **bold** (optional, at most one): one change that closes this case and at least two past problems
   you can cite by link or key (a ticket, a review finding, a commit). Without two citations, no
   bold item.
-- **design** (only from step 3.4, at most one, one of the 2 to 4): the second design's verdict as it came, your view
+- **design** (only from step 3.5, at most one, one of the 2 to 4): the second design's verdict as it came, your view
   of it, and the question: ask the author to switch, or keep the PR's design. Advice for the
   person to weigh, never a reason to hold the merge on its own.
 
@@ -115,14 +118,14 @@ reason to hold the merge. Nothing for the person in this PR → the brief is one
 
 ## 5. What no one raised
 
-The candidates are the reviewers' `blocking` findings (step 3.3): wrong behaviour, a security hole,
+The candidates are the reviewers' `blocking` findings (step 3.4): wrong behaviour, a security hole,
 data lost or exposed, a broken contract. Their nits and notes are left out. Drop each one that a
 review, thread or comment on the PR already raised, open or not: read them first.
 
 Nothing reaches the person unverified. What is left goes to a second pass:
 
 1. A fresh `hi:reviewer` subagent (Agent tool, `subagent_type: "hi:reviewer"`),
-   never one of step 3.3's resumed, with `PHASE=verify`, `PLUGIN=${CLAUDE_PLUGIN_ROOT}`,
+   never one of step 3.4's resumed, with `PHASE=verify`, `PLUGIN=${CLAUDE_PLUGIN_ROOT}`,
    `WT=<the checkout>`, `BASE_SHA` and `HEAD_SHA` from step 1's `H`, `INTENT` (step 3's text) and
    the defects as `FINDINGS_IN`, one per line: `<path>:<line> | blocking | <what goes wrong and the
    fix>`. Over about ten defects, batches of about ten, all launched in one message.
@@ -173,8 +176,9 @@ quote it back in one line and say where the lens lives. Never write the lens you
 
 ## 8. The review
 
-From the person's answers, draft their review in the PR's language and their voice
-(`bash "$CFG" get --user .review.voice`, a file, when set): one comment per point they decided to
+From the person's answers, draft their review in the PR's language, in the voice of
+`${CLAUDE_PLUGIN_ROOT}/reference/voice.md` and then their own (`bash "$CFG" get --user .review.voice`, a file,
+when set), which wins; read both first. One comment per point they decided to
 make and per defect they kept, anchored to the file and line where it applies, and tickets they
 want filed. Show it. Filing the tickets is the person's, through their own tools.
 
