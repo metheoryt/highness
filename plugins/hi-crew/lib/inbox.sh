@@ -178,10 +178,11 @@ JQ_SAID="$JQ_SAY"'
   def said_item: if $words == [] then . else "\(.ticket // ""): " as $k
     | if (.kind | IN("stand", "unread", "finding", "sheet")) or .by != null
       # The title of a stall is cut when it is kept (pass_stand), and a pair fits a text whole: it stands in .text.
-      then (if .kind == "stand" and (.title | length) >= 300 and (.where // "") != ""
-          then .where as $w | (.title | ltrimstr($k)) as $cut | (.text | ltrimstr("hi-crew watch: ") | split(" on \($w)")[0]) as $all
-            | if ($all | gsub("[[:cntrl:]]+"; " ") | startswith($cut)) then .title = $k + $all else . end else . end)
-        | (if .title then .title |= (if startswith($k) then $k + (.[($k | length):] | say) else say end) else . end) | (if .text then .text |= say else . end)
+      then (.kind == "stand" and (.title | length) >= 300) as $long | (if $long and (.where // "") != ""
+          then .where as $w | (.title | ltrimstr($k)) as $cut | (.text | ltrimstr("hi-crew watch: ") | split(" on \($w)")[0] | gsub("[[:cntrl:]]+"; " ")) as $all
+            | if ($all | startswith($cut)) then .title = $k + $all else . end else . end)
+        | (if .title then .title |= (if startswith($k) then $k + (.[($k | length):] | say) else say end)
+            | if $long then .title |= .[:300] else . end else . end) | (if .text then .text |= say else . end)
         | if .by == "close-out" then .left |= say else . end
       # Asked through Orca alone (inbox_strays): the last part is the note, all before it is the worker speaking.
       elif .kind == "question" and .points == null
@@ -233,13 +234,15 @@ ASK_FORM='The file, one JSON object, written for someone who has not followed th
    "shows": "<how a wrong choice would be noticed>"}]}'
 # person_rule: how a worker writes what the person reads; nothing when they named no language, or English.
 person_rule() {
-  local l; l=$(person_language)
+  local l help=''; l=$(person_language)
   case "$(printf '%s' "$l" | tr 'A-Z' 'a-z')" in ''|english) return 0 ;; esac
+  # With no chat to tell it, these are the person's items word for word (pass_mail, pass.sh).
+  ! pass_on || help=" An escalation, and a \`worker_done\` that did not succeed or has no pull request,
+  reach them word for word: those in $l too."
   printf '%s\n' "- Write what the person reads in $l: a question with its options, what each loses, your doubt; what a report leaves
   them; a prepared step's title and text. Plain words: what it is about first, and no internals they did not ask
   about. Left as they are: names, commands, paths, code, quoted words, the keys of the file, \`minute\` and \`talk\`, and
-  the form \`no rule: <what> vs <what>\` around words in $l. An escalation and a \`worker_done\` that did not succeed
-  reach them word for word: those in $l too. All else you write (tickets, pull requests, commits,
+  the form \`no rule: <what> vs <what>\` around words in $l.$help All else you write (tickets, pull requests, commits,
   other messages to agents) stays in the team's language. Their answer may come in any language."
 }
 

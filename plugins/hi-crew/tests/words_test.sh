@@ -31,25 +31,26 @@ cat >"$T/not" <<'EOF'
 ^(continue after the|a new Task and Dispatch: |Orca skips its runs |the watch told it to continue$|crew: X1: X1: |the computer (went to sleep|or Orca restarted)|the watch resumed it$|X1: the watch told it to continue$)
 ^(started by autostart in X1 \(X1\)$|its start was cut off after its worker started; )
 ^its worker was lost \(X1\) with a question still open
-^X1 (has no session now|is held by a chat)
 ^(branch|workspace): (no temporary file|the root is not|--)
 ^(no spec file|no temp file|the (root|workspace) is not a directory|this session has no hi-crew Run|someone else holds it|its ticket could not be read; not locked yet)
 ^(cannot read the state of X1: its|its PR is still open: the issue|its workspace X1 is already gone$|X1 has the issue now: it keeps|X1 is X1, not merged: its|X1 move X1 )
 ^The worker was (not sent this: its pane|sent this as a new round)
 ^(tell X1 |the pull request of X1 is X1 already|X1 \(this session asked to hear of it once\)|it serves X1, whose budget|it serves X1 X1, which is|X1, whose budget)
+^X1's (session was relaunched, and its|PR is X1)
 ^(groups: |query|s register| )
 is keptX1$|^PR #X1 is X1, but|^its new Dispatch X1X1 is recorded, but [^;]*$|^X1another open ticket|to settle, X1 it now$
 EOF
 texts() {
   local f; for f in crew lost closeout start pass hold action; do awk -f "$HERE/_watch_texts.awk" "$L/$f.sh"; done
   [ ! -f "$L/promise.sh" ] || awk -f "$HERE/_watch_texts.awk" "$L/promise.sh"
+  sed -n '/^run_held_why/,/^}/p' "$L/runs.sh" | sed 's/printf /echo /' | awk -f "$HERE/_watch_texts.awk"
   sed -n '/^_reason_text/,/^}/p' "$L/wt.sh" | awk -f "$HERE/_watch_texts.awk"
 }
-texts | sed -E -e 's/%s/X1/g' -e 's/\\n$//' -e 's/^crew: (X1|start): //' -e 's/^start: //' -e 's/^X1: (finished|the watch)/\1/' | grep -E '[a-zA-Z]+ [a-zA-Z0-9]+ [a-zA-Z0-9]+' | sort -u >"$T/texts"
+texts | sed -E -e 's/%s/X1/g' -e 's/\\n$//' -e 's/^crew: (X1|start): //' -e 's/^(start|resume): //' -e 's/^X1: (finished|the watch)/\1/' | grep -E '[a-zA-Z]+ [a-zA-Z0-9]+ [a-zA-Z0-9]+' | sort -u >"$T/texts"
 [ "$(grep -c . "$T/texts")" -gt 100 ] && ok 'the texts of the watch are found' || no "only $(grep -c . "$T/texts") texts found"
 check 'each has its pair' "$(say <"$T/texts" | paste -d '\t' "$T/texts" - | awk -F'\t' '$1 == $2 { print $1 }' | grep -vE -f "$T/not")" ''
 check 'a new one with none would be seen' "$(echo 'its worker went for a walk' | say)" 'its worker went for a walk'
-has 'what a tool said is left as it is' "$(echo 'the watch could not resume it: gh: not logged in; loses' | say)" 'gh: not logged in; loses'
+has 'what a tool said is left as it is' "$(echo 'the watch could not resume it: gh: not logged in, loses' | say)" 'gh: not logged in, loses'
 
 # --- a question, written by the worker in the person's language
 fresh
@@ -80,6 +81,9 @@ bash "$C" inbox answer "$ID" "$T/ra" >/dev/null 2>&1; check 'an option is known 
 sed 's/no rule: скорость vs /No  rule : скорость vs. /' "$T/rq.json" >"$T/rq2.json"; fresh; ru; bash "$C" ask K-1 "$T/rq2.json" >/dev/null
 has 'a trade-off in any form the check takes' "$(box show --for-person "$(id_of question)")" 'правила нет, выбор: скорость или простота'
 
+hasnt 'a call for help is mail to an agent while a chat holds the work' "$SPEC2" 'An escalation'
+jq -c '.crew.unattended = true' "$HIGHNESS_CONFIG" >"$T/u" && mv "$T/u" "$HIGHNESS_CONFIG"; has 'and is for the person when none does' "$(bash "$C" ask --help)" 'An escalation'
+
 # --- a step, a report, a finding's frame, a file that cannot be read
 fresh; ru
 echo '{"title":"Убрать старую таблицу","text":"Её больше никто не читает.","undoable":false,"depends_on":[]}' >"$T/ri.json"
@@ -104,12 +108,15 @@ stand 'K-1: CI failed on build (the worker does not have it)' 'hi-crew watch: CI
 has 'one its worker was not sent: the place, and why' "$(box show --for-person s-1)" 'Наблюдатель: CI не прошёл на build. Где: https://x/pull/1. Агенту это не отправлено: его вкладка term_1 ждёт ответа на диалог Claude Code. Ответить'
 W="merged and reported, but the watch could not close it out: its issue could not be read ($(printf 'gh said no %.0s' $(seq 40))). It is tried again at every look"
 jq -c --arg t "K-1: $W" --arg b "hi-crew watch: $W on /w" '.title = $t[:300] | .text = $b' "$T/state/crew/inbox/K-1/s-1.json" >"$T/s" && cp "$T/s" "$T/state/crew/inbox/K-1/s-1.json"
-has 'a title cut when it was kept' "$(box show --for-person s-1 | sed -n 1p)" 'K-1: влито, отчёт есть, но наблюдатель не смог закрыть тикет: не удалось прочитать задачу (gh said no'
+S=$(box show --for-person s-1 | sed -n 1p); check 'a title is no longer than it was kept' "$([ "${#S}" -le 306 ] && echo yes)" yes
+has 'a title cut when it was kept' "$S" 'K-1: влито, отчёт есть, но наблюдатель не смог закрыть тикет: не удалось прочитать задачу (gh said no'
 W='an unattended start failed: worker-start: gh: no access (its workspace /w/k stays: the same start uses it again while it is clean); not retried (rm /s/tried/K-1 to retry)'
 stand "K-1: $W" "$W"; S=$(box show --for-person s-1); has 'a start that failed' "$S" 'K-1: запуск без человека не удался: Orca не запустила агента: gh: no access (рабочее место /w/k остаётся'
 check 'no English in it but what the tool said' "$(latin "$S")" 'access gh no rm '
 W="the promised start of K-1 will not come: what it waited on has merged, but it is not among the tickets autostart may start (closed, taken, or without its label). Correct that, or take it back: autostart's label off K-1 first, then crew.sh link K-1 inbox '{}'"
 stand "K-1: $W" "hi-crew watch: $W on K-1"; has 'a promised start that will not come' "$(box show --for-person s-1)" 'K-1: обещанный запуск K-1 не состоится: то, чего он ждал, влито, но его нет среди тикетов'
+W="its worker was lost (ctx_a); the watch could not resume it: K-1's workspace is gone (/w); start it afresh with /hi-crew:start"
+stand "K-1: $W" "hi-crew watch: $W on /w"; has 'a worker that could not be resumed, and why' "$(box show --for-person s-1)" "K-1: агент пропал (ctx_a); наблюдатель не смог его продолжить: рабочего места K-1 больше нет (/w); запустите заново"
 W='could not take the ticket (it is in progress under Ann, not you): its worker was stopped and its facts closed; the ticket was left as it was, the workspace /w/k is kept (rm /s/tried/K-1 to let autostart try it again)'
 stand "K-1: $W" "$W"; check 'a ticket that could not be taken' "$(latin "$(box show --for-person s-1)")" 'Ann rm '
 
