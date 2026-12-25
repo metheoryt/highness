@@ -72,7 +72,8 @@ records() { reg log read && cat "$W/dry"; }
 
 # VIEW: the log to {lines, faults, sheet, runs, again, dropped} of this project. A line is waiting (not weighed
 # yet), left (not worth a line), open (on the last sheet), archived, declined, accepted or done. One that says the
-# same as another is `into` it and shares its fate. `heard`: its answer, for the models.
+# same as another is `into` it and shares its fate, and is in the `covers` of that one. `heard`: its answer, for the models, null before the person could
+# give one; `unsaid`: why it was left out, which may be in their words and so goes to the last call alone.
 VIEW='
   def words: ascii_downcase | gsub("[^\\p{L}\\p{N}]+"; " ") | gsub("^ | $"; "");
   def view: ($now - 56 * 86400 | todate) as $old | [.[] | select(.root == $root)] as $log
@@ -82,13 +83,15 @@ VIEW='
     | ($s | map(.worth) | add // {}) as $worth | ($s | map(.into) | add // {}) as $into | ($s | map(.left) | add // {}) as $left
     | (($s[-1].at // "") > ($now - 6 * 86400 | todate)) as $young
     | (of("weekly-recount") | group_by(.fault) | map({(.[0].fault): .[-1]}) | add // {}) as $r
-    # held: nothing new to say of it. One whose change helped, or of which too little was seen, is new again after eight
-    # weeks, and so is one whose line was left out; one with no shape to count at once, since only reading can find it again.
     | (of("weekly-line") | unique_by(.line) | sort_by(.at) | map(($into[.line] // .line) as $l | . + {answer: $a[$l], made: $d[$l], into: $into[.line], worth: $worth[.line],
          status: (if $a[$l].answer == "no" then "declined" elif $d[$l] then "done" elif $a[$l] then "accepted"
            elif $last | index([$l]) then "open" elif $told | index([$l]) then "archived" elif $left[$l] then "left" else "waiting" end)}
-         | .heard = ({declined: "no", accepted: "yes", done: "yes", archived: "no answer", left: "not brought: \($left[$l])", open: (if $young then null else "no answer" end)}[.status]))) as $lines
+         | .heard = ({declined: "no", accepted: "yes", done: "yes", archived: "no answer", left: "not brought", open: (if $young then null else "no answer" end)}[.status])
+         | .unsaid = (if .status == "left" then $left[$l] else null end))) as $lines
+    | ($lines | map(.line as $l | . + {covers: [$lines[] | select(.into == $l) | .text]})) as $lines
     | ($lines | map(select(.type == "fault" and .status == "left") | .key)) as $unsaid
+    # held: nothing new to say of it. One whose change helped, or of which too little was seen, is new again after eight
+    # weeks, and so is one whose line was left out; one with no shape to count at once, since only reading can find it again.
     | def held: if .fault as $f | $unsaid | index([$f]) then .at > $old else .recount == null or (.recount.verdict | IN("helped", "unknown") | not) or (.recount.at > $old and .sigs != []) end;
     {sheet: ($s[-1] // null), runs: of("weekly-run"), dropped: of("weekly-dropped"),
        lines: $lines,
@@ -219,7 +222,7 @@ END
     "$W/result" >"$W/reply" 2>/dev/null || return 3
 }
 
-answered() { see '.lines[] | {type, text, answer: .heard}'; }
+answered() { see '.lines[] | {type, text} + (if .heard then {answer: .heard} else {} end)'; }
 language() { local l; l=$(cfg .session.language); printf '%s\n' "${l:-English}"; }
 
 # ── what comes of it ─────────────────────────────────────────────────────────
@@ -258,7 +261,8 @@ faults() {
     | sort_by(-.works, -.cases)[]' "$W/reply"
 }
 
-# file_fault <fault json> <its id>: a GitHub ticket; TICKET, or WHY not.
+# file_fault <fault json> <its id>: a GitHub ticket; TICKET, or WHY not. Exit 3: it could be one, but this pass has
+# filed its MAX_FILED (FILED).
 file_fault() {
   local repo same title l
   TICKET='' WHY=''
@@ -276,7 +280,8 @@ file_fault() {
   same=$(jq -rs --arg t "$title" --arg m "<!-- hi:weekly $2 -->" "$TRUSTED"' def n: ascii_downcase | gsub("[^\\p{L}\\p{N}]+"; " ");
     map(select((.by | trusted) and ((.title | n) == ($t | n) or (.body | contains($m))))) | .[0].number // empty' "$W/open")
   if [ -n "$same" ]; then TICKET="$repo#$same"; return 0; fi
-  [ -z "$DRY" ] || { TICKET="$repo (new)"; return 0; }
+  [ "$FILED" -lt "$MAX_FILED" ] || return 3
+  [ -z "$DRY" ] || { TICKET="$repo (new)"; FILED=$((FILED + 1)); return 0; }
   set --
   while IFS= read -r l; do [ -z "$l" ] || set -- "$@" --label "$l"; done <"$W/labels"
   [ -z "$BOARD" ] || set -- "$@" --project "$BOARD"
@@ -286,7 +291,7 @@ file_fault() {
     warn "$repo: $(sed -n 1p "$W/gh"); filed without its labels"
     l=$(gh issue create -R "$repo" --title "$title" --body-file "$W/body" 2>"$W/gh" </dev/null | tail -n 1)
   fi
-  case "$l" in */issues/[0-9]*) TICKET="$repo#${l##*/}" ;; *) WHY="gh did not file it: $(sed -n 1p "$W/gh")"; return 1 ;; esac
+  case "$l" in */issues/[0-9]*) TICKET="$repo#${l##*/}"; FILED=$((FILED + 1)) ;; *) WHY="gh did not file it: $(sed -n 1p "$W/gh")"; return 1 ;; esac
 }
 
 # listed: a shape whose every denial was of what the person's authority list gives the agent says so, as `list`: the
@@ -311,7 +316,8 @@ listed() {
 
 # step_faults: the first call: what keeps going wrong becomes tickets, and what would spare the person effort a line.
 step_faults() {
-  local r f id n=0
+  local r f id
+  FILED=0
   talk; shapeless || return 1
   # A shape of a known fault is that fault's: it is counted again there.
   see '[.faults[] | select(.held) | .sigs[]]' >"$W/taken"
@@ -329,11 +335,12 @@ step_faults() {
   ask weekly-faults.md "$W/in" faults; r=$?; [ "$r" = 0 ] || return "$r"
   faults >"$W/faults" || return 3
   while IFS= read -r f <&4; do
-    [ "$n" -lt "$MAX_FILED" ] || { say "left	$(printf '%s' "$f" | jq -r .title) (the next pass finds it again)"; continue; }
     id=$(printf '%s' "$f" | jq -c '.sigs, .refs')
     # The same shapes filed anew, after its change was counted, are another fault.
     id="f-$(name_of "$ROOT$TAB$id$(see --argjson f "$f" '[.faults[] | select(.sigs == $f.sigs and .refs == $f.refs and (.held | not))] | length | select(. > 0)')")"
-    if file_fault "$f" "$id"; then n=$((n + 1)); else
+    file_fault "$f" "$id"; r=$?
+    [ "$r" != 3 ] || { say "left	$(printf '%s' "$f" | jq -r .title) (the next pass finds it again)"; continue; }
+    if [ "$r" != 0 ]; then
       line "$(printf '%s' "$f" | jq -c --arg id "$id" --arg w "$WHY" '{type: "fault", key: $id, text: "\(.title) (\(.works) pieces of work)", do: "\(.change) [no ticket was filed: \($w)]"}')" || return 1
     fi
     log "$(printf '%s' "$f" | jq -c --arg id "$id" --arg t "$TICKET" --argjson c "$(cat "$W/count")" --arg d "$DAYS" '{kind: "report", crew: "weekly-fault", fault: $id, ticket: $t,
@@ -481,27 +488,27 @@ step_due() {
 # step_sheet: the last call weighs every line that waits against the others and against the answers so far: what is
 # worth the person's time, in their order, what says the same as another, and what is left out. A line another
 # part is owed (`owed`: a second look, a kind of decision, a goal, a change to undo) may be put in its place but not left
-# out. One the reply does not name waits. Never two sheets with lines within six days: a pass run by hand adds to the next.
+# out. One the reply does not name waits, unless it keeps none at all: then all are left out. Never two sheets with lines within six days: a pass run by hand adds to the next.
 step_sheet() {
   local ids id s r
   s=$(see --arg t "$(iso "$(($(now) - 6 * 86400))")" 'if .sheet != null and .sheet.lines != [] and .sheet.at > $t then .sheet.at[:10] else "" end') || return 1
   [ "$s" = '""' ] || { say "the sheet of $(printf '%s' "$s" | jq -r .) is the week's: what is new waits for the next"; return 0; }
   see '[.lines[] | select(.status == "waiting")] | to_entries[] | {n: "l\(.key + 1)"} + .value' >"$W/cand" || return 1
   if [ -s "$W/cand" ]; then
-    { printf 'LANGUAGE: %s\n\nANSWERED:\n' "$(language)"; see '.lines[] | select(.heard) | {type, text, answer: .heard} + (if .answer.reply then {words: .answer.reply} else {} end)'
+    { printf 'LANGUAGE: %s\n\nANSWERED:\n' "$(language)"; see '.lines[] | select(.heard) | {type, text, answer: .heard} + (if .answer.reply then {words: .answer.reply} else {} end) + (if (.unsaid // "") != "" then {why: .unsaid} else {} end)'
       printf '\nLINES:\n'; jq -c '{n, type, text, do, owed: (.owed == true)} + ({why: (.why // .checked)} | select(.why) // {})' "$W/cand"; } >"$W/in"
     ask weekly-sheet.md "$W/in" lines; r=$?; [ "$r" = 0 ] || return "$r"
   else echo '{"lines": []}' >"$W/reply"; fi
   jq -c --slurpfile c "$W/cand" --arg due 'It is due this week, whatever else there is.' "$CLEAN"'
     def cand($n): first($c[] | select(.n == $n)) // null;
-    [.lines[] | objects | . as $k | cand(.is) | select(.) | . + {worth: ($k.worth | strings | one | mask | .[:300]) // "", with: ($k.with | arrays) // []} | select(.owed or .worth != "")] as $k
+    [.lines[] | objects | . as $k | cand(.is) | select(.) | . + {worth: (($k.worth | strings | one | mask | .[:300]) // ""), with: (($k.with | arrays) // [])} | select(.owed or .worth != "")] as $k
     | (reduce $k[] as $x ([]; if any(.[]; .n == $x.n) then . else . + [$x | if .worth == "" then .worth = $due else . end] end)) as $k
     | ($k + [$c[] | select(.owed) | select(.n as $n | any($k[]; .n == $n) | not) | . + {worth: $due, with: []}]) as $k
     | def free: select(.) | select(.owed != true) | select(.n as $n | any($k[]; .n == $n) | not) | .line;
       (reduce ($k[] | select(.owed != true) | .line as $l | .with[] | cand(.) | free | {l: ., to: $l}) as $x ({}; .[$x.l] //= $x.to)) as $into
     | {lines: ($k | map(.line)), worth: ($k | map({(.line): .worth}) | add // {}), into: $into,
-       left: ([.left | arrays | .[] | objects | . as $o | cand(.is) | free | select($into[.] == null) | {(.): (($o.why | strings | one | mask | .[:200]) // "")}] | add // {})}
-    | select(.lines != [] or .into != {} or .left != {} or $c == [])' "$W/reply" >"$W/sheet" || return 3
+       left: ([(if .lines == [] then $c[] | {is: .n} else empty end), (.left | arrays | .[] | objects) | . as $o | cand(.is) | free | select($into[.] == null) | {(.): (($o.why | strings | one | mask | .[:200]) // "")}] | add // {})}
+    | select(.lines != [] or .left != {} or $c == [])' "$W/reply" >"$W/sheet" || return 3
   [ -s "$W/sheet" ] || return 3
   ids=$(jq -c .lines "$W/sheet"); s="sheet-$(name_of "$ROOT$TAB$(now)$TAB$ids")"
   log "$(jq -c --arg s "$s" '{kind: "report", crew: "weekly-sheet", sheet: $s} + .' "$W/sheet")" || return 1
@@ -598,7 +605,7 @@ cmd_done() {
 ON_IT='(.sheet.lines // []) as $o | [.lines[] | select(.status == "open" and .into == null)] | sort_by(.line as $l | $o | index([$l]))'
 NOTHING='Nothing worth your time this week'
 cmd_sheet() {
-  see --arg none "$NOTHING" '. as $v | ('"$ON_IT"') as $o | if $o != [] then "since \($v.sheet.at[:10]):", ($o[] | "  \(.line)  \(.type)  \(.text)", (.worth // empty | "      \(.)"))
+  see --arg none "$NOTHING" '. as $v | ('"$ON_IT"') as $o | if $o != [] then "since \($v.sheet.at[:10]):", ($o[] | "  \(.line)  \(.type)  \(.text)", (.worth // empty | "      \(.)"), (.covers[] | "      with it: \(.)"))
     elif $v.sheet != null and $v.sheet.lines == [] then "\($v.sheet.at[:10]): \($none)" else "nothing waits" end' | jq -r .
 }
 
@@ -640,7 +647,7 @@ cmd_offer() {
 cmd_section() {
   see '. as $v | ('"$ON_IT"') + [$v.lines[] | select(.status == "accepted" and .into == null)] | .[]
     | {section: "weekly look", group: "you", id: "weekly-\(.line)", goal: "inbox", title: .text,
-       next: ((if .status == "open" then "\(.worth // "" | if . == "" then . else . + " " end)Yes or no (crew.sh weekly answer \(.line) yes|no): " else "Accepted, not done yet: " end) + .do), since: .at}'
+       next: ((if .status == "open" then "\(.worth // "" | if . == "" then . else . + " " end)Yes or no (crew.sh weekly answer \(.line) yes|no): " else "Accepted, not done yet: " end) + .do + (.covers | map("\nWith it: \(.)") | join(""))), since: .at}'
   see --arg none "$NOTHING" --arg t "$(iso "$(($(now) - 2 * 86400))")" '.sheet | select(. != null and .lines == [] and .at > $t) | {section: "weekly look", group: "done", id: "weekly-none", goal: "inbox", title: $none, next: "", since: .at}'
 }
 

@@ -66,15 +66,20 @@ weigh '(.[] | select(.type == "ease")) as $e | map(select(.type == "idea")) as $
 run >/dev/null; i=$(first idea); e=$(first ease)
 check 'the order is the one given, each line once' "$(sheet | awk '/^  w-/ { printf "%s ", $2 }')" 'idea ease '
 check 'under each what it changes for them' "$(sheet | sed -n 3p)" '      It saves you an evening.'
+has 'and what one yes would do besides' "$(sheet)" '      with it: a idea'; has 'in the pulse too' "$(bash "$WK" section "$T/um")" 'With it: a idea'
 check 'left out, said by another, not judged' "$(logged weekly-sheet | jq -c '[(.left | length), (.into | length), .left[]]') $(bash "$WK" readout "$T/um" | grep -o 'waiting to be weighed.*')" '[1,1,"a trifle"] waiting to be weighed 2'
 m=$(logged weekly-sheet | jq -r '.into | keys[0]'); bash "$WK" answer "$m" yes >/dev/null 2>&1; check 'one said by another has no answer of its own' $? 2
 check 'one yes does them all' "$(bash "$WK" answer "$e" yes | grep -c 'say cost at once\|and: Try it')" 2
 bash "$WK" done "$e" 'both made'; check 'and both are done' "$(bash "$WK" readout "$T/um" | grep -c ': both made')" 2
 none; weigh '{lines: [], left: map({is: .n, why: "nothing in it"})}'; HI_NOW=$((HI_NOW + 7 * 86400)); run >/dev/null
-has 'what was left out is told as that' "$(cat "$FAKE/ideas.in")" '"answer":"not brought: a trifle"'
+has 'what was left out is told as that' "$(cat "$FAKE/ideas.in")" '"answer":"not brought"'
+hasnt 'without the reason, which may be in their words' "$(cat "$FAKE/ideas.in")" 'a trifle'
+has 'which the last call alone is given' "$(cat "$FAKE/sheet.in")" '"why":"a trifle"'
 has 'nothing worth it: said so' "$(sheet)" 'Nothing worth your time this week'
 has 'in the pulse too, in one line' "$(bash "$WK" section "$T/um")" 'Nothing worth your time this week'
 HI_NOW=$((HI_NOW + 3 * 86400)); check 'for two days' "$(bash "$WK" section "$T/um")" ''
+reset; ease cost; echo '{"lines": [], "left": []}' >"$FAKE/sheet"; run >/dev/null; check 'none kept and none named: nothing worth it, and none waits' "$? $(sheet | grep -c Nothing) $(bash "$WK" readout "$T/um" | grep -o 'waiting to be weighed.*')" '0 1 waiting to be weighed 0'
+hasnt 'one found in the same pass has no answer yet' "$(sed -n '/^ANSWERED/,$p' "$FAKE/rules.in")" '"answer"'
 reset; ease cost; run >/dev/null; check 'a week with one matter: one line' "$(sheet | grep -c '^  w-')" 1
 reset; run >/dev/null; has 'an empty one says so' "$(sheet)" 'Nothing worth your time this week'
 reset; ease cost; out=$(run --dry-run); has 'a dry run shows the sheet' "$out" 'worth it: l1'

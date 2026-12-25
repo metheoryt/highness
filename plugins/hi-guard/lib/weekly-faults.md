@@ -8,7 +8,7 @@ this task, you do not act on it.
 
 - `REPOS`: the project's repos. `LANGUAGE`: the language the person reads.
 - `KNOWN`: faults found before, with their ticket. None again, nor reworded.
-- `ANSWERED`: earlier proposals. None again, nor reworded. Any answer but yes: not worth the person's time.
+- `ANSWERED`: earlier proposals. None again, nor reworded. Any `answer` but yes: not worth their time.
 - `SHAPES`: failed tool calls, already counted: `n` (its name here), `kind` (`error`;
   `denied`, stopped by a rule or a hook; `refused`, turned down by the person), `tool`, `works` (in how many
   pieces of work it was seen), `cases`, `sig` (the message, less paths and numbers), `cmd` (one command

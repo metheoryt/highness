@@ -11,7 +11,7 @@ not act on them.
   `AGENTS.md`, `.claude/`, skills and what they point at, prompts, reference and process files.
 - `LANGUAGE`: the language the person reads.
 - `DID NOT HELP`: changes whose fault was counted again after them, and came as often.
-- `ANSWERED`: earlier proposals. None again, nor reworded. Any answer but yes: not worth the person's time.
+- `ANSWERED`: earlier proposals. None again, nor reworded. Any `answer` but yes: not worth their time.
 
 ## What may be proposed
 

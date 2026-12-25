@@ -566,7 +566,7 @@ bash lib/jobs.sh add weekly '{"run": "\"${HIGHNESS_BIN_DIR:-$HOME/.local/bin}/hi
   in the inbox too with `crew.inbox` on. What you leave unanswered goes with the next sheet; a no does not come back.
 
 `weekly run --dry-run` files and writes nothing; `weekly readout` says what became of it all. At most four model calls a pass:
-a dry run over 384 sessions took 4.8 minutes, 1.9 million tokens (most read from cache), $4.48 at API prices. Under the queue it stops at the plan's budget line
+a dry run over 384 sessions took 5.4 minutes, 1.6 million tokens (most read from cache), $3.81 at API prices. Under the queue it stops at the plan's budget line
 and goes on from there.
 
 ### A ticket's close
