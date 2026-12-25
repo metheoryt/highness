@@ -3990,7 +3990,7 @@ slept_continue() {
   id=${lost%% *}
   if [ "${lost#* }" = restart ]; then
     n='its background tasks died in a restart' sub='continue after the restart'
-    say="the computer or Orca restarted, and the background tasks you had running (commands, monitors, subagents) died with it: no result will come. Your session and your task are intact. Check what those tasks already did, start again the ones you still need, and go on with your task."
+    say="the computer or Orca restarted, and the background tasks you had running (commands, monitors, subagents) died with it: no result will come. Your session and your task are intact. Check what your last step and those tasks already did, start again what you still need, and go on with your task."
   fi
   c="$DIR/watch/$key.slept/$id"
   if [ -d "$c" ]; then

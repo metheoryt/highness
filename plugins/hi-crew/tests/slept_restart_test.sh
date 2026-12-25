@@ -43,6 +43,7 @@ check 'the notice and a refused send: the coordinator is told, once' "$(told)|$(
   "$(printf "0|S-1\tits background tasks died in a restart, and the watch could not tell it to continue (recipient_held): tell it yourself\tcoordinator")"
 
 start; err e1; lost n1; watch; check 'the sleep cut its turn off, then a restart killed its tasks: told once' "$(told)" 1
+case "$(grep -- '--to dispatch' "$SENT")" in *'Check what your last step and those tasks already did'*) ok 'and to look at its last step too' ;; *) no "the send: $(cat "$SENT")" ;; esac
 # A chat brought back in a new terminal: Orca tells it the Run is its own, and its old terminal is dead.
 start; ended; lost n1; FAKE_HOLDER=term_old FAKE_GONE=term_old FAKE_MINE=run_s1 ORCA_TERMINAL_HANDLE=term_back watch; quiet 'the watch run by a chat whose Run is still on its dead terminal: not yet'
 
