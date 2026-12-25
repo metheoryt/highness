@@ -70,22 +70,24 @@ log() { [ -n "${DRY:-}" ] || printf '%s' "$1" | jq -c --arg r "$ROOT" --arg at "
 # yet), open (on the last sheet), archived, declined, accepted or done.
 VIEW='
   def words: ascii_downcase | gsub("[^\\p{L}\\p{N}]+"; " ") | gsub("^ | $"; "");
-  def view: [.[] | select(.root == $root)] as $log
+  def view: ($now - 56 * 86400 | todate) as $old | [.[] | select(.root == $root)] as $log
     | def of($c): $log | map(select(.crew == $c));
       (of("weekly-answer") | map({(.line): .}) | add // {}) as $a | (of("weekly-done") | map({(.line): .}) | add // {}) as $d
     | of("weekly-sheet") as $s | ($s | map(.lines[]) | unique) as $told | ($s[-1].lines // []) as $last
     | (of("weekly-recount") | group_by(.fault) | map({(.[0].fault): .[-1]}) | add // {}) as $r
-    | {sheet: ($s[-1] // null), runs: of("weekly-run"), dropped: of("weekly-dropped"),
+    # held: nothing new to say of it. One whose change helped, or of which too little was seen, is new again after eight weeks.
+    | def held: .recount == null or (.recount.verdict | IN("helped", "unknown") | not) or .recount.at > $old;
+    {sheet: ($s[-1] // null), runs: of("weekly-run"), dropped: of("weekly-dropped"),
        lines: (of("weekly-line") | unique_by(.line) | sort_by(.at) | map(. as $l | . + {answer: $a[.line], made: $d[.line],
          status: (if $a[$l.line].answer == "no" then "declined" elif $d[$l.line] then "done" elif $a[$l.line] then "accepted"
            elif $last | index([$l.line]) then "open" elif $told | index([$l.line]) then "archived" else "waiting" end)})),
-       faults: (of("weekly-fault") | map(. + {recount: $r[.fault]})),
+       faults: (of("weekly-fault") | map(. + {recount: $r[.fault]}) | map(. + {held: held})),
        again: (of("weekly-again") | unique_by(.name))};'
 # see <jq args…> <program over the view>
 see() {
   local p=${!#}
   set -- "${@:1:$(($# - 1))}"
-  reg log read | jq -cs --arg root "$ROOT" "$@" "$VIEW view | $p"
+  reg log read | jq -cs --arg root "$ROOT" --argjson now "$(now)" "$@" "$VIEW view | $p"
 }
 
 # ── the traces ───────────────────────────────────────────────────────────────
@@ -138,8 +140,8 @@ gather() {
 shapeless() {
   local since p slug h
   since=$(iso "$(($(now) - DAYS * 86400))")
-  reg log read | jq -c --arg s "$since" 'select(.at >= $s) | if .kind == "feedback" then {kind: "correction", cwd, s: .session, at, text}
-    elif .crew == "undone" and .not_done != true then {kind: "undone", work: "change \(.change)", root, at, text: (.how // "")} else empty end' >"$W/log" || return 1
+  reg log read | jq -cn --arg s "$since" '[inputs] as $log | ($log | map(select(.crew == "did") | {(.id): .}) | add // {}) as $did | $log[] | select(.at >= $s) | if .kind == "feedback" then {kind: "correction", cwd, s: .session, at, text}
+    elif .crew == "undone" and .not_done != true then {kind: "undone", work: "change \(.change)", root: $did[.change].root, at, text: "\($did[.change].did): \(.did)"} else empty end' >"$W/log" || return 1
   jq -r 'select(.cwd) | .cwd' "$W/log" | sort -u | places >"$W/where2"
   while IFS="$TAB" read -r p slug h <&3; do
     git -C "$p" log -n 50 --since="$since" --grep='^Revert "' --format="%H$TAB%cI$TAB%s" "$(git -C "$p" symbolic-ref -q refs/remotes/origin/HEAD || echo HEAD)" -- 2>/dev/null </dev/null \
@@ -152,7 +154,7 @@ shapeless() {
 }
 
 # talk: what the person typed in the last week in this project, each with the end of what came before it, the
-# newest first up to a size one call takes.
+# newest first up to a size one call takes. A worker's session holds its coordinator's words, not theirs.
 talk() {
   local f since
   since=$(iso "$(($(now) - 7 * 86400))")
@@ -161,8 +163,9 @@ talk() {
     | while IFS= read -r f; do
       [ -n "$(find "$f" -mtime -8 2>/dev/null)" ] || continue
       jq -nRc -L "$HERE" --arg since "$since" 'include "typed";
-        foreach (inputs | fromjson? | select(type == "object" and .isSidechain != true)) as $r ({last: ""}; .out = null
-          | if $r.type == "assistant" then ([$r.message.content[]? | select(type == "object" and .type == "text") | .text] | join("\n")) as $t | (if $t != "" then .last = $t else . end)
+        foreach (inputs | fromjson? | select(type == "object" and .isSidechain != true)) as $r ({last: "", w: null}; .out = null
+          | (if .w == null and $r.type == "user" and $r.isMeta != true then ($r.message.content | body) as $b | if $b == "" then . else .w = ($b | worker) end else . end)
+          | if .w == true then . elif $r.type == "assistant" then ([$r.message.content[]? | select(type == "object" and .type == "text") | .text] | join("\n")) as $t | (if $t != "" then .last = $t else . end)
             elif ($r.timestamp // "") >= $since then ($r | said | join("\n")) as $p | (if $p != "" then .out = {at: $r.timestamp, last, p: $p} else . end) else . end;
           .out | select(. != null)) | {at, t: "[CLAUDE] …\(.last | gsub("\\s+"; " ") | .[-400:])\n[USER] \(.p | gsub("\\s+"; " ") | .[:500])"}' "$f"
     done | jq -rs 'sort_by(.at) | reverse | unique_by(.t) | sort_by(.at) | reverse
@@ -223,6 +226,7 @@ line() {
 }
 waiting() { see --arg t "$1" '[.lines[] | select(.status == "waiting" and .type == $t)] | length'; }
 
+# A revert names no workspace, so it may be the trace of a piece of work counted already: the two are never added up.
 # faults: the model's groups in $W/reply, counted here: {title, cause, change, how, displaces, repo, sigs, works, cases,
 # dates}, the most widespread first. Said in the person's own words, a text goes no further than this machine.
 faults() {
@@ -233,8 +237,9 @@ faults() {
     | [.faults[] | select(type == "object" and all(.title, .cause, .change; type == "string" and test("\\S")) and (.of | type) == "array")
         | select(.how | IN("tool", "check", "reword", "rule")) | select(.how != "rule" or (.displaces | type == "string" and test("\\S")))
         | . as $f | [$sh[] | select(.n as $n | $f.of | index([$n]))] as $s | [$ca[] | select(.n as $n | $f.of | index([$n]))] as $c
-        | {title: (.title | one | .[:200]), cause: (.cause | one | .[:1500]), change: (.change | one | .[:1000]), how, displaces: (.displaces | strings | one | .[:300]) // null, repo: ((.repo | strings) // ""),
-           sigs: ($s | map({kind, tool, sig})), works: (($s | map(.works[])) + ($c | map(.work)) | unique | length),
+        | {title: (.title | one | .[:200]), cause: (.cause | one | .[:1500]), change: (.change | one | .[:1000]), how, displaces: ((.displaces | strings | one | .[:300]) // null), repo: ((.repo | strings) // ""),
+           sigs: ($s | map({kind, tool, sig})), 
+           works: ([(($s | map(.works[])) + ($c | map(select(.kind == "correction") | .work)) | unique | length), ($c | map(select(.kind != "correction") | .work) | unique | length)] | max),
            cases: (($s | map(.cases) | add // 0) + ($c | length)), shapeless: ($c | length), dates: (($s | map(.dates[])) + ($c | map(.at[:10])) | unique), refs: ($c | map({kind, at, work}))}
         | select(.works >= 2)
         | .quotes = any("\(.title) \(.cause) \(.change)" | runs[]; . as $r | $said | contains($r))]
@@ -276,13 +281,12 @@ file_fault() {
 step_faults() {
   local r f id n=0
   talk; shapeless || return 1
-  # A shape of a known fault is that fault's: it is counted again there. One that a change helped against is new
-  # again after eight weeks.
-  see --arg old "$(iso "$(($(now) - 56 * 86400))")" '[.faults[] | select(.recount.verdict != "helped" or .recount.at > $old) | .sigs[]]' >"$W/taken"
+  # A shape of a known fault is that fault's: it is counted again there.
+  see '[.faults[] | select(.held) | .sigs[]]' >"$W/taken"
   jq -c --slurpfile t "$W/taken" 'select((.works | length) >= 2)
     | {kind, tool, sig} as $k | select($t[0] | index([$k]) | not)' "$W/shapes" | awk 'NR <= 80' | jq -cs 'to_entries[] | {n: "s\(.key + 1)"} + .value' >"$W/named"
   { printf 'LANGUAGE: %s\n\nREPOS:\n' "$(language)"; cut -f2 "$W/scope"
-    printf '\nKNOWN:\n'; see '.faults[] | {title, ticket}'; printf '\nANSWERED:\n'; answered
+    printf '\nKNOWN:\n'; see '.faults[] | select(.held) | {title, ticket}'; printf '\nANSWERED:\n'; answered
     printf '\nSHAPES:\n'; jq -c '{n, kind, tool, works: (.works | length), cases, sig, cmd}' "$W/named"
     printf '\nCASES:\n'; jq -c '{n, kind, work: (.work | split("/") | last), at: .at[:10], text: .text[:600]}' "$W/cases"
     [ "$(cfg .turns.enabled)" = true ] || echo '(the reader of corrections is off here: there are none to show, which does not mean there were none)'
@@ -291,7 +295,9 @@ step_faults() {
   faults >"$W/faults" || return 3
   while IFS= read -r f <&4; do
     [ "$n" -lt "$MAX_FILED" ] || { say "left	$(printf '%s' "$f" | jq -r .title) (the next pass finds it again)"; continue; }
-    n=$((n + 1)); id="f-$(name_of "$ROOT$TAB$(printf '%s' "$f" | jq -c '.sigs, .refs')")"
+    n=$((n + 1)); id=$(printf '%s' "$f" | jq -c '.sigs, .refs')
+    # The same shapes filed anew, after its change was counted, are another fault.
+    id="f-$(name_of "$ROOT$TAB$id$(see --argjson s "$(printf '%s' "$f" | jq -c .sigs)" '[.faults[] | select(.sigs == $s)] | length | select(. > 0)')")"
     if file_fault "$f" "$id"; then :; else
       line "$(printf '%s' "$f" | jq -c --arg id "$id" --arg w "$WHY" '{type: "fault", key: $id, text: "\(.title) (\(.works) pieces of work)", do: "\(.change) [no ticket was filed: \($w)]"}')" || return 1
     fi
@@ -384,14 +390,23 @@ VERDICT='
         else (last(range(0; $n + 1) | select(at_most(.; $n; $p) <= 0.05)) // -1) as $crit
           | if $crit >= 0 and at_most($crit; $n; $half) >= 0.8 then "did not help" else "unknown" end end end;'
 
-# step_recount: each fault whose change was made four weeks ago or more, counted again, once.
+# step_recount: each fault whose change was made four weeks ago or more, counted again, once a change: a ticket opened
+# again and closed by another one is counted again too. One closed as not planned had no change: it is let be, and
+# not filed again. A ticket that cannot be read now waits for the next pass and holds up nothing.
 step_recount() {
-  local f id t at after v rc=0 days=$((DAYS * 86400))
-  see '.faults[] | select(.recount == null)' >"$W/due" || return 1
+  local f id t at after v days=$((DAYS * 86400))
+  see '.faults[] | select(.recount == null or (.recount.verdict == "did not help" and .ticket != ""))' >"$W/due" || return 1
   while IFS= read -r f <&4; do
     id=$(printf '%s' "$f" | jq -r .fault); t=$(printf '%s' "$f" | jq -r .ticket)
     if [ -n "$t" ]; then
-      at=$(gh api --hostname github.com "repos/${t%#*}/issues/${t##*#}" --jq 'if .state == "closed" then .closed_at else "" end' 2>"$W/gh" </dev/null) || { warn "$t could not be read: $(sed -n 1p "$W/gh")"; rc=1; continue; }
+      at=$(gh api --hostname github.com "repos/${t%#*}/issues/${t##*#}" --jq 'if .state != "closed" then "" elif .state_reason == "not_planned" or .state_reason == "duplicate" then "no change" else .closed_at end' 2>"$W/gh" </dev/null) || { warn "$t could not be read: $(sed -n 1p "$W/gh")"; continue; }
+      if [ "$at" = 'no change' ]; then
+        [ "$(printf '%s' "$f" | jq -r '.recount.verdict // ""')" = "" ] || continue
+        log "$(jq -nc --arg i "$id" '{kind: "report", crew: "weekly-recount", fault: $i, verdict: "no change was made", after: null}')" || return 1
+        say "recount	$id	closed with no change	$t"; continue
+      fi
+      # The change that was counted already.
+      [ "$(jq -nr --argjson f "$f" --arg a "$at" '$f.recount == null or $a == "" or $a > $f.recount.at')" = true ] || continue
     else at=$(see --arg k "$id" '.lines[] | select(.type == "fault" and .key == $k) | .made.at // ""' | jq -r .); fi
     [ -n "$at" ] && [ "$(jq -nr --arg a "$at" '$a | fromdateiso8601')" -le "$(($(now) - days))" ] || continue
     # What was said or reverted has no shape a script could look for again.
@@ -402,25 +417,30 @@ step_recount() {
       + (if $v == "did not help" then "\n\nUndo the change and try another kind: opened again for that."
          elif $v == "unknown" then "\n\n" + (if .shapeless > 0 then "Part of it was found by reading (\(.shapeless) of the cases before), which no script can count again." else "Too few cases to tell; it is not known to be fixed." end) else "" end)' >"$W/body"
     if [ -n "$t" ] && [ -z "$DRY" ]; then
-      gh issue comment "${t##*#}" -R "${t%#*}" --body-file "$W/body" >/dev/null 2>"$W/gh" </dev/null || { warn "$t: $(sed -n 1p "$W/gh")"; rc=1; continue; }
+      gh issue comment "${t##*#}" -R "${t%#*}" --body-file "$W/body" >/dev/null 2>"$W/gh" </dev/null || { warn "$t: $(sed -n 1p "$W/gh")"; continue; }
       [ "$v" != 'did not help' ] || gh issue reopen "${t##*#}" -R "${t%#*}" >/dev/null 2>"$W/gh" </dev/null || warn "$t was not opened again: $(sed -n 1p "$W/gh")"
+    fi
+    if [ -z "$t" ] && [ "$v" = 'did not help' ]; then
+      line "$(printf '%s' "$f" | jq -c --arg id "$id" --argjson a "$after" '{type: "fault", key: "\($id) undo", text: "Did not help: \(.change) (before in \(.before.works) of \(.before.of) pieces of work, after in \($a.works) of \($a.of))", do: "Undo it and try another kind of change"}')" || return 1
     fi
     log "$(jq -nc --arg i "$id" --arg v "$v" --argjson a "$after" '{kind: "report", crew: "weekly-recount", fault: $i, verdict: $v, after: $a}')" || return 1
     say "recount	$id	$v	${t:-on no ticket}"
   done 4<"$W/due"
-  return "$rc"
 }
 
 # step_due: the mechanisms to look at again, and the kind of decision whose record says it should move.
 step_due() {
   local a o
-  reg log read | jq -cs --arg root "$ROOT" --arg today "$(iso "$(now)" | cut -c1-10)" "$VIEW"'. as $all | view.again[] | . as $m
+  reg log read | jq -cs --arg root "$ROOT" --argjson now "$(now)" --arg today "$(iso "$(now)" | cut -c1-10)" "$VIEW"'. as $all | view.again[] | . as $m
     | ([$all[] | select(.crew == $m.counts and .at >= $m.at)] | length) as $n
     | select((.uses != null and $n >= .uses) or (.on != null and $today >= .on))
     | {type: "again", key: "\(.name) \(.at)", text: "\(.name): used \($n) time\(if $n == 1 then "" else "s" end) since \(.at[:10]). Extend it, leave it or remove it?", do: "yes: it stays as it is. Else say in the answer what changes, or that it goes, and make that a ticket"}' >"$W/again" || return 1
   while IFS= read -r a <&4; do line "$a" || return 1; done 4<"$W/again"
   o=$(bash "$HERE/crew.sh" authority offer --root "$ROOT" --section 2>/dev/null </dev/null)
-  [ -z "$o" ] || line "$(printf '%s' "$o" | jq -c '{type: "rung", key: .title, text: .title, do: .next}')"
+  [ -n "$o" ] || return 0
+  # Named by the kind and the last word on it: its counts change every week, and after a no its record starts again.
+  line "$(reg log read --kind decision | jq -cs --argjson o "$o" '([.[] | select(.crew == "offer" and .rung == $o.rung) | .at] | last // "") as $said
+    | {type: "rung", key: "\($o.rung) \($o.to) \($said)", rung: $o.rung, text: $o.title, do: $o.next}')"
 }
 
 # ── the sheet ────────────────────────────────────────────────────────────────
@@ -499,6 +519,10 @@ cmd_answer() {
   root_of "$1"; l=$(status "$1"); [ -n "$l" ] || die "$1 is a fault, not a line"
   st=$(printf '%s' "$l" | jq -r .status)
   case "$st:$2" in accepted:yes|done:yes|declined:no) echo 'answered so already'; return 0 ;; done:no) die "$1 was carried out already: $(printf '%s' "$l" | jq -r .made.did)" ;; esac
+  # A kind of decision has its answer where its record is kept: that is what holds it back after a no.
+  if [ "$(printf '%s' "$l" | jq -r .type)" = rung ]; then
+    bash "$HERE/crew.sh" authority offer --root "$ROOT" "$2" "$(printf '%s' "$l" | jq -r .rung)" || die "$1: not answered"
+  fi
   log "$(jq -nc --arg i "$1" --arg a "$2" --arg r "${3:-}" '{kind: "decision", crew: "weekly-answer", line: $i, answer: $a} + (if $r != "" then {reply: $r} else {} end)')" || exit 1
   [ "$(see 'any(.lines[]; .status == "open")')" = true ] || sheet_gone
   [ "$2" = yes ] || { echo "no: $1 does not come back"; return 0; }
@@ -534,7 +558,7 @@ cmd_readout() {
     "proposals: \(.lines | length) made, \([.lines[] | select(.status != "waiting")] | length) shown; yes \(.lines | n("accepted") + n("done")), no \(.lines | n("declined")), no answer \(.lines | n("archived") + n("open")), waiting for a sheet \(.lines | n("waiting"))",
     (.lines | group_by(.type)[] | "  \(.[0].type): \(length), yes \(n("accepted") + n("done"))"),
     "what they changed:", (([.lines[] | select(.status == "done") | "  \(.text): \(.made.did)"] | if . == [] then ["  nothing yet"] else . end)[]),
-    "faults filed: \(.faults | length)", (.faults[] | "  \(.fault) \(if .ticket == "" then "(no ticket)" else .ticket end)  \(.before.works) of \(.before.of): \(if .recount then "\(.recount.verdict), then \(.recount.after.works) of \(.recount.after.of)" else "not counted again yet" end)  \(.title)")' | jq -r .
+    "faults filed: \(.faults | length)", (.faults[] | "  \(.fault) \(if .ticket == "" then "(no ticket)" else .ticket end)  \(.before.works) of \(.before.of): \(if .recount then "\(.recount.verdict)\(.recount.after | if . then ", then \(.works) of \(.of)" else "" end)" else "not counted again yet" end)  \(.title)")' | jq -r .
 }
 
 cmd_again() {

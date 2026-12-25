@@ -77,6 +77,25 @@ for i in 1 2; do echo '{"kind": "report", "crew": "gate-hit"}' | HIGHNESS_NOW=$(
 run >/dev/null; has 'after both: extend, leave or remove' "$(sheet)" 'The new gate: used 2 times'
 HI_NOW=$((HI_NOW + 28 * 86400)); run >/dev/null; has 'the look itself, four weeks after its first pass' "$(sheet)" 'The weekly look: used'
 
+echo '--- a kind of decision to move'
+reset; mkdir -p "$T/lib"; cp "$L"/* "$T/lib/" 2>/dev/null
+cat >"$T/lib/crew.sh" <<'XX'
+echo "$*" >>"$FAKE/offers"
+case "$*" in *--section) jq -nc --arg n "$(cat "$FAKE/asked")" '{section: "authority", title: "let agents do it? asked \($n) times", next: "x", rung: "code", to: "alone"}' ;;
+  *no*) echo '{"kind": "decision", "crew": "offer", "word": "no", "rung": "code"}' | HIGHNESS_NOW=$(jq -nr --argjson t "$HI_NOW" '$t | todate') bash "$(dirname "$0")/register.sh" log append - ;; esac
+XX
+W0=$WK; WK=$T/lib/weekly.sh
+echo 6 >"$FAKE/asked"; run >/dev/null; has 'is a line' "$(sheet)" 'asked 6 times'
+HI_NOW=$((HI_NOW + 7 * 86400)); echo 7 >"$FAKE/asked"; run >/dev/null; check 'one line, whatever its counts' "$(logged weekly-line | wc -l | tr -d ' ')" 1
+bash "$WK" answer "$(logged weekly-line | jq -r .line)" no >/dev/null
+has 'a no is told to the record it came from' "$(cat "$FAKE/offers")" "--root $T/um no code"
+WK=$W0
+
+echo '--- whose words'
+reset; typed a "$WS/one" 'please be quick'; typed b "$WS/two" 'You are working inside Orca, a brief'; typed b "$WS/two" 'and now fix the tests'
+run >/dev/null; has 'the person is heard' "$(cat "$FAKE/faults.in")" '[USER] please be quick'
+hasnt 'a coordinator in a worker session is not the person' "$(cat "$FAKE/faults.in")" 'and now fix the tests'
+
 echo '--- another part brings a goal'
 reset; (cd "$T/um" && bash "$WK" offer '{"type": "goal", "key": "g", "text": "Ship the thing?", "do": "open the goal"}') >/dev/null
 run >/dev/null; has 'on the same sheet' "$(sheet)" 'Ship the thing?'

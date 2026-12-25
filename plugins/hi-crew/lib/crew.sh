@@ -2336,7 +2336,7 @@ cmd_offer() {
       [ -n "$o" ] || return 0
       printf '%s' "$o" | jq -r --arg s "$w" --arg r "$(q "$place")" '(if .to == "pick" then "ask you first again about: \(.can)?" else "let agents do it and tell you after: \(.can)?" end) as $q
         | "your yes or no: crew.sh authority offer --root \($r) yes|no \(.id)" as $n
-        | if $s == "" then "\($q)\n  \(.why)\n  \($n)" else {section: "authority", group: "later", title: "\($q) \(.why)", next: $n} | tojson end' ;;
+        | if $s == "" then "\($q)\n  \(.why)\n  \($n)" else {section: "authority", group: "later", title: "\($q) \(.why)", next: $n, rung: .id, to} | tojson end' ;;
   esac
 }
 

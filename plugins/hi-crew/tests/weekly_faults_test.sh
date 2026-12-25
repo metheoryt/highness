@@ -5,7 +5,7 @@
 GATE='PreToolUse:Bash hook error: [gate] a plain add is refused in /home/x/one, use the wrapper'
 
 echo '--- the count'
-failed a "$WS/one" "$GATE"; failed b "$WS/two" "${GATE/one/two\/deeper}"; failed c "$WS/two" "$GATE"
+failed a "$WS/one" "$GATE"; failed b "$WS/two" "$(printf '%s' "$GATE" | sed 's|one|two/deeper|')"; failed c "$WS/two" "$GATE"
 failed d "$T/um/api" 'fatal: a flaky thing broke'
 failed e "$T/other" "$GATE"; failed f "/gone/workspaces/else/one" "$GATE"
 out=$(bash "$WK" traces "$T/um")
@@ -54,9 +54,19 @@ for s in slower quicker; do jq -nc --arg w "$s" --arg c "$WS/$s" --arg at "$(at 
 run >/dev/null; has 'two of them are a fault too' "$(issues '.[0].body')" 'in 2 of'
 has 'the reader being off is said, not a zero' "$(cat "$FAKE/faults.in")" 'the reader of corrections is off here'
 
+reset; for s in slower quicker; do jq -nc --arg w "$s" --arg c "$WS/one" --arg at "$(at 2)" '{kind: "feedback", at: $at, session: $w, cwd: $c, text: "go \($w) here"}' | bash "$R" log append -; done
+GIT_COMMITTER_DATE=$(at 2) git -C "$T/um/api" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 'Revert "speed"'
+fault '@slower @quicker @revert' check | faults
+run >/dev/null; has 'a revert is shown' "$(cat "$FAKE/faults.in")" 'Revert'
+check 'but one with a correction in one workspace may be one piece of work: no ticket' "$(issues)" 0
+jq -nc --arg r "$T/um" --arg at "$(at 3)" '{kind: "report", at: $at, crew: "did", id: "d-1", root: $r, did: "set the flag"}' | bash "$R" log append -
+jq -nc --arg at "$(at 2)" '{kind: "report", at: $at, crew: "undone", change: "d-1", did: "put it back"}' | bash "$R" log append -
+run >/dev/null; has 'what an agent changed and someone took back is shown' "$(cat "$FAKE/faults.in")" 'set the flag: put it back'
+
 echo '--- counted again'
 # many <n>: 100 sessions in 100 workspaces, the first n with the fault
 many() {
+  local i s d=$T/claude/projects/p; rm -f "$d"/*
   failed one "$WS/@" "$GATE"; typed two "$WS/@" hello
   for i in $(seq 100); do
     if [ "$i" -le "$1" ]; then s=one; else s=two; fi
@@ -64,14 +74,15 @@ many() {
   done
   rm "$d/one.jsonl" "$d/two.jsonl"
 }
+shut() { jq --arg a "$1" --arg r "${2:-completed}" '.[0] += {state: "closed", closed_at: $a, state_reason: $r}' "$G/acme_api.json" >"$G/n" && mv "$G/n" "$G/acme_api.json"; }
 # scene <pieces of work with the fault before> <after>, of 100 each time
 scene() {
   local d=$T/claude/projects/p; reset; many "$1"
   fault '@plain' | faults; run >/dev/null; none
-  jq '.[0] += {state: "closed", closed_at: "2033-05-20T00:00:00Z"}' "$G/acme_api.json" >"$G/n" && mv "$G/n" "$G/acme_api.json"
+  shut 2033-05-20T00:00:00Z "${3:-completed}"
   HI_NOW=$((HI_NOW + 20 * 86400)); run >/dev/null
   early=$(logged weekly-recount | wc -l | tr -d ' ')
-  HI_NOW=$((HI_NOW + 20 * 86400)); rm -f "$d"/*
+  HI_NOW=$((HI_NOW + 20 * 86400))
   many "$2"
   run >/dev/null
 }
@@ -85,7 +96,23 @@ scene 60 58
 check 'as many: did not help' "$(logged weekly-recount | jq -r .verdict)" 'did not help'
 check 'the ticket is open again' "$(issues '.[0].state')" open
 has 'to undo the change' "$(cat "$G/comment-1")" 'Undo the change and try another kind'
+HI_NOW=$((HI_NOW + 86400)); shut "$(at 0)"; HI_NOW=$((HI_NOW + 30 * 86400)); many 3; run >/dev/null
+check 'closed by another change: counted again, after that one' "$(logged weekly-recount | jq -r .verdict | tr '\n' ' ')" 'did not help helped '
+scene 60 58 not_planned
+check 'closed as not planned: no change to count' "$(logged weekly-recount | jq -r .verdict) $(ls "$G"/comment-* 2>/dev/null)" 'no change was made '
+check 'and it stays closed' "$(issues '.[0].state')" closed
 scene 4 2
 check 'too few: unknown' "$(logged weekly-recount | jq -r .verdict)" unknown
 has 'never fixed' "$(cat "$G/comment-1")" 'not known to be fixed'
+fault '@plain' | faults; run >/dev/null; check 'not filed again at once' "$(issues)" 1
+HI_NOW=$((HI_NOW + 60 * 86400)); many 6; run >/dev/null; check 'eight weeks on, still there: a fault anew' "$(issues) $(logged weekly-fault | jq -r .fault | sort -u | wc -l | tr -d ' ')" '2 2'
+reset; failed a "$WS/one" "$GATE"; failed b "$WS/two" "$GATE"; fault '@plain' | faults; run >/dev/null
+echo '{"faults": [], "ease": {"seen": "x", "do": "y"}}' >"$FAKE/faults"; echo '[]' >"$G/acme_api.json"; HI_NOW=$((HI_NOW + 7 * 86400))
+out=$(run); check 'a ticket that is gone holds up nothing' "$? $(logged weekly-line | jq -r .type)" '0 ease'
+
+echo '--- a fault with no ticket'
+reset; many 60; echo PUBLIC >"$G/vis"; fault '@plain' | faults; run >/dev/null; none
+l=$(logged weekly-line | jq -r .line); bash "$WK" answer "$l" yes >/dev/null; bash "$WK" done "$l" 'the wrapper is named'
+HI_NOW=$((HI_NOW + 30 * 86400)); many 58; run >/dev/null
+has 'what did not help comes to the person' "$(bash "$WK" sheet "$T/um")" 'Did not help: Name the wrapper instead.'
 finish weekly_faults
