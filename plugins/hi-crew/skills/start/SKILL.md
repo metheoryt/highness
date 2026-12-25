@@ -112,8 +112,6 @@ Below, `$O` stands for that executable.
    before the starts. Exit 1 is a warning (the starts would pass the reserve, the account is dead
    or limited, or the usage is unknown): put it first in what you say, then start all N anyway.
    It never stops a start and never becomes a question: the person's "start" wins.
-   The same holds for the line `crew.sh start` or `adopt` prints when too much waits for the person's decision (with
-   `crew.inbox` on): show it as it is; the ticket has started all the same.
 2. **Read the ticket** with the team's tracker tool (the process text names it) or what the session
    has: its title, and a brief of three to six lines (what, why, constraints, links). Do not paste
    the whole ticket: the worker reads it itself.

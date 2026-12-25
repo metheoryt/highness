@@ -92,4 +92,16 @@ check 'listed once; not in another place' "$(box --root "$T/root" | grep -c 'edi
 echo '{"answer":"no","reply":"no"}' >"$T/no"; f=$(id_of finding); box answer "$f" "$T/no" >/dev/null; check 'answered: gone' "$(count)" ''
 has 'answered again: refused, with the first' "$(box answer "$f" "$T/no")" 'answered already'
 
+echo '--- a file that cannot be read'
+fresh; bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; mkdir -p "$T/state/crew/inbox/A-0" "$T/state/crew/actions/A-0" "$T/state/crew/inbox/.findings" "$T/state/crew/answers"
+broken() { # <what> <file>
+  local was; was=$(cat "$2" 2>/dev/null); printf '{' >>"$2"
+  check "a broken $1 hides no other item" "$(count | sed -n '$p')" "$waits"
+  has "a broken $1 is named" "$(box --root "$T/root" 2>&1)" "$2 cannot be read"
+  if [ -n "$was" ]; then printf '%s\n' "$was" >"$2"; else rm "$2"; fi
+}
+waits=$(count); has 'a question waits' "$waits" ' 1 '
+broken report "$T/state/crew/inbox/A-0/r-1.json"; broken step "$T/state/crew/actions/A-0/a-1.json"
+broken finding "$T/state/crew/inbox/.findings/f-1.json"; broken 'answers file' "$T/state/crew/answers/K-1.jsonl"
+
 exit "$fail"

@@ -117,28 +117,27 @@ inbox_gone() {
 inbox_read() {
   local do=$1 out f; shift
   if out=$(jq -c "$do" "$@" 2>/dev/null); then [ -z "$out" ] || printf '%s\n' "$out"; return 0; fi
-  for f in "$@"; do jq -c "$do" "$f" 2>/dev/null || warn "inbox: $f cannot be read: what it holds is not listed"; done
+  for f in "$@"; do jq -c "$do" "$f" 2>/dev/null || warn "inbox: $f cannot be read, so what it holds is not counted"; done
 }
 
-# inbox_open [<files to leave out, one a line>]: every item with no answer, of every place, one JSON object a line, a finding's as it is kept.
+# inbox_open: every item with no answer, of every place, one JSON object a line, a finding's as it is kept.
 inbox_open() {
   local f k out steps=() items=() found=() ans=()
-  local left="$NL${1:-}$NL"
-  for f in "$DIR"/inbox/*/*.json; do [ ! -f "$f" ] || case "$left" in *"$NL$f$NL"*) ;; *) items+=("$f") ;; esac; done
-  for f in "$DIR"/actions/*/*.json; do [ ! -f "$f" ] || case "$left" in *"$NL$f$NL"*) ;; *) steps+=("$f") ;; esac; done
-  for f in "$DIR"/inbox/.findings/*.json; do [ ! -f "$f" ] || case "$left" in *"$NL$f$NL"*) ;; *) found+=("$f") ;; esac; done
+  for f in "$DIR"/inbox/*/*.json; do [ ! -f "$f" ] || items+=("$f"); done
+  for f in "$DIR"/actions/*/*.json; do [ ! -f "$f" ] || steps+=("$f"); done
+  for f in "$DIR"/inbox/.findings/*.json; do [ ! -f "$f" ] || found+=("$f"); done
   [ ${#found[@]} -eq 0 ] || inbox_read . "${found[@]}"
   out=$([ ${#items[@]} -eq 0 ] || inbox_read 'select(.closed == null)' "${items[@]}"
     [ ${#steps[@]} -eq 0 ] || inbox_read 'select(.status == "prepared" and .item != null and .item.closed == null)
       | {id, kind: "step", ticket: .key, at: .prepared_at, asked_at} + .item' "${steps[@]}")
   [ -n "$out" ] || return 0
   while IFS= read -r k; do
-    f=$(ans_file "$k"); [ ! -f "$f" ] || case "$left" in *"$NL$f$NL"*) ;; *) ans+=("$f") ;; esac
+    f=$(ans_file "$k"); [ ! -f "$f" ] || ans+=("$f")
   done <<EOT
 $(printf '%s\n' "$out" | jq -r 'select(.kind | IN("report", "stand") | not) | .ticket' | sort -u)
 EOT
   [ ${#ans[@]} -gt 0 ] || { printf '%s\n' "$out"; return 0; }
-  printf '%s\n' "$out" | jq -c --slurpfile a <(cat "${ans[@]}") "$JQ_ITEM"'. as $i
+  printf '%s\n' "$out" | jq -c --slurpfile a <(inbox_read . "${ans[@]}") "$JQ_ITEM"'. as $i
     | select(($i.kind | IN("report", "stand")) or (any($a[]; .key == $i.ticket and (.ask == ($i.ask // $i.id) or (.ask_body | item_of) == $i.id)) | not))'
 }
 
@@ -286,8 +285,6 @@ cmd_inbox() {
     return
   fi
   [ -z "$silent" ] || printf '%s: nothing starts, resumes or is noticed until it looks again (/hi-crew:setup checks it)\n' "$silent"
-  # What is held because of what waits, and what frees it (caps.sh).
-  caps_lines "$root" | cut -f2
   inbox_open | jq -c --arg r "$root" 'select(.root == $r or (.root // "") == "")' | inbox_full | jq -rs '
     def part($n; $f): [.[] | select((.folder | if IN("talk", "stand") then . else "sign" end) == $f)] | sort_by(.at)
       | if length == 0 then empty else "\($n) (\(length))", (.[] | "  \(.id)  \(.at[:16] | sub("T"; " "))  \(.kind)\(if .ticket then "  " + .ticket else "" end)  \(.title | gsub("[[:cntrl:]]+"; " "))"

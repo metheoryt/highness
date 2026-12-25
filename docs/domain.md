@@ -512,7 +512,7 @@ It is addressed to the person, and an answer to the post, never to a session.
 Not: the direction *Small items*, which the code still calls `inbox`.
 Built so far, only with `crew.inbox` true in the person's own config: a question, a prepared step, a final
 report and a finding, in the first two folders; and, with `crew.unattended` on too, **what stands still**: written
-by a script, listed apart, no decision and so in none of the folders. Code: `inbox.sh` (`ask`, `inbox`), `answer.sh` (the answer from any session, the changes made on one), `action.sh` (a step is its own item), `caps.sh` (what waits holds new starts).
+by a script, listed apart, no decision and so in none of the folders. Code: `inbox.sh` (`ask`, `inbox`), `answer.sh` (the answer from any session, the changes made on one), `action.sh` (a step is its own item).
 Makes up for: a person is not there when the question comes up; a session that holds a question can die.
 Leans on: Orca (the mail that wakes a worker).
 
@@ -533,10 +533,9 @@ Leans on: Orca (the mail that wakes a worker).
 - A waiting item frees its worker's slot: a talk at once, one to sign after a day. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
 - A script picks the folder from the agent's answers (a minute or a talk, can it be undone, what the list says); one word of the person's moves an item. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/inbox_test.sh::a talk, and a minute that cannot be undone: to talk over`, `plugins/hi-crew/tests/inbox_test.sh::one word moves an item` (in part: what the list says is not read yet: #581)
 - The person alone chooses when to sit down to a talk, and which; its materials are ready, and on opening the agent looks only at what has changed. (metheoryt, 2026-12-24) Held by: nothing; not built: #581.
-- At five waiting items no new ticket starts; what runs goes on. Only workers' questions and prepared steps waiting for a yes count toward the five. Two talks waiting on one goal stop new tickets of that goal alone. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/caps_test.sh::five questions and steps, in either folder: a labelled ticket does not start`, `plugins/hi-crew/tests/caps_test.sh::and the ticket starts by itself at the next look`, `plugins/hi-crew/tests/caps_test.sh::a lost worker is resumed at the cap`, `plugins/hi-crew/tests/caps_not_test.sh::five reports hold nothing`, `plugins/hi-crew/tests/caps_goal_test.sh::two talks: the ticket of that goal waits, another goal's and one of no goal start`
-- A cap that holds is said where the items are listed, with what frees it, and by a dry run of autostart; it is no item and no mail. What cannot be read of a ticket open there holds too. `plugins/hi-crew/tests/caps_test.sh::the listing says so, by which cap, and what frees it`, `plugins/hi-crew/tests/caps_test.sh::no item and no mail for it`, `plugins/hi-crew/tests/caps_not_test.sh::an item that cannot be read: nothing starts`
-- A start by hand is the person's own word: it says that a cap is reached, and goes on. `plugins/hi-crew/tests/caps_goal_test.sh::by hand it is said and goes on`, `plugins/hi-crew/tests/adopt_test.sh::adopt: a cap on what waits is said`
-- The inbox and its cap belong to a context, not to a machine. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/inbox_test.sh::not in another one`, `plugins/hi-crew/tests/caps_not_test.sh::five in another place of work hold nothing here`
+- The number of waiting items has no cap: what waits for the person holds no new ticket. (metheoryt, 2026-12-25, #666: struck the caps of 2026-12-24, five items and two talks on one goal) Held by: nothing.
+- An item's file that cannot be read is named and hides no other item. `plugins/hi-crew/tests/inbox_kinds_test.sh::a broken report hides no other item`
+- The inbox belongs to a context, not to a machine. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/inbox_test.sh::not in another one`
 - A yes to what cannot be undone counts only as the person's own words in a session of theirs, checked against its transcript, for the exact script and commit. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/inbox_answer_test.sh::a yes before it was shown`, `plugins/hi-crew/tests/inbox_answer_test.sh::the last word is another one`, `plugins/hi-crew/tests/inbox_answer_test.sh::nor through relay`, `plugins/hi-crew/tests/inbox_answer_test.sh::a worker's session answers nothing` (in part: only with `crew.inbox` on; whether the words are a yes no script can tell, so they are kept with the run)
 
 ## Decision
