@@ -1,6 +1,6 @@
 ---
 name: worktrees
-description: Show, find, create, land and clean up this repo's workspaces (Orca workspaces, or plain git worktrees when there is no Orca) — one table with lineage, what each is for, its PR, whether it is safe to remove, and "remove the N marked?". Use when the user asks about worktrees or workspaces ("clean up worktrees", "where is <KEY>'s workspace", "what workspaces do I have", "make me a scratch workspace for X") or wants to resume a session started in one, or to land a workspace's branch on the trunk ("land it") — and whenever the agent itself needs a new tree to edit in.
+description: Show, find, create, land and clean up this repo's workspaces (Orca workspaces, or plain git worktrees when there is no Orca) — one table with lineage, what each is for, its PR and its state; a clean-up removes those whose work has landed and says why each other stays. Use when the user asks about worktrees or workspaces ("clean up worktrees", "where is <KEY>'s workspace", "what workspaces do I have", "make me a scratch workspace for X") or wants to resume a session started in one, or to land a workspace's branch on the trunk ("land it") — and whenever the agent itself needs a new tree to edit in.
 ---
 
 # /hi-space:worktrees
@@ -39,25 +39,24 @@ bash "$L/wt.sh" list --state
 
 One TSV row per workspace. Read fields with `cut -f` (never `IFS=$'\t' read`: empty fields shift
 the columns). Columns: 1 path · 2 sel · 3 branch · 4 head · 5 kind · 6 key · 7 name · 8 parent ·
-9 session · 10 backend · 11 dirty · 12 pushed · 13 memory · 14 pr · 15 terminal · 16 age (days) ·
+9 session · 10 backend · 11 dirty · 12 pushed · 13 ignored · 14 pr · 15 terminal · 16 age (days) ·
 17 safe · 18 reasons.
 
 Render one table. A child (its col 8 is another row's col 1) goes right under its parent, with `↳`:
 
 | | workspace | kind | age | PR | state |
 |---|---|---|---|---|---|
-| 🗑 | AB-101 · Retry lock ordering | ticket | 3d | merged #11 | safe to remove |
+| ✅ | AB-101 · Retry lock ordering | ticket | 3d | merged #11 | |
 | ❓ | AB-103 · Epic sync | ticket | 9d | merged #13 | HEAD not on any remote |
 | | ↳ review #4480 · AB-101 retry | review | 1d | open #4480 | Claude idle |
 
-- 🗑: col 17 is `yes` and col 14 is `merged#…`, `closed#…` or `landed` (no PR, its own commits in
-  `origin/HEAD`). ❓: merged, closed or landed, but col 17 is `no`. No mark: work still going on.
-  A 🗑 `ticket` or `review` row at `merged#…`/`landed` is removed unasked: `remove-if-safe`.
+- ✅: col 17 is `yes` and col 14 is `merged#…` or `landed` (no PR, its own commits in `origin/HEAD`).
+  ❓: merged or landed, but col 17 is `no`. No mark: work still going on.
 - The state column is col 18 in plain words: `cwd` you are in it · `pr-open` PR open · `pr-unknown`
   PR state unknown (its forge did not answer, or its host is not in the config's `forges`) · `no-pr` no PR, nothing of its own in trunk yet · `pr-stale` an old PR on this
   branch, new work since · `dirty` uncommitted changes · `unpushed` HEAD not on any remote ·
   `nested` a clone made inside it holds work that is nowhere else ·
-  `memory` a gitignored file under `.claude/memory` is a copy, not a link to the main checkout's ·
+  `ignored` a file git ignores that nothing says can be made again ·
   `busy` an agent (an Orca terminal or chat) is busy there · `open-window` its tmux window is open ·
   `broken` the folder lost its `.git` file, so nothing in it can be checked (cols 11–13 and 16 are
   `-`): mark it ❓ whatever col 14 says. `remove <path>` only clears git's record and keeps the
@@ -67,17 +66,7 @@ Render one table. A child (its col 8 is another row's col 1) goes right under it
   Empty: col 15 (`idle` → "Claude idle").
 - Nothing else: no paths, no shas. A path is shown only when the user asks where something is.
 
-Then, only when a 🗑 or ❓ row is left, one `AskUserQuestion`: **"Remove the <N> marked?"** with
-the options "Remove the <n> safe ones" (recommended, only the 🗑 rows), "Let me pick"
-(`multiSelect`, the 🗑 and ❓ rows, each ❓ with its reasons in the description), "Keep all".
-
-- 🗑 picked → `bash "$L/wt.sh" remove-if-safe <path>`. It checks again; exit 3 → show its `unsafe`
-  lines in words and keep the workspace.
-- ❓ picked → the user chose it knowing the reasons: `bash "$L/wt.sh" remove <path>`. A user who
-  names a workspace instead: `remove` also takes its folder or name, and refuses one that names several.
-- Exit 4 → print the `LEAKED` line verbatim; its `sudo rm -rf` is the user's; never run it yourself.
-- Report one line per workspace from `wt.sh`'s own `removed "…"` announce (what happened to the
-  branch — a merged or landed one is deleted, any other kept — and how to resume the chat).
+The table asks nothing: finished workspaces go by the sweep (§2, "Clean up").
 
 ## 2. Plain requests
 
@@ -131,13 +120,22 @@ the options "Remove the <n> safe ones" (recommended, only the 🗑 rows), "Let m
   `--test '<cmd>'`. Exit 3 is a refusal — `land.via: pr`, a dirty main checkout or one off the trunk,
   a dirty workspace, a review workspace, no test command — say why in words; exit 1 (a conflict,
   failing tests, the trunk kept moving, a push the server refused): show stderr's last line. Never land from a review workspace or with the tests skipped.
-- **"Clean up"** → §1, with the question.
+- **"Clean up"** → `bash "$L/wt.sh" sweep`, with no question first: it removes every workspace whose work
+  has landed, whatever its kind, never by force, and keeps each one where something could be lost or
+  cannot be told (`--dry-run` only lists them; `--all` goes over every repo on the machine). TSV:
+  `removed`, `would`, `stays`, `failed` or `leaked` · path · name · why. Say what went in one line and each
+  one that stayed with its reason. A `leaked` row's `sudo rm -rf` is the user's: print it, never run it.
+  When `bash "$L/config.sh" get --user .workspaces.auto_remove` is not `true`, say in one line that the
+  machine can do this by itself: `{"workspaces": {"auto_remove": true}}` in their own highness config.
+- **"Remove X"** → `bash "$L/wt.sh" remove-if-safe <path>`; exit 3 → show its `unsafe` lines in words,
+  and only on a yes to them `bash "$L/wt.sh" remove <path>` (it also takes the folder or name, and refuses
+  one that names several). Report `wt.sh`'s own `removed "…"` line: what happened to the branch, and how
+  to resume the chat.
 
 ## 3. Rules
 
-- A workspace is removed only by `remove-if-safe`, by `remove <path>` after the user said yes to it
-  this turn, or by a caller's `remove-if-landed` (a ticket workspace whose work merged; never
-  work/scratch).
+- A workspace is removed only by `sweep`, by `remove-if-safe`, or by `remove <path>` after the user said
+  yes to it this turn.
 - `wt.sh` refuses to remove the workspace this session stands in; say so, offer the main checkout.
 - `wt.sh create` runs the worktree setup (`highness worktree-setup`: local config links, the repo's
   own setup script) on both backends; a fresh tree is ready when `create` returns.

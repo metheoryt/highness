@@ -38,8 +38,6 @@ else printf '%s\n' "\${FAKE_PLUGINS:-[]}"; fi
 SH
 chmod +x "$FAKE_ORCA" "$FAKE_CLAUDE"
 export HI_ORCA="$FAKE_ORCA" HI_CLAUDE="$FAKE_CLAUDE"
-printf 'todo\tTodo\nin-progress\tIn progress\nin-review\tIn review\ncompleted\tDone\n' > "$SANDBOX/defaults.tsv"
-export HI_ORCA_BOARD="$SANDBOX/defaults.tsv"
 
 plugins() { # <name>@<market>:<scope>[:<projectPath>] … → a plugin list
   local a out='' id sc pp
@@ -86,8 +84,6 @@ assert_eq "plugin:hi-guard off" off "$(row "$out" machine plugin:hi-guard)"
 assert_eq "plugin:hi-crew off" off "$(row "$out" machine plugin:hi-crew)"
 assert_eq "hi-crew off → no crew rows" off "$(row "$out" machine hi-crew)"
 assert_eq "hi-crew off → no orchestration row" "" "$(row "$out" machine orchestration)"
-assert_eq "board: the missing hi column" missing "$(row "$out" machine board)"
-assert_eq "board: detail" "Review queue" "$(detail "$out" machine board)"
 assert_eq "config: none" none "$(row "$out" person config)"
 assert_eq "no overlay row outside a repo" "" "$(row "$out" person overlay)"
 
@@ -333,7 +329,7 @@ out=$(cd "$SANDBOX" && FAKE_PLUGINS="$(plugins hi@highness:project:/x hi@highnes
 assert_eq "one id at user and project scope is loaded once" on "$(row "$out" machine plugin:hi)"
 assert_contains "... and shown by its user entry" "$(detail "$out" machine plugin:hi)" "hi@highness (user,"
 
-# --- inside a repo: orca-project, then repo-setup's rows minus launcher and board ------------
+# --- inside a repo: orca-project, then repo-setup's rows minus launcher ----------------------
 R="$SANDBOX/app"; mkdir -p "$R" && git -C "$R" init -q && git -C "$R" commit -q --allow-empty -m i \
   && git -C "$R" remote add origin git@github.com:acme/app.git
 R=$(cd "$R" && pwd -P)
@@ -343,7 +339,6 @@ assert_contains "orca-project: names the path to add" "$(detail "$out" repo orca
 assert_eq "repo-setup's rows come along" local "$(row "$out" repo mode)"
 assert_eq "repo-setup's delegate row" none "$(row "$out" repo delegate)"
 assert_eq "launcher is shown once" 1 "$(printf '%s\n' "$out" | awk -F'\t' '$2 == "launcher"' | grep -c .)"
-assert_eq "board is shown once" 1 "$(printf '%s\n' "$out" | awk -F'\t' '$2 == "board"' | grep -c .)"
 assert_eq "overlay: none" none "$(row "$out" person overlay)"
 out=$(cd "$R" && FAKE_REPOS="[{\"id\":\"r1\",\"path\":\"$R\"}]" bash "$S" status)
 assert_eq "orca-project: registered → ok" ok "$(row "$out" repo orca-project)"

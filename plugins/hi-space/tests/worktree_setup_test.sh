@@ -154,5 +154,7 @@ check "teardown exits 0" '[ "'$rc'" -eq 0 ]'
 printf '#!/usr/bin/env bash\nexit 7\n' > "$wt/.orca/worktree-teardown.sh"
 run "$wt" "$teardown" >/dev/null 2>&1; rc=$?
 check "a failing repo teardown is non-fatal" '[ "'$rc'" -eq 0 ]'
+HI_TEARDOWN_STRICT=1 run "$wt" "$teardown" >/dev/null 2>&1; rc=$?
+check "strict (the sweep): the script's own exit status" '[ "'$rc'" -eq 7 ]'
 
 assert_summary
