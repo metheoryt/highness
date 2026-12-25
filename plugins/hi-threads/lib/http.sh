@@ -100,8 +100,10 @@ check() {
     000) die 5 "$KIND at $BASE did not answer (network, DNS, TLS or a VPN)" ;;
     401|403) die 2 "$KIND at $BASE rejected the credential for $HOST (HTTP $CODE): renew the token" ;;
     *) msg=$(printf '%s' "$RESP" | jq -r '
-         [(.errorMessages // [])[], ((.errors // {}) | to_entries[] | "\(.key): \(.value)"),
-          .error_description, .error, .message] | map(select(type == "string" and . != "")) | first // empty' 2>/dev/null | sed -n 1p)
+         def said: map(select(type == "string" and . != ""));
+         # Every field Jira names: one that asks for three says so at once.
+         ([(.errorMessages // [])[], ((.errors // {}) | to_entries[] | "\(.key): \(.value)")] | said | join("; ") | gsub("\\s+"; " ")),
+          .error_description, .error, .message | select(type == "string" and . != "")' 2>/dev/null | sed -n 1p)
        [ -z "$AUTH_SECRET" ] || msg=${msg//"$AUTH_SECRET"/***}
        die 5 "$KIND at $BASE answered HTTP $CODE: $msg" ;;
   esac

@@ -23,6 +23,7 @@ cat >"$T/bin/gh" <<'EOF'
 echo "$*" >>"$G/calls"
 q=''; repo=''; body=''; title=''; prev=''
 for a in "$@"; do case "$prev" in --jq) q=$a ;; -R) repo=$a ;; --body-file) body=$a ;; --title) title=$a ;; esac; prev=$a; done
+[ "$body" != - ] || { body=$G/stdin; cat >"$body"; }
 file() { echo "$G/$(echo "$1" | tr / _).json"; }
 out() { if [ -n "$q" ]; then jq -r "$q"; else cat; fi; }
 case "$1 $2" in
@@ -185,6 +186,78 @@ has 'the ticket says an agent wrote it, with no home path' "$B" '(agent) It fail
 hasnt 'a secret is masked' "$B" abcdef123456
 check 'a label the repo does not have costs the labels, not the ticket; the same title is not filed twice' "$(grep -c '^issue create' "$G/calls")|$(gone m .ticket)" '2|acme/api#3'
 check 'nothing is filed outside the project' "$(entry l .sweep.verdict)|$(grep -c evil "$G/calls")" 'person|0'
+
+check 'the board is a step of its own, after the ticket' "$(grep -c '^issue edit 3 -R acme/api --add-project Board' "$G/calls")" 1
+
+echo '--- a team tracker (highness#597)'
+# Jira as the team has it: tickets in $G/jira, one JSON object a line.
+cat >"$T/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+cat >/dev/null; m=GET; d=''; u=''
+while [ $# -gt 0 ]; do case "$1" in -X) m=$2; shift 2 ;; --data-raw) d=$2; shift 2 ;; -K|--max-time|-w) shift 2 ;; -*) shift ;; *) u=$1; shift ;; esac; done
+echo "$m $u $d" >>"$G/jira.calls"; touch "$G/jira"
+[ ! -f "$G/jira.down" ] || { printf '{"errorMessages":["down"]}\n500'; exit 0; }
+case "$m $u" in
+  *search/jql) [ ! -f "$G/jira.lag" ] || { printf '{"issues":[]}\n200'; exit 0; }
+    w=$(printf '%s' "$d" | jq -r '.jql | capture("text ~ \"(?<w>[^\"]*)").w'); jq -cs --arg w "$w" '{issues: map(select("\(.fields.summary) \(.fields.description)" | gsub("[^A-Za-z0-9]+"; " ") | contains($w)))}' "$G/jira" ;;
+  POST*/issue) k="AB-$(($(grep -c . "$G/jira") + 1))"
+    printf '%s' "$d" | jq -c --arg k "$k" '{key: $k, fields: (.fields + {status: {name: "To Do", statusCategory: {key: "new"}}})}' >>"$G/jira"; echo "{\"key\":\"$k\"}" ;;
+  GET*/issue/*) k=${u##*/}; jq -c --arg k "${k%%\?*}" 'select(.key == $k)' "$G/jira" ;;
+esac
+printf '\n200'
+EOF
+chmod +x "$T/bin/curl"
+mkdir -p "$T/um/api/.claude"
+echo '{"tracker": {"kind": "jira", "base_url": "https://jira.example.com", "projects": ["AB"]}}' >"$T/um/api/.claude/highness.json"
+# rule <degree>: who files tickets here; none: the list does not say
+rule() { jq -nc --arg d "$1" '{trackers: {"jira.example.com": {auth: "bearer", token_command: "echo t"}}} + (if $d == "" then {} else {authority: [{id: "file-ticket", can: "file a ticket", degree: $d}]} end)' >"$HIGHNESS_CONFIG"; }
+work() { jq -nc --arg i "loose-$1" --arg t "${3:-Fix the export}" --argjson team "$2" '{id: $i, verdict: "work", why: "Still broken.", file: {repo: "acme/api", title: $t, body: "It is broken.", team: $team}}'; }
+made() { grep -c . "$G/jira" 2>/dev/null; }
+reset; rule alone
+loose k 'real work'; loose m 'the same again'; loose p 'my own errand'; loose q 'not said whose'
+model "[$(work k true), $(work m true 'fix the EXPORT!'), $(work p false Mine), $(work q null Whose)]"
+has 'a dry run files nothing there' "$(run --dry-run)" 'jira (new): Fix the export'
+check 'nor sends anything that writes' "$(grep -c '/issue ' "$G/jira.calls")" 0
+touch "$G/jira.lag"   # its search does not know yet what was just filed
+run --label bug --project Board >/dev/null; rm "$G/jira.lag"
+check 'work of the team is filed in its tracker, and leaves' "$(gone k '[.state, .how, .ticket] | join(",")')" 'joined,filed,AB-1'
+check 'with its label, by an agent, marked' "$(jq -r '.fields | "\(.labels[0]) \(.description)"' "$G/jira" | sed -n '1p;$p' | tr '\n' ' ')" 'bug (agent) It is broken. hi:sweep loose-k '
+check 'the same title is not filed twice in one pass' "$(gone m .ticket)|$(made)" 'AB-1|1'
+check "the person's own errand stays with them, and so does one not said to be the team's" "$(entry p .sweep.verdict)|$(entry q .sweep.verdict)" 'person|person'
+has 'with the reason and the title' "$(entry p .sweep.why)" 'it may be only yours, and the team sees what is filed in its jira; to file: Mine'
+check 'nothing goes to GitHub instead' "$(grep -c '^issue create' "$G/calls")" 0
+loose n 'another day'; model "[$(work n true)]"; run >/dev/null
+check 'an open ticket with the title is taken' "$(gone n .ticket)|$(made)" 'AB-1|1'
+jq -c '.fields.status = {name: "Done", statusCategory: {key: "done"}}' "$G/jira" >"$G/n" && mv "$G/n" "$G/jira"
+loose o 'it broke again'; model "[$(work o true)]"; run >/dev/null
+check 'a done one is not' "$(gone o .ticket)" AB-2
+loose o 'it broke again'; model "[$(work o true 'Other words')]"; run >/dev/null
+check 'one this loose end was filed as is found by its mark' "$(gone o .ticket)|$(made)" 'AB-2|2'
+loose k 'brought back'; model "[$(work k true 'Quite other words')]"; run >/dev/null
+check '  and not when it is closed' "$(gone k .ticket)" AB-3
+loose s 'rejected before'; jq -c 'if .key == "AB-3" then .fields.status = {name: "Rejected", statusCategory: {key: "done"}} else . end' "$G/jira" >"$G/n" && mv "$G/n" "$G/jira"
+jq '.tracker.statuses = {Done: "done"}' "$T/um/api/.claude/highness.json" >"$G/n" && mv "$G/n" "$T/um/api/.claude/highness.json"
+model "[$(work s true 'Quite other words')]"; run >/dev/null
+check 'nor one in a finished status the config does not name' "$(gone s .ticket)" AB-4
+loose t 'a dashed title'; model "[$(work t true '--dry-run still writes')]"; run >/dev/null
+check 'a title that starts as an option does is filed' "$(gone t .ticket)" AB-5
+touch "$G/jira.down"; loose r 'while it is down'; model "[$(work r true 'New thing')]"; run >/dev/null
+has 'a tracker that cannot be searched gets no ticket' "$(entry r .sweep.why)" 'not filed: tracker: jira at https://jira.example.com answered HTTP 500: down'
+for deg in '' pick person; do
+  reset; rule "$deg"; loose k 'real work'; model "[$(work k true)]"; run >/dev/null
+  has "file-ticket at '${deg:-nothing said}': it waits on the person" "$(entry k '.sweep.verdict + " " + .sweep.why')" "person agents do not file tickets in the team's jira"
+  check '  and the tracker is not even asked' "$([ -e "$G/jira.calls" ] && echo asked || echo none)" none
+done
+reset; rule alone; repo api "$(issue 1 'Check the first run of D' x)"
+model '[{"id":"acme/api#1","verdict":"fault","why":"It crashed.","evidence":["Traceback: boom at 3"],"file":{"repo":"acme/api","title":"D crashes","body":"It crashed.","team":true}}]' "$SEEN" 'Traceback: boom at 3'
+run >/dev/null; check 'the fault of a first-run ticket goes beside it, on GitHub' "$(jq -r '.[1].title' "$G/acme_api.json")|$(made)" 'D crashes|'
+check 'the model is told where the team keeps its tickets' "$(grep -c "^\* $T/um/api.*jira$" "$FAKE/0.in")" 1
+mv "$T/um/api/.claude" "$T/um/.claude"
+reset; rule veto; loose k 'it broke'; model "[$(work k true | jq -c '.verdict = "fault" | .evidence = ["Traceback: boom at 3"]')]" "$SEEN" 'Traceback: boom at 3'
+run >/dev/null; check "the tracker in the umbrella's file, file-ticket at veto: filed there" "$(gone k .ticket)|$(made)" 'AB-1|1'
+hasnt 'what was seen on this machine stays out of it' "$(cat "$G/jira")" boom
+check '  and in the log' "$(gone k '.evidence[0].quote')" 'Traceback: boom at 3'
+rm -r "$T/um/.claude"
 
 echo '--- a public repo'
 reset; echo PUBLIC >"$G/vis-acme_api"

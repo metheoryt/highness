@@ -16,9 +16,23 @@
 #                                              who that is), type (the issue type as the tracker names
 #                                              it: Jira's, YouTrack's Type field, a GitHub issue type;
 #                                              null when none), description, comments [{author,
-#                                              created, body}]
+#                                              created, body}], closed (the tracker counts it finished,
+#                                              whatever role its status has)
 #   tracker.sh [--root DIR] move <KEY> <role>  move the ticket to a status of that role
 #   tracker.sh [--root DIR] comment <KEY>      comment the ticket with stdin
+#   tracker.sh [--root DIR] create [--label L]... [--board B] [--project KEY] [--] <title>
+#                                              file a ticket, its body on stdin; prints "<key> <url>".
+#                                              Everything the tracker is asked first is asked before
+#                                              the one call that makes the ticket, so a refusal (a
+#                                              label it does not have, a field it requires) leaves
+#                                              nothing behind and is said in the tracker's words.
+#                                              --project: Jira, YouTrack (default: tracker.create).
+#                                              --board: GitHub, a project's title; the ticket goes on
+#                                              it after it is made, and one that cannot is only said.
+#                                              It files whoever calls it: whether an agent may is the
+#                                              context's rule (authority.sh, file-ticket), the
+#                                              caller's to ask. No kind set and an origin on
+#                                              github.com: that repo's issues
 #   tracker.sh [--root DIR] ideas [<KEY>]      open ideas (tickets labelled tracker.ideas_label,
 #                                              default "idea"; GitHub Issues only), read with one
 #                                              forge query and matched with jq, never a model:
@@ -52,10 +66,13 @@
 #                                              follows it, until the first word), so a reader who
 #                                              must not see one never does (hi:finder). No kind set
 #                                              and an origin on github.com: that repo's issues
+#                                              --filed, before the rest (Jira, YouTrack): every match,
+#                                              not 15, and only in the project `create` files in, to
+#                                              see whether a ticket is there already
 #   tracker.sh [--root DIR] unlabel <KEY> <LABEL>
 #                                              take a label off a GitHub issue (an idea that
 #                                              becomes work loses its idea label)
-#   tracker.sh [--root DIR] --github <owner/repo> comment|read|move|unlabel <KEY> ... | search ...
+#   tracker.sh [--root DIR] --github <owner/repo> comment|read|move|unlabel <KEY> ... | search ... | create ...
 #                                              the same on that repo's GitHub issue, whatever tracker
 #                                              is configured (for a root with none; an idea's
 #                                              write-back from an ideas list); the key is
@@ -84,6 +101,10 @@
 #                 to apply. Default: the first transition (or state) that lands in that role
 #   fields        {"<role>": {...}}: fields a move to that role sets (Jira: the transition's
 #                 "fields"; YouTrack: "<field> <value>" command parts)
+#   create        what `create` files with (jira, youtrack): {"project": "<key>", default the only one
+#                 of `projects`; "type": Jira's issue type, default "Task"; "fields": more fields to
+#                 set, for a tracker that requires them (Jira: {"<field id>": <value>}; YouTrack: a
+#                 list of its customFields objects)}
 #   state_field   YouTrack's state field (default State)
 #   query         an extra clause in the tracker's own query language, ANDed into sections and
 #                 candidates (GitHub: search terms)
@@ -114,22 +135,22 @@ CONFIG="$HERE/config.sh"
 ROLES='todo active in_review waiting testing done bounced'
 
 die() { printf 'tracker: %s\n' "$2" >&2; exit "$1"; }
-usage() { die 3 'usage: tracker.sh [--root DIR] status | sections | candidates [LABEL] | read KEY | move KEY ROLE | ideas [KEY] | search [--not KEY...] WORDS [--or WORDS]... | unlabel KEY LABEL | [--github OWNER/REPO] comment|read|move|unlabel KEY ... | search ...'; }
+usage() { die 3 'usage: tracker.sh [--root DIR] status | sections | candidates [LABEL] | read KEY | move KEY ROLE | ideas [KEY] | search [--not KEY...] WORDS [--or WORDS]... | unlabel KEY LABEL | create [--label L]... [--board B] [--project KEY] TITLE | [--github OWNER/REPO] comment|read|move|unlabel KEY ... | search ... | create ...'; }
 command -v jq >/dev/null 2>&1 || die 3 'jq is required'
 
 GITHUB=''
-if [ "${1:-}" = --root ]; then
+while [ "${1:-}" = --root ]; do   # a later one wins, from where the first led
   [ -n "${2:-}" ] || usage
   cd "$2" 2>/dev/null || die 4 "no such directory: $2"
   shift 2
-fi
+done
 if [ "${1:-}" = --github ]; then
   case "${2:-}" in */*) GITHUB=$2 ;; *) usage ;; esac
-  case "${3:-}" in comment|read|move|unlabel|search) ;; *) usage ;; esac
+  case "${3:-}" in comment|read|move|unlabel|search|create) ;; *) usage ;; esac
   shift 2
 fi
 VERB=${1:-}; [ $# -gt 0 ] && shift
-case "$VERB" in status|sections|candidates|read|move|comment|ideas|search|unlabel) ;; *) usage ;; esac
+case "$VERB" in status|sections|candidates|read|move|comment|ideas|search|unlabel|create) ;; *) usage ;; esac
 
 cfg() { bash "$CONFIG" get ".tracker.$1"; }         # a string, or compact JSON for a list/object
 cfg_json() { local v; v=$(bash "$CONFIG" get ".tracker.$1 | select(. != null) | tojson") && printf '%s' "$v" || printf '%s' "$2"; }
@@ -181,13 +202,37 @@ if [ "$VERB" = comment ]; then
   fi
 fi
 
+# A new ticket's text, checked before anything is asked of the tracker.
+LABELS='[]' BOARD='' PROJECT='' TITLE=''
+if [ "$VERB" = create ]; then
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --label|--board|--project) [ -n "${2:-}" ] || usage ;;
+      --) shift; break ;;
+      -*) usage ;;
+      *) break ;;
+    esac
+    case "$1" in
+      --label) LABELS=$(printf '%s' "$LABELS" | jq -c --arg l "$2" '. + [$l] | unique') ;;
+      --board) BOARD=$2 ;;
+      --project) PROJECT=$2 ;;
+    esac
+    shift 2
+  done
+  [ $# -eq 1 ] || usage
+  TITLE=$(printf '%s' "$1" | jq -Rrs 'gsub("\\s+"; " ") | gsub("^ | $"; "")')
+  [ -n "$TITLE" ] || die 3 'create: the title is empty'
+  BODY=$(cat)
+  [ -n "$BODY" ] || die 3 'create: the body on stdin is empty'
+fi
+
 # Ideas live only in GitHub Issues: another tracker is said and skipped, never a failure. With no
 # tracker set, the origin's issues are the tracker when the origin is on github.com.
 skip_ideas() { printf 'tracker: ideas: %s: %s: skipped\n' "$PWD" "$1" >&2; exit 0; }
 if [ -n "$GITHUB" ]; then KIND=github
 elif KIND=$(cfg kind); then
   case "$VERB $KIND" in ideas\ github) ;; ideas\ *) skip_ideas "the tracker is $KIND, not GitHub Issues" ;; esac
-elif [ "$VERB" = ideas ] || [ "$VERB" = search ]; then
+elif [ "$VERB" = ideas ] || [ "$VERB" = search ] || [ "$VERB" = create ]; then
   case "$(git config --get remote.origin.url 2>/dev/null)" in
     *github.com[:/]*) KIND=github ;;
     *) [ "$VERB" = ideas ] || die 4 'no tracker.kind, and the origin is not on github.com'
@@ -274,6 +319,29 @@ tracker_auth() {
   load_auth
 }
 
+# What `create` files with, from tracker.create and --project. CREATE_FIELDS is checked to be a <type>.
+create_config() { # <object|array>
+  local c bad
+  [ -z "$BOARD" ] || die 3 "create: --board is a GitHub project (the tracker is $KIND)"
+  c=$(cfg_json create '{}')
+  bad=$(printf '%s' "$c" | jq -r --arg t "$1" 'if type != "object" then "is not an object"
+    elif has("fields") and (.fields | type) != $t then ".fields is not an \($t)" else empty end' 2>/dev/null) || bad='cannot be read'
+  [ -z "$bad" ] || die 4 "tracker.create $bad"
+  CREATE_FIELDS=$(printf '%s' "$c" | jq -c --arg t "$1" '.fields // (if $t == "array" then [] else {} end)')
+  CREATE_TYPE=$(printf '%s' "$c" | jq -r '.type // empty')
+  create_project "$c"
+}
+# PROJECT, when not named: tracker.create's, else the only one of tracker.projects.
+create_project() { # <tracker.create>
+  [ -n "$PROJECT" ] || PROJECT=$(printf '%s' "$1" | jq -r --argjson p "$PROJECTS" '.project // (if ($p | length) == 1 then $p[0] else empty end)')
+  [ -n "$PROJECT" ] || die 4 "create: which project? Name it with --project or set tracker.create.project (tracker.projects: $(printf '%s' "$PROJECTS" | jq -r 'if length == 0 then "none" else map(tostring) | join(", ") end'))"
+}
+# After the call that makes the ticket: no answer, or a gateway's, is not a no.
+created() {
+  case "$CODE" in 000|5*) die 5 "$KIND at $BASE did not answer (HTTP $CODE): the ticket may be there all the same, so search for it before filing it again" ;; esac
+  check
+}
+
 . "$HERE/tracker/$KIND.sh"
 
 case "$VERB" in
@@ -286,9 +354,15 @@ case "$VERB" in
   read) [ $# -eq 1 ] || usage; t_read "$1" ;;
   move) [ $# -eq 2 ] || usage; want_role "$2"; t_move "$1" "$2" ;;
   comment) t_comment "$1" "$BODY" ;;
+  create) t_create "$TITLE" "$BODY" ;;
   ideas) [ $# -le 1 ] || usage; t_ideas "${1:-}" ;;
   search)
-    NOT='[]'
+    NOT='[]' MOST=15
+    if [ "${1:-}" = --filed ]; then
+      [ "$KIND" != github ] || die 3 'search: --filed is for Jira and YouTrack'
+      shift; MOST=100000; create_project "$(cfg_json create '{}')"
+      PROJECTS=$(jq -nc --arg p "$PROJECT" '[$p]')
+    fi
     skip() { NOT=$(printf '%s' "$NOT" | jq -c --arg k "$1" '. + [$k]'); }
     while [ "${1:-}" = --not ]; do
       [ -n "${2:-}" ] || usage
@@ -330,7 +404,7 @@ EOF
         def id: ascii_downcase | sub("[?#].*$"; "") as $u | (if $u == "" then . else $u end)
           | sub("/+$"; "") | sub("^.*/"; "") | if $kind == "github" then sub("^.*[^0-9]"; "") else . end;
         ($not | map(id)) as $skip | select((.key | id) as $k | $skip | index([$k]) | not)' "${f%.rc}" \
-        | awk 'NR <= 15'
+        | awk -v n="$MOST" 'NR <= n'
     done | awk '!seen[$0]++'
     exit "$rc" ;;
   unlabel) [ $# -eq 2 ] || usage
