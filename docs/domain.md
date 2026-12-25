@@ -38,7 +38,7 @@ Two posts do it. The **assistant** watches the head: where they asked twice, ans
 already known, or did by hand what should have been done for them, and offers what would make that
 lighter. The **keeper of the department's order** watches the work: where agents stumble again and
 again though the head never saw it, and which rules no longer pay. Both only propose; the head
-changes the rules until they hand that over. (metheoryt, 2026-12-23; not built: #601)
+changes the rules until they hand that over. (metheoryt, 2026-12-23; both are the *Weekly look*)
 Staff do not come to the head with raw questions either: they go to the assistant, who settles what
 the head's own rules and past decisions already answer, holds back what is not ripe, drops what has
 fallen away, and lays the rest on the head's desk ready to decide: what to sign, what to talk over,
@@ -588,7 +588,7 @@ Fact: one agent doing both found 10 live defects on four of those changes where 
 - A look that could not run is said in the pull request, never passed for "nothing found". (metheoryt, 2026-12-23) `plugins/hi-crew/tests/look_not_test.sh::no usable answer: said`, `plugins/hi-crew/tests/look_not_test.sh::a failed second pass: said, the first one stands`
 - What was fixed after a look is looked at again only when it is itself substantial; the trunk merged in does not count. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/look_test.sh::a small fix: no look of its own`, `plugins/hi-crew/tests/look_test.sh::a substantial fix: a look of its own`, `plugins/hi-crew/tests/look_test.sh::the trunk merged in: no look`
 - Every look, its remarks, their answers and what went without one are in the log, for the weekly look (#601). (metheoryt, 2026-12-23) `plugins/hi-crew/tests/look_test.sh::the record: what #601 reads`
-- The look itself is measured now and then on past changes with a known defect, among clean ones. (metheoryt, 2026-12-23; when it runs: not built: #601) `plugins/hi-crew/tests/look_test.sh::look-trial: the same look, its record apart`
+- The look itself is measured now and then on past changes with a known defect, among clean ones. (metheoryt, 2026-12-23; when it runs: not built: #670) `plugins/hi-crew/tests/look_test.sh::look-trial: the same look, its record apart`
 
 ## Lock
 A barrier at a **door** (a place an agent can reach: a server, the forge, a cluster, a store of

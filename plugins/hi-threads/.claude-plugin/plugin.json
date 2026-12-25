@@ -1,6 +1,6 @@
 {
   "name": "hi-threads",
-  "version": "0.1.155",
+  "version": "0.1.157",
   "description": "A journal of work threads across every Claude Code session on the machine: after each turn a model notes what was done, what is left and who waits on whom; new sessions see the most urgent open threads, /hi-threads:where shows them all; /hi-threads:fork splits a side topic into a new tab that carries the conversation. Install it to keep track of work across sessions. Hooks: a background model call after every turn, and at session start the open threads and the commands a shared config names that wait for your yes.",
   "license": "MIT"
 }
