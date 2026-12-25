@@ -279,6 +279,18 @@ file_fault() {
   case "$l" in */issues/[0-9]*) TICKET="$repo#${l##*/}" ;; *) WHY="gh did not file it: $(sed -n 1p "$W/gh")"; return 1 ;; esac
 }
 
+# listed: a denial of what the person's authority list gives the agent says so, as `list`: the list and an enforcer
+# disagree (authority.sh conflicts, by a rung's `match`).
+listed() {
+  local s c
+  grep '"kind":"denied"' "$W/named" >"$W/denied" || return 0
+  while IFS= read -r s <&4; do
+    c=$(printf '%s' "$s" | jq -c '{command: .cmd, by: .tool, rule: .sig}' | bash "$HERE/authority.sh" --root "$ROOT" conflicts 2>/dev/null | jq -rs '.[0] // "" | split(" — denied by ")[0] // ""')
+    [ -n "$c" ] || continue
+    jq -c --argjson s "$s" --arg c "$c" 'if .n == $s.n then .list = $c else . end' "$W/named" >"$W/new" && mv "$W/new" "$W/named"
+  done 4<"$W/denied"
+}
+
 # step_faults: the first call: what keeps going wrong becomes tickets, and one line for the person at most.
 step_faults() {
   local r f id n=0
@@ -288,10 +300,11 @@ step_faults() {
   see '[.faults[] | select(.held) | .refs[]?]' >"$W/told"
   jq -c --slurpfile t "$W/told" 'select({kind, at, work} as $k | $t[0] | index([$k]) | not)' "$W/cases" >"$W/new" && mv "$W/new" "$W/cases" || return 1
   jq -c --slurpfile t "$W/taken" 'select((.works | length) >= 2)
-    | {kind, tool, sig} as $k | select($t[0] | index([$k]) | not)' "$W/shapes" | awk 'NR <= 80' | jq -cs 'to_entries[] | {n: "s\(.key + 1)"} + .value' >"$W/named"
+    | {kind, tool, sig} as $k | select($t[0] | index([$k]) | not)' "$W/shapes" | awk 'NR <= 80' | jq -cs 'to_entries[] | {n: "s\(.key + 1)"} + .value' >"$W/named" || return 1
+  listed
   { printf 'LANGUAGE: %s\n\nREPOS:\n' "$(language)"; cut -f2 "$W/scope"
     printf '\nKNOWN:\n'; see '.faults[] | select(.held) | {title, ticket}'; printf '\nANSWERED:\n'; answered
-    printf '\nSHAPES:\n'; jq -c '{n, kind, tool, works: (.works | length), cases, sig, cmd}' "$W/named"
+    printf '\nSHAPES:\n'; jq -c '{n, kind, tool, works: (.works | length), cases, sig, cmd} + (if .list then {list} else {} end)' "$W/named"
     printf '\nCASES:\n'; jq -c '{n, kind, work: (.work | split("/") | last), at: .at[:10], text: .text[:600]}' "$W/cases"
     [ "$(cfg .turns.enabled)" = true ] || echo '(the reader of corrections is off here: there are none to show, which does not mean there were none)'
     printf '\nTALK:\n'; cat "$W/talk"; } >"$W/in"

@@ -36,7 +36,7 @@
 #   held    a reason when the limit is deliberate; null when it is simply not reached yet
 #   probe   optional: a read-only command printing `allowed` or `blocked`; `{{PROBE}}` is this
 #           plugin's lib/probe.sh (stock probes: merge, review, scope <name>)
-#   match   optional: a regex (jq's) over a denial's command, path or input, for the retro
+#   match   optional: a regex (jq's) over a denial's command, path or input: which rung the denial hit
 #
 # Where it is read from, at the root (the cwd, or --root):
 #   - the base: the team file of an umbrella the person names (`config.sh trusted`), else the

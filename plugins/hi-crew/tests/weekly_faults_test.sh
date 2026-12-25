@@ -48,6 +48,10 @@ out=$(run --dry-run); has 'a dry run says what it would do' "$out" 'acme/api (ne
 check 'and does nothing' "$(issues) $(bash "$R" log read | wc -l | tr -d ' ')" '0 0'
 fault nothing | faults; run >/dev/null; check 'a cause with no trace behind it' "$(issues)" 0
 
+reset; jq -nc '{authority: [{id: "trees", can: "add a tree", degree: "alone", match: "tree add"}]}' >"$HIGHNESS_CONFIG"
+failed a "$WS/one" "$GATE" '' 1 'git tree add x'; failed b "$WS/two" "$GATE" '' 1 'git tree add y'; run >/dev/null
+has 'a denial of what the list gives is marked' "$(cat "$FAKE/faults.in")" '"list":"trees (alone): add a tree"'
+
 echo '--- corrections'
 reset; for s in slower quicker; do jq -nc --arg w "$s" --arg c "$WS/one" --arg at "$(at 2)" '{kind: "feedback", at: $at, session: $w, cwd: $c, text: "go \($w) here"}' | bash "$R" log append -; done
 GIT_COMMITTER_DATE=$(at 2) git -C "$T/um/api" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 'Revert "speed"'
