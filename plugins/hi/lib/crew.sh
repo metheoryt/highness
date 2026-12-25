@@ -5970,7 +5970,7 @@ cmd_adopt() {
   [ -n "$title" ] || title=$(bash "$HERE/tracker.sh" --root "$root" read "$key" 2>/dev/null | jq -r '.title // empty' 2>/dev/null)
   [ -n "$title" ] || title=$(printf '%s' "$view" | jq -r '.title // empty')
   [ -n "$title" ] || title=$key
-  caps_by_hand "$key" "$root" '' "$(jq -nc --arg p "$pr" '{pr: $p}')"
+  caps_by_hand "$key" "$root" "$(jq -nc --arg p "$pr" '{pr: $p}')"
   start_reserve adopt "$key" "$(jq -nc --arg t "$title" --arg pr "$pr" --arg h "$head" --arg b "$branch" --arg root "$root" --arg run "$run" \
       --arg a "$AGENT" --arg m "$MODEL" --arg e "$EFFORT" '
       {title: $t, branch: $b, pr: $pr, head: $h, root: $root, run: $run, agent: $a, model: $m, effort: $e, handover: true}')"

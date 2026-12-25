@@ -12,6 +12,10 @@ check 'two talks: the ticket of that goal waits, another goal'"'"'s and one of n
 has 'the listing names the goal' "$(box | sed -n 1p)" 'no new ticket of ship starts'
 has 'by hand it is said and goes on' "$(printf 'Do it.\n' >"$T/spec"; mkdir -p "$T/ws/H-1"; : >"$T/live/term_a"; cd "$T/root" && ORCA_TERMINAL_HANDLE=term_a bash "$C" start H-1 --title Hand --spec-file "$T/spec" --repo "path:$T/root" --base main --workspace "$T/ws/H-1" --root "$T/root" --parent ship --decided 2>&1 >/dev/null)" 'H-1: 2 or more talks'
 check 'its worker runs' "$(worked H-1)" 1
+hand() { mkdir -p "$T/ws/$1"; (cd "$T/root" && ORCA_TERMINAL_HANDLE=term_a bash "$C" start "$1" --title Hand --spec-file "$T/spec" --repo "path:$T/root" --base main --workspace "$T/ws/$1" --root "$T/root" --decided "${@:2}" 2>&1 >/dev/null); }
+bash "$C" link https://github.com/o/r/pull/7 ship 2>/dev/null
+has 'its goal known by a ref alone: the same' "$(hand H-2 --facts '{"refs":["https://github.com/o/r/pull/7"]}')" 'H-2: 2 or more talks'
+bash "$C" record H-3 '{"title":"Hand","parent":"ship","start_failed":"2026-01-01T00:00:00Z"}'; has 'or kept from an earlier start' "$(hand H-3)" 'H-3: 2 or more talks'
 
 [ "$fail" = 0 ] && echo 'caps_goal: all passed'
 exit $fail

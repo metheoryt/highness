@@ -11,31 +11,42 @@
 # holds like a full inbox: a guess would open more.
 CAP_ITEMS=5 CAP_TALKS=2
 
+# caps_whole <file or folder>…: each can be read, and an item's file holds one object. inbox_open passes over one that does not.
+caps_whole() {
+  local f items=() ans=()
+  for f in "$@"; do
+    case "$f" in *.json) items+=("$f") ;; *.jsonl) ans+=("$f") ;; *) [ -r "$f" ] && [ -x "$f" ] || return 1 ;; esac
+  done
+  [ ${#items[@]} -eq 0 ] || [ "$(jq -rn 'reduce inputs as $i ({}; .[input_filename] += (if $i | type == "object" then 1 else 2 end))
+    | to_entries[] | select(.value == 1) | .key' "${items[@]}" 2>/dev/null | grep -c .)" -eq ${#items[@]} ] || return 1
+  [ ${#ans[@]} -eq 0 ] || jq -n 'if all(inputs; type == "object") then empty else error("no object") end' "${ans[@]}" >/dev/null 2>&1
+}
+
 # caps_unread <place>: CAPS_BAD, the first file or folder of what waits there that cannot be read; else CAPS_LEFT, the
-# files inbox_open is to leave out, one a line: the findings, which never count, and any that cannot be read of a
-# ticket that is closed (its questions and steps went with it) or of another place. Whose it is, its name says.
+# files inbox_open is to leave out, one a line: the findings, and any that cannot be read and does not count: a report or
+# what stands still, of a ticket that is closed (its questions and steps went with it) or of another place. Whose it
+# is, its name says; a ticket whose place is not known may be of this one.
 caps_unread() {
   local p k t files=()
   CAPS_BAD='' CAPS_LEFT=$(printf '%s\n' "$DIR"/inbox/.findings/*.json)
   for p in "$DIR/inbox" "$DIR/actions" "$DIR/answers"; do
-    [ ! -d "$p" ] || { [ -r "$p" ] && [ -x "$p" ]; } || { CAPS_BAD=$p; return 0; }
+    [ ! -d "$p" ] || caps_whole "$p" || { CAPS_BAD=$p; return 0; }
   done
   for p in "$DIR"/inbox/*/ "$DIR"/actions/*/ "$DIR"/inbox/*/*.json "$DIR"/actions/*/*.json "$DIR"/answers/*.jsonl; do
     [ ! -e "$p" ] || files+=("$p")
   done
-  [ ${#files[@]} -gt 0 ] || return 0
   # One reading of them all; only when that fails, one by one.
-  p=''
-  for k in "${files[@]}"; do if [ -d "$k" ]; then [ -r "$k" ] && [ -x "$k" ]; else [ -s "$k" ]; fi || { p=1; break; }; done
-  [ -n "$p" ] || ! printf '%s\n' "${files[@]}" | grep -v '/$' | tr '\n' '\0' | xargs -0 jq empty >/dev/null 2>&1 || return 0
+  [ ${#files[@]} -gt 0 ] && ! caps_whole "${files[@]}" || return 0
   for p in "${files[@]}"; do
-    if [ -d "$p" ]; then [ ! -r "$p" ] || [ ! -x "$p" ]; else [ ! -s "$p" ] || ! jq empty "$p" >/dev/null 2>&1; fi || continue
+    ! caps_whole "$p" || continue
     k=${p%/}; case "$k" in *.json) k=${k%/*} ;; esac; k=${k##*/}; k=${k%.jsonl}
-    t=$(start_raw "$k")
-    case $? in
-      0) [ "$(inbox_place "$(facts_root "$t")")" != "$1" ] || { CAPS_BAD=$p; return 0; } ;;
-      1) ;;
-      *) CAPS_BAD=$p; return 0 ;;
+    case "$p" in "$DIR"/inbox/*/[rs]-*.json) ;; *)
+      t=$(start_raw "$k")
+      case $? in
+        0) t=$(fact "$t" root); [ -d "$t" ] && [ "$(inbox_place "$t")" != "$1" ] || { CAPS_BAD=$p; return 0; } ;;
+        1) ;;
+        *) CAPS_BAD=$p; return 0 ;;
+      esac ;;
     esac
     CAPS_LEFT="$CAPS_LEFT$NL$p"
   done
@@ -69,12 +80,13 @@ EOT
 # caps_why <caps_lines' output> <goal>: why no new ticket of that goal starts by itself; nothing when one may.
 caps_why() { printf '%s\n' "$1" | awk -F'\t' -v g="$2" '($1 == "*" || $1 == g) && !f { print $2; f = 1 }'; }
 
-# caps_by_hand <KEY> <root> <its goal, or nothing> <{url, pr} of it>: a worker put on a ticket by hand (start, adopt) is the
-# person's own word: a cap is said, and it goes on.
+# caps_by_hand <KEY> <root> <the facts it is given>: a worker put on a ticket by hand (start, adopt) is the person's own
+# word: a cap is said, and it goes on. Its goal is the one facts_put gives it: named, kept from before, or linked.
 caps_by_hand() {
-  local lines goal=$3 why
+  local lines goal why
   lines=$(caps_lines "$(inbox_place "$2")") && [ -n "$lines" ] || return 0
-  [ -n "$goal" ] || goal=$(linked_entries 2>/dev/null | jq -rs --arg k "$1" --argjson c "$4" "$REFS"'linked_to($c + {key: $k}) | goal_of // "inbox"')
+  goal=$(fact "$3" parent); [ -n "$goal" ] || goal=$(fact "$(start_raw "$1")" parent)
+  case "$goal" in ''|inbox) goal=$(linked_entries 2>/dev/null | jq -rs --arg k "$1" --argjson c "$3" "$REFS"'linked_to($c + {key: $k}) | goal_of // "inbox"') ;; esac
   why=$(caps_why "$lines" "$goal")
   [ -z "$why" ] || warn "$1: $why. It starts all the same: a start by hand is your own word"
 }
