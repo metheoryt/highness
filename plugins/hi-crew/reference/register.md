@@ -96,8 +96,8 @@ A `report` with `crew: ask` is a worker's question, written by the watch at its 
 time the worker asked: `message` (Orca's id), `dispatch`, `question` (the whole text) and `options` when
 it named any. The person's answer is a `choice` decision whose `ask` is that id.
 
-hi-crew's retro keeps its own `report` records here, marked by `crew`: `retro-answer`, `retro-finding` and
-`retro-readout` (`lib/retro.sh`). The ticket is in `key`, not `entry`, so none of them is a ticket's report.
+Records marked `retro-answer`, `retro-finding` and `retro-readout` are of the retro at a ticket's close, which the weekly look
+replaced (highness#601): nothing writes or reads them any more.
 
 A finding about how the work goes (`lib/findings.sh`) is a `report` with `crew: finding`: `finding` (its id), `type`
 (`plan`, `decision`, `missed`, `stalled`), `about` (a goal's or direction's id, or a decision as `<key>@<at>#<n>`), `goal`,

@@ -90,9 +90,6 @@ this skill" printed above, two levels up.
    tickets, or items of its ideas list). `next` names the command, `/hi:domain-model clarify` (hi's, when it is enabled), the repo and what was counted;
    offer it as a session with the person, never start it on your own. The counts are shown so the
    threshold can be measured before anyone tunes it.
-   **Retro questions to read out**: `bash "${CLAUDE_PLUGIN_ROOT}/lib/retro.sh" due` — one line per
-   question of `crew.retro_questions` past its date; nothing otherwise. For each, `retro.sh readout
-   <id>` and show its counts with what you make of them, once (retro.md, "The questions").
    **Threads** come first among the sections, as section `threads`, when the hi-threads plugin
    keeps a journal on this machine: the work the person left in any session of this project, with
    `status`, `waits_on`, `open_items` (what is left), `session` and `cwd` (the session it was
@@ -446,19 +443,23 @@ refused, and the refusal says where it went: answer in that tab, or take it on t
   own file; absent when `context -`), and the team step by `team <authority>`:
   - `write`: none: the person is the team; their own line is the rule.
   - `pr`: a team rule. `bash "$P" draft-rule <basis> <value>` (the id is `<basis>:<value>`)
-    drafts the pull request body; open it as retro.md step 3 says, merged on their yes.
+    drafts the pull request body. Reword its rule line in the team's terms, and take out host names, home paths,
+    company and people's names and anything from a private repo: the question and picked columns are a worker's own
+    text. Show it; on their yes open it as a draft pull request from a fresh worktree off that repo's trunk, adding
+    the line to the file `target:` names (`target: none`: offer it as an issue there). The team decides in review.
   - `draft`: a proposal to raise with the team. Show `draft-rule`'s text for them to take there
     (never a pull request), and write the line to `context` meanwhile (no context file: say so,
     and offer `every` or adding one to `preferences`).
-  A line is written only as retro.md step 2 says: `diff`, their yes, `write`. Then `bash "$P"
+  A line is written only so: `bash "$P" diff <file> <lines> [--under '<heading>']` shown, their yes, `write` with the same arguments. Then `bash "$P"
   verdict <id> yes --layer <every|context|team>`. On a no, `bash "$P" verdict <id> no`: it is
-  never proposed again, even when a new ticket repeats it.
+  never proposed again, even when a new ticket repeats it. When they ask to keep what they decided on one ticket:
+  `bash "$P" propose <KEY>` prints raw lines from its choices; reword, show and write them the same way.
 - **A section item**: its `next` says what to do; do it with the team's own tools (the item's
   `url`, the skill the team's process names). Starting a ticket on a worker is `/hi-crew:start`.
-- **Closed out after its merge** (an event): the watch settled it; no retro, close or release. Show what the
+- **Closed out after its merge** (an event): the watch settled it; no close or release. Show what the
   worker's report in it leaves for the person, and a workspace that stays with its reason.
-- **Merged or closed** (merged with `crew.close_out` true in the person's own config: leave it to the watch): run the retro (`reference/retro.md`), then `bash "$C" close <KEY>`; a
-  ticket that stays open says what it waits for in the retro's note. For a merged PR, offer the release in one line: "<KEY> <title>: merged — remove the workspace?"; on a
+- **Merged or closed** (merged with `crew.close_out` true in the person's own config: leave it to the watch): `bash "$C" close <KEY>`; on a
+  ticket that stays open, first a comment, `Stays open: waits for <what, and who or when>`. For a merged PR, offer the release in one line: "<KEY> <title>: merged — remove the workspace?"; on a
   yes, `bash "$C" release <KEY>`, the only way to remove a ticket's workspace here. It asks the PR
   state again and removes only a merged one, through hi's `wt.sh remove-if-safe`. When it
   answers `unsafe` lines, show them; they are why the workspace stays. Do not offer removal for a

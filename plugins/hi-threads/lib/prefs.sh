@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# prefs.sh — a person's working preferences: where they live, and what the close step proposes.
+# prefs.sh — a person's working preferences: where they live, and what a ticket's choices propose.
 #
 # highness reads the person's own store; it does not own one. The personal config key
 # `preferences` (the user file's top level only, never a repo file or an overlay: it picks where

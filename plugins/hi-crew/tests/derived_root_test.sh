@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A ticket's commands (crew.pr_state, crew.retro_comment, forge.commands.pr_view,
+# A ticket's commands (crew.pr_state, forge.commands.pr_view,
 # tracker.commands.comment) from a repo's shared file run once the person has accepted them
 # (lib/own-command.sh, highness#437), wherever the ticket is read: at the root derived from the cwd
 # (highness#419), at its recorded root, or at a root pinned for the Run. Until then the line says the
@@ -7,7 +7,6 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 C="$HERE/../lib/crew.sh"
-R="$HERE/../lib/retro.sh"
 A="$HERE/../lib/accept.sh"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export HIGHNESS_STATE="$T/state" HIGHNESS_CONFIG="$T/user.json" XDG_CONFIG_HOME="$T/xdg" \
@@ -32,13 +31,12 @@ echo '{}' >"$HIGHNESS_CONFIG"
 # a forge no one configured, so nothing but these commands could read it.
 CL="$T/clone"; mkdir -p "$CL/.claude"; git -C "$CL" init -q
 git -C "$CL" remote add origin https://git.example.org/team/clone.git
-jq -n --arg d "$T" '{crew: {pr_state: "touch \"\($d)/pr_state\"; echo {\\\"state\\\":\\\"open\\\"}",
-    retro_comment: "touch \"\($d)/retro_comment\""},
+jq -n --arg d "$T" '{crew: {pr_state: "touch \"\($d)/pr_state\"; echo {\\\"state\\\":\\\"open\\\"}"},
   forge: {commands: {pr_view: "touch \"\($d)/pr_view\"; echo {\\\"state\\\":\\\"merged\\\"} # {{PR}}"}}}' \
   >"$CL/.claude/highness.json"
 CL=$(cd "$CL" && pwd -P)
 PR=https://git.example.org/team/clone/pulls/3
-reset() { rm -f "$T/pr_state" "$T/retro_comment" "$T/pr_view"; rm -rf "$HIGHNESS_STATE/crew/watch"; }
+reset() { rm -f "$T/pr_state" "$T/pr_view"; rm -rf "$HIGHNESS_STATE/crew/watch"; }
 accept() { (cd "$CL" && bash "$A" accept "$@" 2>&1 | sed -n 's/.*on their yes: //p' | bash) >/dev/null; }   # the line it prints for the yes
 
 # --- the watch: facts without a root, run from inside the clone
@@ -83,18 +81,6 @@ not_ran 'forge pr view: a forge.commands.pr_view not accepted is not run' "$T/pr
 accept forge.commands.pr_view
 reset; (cd "$CL" && bash "$C" watch >/dev/null 2>&1)
 ran 'forge pr view: accepted, it runs' "$T/pr_view"
-
-# --- retro comment: facts without a root, run from inside the clone
-bash "$C" record cl-3 '{"title":"Three","repo":"team/clone"}'
-reset; err=$(cd "$CL" && bash "$R" comment cl-3 2>&1)
-not_ran 'retro: a crew.retro_comment not accepted is not run' "$T/retro_comment"
-has 'retro: and that is said' "$err" "crew.retro_comment in $CL/.claude/highness.json is not accepted yet"
-bash "$C" record cl-3 "{\"root\":\"$CL\"}"
-reset; (cd "$T" && bash "$R" comment cl-3 >/dev/null 2>&1)
-not_ran 'retro: at a recorded root, not accepted, not run either' "$T/retro_comment"
-accept crew.retro_comment
-reset; (cd "$T" && bash "$R" comment cl-3 >/dev/null 2>&1)
-ran 'retro: accepted, it runs' "$T/retro_comment"
 
 # --- take: a tracker.commands.comment not accepted is not run, and the tracker's own comment posts.
 # A fake gh for issue clone-8 at team/clone: view answers it ready, comment and edit are logged.

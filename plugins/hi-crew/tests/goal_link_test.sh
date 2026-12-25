@@ -67,8 +67,10 @@ refused 'link to a done goal' 'goal old' bash "$C" link A-1 old
 echo '--- a key with no open facts is linked as work with no worker (goal_refs_test.sh), never a ticket'
 bash "$C" link Z-9 ship 2>/dev/null
 check 'no facts Z-9 were made' "$(bash "$C" get Z-9 >/dev/null 2>&1 && echo made || echo none)" none
-bash "$C" record B-2 '{"retro_at":"x"}'
-bash "$C" close B-2 2>/dev/null
+bash "$C" record B-2 '{"note":"x"}'
+echo '{"crew": {"retro_sink": "x", "retro_comment": "x", "retro_questions": [{"id": "q"}]}}' >"$T/old.json"
+err=$(HIGHNESS_CONFIG="$T/old.json" bash "$C" close B-2 2>&1)
+check 'close: no retro is asked for, and the keys it had say nothing' "$err" ''
 bash "$C" link B-2 ship 2>/dev/null
 check 'a closed ticket stays closed' "$(bash "$C" get B-2 >/dev/null 2>&1 && echo open || echo closed)" closed
 refused 'link: usage' 'usage: link' bash "$C" link A-1

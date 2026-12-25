@@ -169,7 +169,7 @@ check 'resume: records the new dispatch and task, keeps the old one' \
   'ctx_new|task_new|ctx_old|https://forge/pr/1|true'
 check 'after: the lost escalation is handled' "$(bash "$C" asks)" ''
 # highness#98: compact re-entry points the new worker at the spec it got, note included; `spec`
-# stays the original copy (the retro reads it, the next resume builds on it).
+# stays the original copy (the next resume builds on it).
 noted=$(bash "$C" get AB-1 | jq -r '.resumed_spec // empty')
 check 'resume: records the noted spec' "$noted" "$S/specs/AB-1.resumed.md"
 check 'resume: the noted copy is what the worker got' "$(cat "$noted" 2>/dev/null)" "$spec"

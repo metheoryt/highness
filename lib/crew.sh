@@ -282,7 +282,7 @@
 #                                     The person's preference files (prefs.sh paths) are cited in
 #                                     the Asking part by path, never inlined; none, no line.
 #                                     A copy is kept at <state dir>/specs/<KEY>.md (the last spec
-#                                     built for K): record it as the facts' `spec`, so the retro
+#                                     built for K): record it as the facts' `spec`, so whoever reads it later
 #                                     and `reentry` can point at it
 #   crew.sh spec ... --handover --pr URL [--workspace P] [--background X]...
 #                                     the spec for a ticket whose open PR a worker takes over
@@ -1451,7 +1451,6 @@ cmd_close() {
     rm -f "$DIR/starting/$1.making"; return 0
   }
   close_same "$1" || die "close: $1 is another start of the ticket now; nothing closed"
-  [ -n "${CLOSE_OF:-}" ] || printf '%s' "$t" | jq -e '.retro_at' >/dev/null 2>&1 || printf 'crew: %s closed without a retro (lib/retro.sh, reference/retro.md)\n' "$1" >&2
   # register.sh finish: the closed decision with the facts as they are, then the entry leaves the
   # register (reference/register.md, "Finished entries leave the register"). An hi older than
   # finish would only answer with its usage line, so say what to do instead.
@@ -1563,7 +1562,7 @@ issue_held() {
 # it is: an issue its worker never took (`take_failed`), one whose PR is open, and one another worker
 # has: an open ticket here that names it, or a lock comment (take) later than this ticket's start by
 # another workspace and dispatch. Jira and YouTrack tickets are never moved, nor is one only a
-# team's own comment script reaches. What the issue waits for is the retro comment's to say.
+# team's own comment script reaches. What the issue waits for is the closing comment's to say.
 idle_ticket() {
   local key=$1 t=$2 cur rc names l held off='' may="crew: $1: its issue may still say it is worked on"
   ! printf '%s' "$t" | jq -e '.take_failed' >/dev/null 2>&1 || return 0
@@ -5823,7 +5822,7 @@ cmd_resume() {
     cat "$spec"
   } >"$sf"
   # The spec the new worker got, note included, is what `reentry` points it back at after a
-  # compaction; `spec` stays the original (the retro reads it, the next resume builds on it).
+  # compaction; `spec` stays the original (the next resume builds on it).
   noted="$DIR/specs/$key.resumed.md"
   start_run resume "$key" "$root" "$(jq -nc --argjson f "$facts" --arg d "$d" --arg pr "$pr" '
     {resumed: (($f.resumed // []) + (if $d != "" then [$d] else [] end))}
