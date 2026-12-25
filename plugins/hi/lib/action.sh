@@ -238,9 +238,10 @@ act_review() (
       + ". The workspace is at commit \($h); hi-crew runs the script there only while it still is, under `bash -e`. The script:\n"' "$m"
     cat "${m%.json}.sh"; } >"$w/in"
   cd "$ws" || none 'the workspace is gone'
+  lang=$(person_language)   # `why` is what the person reads of it
   HI_THREADS_INNER=1 timed "${HI_CHECK_TIMEOUT:-540}" claude -p --model "$f" --output-format json --no-session-persistence \
     --tools 'Read,Grep,Glob' --strict-mcp-config --setting-sources '' --settings '{"disableAllHooks":true}' \
-    --system-prompt "$(cat "$HERE/check-prompt.md")" <"$w/in" >"$w/raw" 2>/dev/null
+    --system-prompt "$(cat "$HERE/check-prompt.md")${lang:+$NL${NL}But write \`why\` in $lang; names, commands, paths and quoted words stay as they are.}" <"$w/in" >"$w/raw" 2>/dev/null
   rc=$?
   [ "$rc" != 124 ] || none "the review by $f took too long"
   # Who answered is read from the reply, not from what was asked for: Claude Code can fall back.

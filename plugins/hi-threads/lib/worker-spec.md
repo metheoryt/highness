@@ -250,6 +250,7 @@ instead, or the question falls away: `{{CREW}} inbox settled <id> '<how>'`.
   options, keep the pull request a draft and merge nothing. Work that does not depend on it goes
   on. Orca still delivers the answer when it comes.
 
+{{LANGUAGE}}
 {{ASK}}
 - Everything else: decide, and say what you decided in the PR. When one answer is clearly right,
   take it; do not ask to be safe.

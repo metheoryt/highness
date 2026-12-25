@@ -78,6 +78,7 @@ CONFIG="$HERE/config.sh"
 CREW="$HERE/crew.sh"
 # shellcheck source=paths.sh
 . "$HERE/paths.sh"
+. "$HERE/words.sh"
 DEFAULT="${XDG_CONFIG_HOME:-$HOME/.config}/highness/preferences.md"
 STATE="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/crew"
 US=$(printf '\037')
@@ -212,8 +213,8 @@ cmd_propose() {
   [ $# -eq 1 ] || die 'usage: propose <KEY>'
   local t
   t=$(cmd_targets | jq -Rsc 'split("\n") | map(select(. != ""))')
-  bash "$CREW" choices "$1" | jq -rs --argjson t "$t" '
-    def norm: ascii_downcase | gsub("[^a-z0-9]+"; " ") | ltrimstr(" ") | rtrimstr(" ");
+  bash "$CREW" choices "$1" | jq -rs --argjson t "$t" "$JQ_LOWER"'
+    def norm: lower | gsub("[^\\p{L}\\p{N}]+"; " ") | ltrimstr(" ") | rtrimstr(" ");
     def one: gsub("[\\s]+"; " ") | ltrimstr(" ") | rtrimstr(" ");
     def q: ((.question // "") | if . == "" then null else . end)
            // ((.ask_body // "") | split("\n") | map(select(test("\\S"))) | first // "")
@@ -308,10 +309,10 @@ basenames() { cmd_targets | awk -F/ '{ print $NF }' | jq -Rsc 'split("\n") | map
 # option: on the picked one, <x> over <y>; on another, <y> over <x>; a choice that reads both ways
 # gives neither. A leans_on that is not of that form (a bare `no rule`, no `vs`, null) gives none.
 chosen() {
-  bash "$CREW" choices | jq -sc --argjson b "$(basenames)" '
-    def norm: tostring | ascii_downcase | gsub("[^a-z0-9]+"; " ") | ltrimstr(" ") | rtrimstr(" ");
+  bash "$CREW" choices | jq -sc --argjson b "$(basenames)" "$JQ_LOWER"'
+    def norm: tostring | lower | gsub("[^\\p{L}\\p{N}]+"; " ") | ltrimstr(" ") | rtrimstr(" ");
     def one: tostring | gsub("[\\s]+"; " ") | ltrimstr(" ") | rtrimstr(" ");
-    def generic: (length < 4) or test("^(option|variant|choice)? ?[a-z0-9]$|^(yes|no|ok|okay|recommended|the recommended one|default)$");
+    def generic: (length < 4) or test("^(option|variant|choice|вариант)? ?[\\p{L}0-9]$|^(yes|no|ok|okay|recommended|the recommended one|default)$");
     def prefline: . as $l | $l != "" and ($l | norm | startswith("no rule") | not) and any($b[]; . as $f | $l | contains($f));
     def tradeoff: [(. // "" | tostring) | capture("^\\s*no\\s+rule\\s*:\\s*(?<a>.*\\S)\\s+vs\\.?\\s+(?<b>\\S.*)$"; "i")]
       | first // null | if . == null or (.a | norm) == "" or (.b | norm) == "" then null else . end;

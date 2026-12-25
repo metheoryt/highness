@@ -233,7 +233,7 @@ inbox_cmd_answer() {
 # point. Refused when a point is left out or takes what is no option.
 answer_points() {
   local out
-  out=$(jq -nc --slurpfile r <(printf '%s' "$1") --slurpfile i "$2" 'def nm: tostring | ascii_downcase | gsub("^\\s+|\\s+$"; "");
+  out=$(jq -nc --slurpfile r <(printf '%s' "$1") --slurpfile i "$2" "$JQ_LOWER"'def nm: tostring | lower | gsub("^\\s+|\\s+$"; "");
     $r[0] as $r | ($i[0].points // []) as $p | ($r.points // []) as $g
     | if $p == [] then $r
       elif ($g | type) != "array" or ($g != [] and ($g | length) != ($p | length)) then {no: "it has \($p | length) points, in this order: \([$p[].question] | join(" | ")). Give each its own"}
@@ -349,7 +349,7 @@ record_jq() {
   places=$(printf '%s\n' "$facts" | jq -r '.root // empty' | sort -u | while IFS= read -r f; do
     jq -nc --arg r "$f" --arg p "$(inbox_place "$f" </dev/null)" '{($r): $p}'
   done | jq -sc 'add // {}')
-  jq -rn "$@" --arg root "$root" --argjson places "$places" \
+  jq -rn -L "$HERE" "$@" --arg root "$root" --argjson places "$places" \
     --slurpfile log <(printf '%s\n' "$log" | jq -c 'select(.crew == "did" or .crew == "undone" or .crew == "offer" or ((.result | type) == "string" and (.result | startswith("PR merged: "))))') \
     --slurpfile facts <(printf '%s\n' "$facts" | jq -c '{key, root, parent, model}') \
     --slurpfile steps <([ ${#steps[@]} -eq 0 ] || jq -c 'select(.item != null and .approved != null)' "${steps[@]}") \
