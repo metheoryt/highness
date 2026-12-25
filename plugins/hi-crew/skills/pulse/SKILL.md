@@ -464,6 +464,7 @@ refused, and the refusal says where it went: answer in that tab, or take it on t
   state again and removes only a merged one, through hi's `wt.sh remove-if-safe`. When it
   answers `unsafe` lines, show them; they are why the workspace stays. Do not offer removal for a
   PR closed unmerged, and never remove a ticket's workspace another way (`wt.sh remove`, `orca
-  worktree rm`). The watch has already moved the workspace to Done on the board and linked its PR.
+  worktree rm`). With `workspaces.auto_remove`
+  true in the person's own config, offer no removal: it goes by itself.
 
 End your turn when the topics are done; Orca wakes this session when a worker reports.

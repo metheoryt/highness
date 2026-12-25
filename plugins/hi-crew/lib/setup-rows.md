@@ -120,15 +120,6 @@ write a file a repo tracks is a printed proposal. A no goes where the row says; 
   minutes), so it may still show right after the fix. Right after the computer slept, or Orca was
   closed, `no look since` can be only that: run `rows` again after a look before offering it. One
   that stays means the look itself fails: `orca automations runs --id <id>` says how.
-- `board missing <labels>`: the workspace board lacks a column hi moves workspaces to (In
-  progress, Review queue); `wt.sh
-  board` skips a move to a missing one, so a workspace waiting on the person never shows it.
-  Orca's CLI cannot add a column (1.4.254: no command for it; `worktree set --workspace-status`
-  only takes an existing id). The person adds each label by hand, spelled exactly: in Orca, open
-  the **Workspace board**, its **Board settings** menu → **Statuses** → **Add status**, then
-  **Rename** the new status to the label. Never write Orca's profile database. `board unknown`:
-  the set could not be read (no Orca profile database, two of them, or no python3); the detail
-  says which.
 
 ## person
 

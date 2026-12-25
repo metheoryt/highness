@@ -45,10 +45,12 @@ ORCA_SH="$HERE/orca.sh"
 . "$HERE/paths.sh"
 . "$HERE/screen.sh"   # screen_question, screen_say: the confirm form on a screen, and its name; orca_terminal
 . "$HERE/ws.sh"       # WS_PATH: a ticket's facts' `workspace` as a path (jq)
+. "$HERE/hi-lib.sh"   # timed
+. "$HERE/ignored.sh"  # ws_unknown: an ignored file that would be lost with the workspace
+. "$HERE/wt-sweep.sh" # cmd_sweep: the workspaces whose work has landed go
 SS_SH="$HERE/session-state.sh"
 NL='
 '
-BOARD_SH="$HERE/board.sh"
 UMBRELLA_SH="$HERE/umbrella.sh"
 CLAUDE=${HI_CLAUDE:-claude}
 ORCA=''
@@ -75,7 +77,10 @@ U
        wt.sh land [<path>] [--test CMD]   (merge origin/<trunk>, test, check, fast-forward and push
                     the trunk; loops while the trunk moves. CMD default: config land.test;
                     refused when config land.via is pr)
-       wt.sh remove-if-safe <path> | remove-if-landed <path> | remove <path> | sweep
+       wt.sh sweep [--all] [--dry-run]   (every workspace whose work has landed goes, never by force; the
+                    rest stays, each with its reason. --all: of every repo known on this machine.
+                    --dry-run: only says what would go and why. One row each; see wt-sweep.sh)
+       wt.sh remove-if-safe <path> | remove <path>
                 (remove* take a workspace's path, or its folder or name when that names one;
                     a broken one, its `.git` gone: remove clears git's record and keeps the
                     folder; the other remove verbs, create, dispatch (exit 1) and land
@@ -86,8 +91,6 @@ U
                     no — ask the person; --grant records their yes; --dry-run writes nothing. See cmd_trust)
        wt.sh trust --here [--from D1] --config-dir D   (this directory's own trust, copied into D's
                     config for a session that moves there; never made)
-       wt.sh board <path> <column>   (Orca board column: board.sh lists them; prints one row)
-       wt.sh board -                 (path<TAB>column lines on stdin; one row each, one listing)
 exit: 0 ok · 1 not found or failed · 2 usage, not in a git work tree, or create in an umbrella
       · 3 refused (remove-if-safe; dispatch: a session is mid-turn there; land: land.via is pr, a dirty main checkout, a broken or review tree, no test command) · 4 removed, but the directory survived
       · 5 dispatch: the brief was typed into a live session, but no turn start was seen
@@ -320,14 +323,15 @@ _broken_above() {
   return 1
 }
 
-# _prune_missing: drop the records of worktrees whose directory is gone, and only those.
+# _prune_missing [<path>]: drop the records of worktrees whose directory is gone (of that one), and only those.
 # `git worktree prune` also drops every broken record, a detached HEAD with it. A locked record
 # stays: `remove --force` refuses it, as prune skips it.
 _prune_missing() {
   local l p
   l=$(git -C "$MAIN" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
   while IFS= read -r p; do
-    [ -n "$p" ] && [ ! -e "$p" ] && git -C "$MAIN" worktree remove --force "$p" >/dev/null 2>&1
+    [ -n "$p" ] && [ ! -e "$p" ] && { [ -z "${1:-}" ] || [ "$(hi_path "$p")" = "$1" ]; } &&
+      git -C "$MAIN" worktree remove --force "$p" >/dev/null 2>&1
   done <<EOF
 $l
 EOF
@@ -536,7 +540,8 @@ _setup() {
   local s="${HI_WT_SETUP:-$HERE/worktree-setup.sh}"
   if [ -f "$s" ]; then
     say "setup: $s"
-    (cd "$1" && bash "$s") >&2 || say "setup exited $? (non-fatal)"
+    # HI_SETUP_NOTE: nobody works in it yet, so what appears meanwhile is the setup's own (ignored.sh).
+    (cd "$1" && HI_SETUP_NOTE=1 bash "$s") >&2 || say "setup exited $? (non-fatal)"
   else
     say "setup: no script at $s — skipped"
   fi
@@ -705,7 +710,7 @@ U
 }
 
 cmd_create() {
-  local col='' kind='' key='' b0='' bn='' name='' base='' branch='' adopt='' detach='' parent='' psel='' slug='' ufrom='' uhome='' \
+  local kind='' key='' b0='' bn='' name='' base='' branch='' adopt='' detach='' parent='' psel='' slug='' ufrom='' uhome='' \
         tests=0 hit prev prow row WT='' SEL='' nl='
 ' tab='	'
   while [ $# -gt 0 ]; do
@@ -860,10 +865,7 @@ cmd_create() {
   _rec_set "$kind" "$key" "$@" || say 'create: the workspace exists, but its record could not be written'
   row=$(_find --path "$WT") || { say "create: made $WT but cannot list it"; return 1; }
   say "created \"$name\" → $WT ($BACKEND)"
-  if [ "$BACKEND" = orca ]; then
-    col=active; [ "$kind" = review ] && col=review_queue
-    _board "$row" "$col" >/dev/null </dev/null || true
-  fi
+  sw_note_repo
   printf '%s\n' "$row"
 }
 
@@ -1771,28 +1773,6 @@ _pr() {
   printf '%s\n' "$out"
 }
 
-# _memory_bad <wt>: prints the first gitignored file under .claude/memory that is not a link to
-# the main checkout's copy (a regular file there forks the memory, and removing the workspace
-# would lose it); exit 1 when all are links. Where the main checkout has no copy (memory linked
-# per checkout from somewhere else), a link out of the tree is fine too.
-_memory_bad() {
-  local f t d wp
-  wp=$(cd "$1" 2>/dev/null && pwd -P)
-  while IFS= read -r f; do
-    [ -n "$f" ] || continue
-    [ -L "$1/$f" ] && [ "$1/$f" -ef "$MAIN/$f" ] && continue
-    if [ -L "$1/$f" ] && [ ! -e "$MAIN/$f" ] && [ ! -L "$MAIN/$f" ]; then
-      t=$(readlink "$1/$f"); case "$t" in /*) ;; *) t="$(dirname "$1/$f")/$t" ;; esac
-      d=$(cd "$(dirname "$t")" 2>/dev/null && pwd -P) || continue   # dangling: holds nothing
-      case "$d/" in "$wp/"*) ;; *) continue ;; esac
-    fi
-    printf '%s\n' "$f"; return 0
-  done <<EOF
-$(git -C "$1" ls-files --others --ignored --exclude-standard -- .claude/memory 2>/dev/null)
-EOF
-  return 1
-}
-
 # _terminal <wt> <name> <sel>: none | idle | busy (Orca) | open (a tmux window of that name).
 # Orca agents are agent terminals and chats (orca.sh agents); a bare shell never counts. A
 # terminal Orca gave no status for is waited on (tui-idle, 2 s), as before #10.
@@ -1872,7 +1852,9 @@ _in_trunk() {
   # would match any empty trunk commit.
   local ch
   ch=$(git -C "$MAIN" cherry "$t" "$1" 2>/dev/null) || return 1
-  [ -n "$ch" ] && ! printf '%s\n' "$ch" | grep -v '^- ' >/dev/null && return 0
+  # It says nothing of a merge commit, whose own changes (a conflict's resolution) may be nowhere else.
+  [ -n "$ch" ] && ! printf '%s\n' "$ch" | grep -v '^- ' >/dev/null &&
+    [ -z "$(git -C "$MAIN" rev-list -n 1 --merges "$t..$1" 2>&1)" ] && return 0
   # Squash-merged with the trunk moved on, then the branch deleted (highness#70): no trunk commit
   # carries the tree, and several commits squashed into one have no patch-equivalent. Yet when
   # every file the branch touched since the fork point reads the same in trunk as at <sha>,
@@ -1910,9 +1892,9 @@ _squashed_in() {
   ! git -C "$MAIN" merge-base --is-ancestor "$1" "$t" 2>/dev/null && _in_trunk "$1"
 }
 
-# _state <row>: dirty pushed memory pr terminal age safe reasons (TSV). Read-only.
+# _state <row>: dirty pushed ignored pr terminal age safe reasons (TSV). Read-only.
 _state() {
-  local row="$1" p b h kind key name sel pp dirty=0 pushed=- memory=ok prs pr oid='' away='' term age now ct reasons=''
+  local row="$1" p b h kind key name sel pp dirty=0 pushed=- ignored=ok prs pr oid='' away='' term age now ct reasons=''
   p=$(_col "$row" 1); b=$(_col "$row" 3); h=$(_col "$row" 4); kind=$(_col "$row" 5)
   key=$(_col "$row" 6); name=$(_col "$row" 7); sel=$(_col "$row" 2)
   # A broken tree holds files nothing can account for: never safe, whatever its PR says.
@@ -1927,8 +1909,9 @@ _state() {
     printf -- '-\t-\t-\t%s\t%s\t-\tno\t%sbroken\n' "$pr" "$(_terminal "$p" "$name" "$sel")" "$reasons"
     return
   fi
-  [ -n "$(git -C "$p" status --porcelain 2>/dev/null)" ] && dirty=1
-  _memory_bad "$p" >/dev/null && memory=unique
+  # What git cannot say is as good as dirty.
+  [ -z "$(sw_status "$p" || echo unreadable)" ] || dirty=1
+  ws_unknown "$p" "$MAIN" >/dev/null; [ $? -eq 1 ] || ignored=unknown
   prs=$(_pr "$kind" "$key" "$b" "$p")
   case "$prs" in *"	elsewhere") away=1 ;; esac
   pr=$(_col "$prs" 1)
@@ -1976,11 +1959,11 @@ _state() {
                        ! _landed_past "$oid" "$h" && ! _squashed_in "$h" &&
                        ! _behind_pr "$oid" "$h" && ! _merged_back "$oid" "$h" && reasons="$reasons;pr-stale" ;;
   esac
-  [ -n "$away" ] && _nested_work "$p" >/dev/null && reasons="$reasons;nested"
-  [ "$memory" = unique ] && reasons="$reasons;memory"
+  if [ -n "$away" ] && _nested_work "$p" >/dev/null; then reasons="$reasons;nested"
+  elif [ "$ignored" = unknown ]; then reasons="$reasons;ignored"; fi
   case "$term" in busy) reasons="$reasons;busy" ;; open) reasons="$reasons;open-window" ;; esac
   reasons=${reasons#;}
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$dirty" "$pushed" "$memory" "$pr" "$term" "$age" \
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$dirty" "$pushed" "$ignored" "$pr" "$term" "$age" \
     "$([ -z "$reasons" ] && echo yes || echo no)" "$reasons"
 }
 
@@ -2007,14 +1990,10 @@ _reason_text() {
     pr-stale)    echo "PR #$(_col "$3" 4 | sed 's/^[a-z]*#//') is $(_col "$3" 4 | sed 's/#.*//'), but HEAD $(_col "$2" 4 | cut -c1-8) is not its final head (new work on a reused branch?)" ;;
     dirty)       echo 'uncommitted changes' ;;
     unpushed)    echo "HEAD $(_col "$2" 4 | cut -c1-8) is neither the PR's final head nor on any remote branch" ;;
-    memory)      echo ".claude/memory has a file that is not a link to the main checkout's copy: $(_memory_bad "$(_col "$2" 1)")" ;;
+    ignored)     echo "git ignores a file in it that nothing says can be made again: $(ws_unknown "$(_col "$2" 1)" "$MAIN")" ;;
     nested)      echo "$(_nested_work "$(_col "$2" 1)") inside it has uncommitted changes or commits on no remote" ;;
     busy)        echo 'an agent here is busy (a terminal or a chat)' ;;
     open-window) echo "its tmux window (hi:$(_col "$2" 7)) is still open" ;;
-    live)        echo 'an agent session is open here (idle): it may be another session'"'"'s, and removing would close it' ;;
-    work)        echo 'a work or scratch workspace: removed only when you ask, even when its branch is merged' ;;
-    not-ticket)  echo "a $(_col "$2" 5) workspace: only a ticket workspace is removed unattended" ;;
-    not-landed)  echo "not landed: its PR is $(_col "$3" 4 | sed 's/#.*//'), not merged, and its work is not in trunk" ;;
     *)           echo "$1" ;;
   esac
 }
@@ -2084,7 +2063,7 @@ _is_wt() {
 _gone() {
   local end=$(( $(date +%s) + $2 ))
   while :; do
-    _prune_missing
+    _prune_missing "$1"
     ! _broken "$1" || _drop_record "$1"
     [ -d "$1" ] || _is_wt "$1" || return 0
     [ "$(date +%s)" -lt "$end" ] || return 1
@@ -2116,26 +2095,61 @@ _remove_broken() {
   say "cleared git's record of the broken workspace \"$6\": the folder $1 stays with everything in it — $was${7:+ — resume the chat: claude --resume $7}"
 }
 
+# _teardown <path>: the repo's own teardown in it. Exit 1 only for the sweep (GENTLE): it failed, or left
+# something that holds the workspace.
+_teardown() {
+  local td="${HI_WT_TEARDOWN:-$HERE/worktree-teardown.sh}" rc=0 out
+  if [ -z "$GENTLE" ]; then
+    [ ! -f "$td" ] || (cd "$1" && bash "$td") >&2 || say "teardown exited $? (non-fatal)"
+    return 0
+  fi
+  # A hung one would hold the sweep's lock, and with it every later sweep.
+  # Its clock runs from here, not in the workspace: there it would be a process at work in it.
+  # Its words go through a file: what it leaves running would keep a pipe open.
+  if [ -f "$td" ]; then
+    out=$(mktemp "${TMPDIR:-/tmp}/hi-teardown.XXXXXX") || { say "kept: no temporary file for the repo's teardown"; return 1; }
+    timed "${HI_SWEEP_TEARDOWN:-900}" env HI_TEARDOWN_STRICT=1 bash -c 'cd "$1" && exec bash "$2"' _ "$1" "$td" >"$out" 2>&1 </dev/null || rc=$?
+    cat "$out" >&2; rm -f "$out"
+  fi
+  [ "$rc" -ne 124 ] || { say "kept: the repo's teardown did not end in ${HI_SWEEP_TEARDOWN:-900}s"; return 1; }
+  [ "$rc" -eq 0 ] || { say "kept: the repo's teardown failed (exit $rc)"; return 1; }
+  ! sw_hold "$TROW" again || { say "kept after its teardown: $SW_TEXT"; return 1; }
+}
+
 # _do_remove: removes TROW's workspace. 0 removed (a broken one: its record cleared, the folder
-# kept), 1 failed (nothing removed), 4 leaked.
+# kept), 1 failed (nothing removed), 4 leaked. GENTLE (the sweep): without --force, so git and Orca
+# refuse what they would lose, and asked once more after the teardown, which may run for minutes.
+GENTLE=''
 _do_remove() {
-  local p sel b h kind key name session js code out n td bnote wait rc=0
+  local p sel b h kind key name session js code out n bnote wait rc=0
   p=$(_col "$TROW" 1); sel=$(_col "$TROW" 2); b=$(_col "$TROW" 3); h=$(_col "$TROW" 4); kind=$(_col "$TROW" 5)
   key=$(_col "$TROW" 6); name=$(_col "$TROW" 7); session=$(_col "$TROW" 9)
   [ -n "$p" ] || { say 'refusing an empty path'; return 1; }
   if _broken "$p"; then _remove_broken "$p" "$b" "$h" "$kind" "$key" "$name" "$session"; return; fi
   if [ -n "$sel" ] && [ -n "$ORCA" ]; then
+    # Orca runs the repo's teardown only through an archive hook, and says nothing when it has none.
+    if [ -n "$GENTLE" ] && (cd "$p" && bash "$HERE/worktree-teardown.sh" --has) 2>/dev/null; then
+      # An orca.yaml in flow style is not read there, so "nothing runs" may be wrong.
+      case "$(cd "$MAIN" && bash "$HERE/repo-setup.sh" status 2>/dev/null </dev/null |
+        awk -F'\t' '$1 == "orca-yaml" && /flow style/ { f = 1 } $1 == "orca-archive" { t = $2 } END { print (f && (t == "UNWIRED" || t == "ABSENT")) ? "UNKNOWN" : t }')" in
+        WIRED|LEGACY|TWICE) ;;
+        UNWIRED|ABSENT) _teardown "$p" || return 1 ;;
+        # SHADOWED, CONFLICT: Orca runs another command, which may or may not run this one.
+        *) say 'kept: whether Orca runs the repo'"'"'s teardown cannot be told (the orca-archive row of /hi-space:repo-setup)'; return 1 ;;
+      esac
+    fi
     # --run-hooks: without it the repo's archive hook (test-DB teardown) is skipped.
-    js=$("$ORCA" worktree rm --worktree "$(_osel "$sel" "$p")" --force --run-hooks --json 2>/dev/null)
+    # In the sweep with an end: a hook that hangs would hold its lock.
+    js=$([ -z "$GENTLE" ] || { timed "${HI_SWEEP_TEARDOWN:-900}" "$ORCA" worktree rm --worktree "$(_osel "$sel" "$p")" --run-hooks --json 2>/dev/null; exit; }
+      "$ORCA" worktree rm --worktree "$(_osel "$sel" "$p")" --force --run-hooks --json 2>/dev/null)
     code=$(printf '%s' "$js" | jq -r '.error.code // empty' 2>/dev/null)
     if [ "$code" = worktree_archive_hook_failed ]; then
       say "the repo's archive hook failed, so Orca removed nothing: $(printf '%s' "$js" | jq -r '.error.message // "no message"' 2>/dev/null). Fix what it names and remove again; wt.sh never passes --allow-failed-archive-hook."
       return 1
     fi
   else
-    td="${HI_WT_TEARDOWN:-$HERE/worktree-teardown.sh}"
-    if [ -f "$td" ]; then (cd "$p" && bash "$td") >&2 || say "teardown exited $? (non-fatal)"; fi
-    out=$(git -C "$MAIN" worktree remove --force "$p" 2>&1) || say "git worktree remove: $out"
+    _teardown "$p" || return 1
+    out=$(git -C "$MAIN" worktree remove $([ -n "$GENTLE" ] || echo --force) "$p" 2>&1) || say "git worktree remove: $out"
   fi
   # The filesystem decides, never `ok`: Orca has answered ok:false for a removal that
   # happened, and root-owned files a container wrote survive both git and Orca. Both
@@ -2195,20 +2209,6 @@ cmd_remove_if_safe() {
   _remove_unless "$reasons" "$st"
 }
 
-# remove-if-landed <path>: remove-if-safe for a caller no one watches (an unattended watcher).
-# Safe is not enough there: a PR closed unmerged is safe (nothing unpushed), and so is a work
-# or scratch workspace whose branch equals trunk. So only a ticket workspace whose PR merged,
-# or whose work is in trunk with no PR, is removed; anything else is `unsafe` lines, exit 3.
-cmd_remove_if_landed() {
-  local TROW st reasons
-  _guard_target "${1:-}" || return 2
-  [ -n "$TROW" ] || return 0   # already gone
-  st=$(_state "$TROW"); reasons=$(_col "$st" 8)
-  [ "$(_col "$TROW" 5)" = ticket ] || reasons="${reasons:+$reasons;}not-ticket"
-  case "$(_col "$st" 4)" in merged#*|landed) ;; *) reasons="${reasons:+$reasons;}not-landed" ;; esac
-  _remove_unless "$reasons" "$st"
-}
-
 # _remove_unless <reasons> <state>: TROW's workspace is removed when <reasons> is empty; else
 # one `unsafe` line per reason, exit 3.
 _remove_unless() {
@@ -2221,53 +2221,6 @@ _remove_unless() {
   fi
   _close_terms "$(_col "$TROW" 1)"   # safe already means no busy agent: close the rest, shells too
   _do_remove
-}
-
-# sweep: every finished workspace (PR merged or closed, or landed in trunk with no PR). Safe → removed (or `leaked` / `failed`
-# with the hint or the reason); unsafe → one `ask`
-# line; the workspace this session stands in is skipped silently; unfinished ones untouched.
-# A work (or scratch) workspace is always an `ask`: a branch equal to trunk reads as landed, but
-# it can be a long-lived workspace someone is about to use. Only ticket and review
-# workspaces are removed unasked. So is one with an idle agent (a terminal or a chat): safe
-# means no BUSY agent, but an idle one is a session someone may come back to, and the sweep
-# runs from another session that cannot tell whose it is (highness#13).
-cmd_sweep() {
-  local rows row st reasons pr p name code texts TROW rc err
-  _prune_missing
-  rows=$(_rows) || return 1
-  # Every call in the loop reads /dev/null: the loop's stdin is the rows.
-  while IFS= read -r row; do
-    [ -n "$row" ] || continue
-    st=$(_state "$row" </dev/null); reasons=$(_col "$st" 8); pr=$(_col "$st" 4)
-    case "$pr" in merged#*|closed#*|landed) ;; *) continue ;; esac
-    case ";$reasons;" in *";cwd;"*) continue ;; esac
-    [ "$(_col "$row" 5)" = work ] && reasons="${reasons:+$reasons;}work"
-    [ "$(_col "$st" 5)" = idle ] && reasons="${reasons:+$reasons;}live"
-    p=$(_col "$row" 1); name=$(_col "$row" 7)
-    if [ -z "$reasons" ]; then
-      TROW=$row
-      _close_terms "$p" </dev/null
-      # stderr is passed through and kept: a failure or a leak becomes its own row, since the
-      # skills render stdout only.
-      err=$(_do_remove 2>&1 >/dev/null </dev/null); rc=$?
-      [ -n "$err" ] && printf '%s\n' "$err" >&2
-      case "$rc" in
-        0) printf 'removed\t%s\t%s\n' "$p" "$name" ;;
-        4) printf 'leaked\t%s\t%s\tsudo rm -rf %s\n' "$p" "$name" "$(_q "$p")" ;;
-        *) printf 'failed\t%s\t%s\t%s\n' "$p" "$name" \
-             "$(printf '%s\n' "$err" | sed -n 's/^wt: //p' | tail -1 | tr '\t' ' ')" ;;
-      esac
-    else
-      texts=''
-      for code in $(printf '%s' "$reasons" | tr ';' ' '); do
-        texts="$texts; $(_reason_text "$code" "$row" "$st")"
-      done
-      printf 'ask\t%s\t%s\t%s\n' "$p" "$name" "${texts#; }"
-    fi
-  done <<EOF
-$rows
-EOF
-  return 0
 }
 
 # _tracked_dirty <path>: exit 0 when <path> has uncommitted changes to tracked files. Untracked
@@ -2405,68 +2358,6 @@ cmd_review_head() {
   printf '%s\t%s\n' "$base" "$head"
 }
 
-# board <path> <column>: put the workspace in that Orca board column. Prints one row,
-# <result><TAB><path><TAB><name><TAB><detail>:
-#   moved  (detail: the column)  · same (already there) · kept (detail: the column it sits in)
-#   skip   (detail: why — git backend, no such column, Orca unreadable)
-# The user's own moves win. The record's `board:` is the id this verb last set, and the verb
-# moves only a workspace still sitting there; one with no record yet (made before boards) is
-# adopted only from "In progress", where Orca puts every new workspace. Anything else was
-# moved by hand: kept, and said. A workspace the user moves to where the verb would have put
-# it is adopted again (`same` records it).
-_board() {
-  local row="$1" col="$2" p sel kind key name set want cur last js lbl
-  p=$(_col "$row" 1); sel=$(_col "$row" 2); kind=$(_col "$row" 5); key=$(_col "$row" 6); name=$(_col "$row" 7)
-  if [ -z "$sel" ]; then printf 'skip\t%s\t%s\tnot an Orca workspace\n' "$p" "$name"; return 0; fi
-  set=$(bash "$BOARD_SH" set 2>&1) || {
-    printf 'skip\t%s\t%s\t%s\n' "$p" "$name" "$(printf '%s' "$set" | sed 's/^board: //' | tr '\n' ' ')"; return 1; }
-  want=$(printf '%s\n' "$set" | awk -F'\t' -v c="$col" '$3 == c { if (!f++) print $1 }')
-  [ -n "$want" ] || { printf 'skip\t%s\t%s\tOrca has no %s column\n' "$p" "$name" "$col"; return 1; }
-  js=$("$ORCA" worktree show --worktree "$(_osel "$sel" "$p")" --json 2>/dev/null </dev/null) || js=''
-  [ "$(printf '%s' "$js" | jq -r '.ok // false' 2>/dev/null)" = true ] || {
-    printf 'skip\t%s\t%s\tOrca did not show the workspace\n' "$p" "$name"; return 1; }
-  cur=$(printf '%s' "$js" | jq -r '.result.worktree.workspaceStatus // ""' 2>/dev/null)
-  last=$(_rec_get "$kind" "$key" board 2>/dev/null) || last=''
-  lbl=$(printf '%s\n' "$set" | awk -F'\t' -v i="$want" '$1 == i { if (!f++) print $2 }')
-  if [ "$cur" = "$want" ]; then
-    [ "$last" = "$want" ] || _rec_set "$kind" "$key" board "$want" || true
-    printf 'same\t%s\t%s\t%s\n' "$p" "$name" "$lbl"; return 0
-  fi
-  if { [ -n "$last" ] && [ "$cur" = "$last" ]; } ||
-     { [ -z "$last" ] && [ "$cur" = "$(printf '%s\n' "$set" | awk -F'\t' '$3 == "active" { if (!f++) print $1 }')" ]; }; then
-    js=$("$ORCA" worktree set --worktree "$(_osel "$sel" "$p")" --workspace-status "$want" --json 2>/dev/null </dev/null) || js=''
-    [ "$(printf '%s' "$js" | jq -r '.ok // false' 2>/dev/null)" = true ] || {
-      printf 'skip\t%s\t%s\tOrca refused the move\n' "$p" "$name"; return 1; }
-    _rec_set "$kind" "$key" board "$want" || say "board: moved, but the record could not be written"
-    say "board: \"$name\" → $lbl"
-    printf 'moved\t%s\t%s\t%s\n' "$p" "$name" "$lbl"; return 0
-  fi
-  lbl=$(printf '%s\n' "$set" | awk -F'\t' -v i="$cur" '$1 == i { if (!f++) print $2 }')
-  printf 'kept\t%s\t%s\t%s\n' "$p" "$name" "${lbl:-${cur:-no column}}"
-}
-
-# board - : path<TAB>column lines on stdin (fd 3 here: the dispatcher points stdin at /dev/null),
-# the workspaces listed once: listing costs seconds through the Orca bridge, so a caller moving
-# many workspaces should not list once per workspace.
-cmd_board() {
-  local row
-  if [ "${1:-}" = - ] && [ $# -eq 1 ]; then
-    local rows p col phys rc=0
-    rows=$(_rows) || return 1
-    while IFS="$(printf '\t')" read -r p col; do
-      [ -n "$p" ] && [ -n "$col" ] || continue
-      phys=''; [ -d "$p" ] && phys=$(hi_path "$p")
-      row=$(printf '%s\n' "$rows" | awk -F'\t' -v v="$p" -v phys="$phys" '$1 == v || (phys != "" && $1 == phys) { if (!f++) print }')
-      if [ -z "$row" ]; then say "board: no workspace at $p"; rc=1; continue; fi
-      _board "$row" "$col" || rc=1
-    done <&3
-    return "$rc"
-  fi
-  [ $# -eq 2 ] && [ -n "$1" ] && [ -n "$2" ] || { say 'board: <path> <column> | board - (path<TAB>column lines on stdin)'; return 2; }
-  row=$(_find --path "$1") || { say "board: no workspace at $1"; return 1; }
-  _board "$row" "$2"
-}
-
 # waiting: n<TAB>name<TAB>workspace<TAB>session for every review whose record says `ready`.
 cmd_waiting() {
   local f n
@@ -2491,14 +2382,13 @@ if [ "${1:-}" = --repo ]; then
 fi
 verb="${1:-}"; [ $# -gt 0 ] && shift
 case "$verb" in
-  rec|list|find|create|dispatch|land|remove-if-safe|remove-if-landed|remove|sweep|review-head|waiting|board|trust) ;;
+  rec|list|find|create|dispatch|land|remove-if-safe|remove|sweep|review-head|waiting|trust) ;;
   *) usage ;;
 esac
 # Every command below reads /dev/null: the orca CLI (and gh) behind the verbs may drain stdin,
 # and in a caller's `… | while read c; do wt.sh --repo "$c" sweep; done` that ate the rest of
-# the clones, so the loop ran only the first (seen with the Orca backend only). The one
-# verb that takes input, `board -`, reads it from fd 3.
-exec 3<&0 </dev/null
+# the clones, so the loop ran only the first (seen with the Orca backend only).
+exec </dev/null
 # dispatch, land, remove* <path>: the path names its own clone. With no --repo, run as if from that
 # clone's main checkout, so a session in an umbrella (or in another repo) can act on a
 # workspace it just made with `--repo <clone> create`. The path goes absolute first: the cd
@@ -2510,6 +2400,7 @@ if [ -n "$own" ] && [ -z "$REPO_FLAG" ] && [ -d "${1:-}" ] && ! _broken "$1"; th
     dm=$(git -C "$dp" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p') &&
     [ -n "$dm" ] && cd "$dm" 2>/dev/null && { shift; set -- "$dp" "$@"; }
 fi
+case "$verb $* " in 'sweep '*'--all '*|'sweep '*'--timer '*) cmd_sweep "$@"; exit ;; esac
 if ! _repo; then
   # A session runs in a plain directory too; its folder trust is still the person's answer.
   case "$verb $*" in (trust\ *--here*) MAINP='' ;; (*) say 'not inside a git work tree'; exit 2 ;; esac
@@ -2538,10 +2429,8 @@ case "$verb" in
   land) cmd_land "$@" ;;
   remove) cmd_remove "$@" ;;
   remove-if-safe) cmd_remove_if_safe "$@" ;;
-  remove-if-landed) cmd_remove_if_landed "$@" ;;
-  sweep) cmd_sweep ;;
+  sweep) cmd_sweep "$@" ;;
   review-head) cmd_review_head "$@" ;;
-  board) cmd_board "$@" ;;
   waiting) cmd_waiting ;;
   trust) cmd_trust "$@" ;;
 esac

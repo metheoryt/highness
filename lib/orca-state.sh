@@ -1,4 +1,4 @@
-# lib/orca-state.sh — read Orca's profile-state.db (sourced by board.sh and account.sh).
+# lib/orca-state.sh — read Orca's profile-state.db (sourced by account.sh).
 #
 # Orca keeps its UI state and settings as JSON documents in profile-state.db, one row per domain
 # (`ui`, `settings`, …) of profile_state_documents. The database is read from a copy with its

@@ -9,9 +9,13 @@
 #   3. the local delegate <git-common-dir>/hi/worktree-setup.sh (written by the repo-setup skill
 #      where nothing may be committed; never tracked, shared by every worktree), else an older
 #      <git-common-dir>/us/worktree-setup.sh. It runs AFTER the committed one, not instead.
+# Run by `wt.sh create` (HI_SETUP_NOTE), the ignored files 2 and 3 made are written down (ignored.sh), so they do
+# not hold the removal of the workspace later; one that is edited afterwards does. Run by Orca's hook they are not:
+# an agent may already write beside it, and its files must not pass for the setup's.
 #
 # Always exits 0: it never blocks a worktree's creation.
 set -u
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ignored.sh"
 CANDIDATES='.orca/worktree-setup.sh docker/worktree-setup.sh .worktree/setup.sh scripts/worktree-setup.sh'
 
 log() { printf '[worktree-setup] %s\n' "$*" >&2; }
@@ -52,6 +56,9 @@ if [ "$gitdir" != "$common" ]; then
   done
 fi
 
+before='' note=''
+if [ "$gitdir" != "$common" ] && [ -n "${HI_SETUP_NOTE:-}" ]; then before=$(ws_ignored "$wt_root") && note=1; fi
+
 # 2. The repo's committed setup script (first executable candidate wins).
 for rel in $CANDIDATES; do
   cand="$wt_root/$rel"
@@ -69,5 +76,7 @@ if [ -x "$delegate" ]; then
   log "running the local delegate: $delegate"
   ( cd "$wt_root" && "$delegate" ) || log "local delegate exited $? (non-fatal)"
 fi
+
+[ -z "$note" ] || ws_note_setup "$wt_root" "$before" || log 'WARN: could not write down what the setup made'
 
 exit 0

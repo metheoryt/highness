@@ -48,7 +48,7 @@ assert_eq "mode: HIGHNESS_CONFIG names the user file" "local" "$out"
 st() { (cd "$1" && bash "$RS" status); }
 out=$(st "$MINE")
 assert_eq "status: the rows, in order (no gortex, wiring or type rows: highness-303)" \
-  "mode launcher orca-yaml orca-setup orca-archive delegate board" \
+  "mode launcher orca-yaml orca-setup orca-archive delegate" \
   "$(printf '%s\n' "$out" | cut -f1 | tr '\n' ' ' | sed 's/ $//')"
 
 # --- status: launcher -------------------------------------------------------------
@@ -234,20 +234,7 @@ out=$(st "$MINE"); assert_eq "delegate: an older us/ delegate counts as local" "
 assert_contains "delegate: detail names it" "$(detail "$out" delegate)" ".git/us/worktree-setup.sh"
 rm -rf "$MINE/.git/us"
 
-# --- status: board (#23) -----------------------------------------------------------
-printf 'todo\tTodo\nin-progress\tIn progress\nin-review\tIn review\ncompleted\tDone\n' > "$SANDBOX/defaults.tsv"
-out=$(HI_ORCA_BOARD="$SANDBOX/defaults.tsv" st "$MINE")
-assert_eq "board: Orca's default columns → missing" "missing" "$(row "$out" board)"
-assert_eq "board: names only the column hi moves to that is missing" "Review queue" "$(detail "$out" board)"
-printf 'b\tIn progress\nf\tReview queue\n' > "$SANDBOX/full.tsv"
-out=$(HI_ORCA_BOARD="$SANDBOX/full.tsv" st "$MINE"); assert_eq "board: hi's two columns are enough → ok" "ok" "$(row "$out" board)"
-out=$(HI_ORCA_STATE_DB="$SANDBOX/none.db" st "$MINE")
-assert_eq "board: an unreadable set → unknown, never all missing" "unknown" "$(row "$out" board)"
-
-# --- launcher / board alone, outside any repo (for /hi-crew:setup) -----------------------
-out=$(cd "$SANDBOX" && HI_ORCA_BOARD="$SANDBOX/defaults.tsv" bash "$RS" board); rc=$?
-assert_status "board verb: no repo needed" 0 "$rc"
-assert_eq "board verb: the row" "$(printf 'board\tmissing\tReview queue')" "$out"
+# --- launcher alone, outside any repo (for /hi-crew:setup) -------------------------------
 out=$(cd "$SANDBOX" && bash "$RS" launcher); assert_eq "launcher verb: no repo needed" "launcher" "$(printf '%s' "$out" | cut -f1)"
 
 assert_summary
