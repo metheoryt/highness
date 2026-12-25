@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# weekly.sh: what it proposes to the person: three rules, one ease, three ideas, on one sheet of five lines; the
-# answers; the inbox and the pulse; what is looked at again; the budget line.
+# weekly.sh: what it proposes to the person, on one sheet of what is worth their time, in the order the last call gave
+# it; the answers; the inbox and the pulse; what is looked at again; the budget line.
 . "$(dirname "${BASH_SOURCE[0]}")/_weekly.sh"
 C="$L/crew.sh"
 M="$T/um/api/CLAUDE.md"
@@ -16,16 +16,19 @@ rules() { # writes the instructions and the proposals to drop them
       d("Say which files you touched in the summary."; "duplicate"; o), d("Keep the summary under ten lines, please."; "duplicate"; o)]}' >"$FAKE/rules"
 }
 ideas() { jq -nc --arg p "$1" '{ideas: [range(5) | {idea: "\($p) idea \(.)", try: "try it", checked: "x"}], dropped: [{idea: "\($p) was tried", why: "it cost more"}]}' >"$FAKE/ideas"; }
-ease() { jq -nc --arg s "$1" '{faults: [], ease: {seen: "\($s) was asked again", do: "say \($s) at once", why: "twice"}}' >"$FAKE/faults"; }
+ease() { jq -nc --arg s "$1" '{faults: [], ease: [{seen: "\($s) was asked again", do: "say \($s) at once", why: "twice"}]}' >"$FAKE/faults"; }
 sheet() { bash "$WK" sheet "$T/um"; }
 of() { sheet | awk -v t="$1" '$2 == t' | wc -l | tr -d ' '; }
 first() { sheet | awk -v t="$1" '$2 == t { if (!n++) print $1 }'; }
 
-echo '--- the limits'
+# weigh <jq program over the lines weighed, each by its `n` and `text`>: the last call's reply
+weigh() { printf '%s' "$1" >"$FAKE/weigh"; }
+
+echo '--- what is found'
 rules; ideas a; ease cost
 out=$(run); check 'the pass ends well' $? 0
-check 'one line for the effort, three rules, three ideas at most' "$(logged weekly-line | jq -r .type | sort | uniq -c | awk '{ printf "%s%s ", $2, $1 }')" 'drop3 ease1 idea3 '
-check 'five on the sheet' "$(sheet | grep -c '^  ')" 5
+check 'no number holds any kind back' "$(logged weekly-line | jq -r .type | sort | uniq -c | awk '{ printf "%s%s ", $2, $1 }')" 'drop4 ease1 idea5 '
+check 'nor the sheet' "$(sheet | grep -c '^  w-')" 10
 has 'a rule against something rare and costly is not proposed' "$out" 'it guards against something rare and costly'
 has 'nor one whose words are not there' "$out" 'its words are not in that file'
 has 'nor one whose proof is not there' "$out" 'what shows it is not where it is said to be'
@@ -40,21 +43,42 @@ bash "$WK" done "$e" x >/dev/null 2>&1; check 'nothing is done before a yes' $? 
 has 'a yes says what is to be done' "$(bash "$WK" answer "$e" yes)" 'To do: say cost at once'
 bash "$WK" done "$e" 'the reply says it' ; has 'and what was done is kept' "$(bash "$WK" readout "$T/um")" 'the reply says it'
 bash "$WK" answer "$d" no 'I want it' >/dev/null
-check 'both leave the sheet' "$(sheet | grep -c '^  ')" 3
+check 'both leave the sheet' "$(sheet | grep -c '^  w-')" 8
 
 echo '--- the next week'
 run >/dev/null; check 'a second pass in the week brings no second sheet' "$(logged weekly-sheet | wc -l | tr -d ' ')" 1
 HI_NOW=$((HI_NOW + 7 * 86400)); ideas a; ease cost
 run >/dev/null
 hasnt 'the declined one does not come back' "$(sheet)" "$d"
-check 'the ones that did not fit come now' "$(of drop) $(of idea)" '1 1'
+check 'nothing new: the week says so in one line' "$(sheet)" '2033-05-25: Nothing worth your time this week'
+check 'and nothing was asked of the last call' "$(grep -c sheet "$FAKE/calls")" 1
 hasnt 'what was answered yes does not either' "$(sheet)" "$e"
 has 'the model is told what was declined' "$(cat "$FAKE/rules.in")" '"answer":"no"'
+check 'and what was left with no answer' "$(grep -c '"answer":"no answer"' "$FAKE/rules.in")" 8
 has 'the readout counts them' "$(bash "$WK" readout "$T/um")" 'yes 1, no 1, no answer'
-n=$(logged weekly-sheet | wc -l | tr -d ' '); HI_NOW=$((HI_NOW + 7 * 86400)); none; rm -f "$M"
-run >/dev/null; HI_NOW=$((HI_NOW + 7 * 86400)); run >/dev/null; m=$(logged weekly-sheet | wc -l | tr -d ' ')
-HI_NOW=$((HI_NOW + 7 * 86400)); logged weekly-line | jq -r .text | grep -c 'The weekly look' >/dev/null
-check 'nothing to say: no sheet' "$([ "$m" -le $((n + 1)) ] && echo yes)" yes
+HI_NOW=$((HI_NOW + 86400)); ease speed; run >/dev/null; has 'a week that had nothing holds back no later find' "$(sheet)" 'speed was asked again'
+has 'the last call hears their words' "$(sed -n '/^ANSWERED/,/^LINES/p' "$FAKE/sheet.in")" '"words":"I want it"'
+hasnt 'the calls whose text may leave the machine do not' "$(cat "$FAKE/faults.in" "$FAKE/rules.in" "$FAKE/ideas.in")" 'I want it'
+
+echo '--- weighed'
+reset; ideas a; ease cost
+weigh '(.[] | select(.type == "ease")) as $e | map(select(.type == "idea")) as $i | {lines: [{is: $i[2].n, worth: "It saves you an evening."}, {is: $e.n, with: [$i[0].n, $i[2].n, "l99"], worth: "You ask once."}, {is: $i[2].n, worth: "again"}, {is: "l98", worth: "no such line"}, {is: $i[3].n, worth: " "}], left: [{is: $i[1].n, why: "a trifle"}, {is: $e.n, why: "kept all the same"}]}'
+run >/dev/null; i=$(first idea); e=$(first ease)
+check 'the order is the one given, each line once' "$(sheet | awk '/^  w-/ { printf "%s ", $2 }')" 'idea ease '
+check 'under each what it changes for them' "$(sheet | sed -n 3p)" '      It saves you an evening.'
+check 'left out, said by another, not judged' "$(logged weekly-sheet | jq -c '[(.left | length), (.into | length), .left[]]') $(bash "$WK" readout "$T/um" | grep -o 'waiting to be weighed.*')" '[1,1,"a trifle"] waiting to be weighed 2'
+m=$(logged weekly-sheet | jq -r '.into | keys[0]'); bash "$WK" answer "$m" yes >/dev/null 2>&1; check 'one said by another has no answer of its own' $? 2
+check 'one yes does them all' "$(bash "$WK" answer "$e" yes | grep -c 'say cost at once\|and: Try it')" 2
+bash "$WK" done "$e" 'both made'; check 'and both are done' "$(bash "$WK" readout "$T/um" | grep -c ': both made')" 2
+none; weigh '{lines: [], left: map({is: .n, why: "nothing in it"})}'; HI_NOW=$((HI_NOW + 7 * 86400)); run >/dev/null
+has 'what was left out is told as that' "$(cat "$FAKE/ideas.in")" '"answer":"not brought: a trifle"'
+has 'nothing worth it: said so' "$(sheet)" 'Nothing worth your time this week'
+has 'in the pulse too, in one line' "$(bash "$WK" section "$T/um")" 'Nothing worth your time this week'
+HI_NOW=$((HI_NOW + 3 * 86400)); check 'for two days' "$(bash "$WK" section "$T/um")" ''
+reset; ease cost; run >/dev/null; check 'a week with one matter: one line' "$(sheet | grep -c '^  w-')" 1
+reset; run >/dev/null; has 'an empty one says so' "$(sheet)" 'Nothing worth your time this week'
+reset; ease cost; out=$(run --dry-run); has 'a dry run shows the sheet' "$out" 'worth it: l1'
+check 'and keeps nothing of it' "$(bash "$R" log read | wc -l | tr -d ' ') $(sheet)" '0 nothing waits'
 
 echo '--- the inbox and the pulse'
 reset; ease cost; run >/dev/null; l=$(first ease)
@@ -71,10 +95,12 @@ echo '{"reply": "yes"}' >"$T/y"; has 'answered line by line' "$(box answer "$s" 
 bash "$C" weekly answer "$l" no >/dev/null; check 'the last answer takes it out' "$(box --count --root "$T/um")" ''
 
 echo '--- looked at again'
-reset; run >/dev/null; check 'nothing is due' "$(sheet)" 'nothing waits'
+reset; run >/dev/null; check 'nothing is due' "$(of again)" 0
 (cd "$T/um" && bash "$WK" again '{"name": "The new gate", "counts": "gate-hit", "uses": 2}'); (cd "$T/um" && bash "$WK" again '{"name": "x"}') 2>/dev/null; check 'one with no date and no count is refused' $? 2
-for i in 1 2; do echo '{"kind": "report", "crew": "gate-hit"}' | HIGHNESS_NOW=$(at 0) bash "$R" log append -; [ "$i" = 2 ] || { HI_NOW=$((HI_NOW + 86400)); run >/dev/null; check 'after one use of two: not yet' "$(sheet)" 'nothing waits'; }; done
+for i in 1 2; do echo '{"kind": "report", "crew": "gate-hit"}' | HIGHNESS_NOW=$(at 0) bash "$R" log append -; [ "$i" = 2 ] || { HI_NOW=$((HI_NOW + 86400)); run >/dev/null; check 'after one use of two: not yet' "$(of again)" 0; }; done
+weigh '{lines: [], left: map({is: .n, why: "no"})}'
 run >/dev/null; has 'after both: extend, leave or remove' "$(sheet)" 'The new gate: used 2 times'
+has 'which the last call cannot leave out' "$(sheet)" 'It is due this week'; rm "$FAKE/weigh"
 HI_NOW=$((HI_NOW + 28 * 86400)); run >/dev/null; has 'the look itself, four weeks after its first pass' "$(sheet)" 'The weekly look: used'
 
 echo '--- a kind of decision to move'
@@ -113,6 +139,8 @@ check 'and no sheet comes of it' "$(logged weekly-sheet)" ''
 rm "$FAKE/down"; echo '{"drops": 1}' >"$FAKE/rules"; : >"$FAKE/calls"; run >/dev/null; check 'one bad reply does too' $? 1
 none; run >/dev/null; check 'the next asks only what was missing' "$(grep -c faults "$FAKE/calls") $(grep -c rules "$FAKE/calls")" '1 2'
 check 'and brings what the first one found' "$(of ease)" 1
+reset; ease cost; echo '{"lines": [{"is": "l77", "worth": "x"}]}' >"$FAKE/sheet"; run >/dev/null; check 'a weighing that names no line it was given fails' "$? $(sheet)" '1 nothing waits'
+rm "$FAKE/sheet"; : >"$FAKE/calls"; run >/dev/null; check 'the next pass only weighs' "$(cat "$FAKE/calls") $(of ease)" 'sheet 1'
 reset; mkdir -p "$T/state/held"; echo '{"via": "job", "key": "weekly"}' >"$T/state/held/x.json"
 printf '#!/bin/sh\nexit 1\n' >"$T/no-budget"; HI_JOB=weekly run >/dev/null; check 'stopped at the budget line: the queue tries again' $? 75
 finish weekly_sheet

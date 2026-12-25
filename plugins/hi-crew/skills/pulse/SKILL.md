@@ -72,7 +72,7 @@ this skill" printed above, two levels up.
    the person's word answers one ("A finding", step 3). `Accepted, not done yet`: they said yes and the change
    is still to be made; make it. A `finding-kind-…` line says a kind turned itself off: say it once, when it is
    marked `new`. An entry in `risen` for a missed report, with a `missed` finding on the same goal, is one item.
-   **The weekly look** (section `weekly look`, `lib/weekly.sh`): the lines of this week's sheet, each a yes or a no. Take
+   **The weekly look** (section `weekly look`, `lib/weekly.sh`): the lines of this week's sheet, the most important first, each a yes or a no. Take
    the person's word for each: `bash "$C" weekly answer <line> yes|no '<their words>'`. A yes prints what is to be done: do
    it, or make it a ticket, then `bash "$C" weekly done <line> '<what was changed, where>'`.
 

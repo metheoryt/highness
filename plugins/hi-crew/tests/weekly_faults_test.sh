@@ -133,10 +133,13 @@ has 'never fixed' "$(cat "$G/comment-1")" 'not known to be fixed'
 fault '@plain' | faults; run >/dev/null; check 'not filed again at once' "$(issues)" 1
 HI_NOW=$((HI_NOW + 60 * 86400)); many 6; run >/dev/null; check 'eight weeks on, still there: a fault anew' "$(issues) $(logged weekly-fault | jq -r .fault | sort -u | wc -l | tr -d ' ')" '2 2'
 reset; failed a "$WS/one" "$GATE"; failed b "$WS/two" "$GATE"; fault '@plain' | faults; run >/dev/null
-echo '{"faults": [], "ease": {"seen": "x", "do": "y"}}' >"$FAKE/faults"; echo '[]' >"$G/acme_api.json"; HI_NOW=$((HI_NOW + 7 * 86400))
+echo '{"faults": [], "ease": [{"seen": "x", "do": "y"}]}' >"$FAKE/faults"; echo '[]' >"$G/acme_api.json"; HI_NOW=$((HI_NOW + 7 * 86400))
 out=$(run); check 'a ticket that is gone holds up nothing' "$? $(logged weekly-line | jq -r .type)" '0 ease'
 
 echo '--- a fault with no ticket'
+reset; many 6; echo PUBLIC >"$G/vis"; fault '@plain' | faults; echo '{lines: [], left: map({is: .n, why: "a trifle"})}' >"$FAKE/weigh"; run >/dev/null
+HI_NOW=$((HI_NOW + 30 * 86400)); many 6; run >/dev/null; check 'left out as not worth a line: not brought again at once' "$(logged weekly-line | jq -r .type | grep -c fault)" 1
+HI_NOW=$((HI_NOW + 30 * 86400)); many 6; run >/dev/null; check 'eight weeks on, still there: weighed anew' "$(logged weekly-line | jq -r .type | grep -c fault)" 2
 reset; many 60; echo PUBLIC >"$G/vis"; fault '@plain' | faults; run >/dev/null; none
 l=$(logged weekly-line | jq -r .line); bash "$WK" answer "$l" yes >/dev/null; bash "$WK" done "$l" 'the wrapper is named'
 HI_NOW=$((HI_NOW + 30 * 86400)); many 58; run >/dev/null

@@ -44,7 +44,7 @@ does (they keep it in their own config) and stop.
      names, `bash "$C" get <KEY>`, the log, the worker's tab, the pull request. Then say in a few lines what you found and
      what you would do, and do it on their word. It goes away with its cause at a later look; once they have it in hand,
      `bash "$C" inbox seen <id>`.
-   - **the weekly sheet** (kind `sheet`, folder `once a week`): show its lines with their numbers. Each has its own yes or no:
+   - **the weekly sheet** (kind `sheet`, folder `once a week`): show its lines in their order, with their numbers and what each changes. Each has its own yes or no:
      `bash "$C" weekly answer <line> yes|no '<their words>'`; more on one: `weekly show <line>`. A yes prints what is to be done:
      do it, or make it a ticket, then `weekly done <line> '<what was changed, where>'`.
    - **a finding**: `{"answer": "yes"|"no", "reply": "<their words>"}` and `inbox answer`.
