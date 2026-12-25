@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # lib/wt.sh list --state — every safety check, one workspace per case, all read-only: the PR,
-# pushed, dirty, memory, landed and detached cases, gh failing, review, cwd and tmux.
+# pushed, dirty, ignored, landed and detached cases, gh failing, review, cwd and tmux.
 . "$(cd "$(dirname "$0")" && pwd)/_wt_state.sh"
 
 # 1. merged, pushed, clean → safe
@@ -40,17 +40,16 @@ assert_eq "ignored file: still safe" yes "$(col "$(st AB-105-dirty)" 17)"
 echo x > "$P/new.txt"
 assert_eq "untracked file: dirty" dirty "$(col "$(st AB-105-dirty)" 18)"
 
-# 6. memory: a regular file forks the memory; a link to main's copy is fine; a link elsewhere is not
+# 6. ignored: a file nothing says can be made again holds it; a link holds nothing of its own
 P=$(mk AB-106 mem); (cd "$P" && git commit -q --allow-empty -m w && git push -q origin HEAD)
 pr task/dev/AB-106-mem MERGED 16 "$(git -C "$P" rev-parse HEAD)"
 mkdir -p "$P/.claude/memory" && echo forked > "$P/.claude/memory/project.md"
 s=$(st AB-106-mem)
-assert_eq "memory regular file: unique" unique "$(col "$s" 13)"
-assert_eq "memory regular file: reason" memory "$(col "$s" 18)"
+assert_eq "ignored regular file: unknown" unknown "$(col "$s" 13)"
+assert_eq "ignored regular file: reason" ignored "$(col "$s" 18)"
+assert_contains "ignored regular file: remove-if-safe names it" "$(bash "$WT" remove-if-safe "$P" 2>/dev/null)" "git ignores a file in it that nothing says can be made again: .claude/memory/project.md"
 rm "$P/.claude/memory/project.md" && ln -s "$R/.claude/memory/project.md" "$P/.claude/memory/project.md"
-assert_eq "memory link to main: ok" ok "$(col "$(st AB-106-mem)" 13)"
-echo other > "$SANDBOX/other.md"; rm "$P/.claude/memory/project.md"; ln -s "$SANDBOX/other.md" "$P/.claude/memory/project.md"
-assert_eq "memory link elsewhere: unique" unique "$(col "$(st AB-106-mem)" 13)"
+assert_eq "ignored link to main: ok" ok "$(col "$(st AB-106-mem)" 13)"
 
 # 7. no PR, fresh from trunk → never finished
 P=$(mk AB-107 fresh)

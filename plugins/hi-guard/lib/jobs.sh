@@ -6,6 +6,8 @@
 #   jobs.sh tick [--dry-run]      one pass: pick the first due job that fits and start it, detached;
 #                                 one line per job says why it runs or waits. The watch runs it
 #                                 (crew.sh watch); a box without the watch runs it from one timer.
+#                                 Beside the queue it starts `wt.sh sweep --timer`, when the person's
+#                                 own file sets `workspaces.auto_remove` (see wt-sweep.sh)
 #   jobs.sh list                  TSV: name, state, last done (epoch or -), due at (epoch), size,
 #                                 priority, the last run's 7-day spend (points or -)
 #   jobs.sh add <name> <json>     declare or replace a job in the person's own file
@@ -295,22 +297,37 @@ EOF
   return 0
 }
 
+# detach <script> <args...>: in its own session where setsid exists: the watch runs inside a precheck
+# with a timeout, and a long job outlives it. $! is its pid.
+detach() {
+  if [ "${HI_JOBS_SETSID:-1}" != 0 ] && command -v setsid >/dev/null 2>&1; then
+    setsid nohup bash "$@" </dev/null >/dev/null 2>&1 &
+  else
+    # No setsid (macOS): job control puts the job in a process group of its own.
+    set -m 2>/dev/null
+    nohup bash "$@" </dev/null >/dev/null 2>&1 &
+    set +m 2>/dev/null
+  fi
+}
+
 start() { # <name> <config dir>
   mkdir -p "$J"
   if [ "${HI_JOBS_FOREGROUND:-}" = 1 ]; then
     st_set "$1" ".started = $(now) | .pid = $$"; cmd_exec "$1" "$2"; return
   fi
-  # Detached, in its own session where setsid exists: the watch runs inside a precheck with a
-  # timeout, and a long job outlives it.
-  if [ "${HI_JOBS_SETSID:-1}" != 0 ] && command -v setsid >/dev/null 2>&1; then
-    setsid nohup bash "$HERE/jobs.sh" exec "$1" "$2" </dev/null >/dev/null 2>&1 &
-  else
-    # No setsid (macOS): job control puts the job in a process group of its own.
-    set -m 2>/dev/null
-    nohup bash "$HERE/jobs.sh" exec "$1" "$2" </dev/null >/dev/null 2>&1 &
-    set +m 2>/dev/null
-  fi
+  detach "$HERE/jobs.sh" exec "$1" "$2"
   st_set "$1" ".started = $(now) | .pid = $!"
+}
+
+# The workspaces whose work has landed go (wt-sweep.sh, highness#607), only when the person's own file
+# says so. No job of the queue: it spends no model budget, so neither the line nor a running job holds it.
+sweep_workspaces() {
+  [ "$(bash "$HERE/config.sh" get --user .workspaces.auto_remove 2>/dev/null)" = true ] || return 0
+  if [ "${HI_JOBS_FOREGROUND:-}" = 1 ]; then (cd / && bash "$HERE/wt.sh" sweep --timer </dev/null >/dev/null 2>&1); return 0; fi
+  # From outside any workspace, so that this pass is never the process that keeps one.
+  local d=$PWD
+  cd / && detach "$HERE/wt.sh" sweep --timer
+  cd "$d" 2>/dev/null || :
 }
 
 # ── the tick ─────────────────────────────────────────────────────────────────
@@ -336,6 +353,7 @@ cmd_tick() {
   local dry='' e n h d due late when rows lwl left T lock="$J/tick.lock" prio
   T=$(printf '\t')
   [ "${1:-}" = --dry-run ] && dry=1
+  [ -n "$dry" ] || sweep_workspaces
   [ -n "$(names)" ] || return 0
   mkdir -p "$J"
   if ! mkdir "$lock" 2>/dev/null; then

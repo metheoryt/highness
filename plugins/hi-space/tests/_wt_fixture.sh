@@ -56,21 +56,7 @@ case "$1 $2" in
       { echo '{"ok":false,"error":{"code":"git_failed"}}'; exit 1; }
     jq -n --arg u "$(unc "$p")" --arg b "refs/heads/$br" \
       '{ok:true,result:{worktree:{path:$u, id:("R::"+$u), branch:$b}}}' ;;
-  # A board column persists per selector in $FX/board-<selector>; Orca's default is in-progress.
-  # Like the real Orca, any id is taken: validating it is the caller's job.
-  'worktree set')
-    w=''; st=''
-    while [ $# -gt 0 ]; do
-      case "$1" in --worktree) w=$2; shift 2 ;; --workspace-status) st=$2; shift 2 ;; *) shift ;; esac
-    done
-    [ -z "$st" ] || printf '%s' "$st" > "$FX/board-$(printf '%s' "$w" | tr -c 'A-Za-z0-9' '_')"
-    echo '{"ok":true}' ;;
-  'worktree show')
-    w=''
-    while [ $# -gt 0 ]; do case "$1" in --worktree) w=$2; shift 2 ;; *) shift ;; esac; done
-    f="$FX/board-$(printf '%s' "$w" | tr -c 'A-Za-z0-9' '_')"
-    st=in-progress; [ -f "$f" ] && st=$(cat "$f")
-    jq -n --arg s "$st" '{ok:true,result:{worktree:{workspaceStatus:$s}}}' ;;
+  'worktree set') echo '{"ok":true}' ;;
   'worktree rm')
     # FX_RM_PATH: the tree this rm call really removes. FX_RM_KEEP: remove nothing (a
     # blocked archive hook). FX_RM_LEAK: deregister, then leave files behind (root-owned
@@ -150,9 +136,6 @@ printf '#!/usr/bin/env bash\nprintf "setup %%s\\n" "$(pwd -P)" >> "$WT_TEST_LOG"
 printf '#!/usr/bin/env bash\nprintf "teardown %%s\\n" "$(pwd -P)" >> "$WT_TEST_LOG"\n' > "$STUB/teardown"
 chmod +x "$STUB"/*
 
-# The Orca board's status set (board.sh), never this box's real Orca database.
-printf 'todo\tMains\nin-progress\tIn progress\nst-rev\tIn review\nst-qa\tQA\ncompleted\tDone\nst-rq\tReview queue\n' > "$FX/board.tsv"
-export HI_ORCA_BOARD="$FX/board.tsv"
 export HI_ORCA="$STUB/orca" HI_TMUX="$STUB/tmux" HI_CLAUDE=claude \
        HI_WT_RM_WAIT=0 HI_WT_SETUP="$STUB/setup" HI_WT_TEARDOWN="$STUB/teardown" HI_WT_ROOT="$SANDBOX/wt" \
        HI_UUID=11111111-2222-3333-4444-555555555555 HI_SEND_READS=1 HI_MOTION_WAIT=0 HI_LAUNCH_READS=1 \

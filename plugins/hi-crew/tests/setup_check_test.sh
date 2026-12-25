@@ -57,7 +57,6 @@ breaks machine watch stale|disabled
 advice machine watch missing
 unchecked machine watch unknown
 unchecked machine plugins unknown
-advice machine board missing
 fine machine launcher missing|stale|ok
 advice machine launcher foreign
 fine person config none|ok
@@ -97,7 +96,7 @@ rows machine watch ok fine
 assert_eq "nothing to do: nothing printed" '' "$(k rows)"
 
 # --- the hook: reads the last result, measures nothing itself --------------------------------
-rm -rf "$HIGHNESS_STATE"; rows machine watch stale "$OLD" machine board missing 'Review queue'
+rm -rf "$HIGHNESS_STATE"; rows machine watch stale "$OLD" machine orca-skill missing 'no skill here'
 # Order, not seconds, so a loaded box changes nothing: the check still runs, held at a gate, when the hook
 # returns. A hook that waits for it sits there until the check gives up, and finds that mark.
 printf '#!/bin/sh\necho x >>"$CALLS"\ni=0; until [ -e "$CALLS.gate" ] || [ $i -ge 600 ]; do sleep 0.1; i=$((i + 1)); done\n[ -e "$CALLS.gate" ] || : >"$CALLS.gave-up"\ncat "$ROWS"\n' >"$CACHE/hi-crew/0.1.9/lib/setup.sh"
@@ -107,7 +106,7 @@ settle
 printf '#!/bin/sh\necho x >>"$CALLS"\ncat "$ROWS"\n' >"$CACHE/hi-crew/0.1.9/lib/setup.sh"
 : >"$CALLS"; txt=$(said)
 assert_contains "the next start tells the fault" "$txt" "- watch stale: $OLD"
-assert_not_contains "a recommendation stays in the pulse" "$txt" 'Review queue'
+assert_not_contains "a recommendation stays in the pulse" "$txt" 'no skill here'
 assert_contains "a worker says nothing" "$txt" 'a worker that another agent started, say and run nothing'
 assert_contains "where the fix is" "$txt" "$CACHE/hi-crew/0.1.9/lib/setup-rows.md"
 assert_contains "checked again before it is said" "$txt" "setup-check.sh' rows"

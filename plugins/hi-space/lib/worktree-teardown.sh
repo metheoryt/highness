@@ -5,7 +5,8 @@
 #
 # It runs the repo's committed teardown script: the first executable of $CANDIDATES.
 #
-# Always exits 0.
+# Always exits 0, unless HI_TEARDOWN_STRICT is set: then with that script's own exit status (the sweep,
+# which keeps a workspace whose teardown failed).
 set -u
 CANDIDATES='.orca/worktree-teardown.sh docker/worktree-teardown.sh .worktree/teardown.sh scripts/worktree-teardown.sh'
 
@@ -21,7 +22,9 @@ for rel in $CANDIDATES; do
   cand="$wt_root/$rel"
   if [ -x "$cand" ]; then
     log "running repo-local teardown: $rel"
-    ( cd "$wt_root" && "$cand" ) || log "repo-local teardown exited $? (non-fatal)"
+    ( cd "$wt_root" && "$cand" ); rc=$?
+    [ "$rc" -eq 0 ] || log "repo-local teardown exited $rc"
+    [ -z "${HI_TEARDOWN_STRICT:-}" ] || exit "$rc"
     break
   fi
 done
