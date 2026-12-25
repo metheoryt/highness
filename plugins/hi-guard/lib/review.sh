@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# review.sh — the deterministic parts of /hi:review: fetching a PR's head, checking that an
-# inline comment's anchor is in the diff, reading threads and the person's pending review, and
-# building and posting the one review. The model decides what to say; this decides what GitHub
+# review.sh — the deterministic parts of a review through /hi:brief: fetching a PR's head,
+# checking that an inline comment's anchor is in the diff, reading threads and the person's
+# pending review, and building and posting the one review. The model decides what to say; this decides what GitHub
 # will accept, so a test can pin it.
 #
 #   review.sh head --pr N --base-ref B [--repo O/R]
@@ -25,20 +25,11 @@
 #   review.sh post <owner/repo> <n> <payload file>
 #                                              one POST that creates AND submits the review;
 #                                              prints {id, state, html_url}
-#   review.sh bots <owner/repo> <n>            the repo's known review bots, one login per line:
-#                                              the team's (crew.bots, review.bots) and every bot
-#                                              that submitted a review on the PR; exit 1 none,
-#                                              3 the PR's reviews could not be read (the team's
-#                                              are printed all the same)
 #
-# Deep mode (reference/deep.md):
 #   review.sh slices <base> <head> [--max-lines N] [--max-files M]
 #                                              the diff cut into slices for reviewer subagents,
 #                                              TSV: slice, changed lines, path (git's path order;
 #                                              a file is never split)
-#   review.sh key <owner/repo> <n>             the hi-crew key of the review: review-<owner>-<repo>-<n>
-#   review.sh task --pr-url U --key K --base SHA --head SHA --workspace P [--voice F]
-#                                              the review worker's task (lib/deep-task.md)
 #   review.sh submit <owner/repo> <n> <payload> --head SHA --login L [--sha256 S] [--seen-pending F]
 #                                              post, as the action the person said yes to, only
 #                                              what they saw: exit 4 when the PR's head moved, the
@@ -57,7 +48,7 @@ say() { printf 'review.sh: %s\n' "$*" >&2; }
 
 # head: a PRIVATE ref (never a branch, so it cannot collide with anyone's), forced so a force-push
 # does not fail the review. Serves fork PRs too, through the base repo. The same ref wt.sh
-# review-head writes, so a quick review and a review workspace share one fetch.
+# review-head writes, so a brief and a review workspace share one fetch.
 #
 # The remote is the one whose URL names --repo (the PR's owner/repo), else origin: in a fork
 # checkout origin is the fork, which has no pull/N and a stale trunk.
@@ -287,32 +278,7 @@ cmd_post() {
     say "post: the review was not posted; the payload is still in $f"; return 3; }
 }
 
-# bots: is there a review bot on this repo, so that /hi:brief fits better than a review that
-# repeats the bot's job? A login the team lists (crew.bots, review.bots, through config.sh so a
-# person's repos.<owner> overlay counts), or a bot (a Bot account, a [bot] login, a listed one) that
-# submitted a review on the PR. Reviews only, never comments: CI bots comment on every PR. The
-# forge Actions users are never review bots.
-cmd_bots() {
-  local or="${1:-}" n="${2:-}" listed all rc=0 seen
-  case "$or" in */*) ;; *) say 'usage: bots <owner/repo> <n>'; return 2 ;; esac
-  case "$n" in ''|*[!0-9]*) say 'usage: bots <owner/repo> <n>'; return 2 ;; esac
-  listed=$({ bash "$HERE/config.sh" list .crew.bots 2>/dev/null; bash "$HERE/config.sh" list .review.bots 2>/dev/null; } |
-    jq -Rsc 'split("\n") | map(select(. != ""))') || listed='[]'
-  [ -n "$listed" ] || listed='[]'
-  all=$("$GH" api --paginate "repos/$or/pulls/$n/reviews" 2>/dev/null) || {
-    say "bots: reading the reviews of $or#$n failed"; all='[]'; rc=3; }
-  seen=$(printf '%s\n' "$all" | jq -rs --argjson listed "$listed" '
-    def actions: ascii_downcase | sub("\\[bot\\]$"; "") | IN("github-actions", "forgejo-actions", "gitea-actions");
-    ($listed + [add // [] | .[] | select(.state != "PENDING") | .user // {} | select(.login != null)
-                | select(.type == "Bot" or (.login | endswith("[bot]")) or (.login as $l | $listed | index($l) != null))
-                | .login])
-    | map(select(actions | not)) | unique | .[]') || { say 'bots: the reviews did not parse'; return 3; }
-  [ -n "$seen" ] && printf '%s\n' "$seen"
-  [ "$rc" -eq 0 ] || return "$rc"
-  [ -n "$seen" ] || return 1
-}
-
-# slices: a deep review's diff cut into parts one reviewer subagent can hold. Files stay in git's
+# slices: a diff cut into parts one reviewer subagent can hold. Files stay in git's
 # path order, so a directory's files sit together; a slice closes when the next file would take
 # it past --max-lines changed lines (default 600) or --max-files files (default 20). A file larger
 # than the limit is a slice of its own: a file is never split, since an anchor and its context
@@ -350,56 +316,8 @@ cmd_slices() {
   rm -f "$d"
 }
 
-# key: the hi-crew key of a deep review of <owner/repo>#<n>: review-<owner>-<repo>-<n>, lowercase,
-# every byte outside [a-z0-9._-] a dash, so it is a file name crew.sh accepts.
-cmd_key() {
-  local or="${1:-}" n="${2:-}"
-  case "$or" in */*) ;; *) say 'usage: key <owner/repo> <n>'; return 2 ;; esac
-  case "$n" in ''|*[!0-9]*) say 'usage: key <owner/repo> <n>'; return 2 ;; esac
-  printf 'review-%s-%s\n' "$(printf '%s' "$or" | tr '[:upper:]' '[:lower:]' | sed 's#/#-#; s/[^a-z0-9._-]/-/g')" "$n"
-}
-
-# task: the deep review worker's task (crew.sh dispatch --task-file), from lib/deep-task.md
-# with its placeholders filled. Every path is absolute: the worker runs in the review workspace,
-# where this plugin may not be loaded.
-cmd_task() {
-  local pr='' key='' base='' head='' ws='' voice='' n or
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --pr-url) pr="${2:-}"; shift 2 ;;
-      --key) key="${2:-}"; shift 2 ;;
-      --base) base="${2:-}"; shift 2 ;;
-      --head) head="${2:-}"; shift 2 ;;
-      --workspace) ws="${2:-}"; shift 2 ;;
-      --voice) voice="${2:-}"; shift 2 ;;
-      *) say "task: unknown flag $1"; return 2 ;;
-    esac
-  done
-  [ -n "$pr" ] && [ -n "$key" ] && [ -n "$base" ] && [ -n "$head" ] && [ -n "$ws" ] || {
-    say 'usage: task --pr-url U --key K --base SHA --head SHA --workspace P [--voice F]'; return 2; }
-  case "$pr" in https://github.com/*/*/pull/[0-9]*) ;; *) say "task: --pr-url must be a github.com pull request url (got [$pr])"; return 2 ;; esac
-  n=${pr##*/pull/}; n=${n%%[!0-9]*}
-  or=$(printf '%s\n' "$pr" | sed -n 's#^https://github\.com/\([^/]*\)/\([^/]*\)/pull/.*#\1/\2#p')
-  [ -f "$HERE/deep-task.md" ] || { say "task: missing $HERE/deep-task.md"; return 3; }
-  PLUGIN="$(cd "$HERE/.." && pwd -P)" PR=$pr N=$n REPO=$or KEY=$key BASE=$base HEAD=$head WS=$ws \
-  VOICE=${voice:-none} awk '
-    function rep(s, ph, val,   out, i) {
-      out = ""
-      while ((i = index(s, ph)) > 0) { out = out substr(s, 1, i - 1) val; s = substr(s, i + length(ph)) }
-      return out s
-    }
-    { s = $0
-      s = rep(s, "{{PLUGIN}}", ENVIRON["PLUGIN"]); s = rep(s, "{{PR}}", ENVIRON["PR"])
-      s = rep(s, "{{N}}", ENVIRON["N"]); s = rep(s, "{{REPO}}", ENVIRON["REPO"])
-      s = rep(s, "{{KEY}}", ENVIRON["KEY"]); s = rep(s, "{{BASE}}", ENVIRON["BASE"])
-      s = rep(s, "{{HEAD}}", ENVIRON["HEAD"]); s = rep(s, "{{WS}}", ENVIRON["WS"])
-      s = rep(s, "{{VOICE}}", ENVIRON["VOICE"])
-      print s }' "$HERE/deep-task.md"
-}
-
-# submit: the post of a deep review, as the action the person says yes to. It posts only what the
-# person saw: exit 4, posting nothing, when the PR's head is no longer --head, the payload's
-# sha256 is not --sha256 (the action pins its script, not the files it reads), or the person's own
+# submit: the post of a review, on the person's yes. It posts only what they saw:
+# exit 4, posting nothing, when the PR's head is no longer --head, the payload's sha256 is not --sha256 (the action pins its script, not the files it reads), or the person's own
 # pending review is not the one --seen-pending holds (one appeared, changed or went; with no
 # --seen-pending, any pending review). A pending review that matches is kept beside the payload,
 # deleted (GitHub holds one per person per PR), and put back when the post fails.
@@ -454,10 +372,7 @@ case "$sub" in
   delete-pending) cmd_delete_pending "$@" ;;
   restore-pending) cmd_restore_pending "$@" ;;
   post)           cmd_post "$@" ;;
-  bots)           cmd_bots "$@" ;;
   slices)         cmd_slices "$@" ;;
-  key)            cmd_key "$@" ;;
-  task)           cmd_task "$@" ;;
   submit)         cmd_submit "$@" ;;
   *) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0" >&2; exit 2 ;;
 esac

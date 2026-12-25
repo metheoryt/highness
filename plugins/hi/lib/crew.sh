@@ -193,8 +193,8 @@
 #                                     Prints the receipt
 #   crew.sh dispatch <KEY> --kind K --title T --workspace P --task-file F [--guide G]
 #                 [--facts JSON] [--root R]
-#                                     a worker for a task that is not a ticket (another plugin's:
-#                                     hi's deep review), under this session's Run, in the
+#                                     a worker for a task that is not a ticket (another
+#                                     plugin's), under this session's Run, in the
 #                                     workspace P (kept open: the person can open it and take
 #                                     over). Its spec is `spec --task-file F`; its facts carry
 #                                     worker_kind K, guide G (the file telling a coordinator how to handle this

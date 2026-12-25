@@ -99,8 +99,8 @@ the team process below moves them at merge.
 - Commit subjects follow the repo's own rules (`AGENTS.md`, `CONTRIBUTING.md`) and the team
   process at the end of this spec; only when neither sets a format, start them with `{{KEY}}: `.
 - Subagents: Orca's preamble allows them only when the task asks, and this spec is your task. It
-  asks for every step the team process or this spec names that runs one (a fresh-subagent review,
-  a skill such as `/hi:reflect`): run those. When you cannot run one (no tool for it, a refusal),
+  asks for every step the team process, this spec or highness's text at the session's start names
+  that runs one (a fresh-subagent review, `/hi:reflect`, `/hi:reader-test`): run those. When you cannot run one (no tool for it, a refusal),
   ask the coordinator (see Asking); never skip the step. Any other subagent or helper worker
   needs the ticket to ask for it.
 {{/TICKET}}

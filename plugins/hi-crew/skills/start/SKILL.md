@@ -295,7 +295,7 @@ closed" means the prompt left Orca's queue, not that it was allowed; `orchestrat
 then answers `approval_not_open`, and only the worker's terminal can answer it.
 
 A message from the dispatch of facts with a `worker_kind` and a `guide` (a worker `crew.sh dispatch`
-started for another plugin, such as a deep review): read that guide file and handle the message
+started for another plugin): read that guide file and handle the message
 as it says. Its answers still go through `relay`, below; it has no ticket and no PR of its own,
 so nothing of a ticket's close applies to it.
 

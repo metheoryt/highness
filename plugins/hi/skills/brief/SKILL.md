@@ -1,6 +1,6 @@
 ---
 name: brief
-description: The review entry for a PR where a review bot already runs (without one, /hi:review). Prepares the person's review as a brief of 2-4 items for them to decide, picked by their review lens, instead of a list of findings — the bot finds the bugs, the person adds their judgment. Context from zero, per item the agent's own view and recommendation, then the question; where people's reviews agree or clash; a bold idea, if any; apart, at most three defects no one raised, each verified by a second pass. A large diff is read in slices by reviewer subagents, as deep review does. Ends by offering to post the person's review through the review skill's submit, one verdict question, never without their yes. Journals each item's outcome. Use when the user says "brief me on PR <n>", "what should I look at in <PR>", "подготовь выжимку по PR", «что мне посмотреть в PR», "how are my briefs doing", or the team's tooling offers a brief for a PR waiting on their review. Args: <PR number or URL>, or `stats`.
+description: Review a pull request, the one entry for it, with a review bot on the repo or without. Prepares the person's review as a brief of 2-4 items for them to decide, picked by their review lens, instead of a list of findings. Context from zero, per item the agent's own view and recommendation, then the question; where people's reviews agree or clash; a bold idea, if any; apart, the serious defects no one raised, each verified by a second pass; the whole diff is read in slices by reviewer subagents. Ends by offering to post the person's review, one verdict question, never without their yes. Journals each item's outcome. Use when the user wants to review a PR, names a PR number or URL to review, says "brief me on PR <n>", "what should I look at in <PR>", "подготовь выжимку по PR", «что мне посмотреть в PR», "how are my briefs doing", or the team's tooling offers a brief for a PR waiting on their review. Args: <PR number or URL>, or `stats`.
 ---
 
 # /hi:brief
@@ -11,19 +11,12 @@ question. **This skill posts nothing until the person says yes**: no review, no 
 until step 8, and there only the one review they chose in its question, their own answer in this
 session. The brief is for the person; what they decide reaches the PR only through them.
 
-**Brief or review.** This is the entry for a PR where a review bot already runs: the bot finds the
-bugs, the brief brings what only the person's judgment adds. On a repo without a review bot,
-`/hi:review` (quick, or deep for a large diff) reviews the code itself.
-
 Every shell call starts with
 
 ```bash
 B="${CLAUDE_PLUGIN_ROOT}/lib/brief.sh"; CFG="${CLAUDE_PLUGIN_ROOT}/lib/config.sh"
 R="${CLAUDE_PLUGIN_ROOT}/lib/review.sh"
 ```
-
-`review.sh` is the review skill's own script: the brief cuts a diff into slices and posts through
-it, never through a copy.
 
 `${CLAUDE_PLUGIN_ROOT}` is this plugin's directory; if it is empty, use the "Base directory for
 this skill" printed above, two levels up. Run from the team's workspace or a checkout of the PR's
@@ -58,9 +51,8 @@ A `HEAD` other than the JSON's `head` means a push since: read the PR again. No 
 the fetch failed → say in one line that the brief runs on the diff file alone, with no slices, no
 defects shown and no post; read the diff file and go on.
 
-**The size:** `(cd <checkout> && bash "$R" slices "$BASE" "$HEAD")`, the same cut deep review
-uses. One slice → read the diff file with the Read tool, a large one in parts, the hunks that
-carry the change first. Several → do not read it whole here: step 3.3 reads it through reviewers.
+**The slices:** `(cd <checkout> && bash "$R" slices "$BASE" "$HEAD")`; step 3.4 reads the diff through
+reviewers, one per slice.
 
 ## 2. The lens
 
@@ -83,16 +75,21 @@ keeps for them, and `# source: personal`, their own notes); both are theirs.
 2. **Past problems**: what the touched code has been through, from what this session can reach:
    `git log` on the touched paths, the tracker the intent text names, earlier review threads. Look
    for this only to judge whether a bold idea (below) holds.
-3. **A diff of several slices** (step 1) is read through one `hi:reviewer` subagent per
-   slice (Agent tool, `subagent_type: "hi:reviewer"`), launched, retried and named as
-   worker step 3 of `${CLAUDE_PLUGIN_ROOT}/reference/deep.md` says. Each gets `PHASE=review`,
-   `PLUGIN=${CLAUDE_PLUGIN_ROOT}`, `WT=<the checkout>`, `BASE_SHA`, `HEAD_SHA`, `INTENT` (1 above),
-   `THREADS` (`bash "$R" threads <repo> <number>` for a GitHub PR, else none), `SLICE`, `SLICE_OF`
-   and `GIST=yes`. Their `GIST` lines are your reading of the diff: pick the items from them, and
-   read only the hunks an item needs yourself (`git diff "$BASE" "$HEAD" -- <path>`). Their
-   `FINDINGS` and `UNANCHORED` lines are step 5's candidates. A slice that failed twice is named in
-   the brief as `not read: <paths>`.
-4. **A second design**, only when `/hi:reflect` is among this session's skills (the
+3. **CI**: `gh pr checks <number> --repo <repo>` → `CI: passing`, `CI: failing —
+   <name>: <reason>`, `CI: pending`, `CI: none` (it says no checks are reported) or `CI: not read — <why>` (any
+   other error; another forge whose checks the team's tools do not show). Anything but passing is the brief's first line; failing or not read, no approval is
+   recommended.
+4. **The diff** is read through one `hi:reviewer` subagent per slice (step 1; Agent tool,
+   `subagent_type: "hi:reviewer"`), all launched in one message (at most six at a time; more go in
+   waves of six). Each gets `PHASE=review`, `PLUGIN=${CLAUDE_PLUGIN_ROOT}`, `WT=<the checkout>`,
+   `BASE_SHA`, `HEAD_SHA`, `INTENT` (1 above), `THREADS` (`bash "$R" threads <repo> <number>` for a
+   GitHub PR, else none), `CI`, `VOICE` (the person's own `review.voice` file, when
+   set, as an absolute path: `~/` is the home directory), `GIST=yes`,
+   and, of several slices, `SLICE` (its paths, one per line) and `SLICE_OF` (`<i> of <k>`). Their `GIST` lines are your reading of the diff: pick the items from
+   them, and read only the hunks an item needs yourself (`git diff "$BASE" "$HEAD" -- <path>`). Their
+   `FINDINGS` and `UNANCHORED` lines are step 5's candidates. A slice that failed is retried once;
+   failing again, it is named in the brief as `not read: <paths>`, and no approval is recommended.
+5. **A second design**, only when `/hi:reflect` is among this session's skills (the
    `hi` plugin is installed) and the PR makes a design choice (more than a small fix):
    run it with the Skill tool. Its `PROBLEM` is the need from the tickets the PR names (1 above),
    never the PR's own description of its approach; no ticket that states the need → skip this.
@@ -113,7 +110,7 @@ never an item: defects go to step 5, apart, so the person's attention goes to th
 - **bold** (optional, at most one): one change that closes this case and at least two past problems
   you can cite by link or key (a ticket, a review finding, a commit). Without two citations, no
   bold item.
-- **design** (only from step 3.4, at most one, one of the 2 to 4): the second design's verdict as it came, your view
+- **design** (only from step 3.5, at most one, one of the 2 to 4): the second design's verdict as it came, your view
   of it, and the question: ask the author to switch, or keep the PR's design. Advice for the
   person to weigh, never a reason to hold the merge on its own.
 
@@ -123,30 +120,27 @@ reason to hold the merge. Nothing for the person in this PR → the brief is one
 
 ## 5. What no one raised
 
-While reading the diff, note the defects that matter: wrong behaviour, a security hole, data lost
-or exposed, a broken contract. On a sliced diff the candidates are the slices' `blocking`
-findings instead (step 3.3); their nits and notes are left out. Leave out style, naming and small
-things. Drop each one that a review, thread or comment on the PR already raised, open or not: read
-them first.
+The candidates are the reviewers' `blocking` findings (step 3.4): wrong behaviour, a security hole,
+data lost or exposed, a broken contract. Their nits and notes are left out. Drop each one that a
+review, thread or comment on the PR already raised, open or not: read them first.
 
 Nothing reaches the person unverified. What is left goes to a second pass:
 
 1. A fresh `hi:reviewer` subagent (Agent tool, `subagent_type: "hi:reviewer"`),
-   never one of step 3.3's resumed, with `PHASE=verify`, `PLUGIN=${CLAUDE_PLUGIN_ROOT}`,
+   never one of step 3.4's resumed, with `PHASE=verify`, `PLUGIN=${CLAUDE_PLUGIN_ROOT}`,
    `WT=<the checkout>`, `BASE_SHA` and `HEAD_SHA` from step 1's `H`, `INTENT` (step 3's text) and
    the defects as `FINDINGS_IN`, one per line: `<path>:<line> | blocking | <what goes wrong and the
    fix>`. Over about ten defects, batches of about ten, all launched in one message.
 2. `CONFIRMED` stays; `WEAKENED` and `REFUTED` drop; `REMEDY` replaces the fix. No defects to check → no pass.
 
-No checkout with the head, or the pass failed → no defects shown, and the brief says so in one
-line. At most three, the most serious first. None is the common case: the team's review bot hunts
-the bugs, and this step only catches what it missed.
+No checkout with the head, or the pass failed → no defects shown, the brief says so in one line, and no
+approval is recommended. Every confirmed one is shown, the most serious first.
 
 ## 6. The brief
 
 In the chat's language, plain words, no identifiers the person did not use:
 
-1. **Context from zero**, three to five lines: what this system is, what the PR changes and why,
+1. **CI**, one line, when it is anything but passing; then **context from zero**, three to five lines: what this system is, what the PR changes and why,
    as if the person had never seen it.
 2. **The items**, numbered. Each: what happens (with the file and lines when it helps), how it fits
    the intent of the system, **your own view and recommendation**, then the question to the person.
@@ -184,9 +178,10 @@ quote it back in one line and say where the lens lives. Never write the lens you
 
 ## 8. The review
 
-From the person's answers, draft their review in the PR's language and their voice
-(`bash "$CFG" get --user .review.voice`, a file, when set): one comment per point they decided to
-make and per defect they kept, anchored to the file and line where it applies, and tickets they
+From the person's answers, draft their review in the PR's language, in the voice of
+`${CLAUDE_PLUGIN_ROOT}/reference/voice.md` and then their own (`bash "$CFG" get --user .review.voice`, a file,
+when set), which wins; read both first. One comment per point they decided to
+make and per defect they kept, and a one-sentence body (`voice.md` §D), anchored to the file and line where it applies, and tickets they
 want filed. Show it. Filing the tickets is the person's, through their own tools.
 
 ### Posting it
@@ -198,15 +193,14 @@ Otherwise say in one line that the draft is theirs to post (the team's own tools
 
 Every call below runs in the checkout, with
 `D="$(git rev-parse --path-format=absolute --git-common-dir)/hi-review"; mkdir -p "$D"` and
-`ME=$(gh api user --jq .login)`. These are the review skill's steps 7–9
-(`skills/review/SKILL.md`) on the brief's draft:
-
+`ME=$(gh api user --jq .login)`:
 1. **Anchors.** Each comment: `bash "$R" anchor "$BASE" "$HEAD" <path> <line|start-end> [LEFT]`.
    Exit 1 → it folds into the body as `<path>:<line>: <comment>`, since GitHub rejects the whole
    review for one comment off the diff. Exit 3 → say the error; no post.
 2. **Their pending review.** `bash "$R" pending <repo> <number> "$ME" > "$D/<number>.pending.seen.json"`
-   (exit 1: none; remove the file). Its comments are part of what will be posted, as the review
-   skill's step 7.3 says: each through the anchor check, an outdated one folded into the body, a
+   (exit 1: none; remove the file). Its body and comments are part of what will be posted: the
+   body joined to the drafted one, each comment
+   through the anchor check, one whose line is no longer in the diff folded into the body, a
    draft comment that repeats one of theirs dropped. Posting replaces that pending review, so a
    comment left out here would be lost.
 3. **Show and ask.** Render the comments as cards (`${CLAUDE_PLUGIN_ROOT}/reference/cards.md`)
@@ -214,13 +208,17 @@ Every call below runs in the checkout, with
    option the verdict that follows from what the person decided, marked recommended:
    **Approve** / **Request changes** / **Comment** / **Terminal only** (nothing posted). The
    person's own PR (the author is `ME`) → **Comment** / **Terminal only**: GitHub refuses the
-   others there; with nothing to post on it, say so in one line and ask nothing. Otherwise no body
-   and no comments → **Bare approve** / **Terminal only**. The answer is
+   others there; with nothing to post on it, say so in one line and ask nothing. Otherwise no point, no
+   defect and no pending draft of theirs → **Bare approve** (no body) / **Comment** (the body alone) / **Terminal only**.
+   Where step 3 or 5 recommends no approval, the first option is not an approval, and the question says
+   why. The answer is
    the yes: no second question. Edits ("drop 2", "softer on 3") → render again and ask again.
 4. **Build.** The body to `$D/<number>.body.md` and the comments to `$D/<number>.comments.json`
-   with the Write tool (the review skill's step 9.2 shape), then
+   with the Write tool (a JSON array of `{path, line, side, body}`, plus `start_line` for a span; `side`
+   is `LEFT` for a line numbered on the base side), then
    `bash "$R" payload --event <APPROVE|REQUEST_CHANGES|COMMENT> --body-file … --comments-file … > "$D/<number>.payload.json"`
-   (a bare approve: `--event APPROVE` alone). Exit 2 → fix what its stderr names, build again.
+   (a bare approve: `--event APPROVE` alone). Exit 2 → fix what its stderr names and build again;
+   a changed word of the review goes back to 3.
 5. **Post**, once:
 
    ```bash
