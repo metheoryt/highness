@@ -6,6 +6,7 @@
 #   - it is under a folder of dependencies or a cache: by its name (IGN_DIRS), or by the mark such a folder
 #     carries (CACHEDIR.TAG, a virtualenv's pyvenv.cfg), or it is a compiler's or system's by-product;
 #   - it is a link: what it points at is elsewhere, or is an entry of its own;
+#   - it is a clone with nothing in it that is only there (ws_repo_saved);
 #   - the main checkout has the same file with the same content;
 #   - the repo's setup made it and nobody has changed it since (<the worktree's git dir>/hi-setup-made).
 # A build's output (`dist`, `build`) is not on the list: such a name says nothing sure. bash 3.2, BSD tools.
@@ -48,7 +49,7 @@ ws_unknown() {
   made="$made/hi-setup-made"
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    case "$f" in */) printf '%s\n' "$f"; return 0 ;; esac
+    case "$f" in */) ws_repo_saved "$1/${f%/}" "$2/${f%/}" && continue; printf '%s\n' "$f"; return 0 ;; esac
     [ -L "$1/$f" ] && continue
     # Not when the main checkout's is a link to this very file.
     [ -f "$2/$f" ] && [ ! "$1/$f" -ef "$2/$f" ] && cmp -s "$1/$f" "$2/$f" && continue
@@ -58,6 +59,18 @@ ws_unknown() {
 $all
 EOF
   return 1
+}
+
+# ws_repo_saved <repository inside a workspace> <the same path in the main checkout>: nothing in it is only
+# there: a clone of its own (not a worktree of another repository), clean, no stash, each commit on a remote,
+# no unknown ignored file. What git cannot say is a no.
+ws_repo_saved() {
+  local l
+  [ -d "$1/.git" ] || return 1
+  l=$(git --no-optional-locks -C "$1" status --porcelain --untracked-files=all --ignore-submodules=none 2>&1) && [ -z "$l" ] || return 1
+  l=$(git -C "$1" stash list 2>&1) && [ -z "$l" ] || return 1
+  l=$(git -C "$1" log -1 --format=%h HEAD --branches --not --remotes -- 2>&1) && [ -z "$l" ] || return 1
+  ws_unknown "$1" "$2" >/dev/null; [ $? -eq 1 ]
 }
 
 # _ign_line <workspace> <file>: the file and its content, as the record of the setup holds them.

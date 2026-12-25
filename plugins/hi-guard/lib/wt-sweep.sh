@@ -178,10 +178,7 @@ EOF
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     f=${f%/.git}
-    if [ ! -d "$f/.git" ] || [ -n "$(sw_status "$f" 2>&1 || echo unreadable)" ] || [ -n "$(sw_git "$f" stash list 2>&1)" ] ||
-       [ -n "$(sw_git "$f" log -1 --format=%h HEAD --branches --not --remotes -- 2>&1)" ]; then
-      sw_stay nested "the repository $f inside it has work that is nowhere else"; return
-    fi
+    ws_repo_saved "$f" "$MAIN${f#"$p"}" || { sw_stay nested "the repository $f inside it has something that is nowhere else"; return; }
   done <<EOF
 $l
 EOF

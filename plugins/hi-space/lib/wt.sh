@@ -1958,8 +1958,8 @@ _state() {
                        ! _landed_past "$oid" "$h" && ! _squashed_in "$h" &&
                        ! _behind_pr "$oid" "$h" && ! _merged_back "$oid" "$h" && reasons="$reasons;pr-stale" ;;
   esac
-  [ -n "$away" ] && _nested_work "$p" >/dev/null && reasons="$reasons;nested"
-  [ "$ignored" = unknown ] && reasons="$reasons;ignored"
+  if [ -n "$away" ] && _nested_work "$p" >/dev/null; then reasons="$reasons;nested"
+  elif [ "$ignored" = unknown ]; then reasons="$reasons;ignored"; fi
   case "$term" in busy) reasons="$reasons;busy" ;; open) reasons="$reasons;open-window" ;; esac
   reasons=${reasons#;}
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$dirty" "$pushed" "$ignored" "$pr" "$term" "$age" \

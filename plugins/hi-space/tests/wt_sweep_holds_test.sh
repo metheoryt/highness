@@ -10,7 +10,11 @@ P=$(landed deps); mkdir -p "$P/node_modules/x" "$P/tagged"; echo 1 > "$P/node_mo
 printf 'Signature: 8a477f597d28d172789f06886806bc55\n' > "$P/tagged/CACHEDIR.TAG"; echo 1 > "$P/tagged/blob"
 assert_eq "dependencies and a marked cache: goes" removed "$(row "$(sweep)" "$P" | cut -f1)"
 P=$(landed notes); mkdir "$P/notes"; echo idea > "$P/notes/a.md"; stays "notes in an ignored folder" "$P" "git ignores notes/a.md"; drop "$P"
-mkdir -p "$SANDBOX/setups/.orca"
+# a clone inside it, which this repo ignores: what is in it counts, its own ignored files too
+P=$(landed clone); mkdir "$P/notes"; git clone -q -b main "$UP" "$P/notes/app"
+assert_eq "a clean clone inside, all of it on its remote: goes" would "$(row "$(sweep --dry-run)" "$P" | cut -f1)"
+echo SECRET=1 > "$P/notes/app/.env"; stays "a clone inside with an ignored file" "$P" "git ignores notes/app/"; rm "$P/notes/app/.env"
+git -C "$P/notes/app" commit -q --allow-empty -m w; stays "a clone inside with an unpushed commit" "$P" "git ignores notes/app/"; drop "$P"
 P=$(landed setupmade); mkdir -p "$P/.orca"; printf '#!/bin/sh\necho PORT=1 > .env\n' > "$P/.orca/worktree-setup.sh"; chmod +x "$P/.orca/worktree-setup.sh"
 (cd "$P" && bash "$HERE/../lib/worktree-setup.sh" >/dev/null 2>&1); rm -r "$P/.orca"
 assert_eq "what the setup made: goes" would "$(row "$(sweep --dry-run)" "$P" | cut -f1)"

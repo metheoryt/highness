@@ -32,11 +32,11 @@ assert_eq "moved on: reason unpushed" unpushed "$(col "$s" 18)"
 P=$(mk AB-104 open); pr task/dev/AB-104-open OPEN 14 x
 assert_eq "open: reason pr-open" pr-open "$(col "$(st AB-104-open)" 18)"
 
-# 5. dirty (an untracked file counts; an ignored one does not)
+# 5. dirty (an untracked file counts; an ignored one that can be made again does not)
 P=$(mk AB-105 dirty); (cd "$P" && git commit -q --allow-empty -m w && git push -q origin HEAD)
 pr task/dev/AB-105-dirty MERGED 15 "$(git -C "$P" rev-parse HEAD)"
-mkdir -p "$P/.claude" && echo x > "$P/.claude/settings.local.json"
-assert_eq "ignored file: still safe" yes "$(col "$(st AB-105-dirty)" 17)"
+mkdir -p "$P/.claude/__pycache__" && echo x > "$P/.claude/__pycache__/a.pyc"
+assert_eq "an ignored cache: still safe" yes "$(col "$(st AB-105-dirty)" 17)"
 echo x > "$P/new.txt"
 assert_eq "untracked file: dirty" dirty "$(col "$(st AB-105-dirty)" 18)"
 
