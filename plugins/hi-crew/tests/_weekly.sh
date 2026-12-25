@@ -81,6 +81,7 @@ failed() {
 # typed <session> <cwd> <words>
 typed() { jq -nc --arg c "$2" --arg p "$3" --arg at "$(at 1)" '{type: "user", cwd: $c, timestamp: $at, origin: {kind: "human"}, message: {role: "user", content: $p}}' >>"$T/claude/projects/p/$1.jsonl"; }
 fault() { jq -nc --arg o "$1" --arg h "${2:-tool}" --arg d "${3:-}" --arg t "${4:-The gate refuses the plain command}" '{of: ($o | split(" ")), title: $t, cause: "The instruction still names the plain command.", change: "Name the wrapper instead.", how: $h, displaces: (if $d == "" then null else $d end), repo: "acme/api"}'; }
+shut() { jq --arg a "$1" --arg r "${2:-completed}" '.[0] += {state: "closed", closed_at: $a, state_reason: $r}' "$G/acme_api.json" >"$G/n" && mv "$G/n" "$G/acme_api.json"; }
 faults() { jq -cs '{faults: ., ease: null}' >"$FAKE/faults"; }
 run() { bash "$WK" run "$@" "$T/um" 2>&1; }
 logged() { bash "$R" log read | jq -c "select(.crew == \"$1\")"; }

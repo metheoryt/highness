@@ -95,6 +95,7 @@ jq -nc --arg at "$(at 0)" '{kind: "decision", at: $at, crew: "offer", word: "no"
 run >/dev/null; check 'a word given in another project changes nothing here' "$(logged weekly-line | wc -l | tr -d ' ')" 2
 touch "$FAKE/moved"; l=$(first rung); has 'one not offered any more can still be answered' "$(bash "$WK" answer "$l" yes)" 'nothing moves'
 hasnt 'and leaves the sheet' "$(sheet)" "$l"
+HI_NOW=$((HI_NOW + 7 * 86400)); run >/dev/null; has 'offered again after that yes: a new line' "$(sheet)" 'asked 7 times'
 WK=$W0
 
 echo '--- whose words'

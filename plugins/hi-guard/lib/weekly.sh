@@ -75,8 +75,9 @@ VIEW='
       (of("weekly-answer") | map({(.line): .}) | add // {}) as $a | (of("weekly-done") | map({(.line): .}) | add // {}) as $d
     | of("weekly-sheet") as $s | ($s | map(.lines[]) | unique) as $told | ($s[-1].lines // []) as $last
     | (of("weekly-recount") | group_by(.fault) | map({(.[0].fault): .[-1]}) | add // {}) as $r
-    # held: nothing new to say of it. One whose change helped, or of which too little was seen, is new again after eight weeks.
-    | def held: .recount == null or (.recount.verdict | IN("helped", "unknown") | not) or .recount.at > $old;
+    # held: nothing new to say of it. One whose change helped, or of which too little was seen, is new again after eight
+    # weeks; one with no shape to count at once, since only reading can find it again.
+    | def held: .recount == null or (.recount.verdict | IN("helped", "unknown") | not) or (.recount.at > $old and .sigs != []);
     {sheet: ($s[-1] // null), runs: of("weekly-run"), dropped: of("weekly-dropped"),
        lines: (of("weekly-line") | unique_by(.line) | sort_by(.at) | map(. as $l | . + {answer: $a[.line], made: $d[.line],
          status: (if $a[$l.line].answer == "no" then "declined" elif $d[$l.line] then "done" elif $a[$l.line] then "accepted"
@@ -397,7 +398,7 @@ VERDICT='
 # again and closed by another one is counted again too. One closed as not planned had no change: it is let be, and
 # not filed again. A ticket that cannot be read now waits for the next pass and holds up nothing.
 step_recount() {
-  local f id t at after v days=$((DAYS * 86400))
+  local f id t at after v did='' days=$((DAYS * 86400))
   see '.faults[] | select(.recount == null or (.recount.verdict | IN("did not help", "no change was made")))' >"$W/due" || return 1
   while IFS= read -r f <&4; do
     id=$(printf '%s' "$f" | jq -r .fault); t=$(printf '%s' "$f" | jq -r .ticket)
@@ -408,7 +409,10 @@ step_recount() {
         log "$(jq -nc --arg i "$id" '{kind: "report", crew: "weekly-recount", fault: $i, verdict: "no change was made", after: null}')" || return 1
         say "recount	$id	closed with no change	$t"; continue
       fi
-    else at=$(see --arg k "$id" '[.lines[] | select(.type == "fault" and (.key == $k or (.key | startswith($k + " undo")))) | .made.at // empty] | max // ""' | jq -r .); fi
+    else
+      did=$(see --arg k "$id" '[.lines[] | select(.type == "fault" and (.key == $k or (.key | startswith($k + " undo")))) | .made // empty] | max_by(.at) // {}')
+      at=$(printf '%s' "$did" | jq -r '.at // ""'); did=$(printf '%s' "$did" | jq -r '.did // ""')
+    fi
     # The change that was counted already.
     [ "$(jq -nr --argjson f "$f" --arg a "$at" '$f.recount == null or $a == "" or $a > $f.recount.at')" = true ] || continue
     [ -n "$at" ] && [ "$(jq -nr --arg a "$at" '$a | fromdateiso8601')" -le "$(($(now) - days))" ] || continue
@@ -424,7 +428,7 @@ step_recount() {
       [ "$v" != 'did not help' ] || gh issue reopen "${t##*#}" -R "${t%#*}" >/dev/null 2>"$W/gh" </dev/null || warn "$t was not opened again: $(sed -n 1p "$W/gh")"
     fi
     if [ -z "$t" ] && [ "$v" = 'did not help' ]; then
-      line "$(printf '%s' "$f" | jq -c --arg id "$id" --argjson a "$after" '{type: "fault", key: "\($id) undo \(.recount.at // "")", text: "Did not help: \(.change) (before in \(.before.works) of \(.before.of) pieces of work, after in \($a.works) of \($a.of))", do: "Undo it and try another kind of change"}')" || return 1
+      line "$(printf '%s' "$f" | jq -c --arg id "$id" --arg did "$did" --argjson a "$after" '{type: "fault", key: "\($id) undo \(.recount.at // "")", text: "Did not help: \($did) (before in \(.before.works) of \(.before.of) pieces of work, after in \($a.works) of \($a.of))", do: "Undo it and try another kind of change"}')" || return 1
     fi
     log "$(jq -nc --arg i "$id" --arg v "$v" --argjson a "$after" '{kind: "report", crew: "weekly-recount", fault: $i, verdict: $v, after: $a}')" || return 1
     say "recount	$id	$v	${t:-on no ticket}"
@@ -442,7 +446,7 @@ step_due() {
   o=$(bash "$HERE/crew.sh" authority offer --root "$ROOT" --section 2>/dev/null </dev/null)
   [ -n "$o" ] || return 0
   # Named by the kind and the last word on it: its counts change every week, and after a no its record starts again.
-  line "$(reg log read --kind decision | jq -cs --arg root "$ROOT" --argjson o "$o" '([.[] | select(.crew == "offer" and .rung == $o.rung and .root == $root) | .at] | last // "") as $said
+  line "$(reg log read | jq -cs --arg root "$ROOT" --argjson o "$o" '([.[] | select((.crew == "offer" or .crew == "weekly-done") and .rung == $o.rung and .root == $root) | .at] | last // "") as $said
     | {type: "rung", key: "\($o.rung) \($o.to) \($said)", rung: $o.rung, text: $o.title, do: $o.next}')"
 }
 
@@ -526,13 +530,14 @@ cmd_answer() {
   if [ "$(printf '%s' "$l" | jq -r .type)" = rung ]; then
     bash "$HERE/crew.sh" authority offer --root "$ROOT" "$2" "$(printf '%s' "$l" | jq -r .rung)" 2>"$W/err" || {
       grep 'is not what is offered now' "$W/err" >/dev/null || die "$1: not answered: $(cat "$W/err")"
-      # Its record moved, or it was answered there: the word is kept, and a yes has nothing left to do.
-      echo 'not offered any more: nothing moves'; gone=1
+      # Another kind took the one place, its record moved, or it was answered there. The word is kept; after a yes
+      # it is a new line when it is offered again.
+      echo 'not offered now: nothing moves'; gone=1
     }
   fi
   log "$(jq -nc --arg i "$1" --arg a "$2" --arg r "${3:-}" '{kind: "decision", crew: "weekly-answer", line: $i, answer: $a} + (if $r != "" then {reply: $r} else {} end)')" || exit 1
   [ "$(see 'any(.lines[]; .status == "open")')" = true ] || sheet_gone
-  [ -z "$gone" ] || [ "$2" = no ] || { log "$(jq -nc --arg i "$1" '{kind: "report", crew: "weekly-done", line: $i, did: "nothing: it was not offered any more"}')"; return; }
+  [ -z "$gone" ] || [ "$2" = no ] || { log "$(printf '%s' "$l" | jq -c '{kind: "report", crew: "weekly-done", line, rung, did: "nothing: it was not offered then"}')"; return; }
   [ "$2" = yes ] || { echo "no: $1 does not come back"; return 0; }
   printf '%s' "$l" | jq -r '"yes: nothing is changed yet. To do: \(.do)\nThen: crew.sh weekly done \(.line) '"'<what was changed, where>'"'"'
 }
