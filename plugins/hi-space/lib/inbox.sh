@@ -113,6 +113,13 @@ inbox_gone() {
   jq -c 'select(.status == "settled" or (.kind == "question" and .closed != null)) | .id, (.ask // empty)' "${all[@]}" | jq -sc .
 }
 
+# inbox_read <jq filter> <file>…: the filter over each file; one that cannot be read is named and hides no other.
+inbox_read() {
+  local do=$1 out f; shift
+  if out=$(jq -c "$do" "$@" 2>/dev/null); then [ -z "$out" ] || printf '%s\n' "$out"; return 0; fi
+  for f in "$@"; do jq -c "$do" "$f" 2>/dev/null || warn "inbox: $f cannot be read: what it holds is not listed"; done
+}
+
 # inbox_open [<files to leave out, one a line>]: every item with no answer, of every place, one JSON object a line, a finding's as it is kept.
 inbox_open() {
   local f k out steps=() items=() found=() ans=()
@@ -120,9 +127,9 @@ inbox_open() {
   for f in "$DIR"/inbox/*/*.json; do [ ! -f "$f" ] || case "$left" in *"$NL$f$NL"*) ;; *) items+=("$f") ;; esac; done
   for f in "$DIR"/actions/*/*.json; do [ ! -f "$f" ] || case "$left" in *"$NL$f$NL"*) ;; *) steps+=("$f") ;; esac; done
   for f in "$DIR"/inbox/.findings/*.json; do [ ! -f "$f" ] || case "$left" in *"$NL$f$NL"*) ;; *) found+=("$f") ;; esac; done
-  [ ${#found[@]} -eq 0 ] || cat "${found[@]}"
-  out=$([ ${#items[@]} -eq 0 ] || jq -c 'select(.closed == null)' "${items[@]}"
-    [ ${#steps[@]} -eq 0 ] || jq -c 'select(.status == "prepared" and .item != null and .item.closed == null)
+  [ ${#found[@]} -eq 0 ] || inbox_read . "${found[@]}"
+  out=$([ ${#items[@]} -eq 0 ] || inbox_read 'select(.closed == null)' "${items[@]}"
+    [ ${#steps[@]} -eq 0 ] || inbox_read 'select(.status == "prepared" and .item != null and .item.closed == null)
       | {id, kind: "step", ticket: .key, at: .prepared_at, asked_at} + .item' "${steps[@]}")
   [ -n "$out" ] || return 0
   while IFS= read -r k; do

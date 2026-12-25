@@ -83,10 +83,12 @@ caps_why() { printf '%s\n' "$1" | awk -F'\t' -v g="$2" '($1 == "*" || $1 == g) &
 # caps_by_hand <KEY> <root> <the facts it is given>: a worker put on a ticket by hand (start, adopt) is the person's own
 # word: a cap is said, and it goes on. Its goal is the one facts_put gives it: named, kept from before, or linked.
 caps_by_hand() {
-  local lines goal why
+  local lines goal why t
   lines=$(caps_lines "$(inbox_place "$2")") && [ -n "$lines" ] || return 0
-  goal=$(fact "$3" parent); [ -n "$goal" ] || goal=$(fact "$(start_raw "$1")" parent)
-  case "$goal" in ''|inbox) goal=$(linked_entries 2>/dev/null | jq -rs --arg k "$1" --argjson c "$3" "$REFS"'linked_to($c + {key: $k}) | goal_of // "inbox"') ;; esac
+  t=$(start_raw "$1") || t='{}'
+  t=$(printf '%s' "$t" | jq -c --argjson new "$3" --arg k "$1" '. + ($new | with_entries(select(.value != null))) + {key: $k}')
+  goal=$(fact "$t" parent)
+  case "$goal" in ''|inbox) goal=$(linked_entries 2>/dev/null | jq -rs --argjson c "$t" "$REFS"'linked_to($c) | goal_of // "inbox"') ;; esac
   why=$(caps_why "$lines" "$goal")
   [ -z "$why" ] || warn "$1: $why. It starts all the same: a start by hand is your own word"
 }

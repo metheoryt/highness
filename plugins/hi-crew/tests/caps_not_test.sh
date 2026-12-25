@@ -17,7 +17,9 @@ bash "$C" record F-1 "{\"root\":\"$T/far\"}"; check 'of a ticket in another plac
 bash "$C" record F-1 "{\"root\":\"$T/root\"}"; cp "$T/whole" "$f"; mkdir -p "$S/actions/GONE-1" "$S/inbox/.findings" "$S/answers"; echo '{' | tee "$S/actions/GONE-1/a-1.json" >"$S/inbox/.findings/x.json"
 hasnt 'nor by one of a closed ticket, nor by a finding' "$(dry)" 'cannot be read'
 echo '{' >"$S/answers/F-1.jsonl"; has 'answers that cannot be read: held, and the file is named' "$(dry)" "cannot be read ($S/answers/F-1.jsonl)"; rm "$S/answers/F-1.jsonl"
-echo '{' >"$S/inbox/F-1/r-1.json"; hasnt 'a report that cannot be read holds nothing' "$(dry)" 'cannot be read'; rm "$S/inbox/F-1/r-1.json"
+echo '{' >"$S/inbox/F-1/r-1.json"; hasnt 'a report that cannot be read holds nothing' "$(dry)" 'cannot be read'
+mkdir -p "$S/inbox/A-0"; echo '{' >"$S/inbox/A-0/r-1.json"
+has 'nor hides the question after it from the listing' "$(box 2>/dev/null)" 'to sign (1)'; has 'which names it' "$(box)" "$S/inbox/A-0/r-1.json cannot be read"; rm -r "$S/inbox/A-0" "$S"/inbox/F-1/r-*.json
 for w in ' ' '[]'; do echo "$w" >"$f"; has "an item that holds [$w] cannot be read" "$(dry)" "cannot be read ($f)"; done
 bash "$C" record F-1 "{\"root\":\"$T/gone\"}"; has 'nor is one of a ticket whose place is gone passed over' "$(dry)" "cannot be read ($f)"
 bash "$C" record F-1 "{\"root\":\"$T/root\"}"; cp "$T/whole" "$f"; auto; check 'all can be read: it starts' "$(new)" 'N-1 '

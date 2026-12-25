@@ -16,6 +16,9 @@ hand() { mkdir -p "$T/ws/$1"; (cd "$T/root" && ORCA_TERMINAL_HANDLE=term_a bash 
 bash "$C" link https://github.com/o/r/pull/7 ship 2>/dev/null
 has 'its goal known by a ref alone: the same' "$(hand H-2 --facts '{"refs":["https://github.com/o/r/pull/7"]}')" 'H-2: 2 or more talks'
 bash "$C" record H-3 '{"title":"Hand","parent":"ship","start_failed":"2026-01-01T00:00:00Z"}'; has 'or kept from an earlier start' "$(hand H-3)" 'H-3: 2 or more talks'
+bash "$C" record H-4 '{"title":"Hand","refs":["https://github.com/o/r/pull/8"],"start_failed":"2026-01-01T00:00:00Z"}'
+jq -nc '{kind: "pointer", parent: "ship", title: "pr 8", refs: ["https://github.com/o/r/pull/8"]}' | bash "$REG" add ref-pr-8 -
+out=$(hand H-4); check 'the goal said is the one it ends up with, by a ref it kept' "$(case "$out" in *'H-4: 2 or more talks'*) echo ship ;; *) echo inbox ;; esac)" "$(bash "$C" get --last H-4 | jq -r .parent)"
 
 [ "$fail" = 0 ] && echo 'caps_goal: all passed'
 exit $fail
