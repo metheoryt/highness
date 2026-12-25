@@ -224,3 +224,17 @@ t_comment() { # <KEY> <body>
   http POST "rest/api/2/issue/$1/comment" "$(jq -nc --arg b "$2" '{body: $b}')"; check
   printf '%s/browse/%s\n' "$BASE" "$1"
 }
+
+# One call: Jira checks every field first and makes nothing when one is wrong or missing.
+t_create() { # <title> <body>
+  local key
+  create_config object; tracker_auth
+  http POST rest/api/2/issue "$(jq -nc --arg p "$PROJECT" --arg y "${CREATE_TYPE:-Task}" --arg t "$1" --arg b "$2" \
+    --argjson l "$LABELS" --argjson f "$CREATE_FIELDS" '
+    {fields: ({issuetype: {name: $y}} + $f + {project: {key: $p}, summary: $t, description: $b}
+      + (((($f.labels // []) + $l) | unique) as $all | if $all == [] then {} else {labels: $all} end))}')"
+  created
+  key=$(printf '%s' "$RESP" | jq -r '.key // empty' 2>/dev/null)
+  [ -n "$key" ] || die 5 "jira at $BASE took the ticket but gave no key: search for it before filing it again"
+  printf '%s %s/browse/%s\n' "$key" "$BASE" "$key"
+}

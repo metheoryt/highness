@@ -132,3 +132,30 @@ t_comment() { # <KEY> <body>
   http POST "api/issues/$1/comments" "$(jq -nc --arg t "$2" '{text: $t}')"; check
   printf '%s/issue/%s\n' "$BASE" "$1"
 }
+
+# The project and every tag are found first, by name; then one call makes the issue with all of it.
+t_create() { # <title> <body>
+  local pid tags='[]' l id key lost
+  create_config array; tracker_auth
+  http GET api/admin/projects '' -G --data-urlencode "query=$PROJECT" --data-urlencode 'fields=id,name,shortName' --data-urlencode '$top=500'; check
+  pid=$(printf '%s' "$RESP" | jq -r --arg p "$PROJECT" '($p | ascii_downcase) as $p
+    | [([.[]? | select((.shortName // "" | ascii_downcase) == $p)] + [.[]? | select((.name // "" | ascii_downcase) == $p)])[].id][0] // empty' 2>/dev/null)
+  [ -n "$pid" ] || die 5 "youtrack at $BASE shows no project '$PROJECT'"
+  while IFS= read -r l; do
+    [ -n "$l" ] || continue
+    http GET api/tags '' -G --data-urlencode "query=$l" --data-urlencode 'fields=id,name' --data-urlencode '$top=500'; check
+    id=$(printf '%s' "$RESP" | jq -r --arg l "$l" '[.[]? | select((.name // "" | ascii_downcase) == ($l | ascii_downcase)) | .id][0] // empty' 2>/dev/null)
+    [ -n "$id" ] || die 5 "youtrack at $BASE shows no tag for the label '$l'"
+    tags=$(printf '%s' "$tags" | jq -c --arg i "$id" '. + [{id: $i}]')
+  done <<EOF
+$(printf '%s' "$LABELS" | jq -r '.[]')
+EOF
+  http POST 'api/issues?fields=idReadable,tags(id)' "$(jq -nc --arg p "$pid" --arg t "$1" --arg b "$2" --argjson g "$tags" --argjson f "$CREATE_FIELDS" '
+    {project: {id: $p}, summary: $t, description: $b} + (if $g == [] then {} else {tags: $g} end) + (if $f == [] then {} else {customFields: $f} end)')"
+  created
+  key=$(printf '%s' "$RESP" | jq -r '.idReadable // empty' 2>/dev/null)
+  [ -n "$key" ] || die 5 "youtrack at $BASE took the ticket but gave no key: search for it before filing it again"
+  lost=$(printf '%s' "$RESP" | jq -r --argjson g "$tags" '(.tags // [] | map(.id)) as $have | [$g[].id] - $have | length')
+  [ "$lost" = 0 ] || printf 'tracker: %s is filed, but %s of its labels did not take\n' "$key" "$lost" >&2
+  printf '%s %s/issue/%s\n' "$key" "$BASE" "$key"
+}

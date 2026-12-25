@@ -38,7 +38,8 @@ they wait to talk. Without `/hi-crew:start` among the session's skills, the work
 before.
 
 A worker needs a ticket. Before handing off, find it, or file it, in the repo's tracker (the
-`tracker` the highness config names, else a GitHub issue), carrying what was settled here.
+`tracker` the highness config names, else a GitHub issue; `lib/tracker.sh create` of this plugin files
+in either), carrying what was settled here.
 
 A hi-crew worker is where the building lands: it builds its own ticket itself and starts no
 worker under this rule.

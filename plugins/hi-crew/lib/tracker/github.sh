@@ -216,3 +216,23 @@ t_comment() { # <KEY> <body>
   n=$(gh_num "$1") || exit 3
   printf '%s' "$2" | gh_json issue comment "$n" -R "$REPO" --body-file -
 }
+
+# The issue with its labels is one call. gh itself puts it on a project only after it is made, and then
+# prints no URL when that fails, so the board is a call of its own.
+t_create() { # <title> <body>
+  local out url l why
+  local -a labels=()
+  [ -z "$PROJECT" ] || die 3 'create: --project is for Jira and YouTrack; a GitHub project is --board'
+  while IFS= read -r l; do [ -z "$l" ] || labels+=(--label "$l"); done <<EOF
+$(printf '%s' "$LABELS" | jq -r '.[]')
+EOF
+  ERR=$(mktemp "${TMPDIR:-/tmp}/hi-create.XXXXXX") || die 5 'no temporary file'
+  trap 'rm -f "$ERR"' EXIT
+  out=$(printf '%s\n' "$2" | gh issue create -R "$REPO" --title "$1" --body-file - ${labels[@]+"${labels[@]}"} 2>"$ERR")
+  url=$(printf '%s\n' "$out" | grep -E '^https?://.*/issues/[0-9]+$' | tail -n 1)
+  [ -n "$url" ] || die 5 "gh issue create failed: $(grep . "$ERR" | tail -n 1)"
+  if [ -n "$BOARD" ] && ! why=$(gh issue edit "${url##*/}" -R "$REPO" --add-project "$BOARD" 2>&1 </dev/null); then
+    printf 'tracker: %s is filed, but not on the board %s: %s\n' "$url" "$BOARD" "$(printf '%s' "$why" | tail -n 1)" >&2
+  fi
+  printf '%s-%s %s\n' "$RNAME" "${url##*/}" "$url"
+}

@@ -25,6 +25,7 @@ echo "$*" >>"$G/calls"
 [ ! -f "$G/down" ] || { echo 'HTTP 502' >&2; exit 1; }
 q=''; repo=''; body=''; title=''; prev=''
 for a in "$@"; do case "$prev" in --jq) q=$a ;; -R) repo=$a ;; --body-file) body=$a ;; --title) title=$a ;; esac; prev=$a; done
+[ "$body" != - ] || { body=$G/stdin; cat >"$body"; }
 file() { echo "$G/$(echo "$1" | tr / _).json"; }
 set_() { f=$(file "$repo"); jq --argjson n "$1" "map(if .number == \$n then $2 else . end)" "$f" >"$f.n" && mv "$f.n" "$f"; }
 case "$1 $2" in

@@ -1,9 +1,9 @@
 # project.sh — sourced by the passes over a project that a model judges and a script writes for (sweep.sh,
 # weekly.sh): which repos the project has, what may be written where, one pass at a time.
 #
-# The caller sets HERE, STATE and W (its temp dir); `project` sets ROOT and fills $W/all, $W/scope and
+# The caller sets HERE, STATE and W (its temp dir; its labels one a line in $W/labels, BOARD the GitHub project); `project` sets ROOT and fills $W/all, $W/scope and
 # $W/not. The caller defines own_jobs (the projects with such a pass of their own, one path a line), die and
-# reads PUBLIC (may it write text in public repos), LOCK and DIR (its state dir). bash 3.2, jq 1.7.
+# reads DRY, PUBLIC (may it write text in public repos), LOCK and DIR (its state dir). bash 3.2, jq 1.7.
 
 sum() { printf '%s' "$1" | cksum | cut -d' ' -f1; }
 
@@ -64,6 +64,40 @@ postable() {
     done 5<"$W/all"
   fi
   cat "$2.clean"
+}
+
+# file_in <owner/repo> <mark>: file $W/post (its first line the title) as an issue there. TICKET is it as
+# owner/repo#N; an open one with the mark or the same title is taken. Exit 1 with WHY when it was not filed.
+file_in() {
+  local title same
+  postable "$1" "$W/post" >"$W/text" || return 1
+  title=$(sed -n 1p "$W/text"); sed 1d "$W/text" >"$W/body"
+  issues "$1" >"$W/open" || { WHY="$1: its issues could not be read"; return 1; }
+  same=$(jq -rs --arg t "$title" --arg m "$2" "$TRUSTED$SAME"'
+    map(select((.by | trusted) and ((.title | same($t)) or (.body | contains($m))))) | .[0].number // empty' "$W/open")
+  if [ -n "$same" ]; then TICKET="$1#$same"; return 0; fi
+  [ -z "$DRY" ] || { TICKET="$1 (new): $title"; return 0; }
+  make "$1" "$title" --root "$ROOT" --github "$1" || return 1
+  TICKET="$1#${MADE##*/}"
+}
+SAME='def same($t): def n: ascii_downcase | gsub("[^\\p{L}\\p{N}]+"; " ") | gsub("^ | $"; ""); n == ($t | n);'
+
+# make <where> <title> <tracker.sh options>...: file $W/body with the labels in $W/labels, and on BOARD when
+# it is GitHub. MADE is tracker.sh's line, "<key> <url>".
+make() {
+  local where=$1 title=$2 l
+  local -a labels=() board=()
+  shift 2
+  while IFS= read -r l; do [ -z "$l" ] || labels+=(--label "$l"); done <"$W/labels"
+  case " $* " in *' --github '*) [ -z "$BOARD" ] || board=(--board "$BOARD") ;; esac
+  MADE=$(bash "$HERE/tracker.sh" "$@" create ${board[@]+"${board[@]}"} ${labels[@]+"${labels[@]}"} -- "$title" <"$W/body" 2>"$W/made")
+  # A label the tracker does not have must not lose the ticket. Nothing was made then.
+  if [ -z "$MADE" ] && [ ${#labels[@]} -gt 0 ] && grep -i label "$W/made" >/dev/null; then
+    warn "$where: $(tail -n 1 "$W/made"); filed without its labels"
+    MADE=$(bash "$HERE/tracker.sh" "$@" create ${board[@]+"${board[@]}"} -- "$title" <"$W/body" 2>"$W/made")
+  fi
+  [ -n "$MADE" ] || { WHY="not filed: $(tail -n 1 "$W/made")"; return 1; }
+  [ ! -s "$W/made" ] || warn "$(tail -n 1 "$W/made")"
 }
 
 # held: the budget line stopped this job's model (hold.sh hook --worker leaves a marker).

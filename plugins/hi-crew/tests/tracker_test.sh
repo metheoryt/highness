@@ -519,7 +519,10 @@ case "$1 $2" in
   "api repos/acme/widgets/issues/3") [ -f "$FAKE/gh-type" ] && cat "$FAKE/gh-type" || exit 1 ;;
   "repo view") echo '{"name":"widgets"}' ;;
   "issue comment") cat >"$FAKE/gh-comment"; echo https://github.com/acme/widgets/issues/3#c1 ;;
-  "issue edit"|"issue close"|"issue reopen") : ;;
+  "issue edit") [ ! -f "$FAKE/no-board" ] || { echo "'Plans' not found" >&2; exit 1; } ;;
+  "issue close"|"issue reopen") : ;;
+  "issue create") cat >"$FAKE/gh-body"; case "$*" in *gone*) echo "could not add label: 'gone' not found" >&2; exit 1 ;; esac
+    echo 'a notice' >&2; echo https://github.com/acme/widgets/issues/12 ;;
   *) echo "unknown: $*" >&2; exit 1 ;;
 esac
 EOF
@@ -612,6 +615,80 @@ team '{}'
 check "search: no kind, an origin on github.com" "$(run search --not 3 late | found)" 'widgets-8:pr:merged widgets-9:pr:draft widgets-33:issue:open '
 rm -f "$FAKE/gh"; run --github acme/other search late >/dev/null
 has "search --github: that repo" "$(cat "$FAKE/gh")" 'q=repo:acme/other late'
+
+# ---------------------------------------------------------------- github create (highness#597)
+file() { printf '%s\n' "${BODY-Broken.}" | run "$@" 2>"$T/err"; }   # create, with a body
+team '{"tracker": {"kind": "github"}}'; rm -f "$FAKE/gh"
+check "github create: the key and the url" "$(file create --label bug --label 'two words' --board Plans 'Fix  it')" 'widgets-12 https://github.com/acme/widgets/issues/12'
+check "github create: the issue with its labels is one call, the board the next" "$(cat "$FAKE/gh")" \
+  "$(printf 'issue create -R acme/widgets --title Fix it --body-file - --label bug --label two words\nissue edit 12 -R acme/widgets --add-project Plans')"
+check "github create: the body" "$(cat "$FAKE/gh-body")" Broken.
+touch "$FAKE/no-board"
+check "github create: a board that fails does not lose the ticket" "$(file create --board Plans T; echo "$?")" "$(printf 'widgets-12 https://github.com/acme/widgets/issues/12\n0')"
+has "github create: and is said" "$(cat "$T/err")" "not on the board Plans: 'Plans' not found"
+rm -f "$FAKE/no-board" "$FAKE/gh"
+file create --label gone --board Plans T; check "github create: a label it does not have → exit 5" "$?" 5
+has "github create: in gh's words" "$(cat "$T/err")" "could not add label: 'gone' not found"
+check "github create: nothing is done after a refusal" "$(grep -c . "$FAKE/gh")" 1
+rm -f "$FAKE/gh"
+BODY='' file create T; check "create: no body → exit 3" "$?" 3
+file create ' '; check "create: an empty title → exit 3" "$?" 3
+file create --project AB T; check "github create: --project → exit 3" "$?" 3
+file create T --label bug; check "create: an option after the title → exit 3" "$?" 3
+check "create: a refused call asks nothing" "$([ -e "$FAKE/gh" ] && echo asked || echo none)" none
+team '{}'; check "create: no kind, an origin on github.com" "$(file create T)" 'widgets-12 https://github.com/acme/widgets/issues/12'
+rm -f "$FAKE/gh"; file --github acme/other create T >/dev/null
+has "create --github: that repo" "$(cat "$FAKE/gh")" 'issue create -R acme/other'
+
+# ---------------------------------------------------------------- jira and youtrack create
+sent() { grep '^POST' "$FAKE/req" | sed 's/^POST [^ ]* //; s/ *$//' | jq -cS .; }
+posts() { grep -c '^POST' "$FAKE/req" 2>/dev/null; }
+team "$JIRA"; person "$CRED"
+echo '{"id":"10000","key":"AB-24","self":"https://example.atlassian.net/rest/api/2/issue/10000"}' | body made.json
+reset; route POST rest/api/2/issue 201 made.json
+check "jira create: the key and the url" "$(file create --label bug 'Fix "it"')" 'AB-24 https://example.atlassian.net/browse/AB-24'
+check "jira create: one call, in the only project, a Task" "$(sent)" \
+  '{"fields":{"description":"Broken.","issuetype":{"name":"Task"},"labels":["bug"],"project":{"key":"AB"},"summary":"Fix \"it\""}}'
+team "$(printf '%s' "$JIRA" | jq -c '.tracker.projects = ["AB", "CD"] | .tracker.create = {type: "Bug", fields: {customfield_7: {value: "x"}, labels: ["agent"]}}')"
+reset; route POST rest/api/2/issue 201 made.json
+file create T; check "jira create: several projects, none named → exit 4" "$?" 4
+has "jira create: they are named" "$(cat "$T/err")" 'AB, CD'
+check "jira create: and nothing is sent" "$([ -e "$FAKE/req" ] && echo sent || echo none)" none
+file create --project CD --label bug T >/dev/null
+check "jira create: --project, and the type and fields of tracker.create" "$(sent)" \
+  '{"fields":{"customfield_7":{"value":"x"},"description":"Broken.","issuetype":{"name":"Bug"},"labels":["agent","bug"],"project":{"key":"CD"},"summary":"T"}}'
+team "$(printf '%s' "$JIRA" | jq -c '.tracker.create = {fields: []}')"
+file create T; check "jira create: fields of a wrong shape → exit 4" "$?" 4
+team "$JIRA"
+echo '{"errorMessages":["Field '"'priority'"' is required"],"errors":{"customfield_7":"Team is required.","components":"Component/s is required."}}' | body required.json
+reset; route POST rest/api/2/issue 400 required.json
+file create T; check "jira create: a tracker that wants more fields → exit 5" "$?" 5
+has "jira create: each one, in Jira's words" "$(cat "$T/err")" "Field 'priority' is required; customfield_7: Team is required.; components: Component/s is required."
+printf '' | body nothing.json; reset; route POST rest/api/2/issue '' nothing.json
+file create T; check "jira create: no answer → exit 5" "$?" 5
+has "jira create: which is not a no" "$(cat "$T/err")" 'the ticket may be there all the same'
+file create --board Plans T; check "jira create: --board → exit 3" "$?" 3
+
+team '{"tracker": {"kind": "youtrack", "base_url": "https://youtrack.example.com", "create": {"project": "ab", "fields": [{"name": "Type", "$type": "SingleEnumIssueCustomField", "value": {"name": "Bug"}}]}}}'
+person '{"trackers": {"youtrack.example.com": {"token_env": "HI_TEST_TOKEN"}}}'
+echo '[{"shortName":"ABC","name":"Ab","id":"0-7"},{"shortName":"AB","name":"Alpha","id":"0-2"}]' | body ytprojects.json
+echo '[{"id":"6-1","name":"bug report"},{"id":"6-2","name":"Bug"}]' | body yttags.json
+echo '{"idReadable":"AB-39","tags":[{"id":"6-2"}],"$type":"Issue"}' | body ytmade.json
+yt() { reset; route GET api/admin/projects 200 ytprojects.json; route GET api/tags 200 yttags.json; route POST api/issues "$1" "$2"; }
+yt 200 ytmade.json
+check "youtrack create: the key and the url" "$(file create --label bug T; cat "$T/err")" 'AB-39 https://youtrack.example.com/issue/AB-39'
+check "youtrack create: one call, by the ids of the project and the tag" "$(sent)" \
+  '{"customFields":[{"$type":"SingleEnumIssueCustomField","name":"Type","value":{"name":"Bug"}}],"description":"Broken.","project":{"id":"0-2"},"summary":"T","tags":[{"id":"6-2"}]}'
+yt 200 ytmade.json; file create --label gone T; check "youtrack create: no such tag → exit 5" "$?" 5
+has "youtrack create: the label is named" "$(cat "$T/err")" "no tag for the label 'gone'"
+check "youtrack create: and nothing is made" "$(posts)" 0
+yt 200 ytmade.json; file create --project ZZ T; check "youtrack create: no such project → exit 5, nothing made" "$?|$(posts)" '5|0'
+echo '{"error":"Field required","error_description":"Type is required","error_field":"Type"}' | body ytrequired.json
+yt 400 ytrequired.json; file create T; check "youtrack create: a required field → exit 5" "$?" 5
+has "youtrack create: in YouTrack's words" "$(cat "$T/err")" 'Type is required'
+echo '{"idReadable":"AB-39","tags":[]}' | body ytbare.json
+yt 200 ytbare.json; check "youtrack create: a label that did not take keeps the ticket" "$(file create --label bug T)" 'AB-39 https://youtrack.example.com/issue/AB-39'
+has "youtrack create: and is said" "$(cat "$T/err")" '1 of its labels did not take'
 
 # ---------------------------------------------------------------- crew.sh {{TRACKER}}
 # The sections are the person's own: a clone's own file never names a command that runs.

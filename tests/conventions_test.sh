@@ -175,3 +175,10 @@ hits=$(cd "$ROOT" && git ls-files -co --exclude-standard -- lib 'plugins/*/bin/*
   grep -v '\.md$' | while IFS= read -r f; do [ -f "$f" ] && awk "$EARLY" "$f"; done)
 if [ -n "$hits" ]; then printf '  FAIL a pipe into a reader that stops early (read to the end: sed -n 1p, awk NR <= n):\n%s\n' "$hits" | sed -n 1,30p; exit 1; fi
 echo '  ok   no pipe into a reader that stops early'
+
+# One way to file a ticket (highness#597): tracker.sh create. No other script makes an issue itself.
+MAKES='gh issue create|issue create -R|(-X|--method) *POST.*/issues["'"'"' ]'
+printf '%s\n' 'url=$(gh issue create -R "$r")' | grep -E "$MAKES" >/dev/null || { echo '  FAIL self-check: the issue-create scan misses a known one'; exit 1; }
+hits=$(cd "$ROOT" && git grep -nE --untracked "$MAKES" -- lib 'plugins/*/bin' 'plugins/*/hooks' ':!lib/tracker/' ':!lib/*.md')
+if [ -n "$hits" ]; then printf '  FAIL a script that files a ticket itself (use tracker.sh create):\n%s\n' "$hits"; exit 1; fi
+echo '  ok   only the tracker modules create an issue'
