@@ -104,7 +104,7 @@ places() {
     else
       printf '%s\n' "$d" | awk -F'\t' -v OFS='\t' 'FNR == NR { n = $1; sub(/.*\//, "", n); is[n] = 1; next }
         { k = split($0, p, "/"); for (i = 2; i < k - 1; i++) if ((p[i] == "workspaces" || p[i] == "worktrees") && (p[i + 1] in is)) {
-            w = ""; for (j = 2; j <= i + 2; j++) w = w "/" p[j]; print $0, w; exit } }' "$W/scope" -
+            w = ""; for (j = 2; j <= i + 2; j++) w = w "/" p[j]; print $0, w; i = k } }' "$W/scope" -
     fi
   done
 }
