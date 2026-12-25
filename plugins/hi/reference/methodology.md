@@ -13,7 +13,7 @@ Apparently contradicting the spec → a question about the spec, not a defect. N
 ## Read the head, not the checkout
 
 The range is diffed by sha: `git diff <BASE> <HEAD>`, whatever is checked out. When the checkout
-is not at the head (a quick review runs from wherever the person is, usually the trunk), the files
+is not at the head (a brief runs from wherever the person is, usually the trunk), the files
 on disk are not the PR's. Read every file as `git show <HEAD>:<path>`, never with Read or `cat`,
 or a thread looks fixed and a "both paths" claim is checked against code the PR never had.
 Nothing is ever checked out: the tree is the person's.
@@ -29,7 +29,7 @@ For each meaningfully changed symbol:
 3. **What is already known:** recorded invariants about the changed code — the graph's memory,
    the repo's own notes. A recorded invariant wins unless the diff deliberately supersedes it.
 
-With gortex, a quick review queries the PR head through a commit view of the checkout's graph
+With gortex, a review queries the PR head through a commit view of the checkout's graph
 (`VIEW`). An answer with no resolved commit means the view is not served: fall back to the
 checkout's graph and say the callers are the trunk's, so a caller the PR adds is missed. No graph
 at all → say so first, review the diff with `git grep` at the head (`git grep <pattern> <HEAD>`),

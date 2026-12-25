@@ -10,7 +10,7 @@
     {
       "name": "hi",
       "source": "./plugins/hi",
-      "description": "Design rounds, a blind second design before building, a rebuild from simple parts, debugging from the root cause, test-first development, documents tested on a fresh reader, sourced research, a domain model, and pull request reviews and briefs."
+      "description": "Design rounds, a blind second design before building, a rebuild from simple parts, a few standing lines in every session, documents tested on a fresh reader, sourced research, a domain model, and pull request briefs."
     },
     {
       "name": "hi-space",

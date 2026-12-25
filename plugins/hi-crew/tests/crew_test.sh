@@ -562,7 +562,7 @@ case "$out" in *'{{CREW}}'*) no 'spec: {{CREW}} filled' ;; *) ok 'spec: {{CREW}}
 case "$out" in *'background and wait for its completion notification; never'*'sleep-poll'*) ok 'spec: background test runs, no sleep-poll' ;; *) no 'spec: background test runs, no sleep-poll' ;; esac
 # highness-328: Orca's preamble forbids subagents unless the task asks; the spec asks for the ones
 # the team process requires, and a worker that cannot run one asks instead of skipping the step.
-case "$out" in *'Subagents: Orca'"'"'s preamble allows them only when the task asks, and this spec is your task.'*'the team process or this spec names that runs one'*'ask the coordinator (see Asking); never skip the step.'*) ok 'spec: subagents for required steps, ask rather than skip' ;; *) no 'spec: subagents for required steps, ask rather than skip' ;; esac
+case "$out" in *'Subagents: Orca'"'"'s preamble allows them only when the task asks, and this spec is your task.'*'highness'"'"'s text at the session'"'"'s start names'*'`/hi:reader-test`): run those.'*'ask the coordinator (see Asking); never skip the step.'*) ok 'spec: subagents for required steps, ask rather than skip' ;; *) no 'spec: subagents for required steps, ask rather than skip' ;; esac
 # A copy of the spec is kept under the state dir, the same text as printed (highness#85).
 check 'spec: a copy is kept for the key' "$(cat "$HIGHNESS_STATE/crew/specs/ABC-9.md" 2>/dev/null)" "$out"
 check 'spec: no temp file left' "$(ls "$HIGHNESS_STATE/crew/specs" | tr '\n' ' ')" 'ABC-9.md '
