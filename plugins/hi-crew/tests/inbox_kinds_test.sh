@@ -92,4 +92,21 @@ check 'listed once; not in another place' "$(box --root "$T/root" | grep -c 'edi
 echo '{"answer":"no","reply":"no"}' >"$T/no"; f=$(id_of finding); box answer "$f" "$T/no" >/dev/null; check 'answered: gone' "$(count)" ''
 has 'answered again: refused, with the first' "$(box answer "$f" "$T/no")" 'answered already'
 
+echo '--- a file that cannot be read'
+fresh; bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; I="$T/state/crew"; q=$(id_of question); mkdir -p "$I/inbox/A-0" "$I/actions/A-0" "$I/inbox/.findings" "$I/answers" "$I/watch/due"
+check 'a question waits' "$(count)" '📥 1 sign'
+broken() { # <what> <file> <what it holds>
+  printf '%s' "$3" >"$2"; check "a broken $1: it stands beside the question" "$(count)" '📥 1 sign 1 stuck'
+  has "a broken $1 is named" "$(box --root "$T/root")" "cannot be read: $2"; rm "$2"
+}
+broken report "$I/inbox/A-0/r-1.json" '{'; broken step "$I/actions/A-0/a-1.json" '{'; broken finding "$I/inbox/.findings/f-1.json" '[]'; broken 'empty file' "$I/inbox/A-0/q-1.json" ' '
+broken 'answers file' "$I/answers/K-1.jsonl" '{'
+printf '{\n{"key":"K-1","ask":"%s"}\n' "$q" >"$I/answers/K-1.jsonl"; check 'an answer after a broken line still counts' "$(count)" '📥 1 stuck'; rm "$I/answers/K-1.jsonl"
+printf '{' >"$I/inbox/K-1/$q.json"; echo '{}' >"$I/watch/due/ask-$q.json"; echo '{"reply":"A"}' >"$T/a"
+check 'a question that cannot be read is not taken for answered' "$(count)" '📥 1 stuck'
+has 'show names its file' "$(box show "$q")" "$I/inbox/K-1/$q.json"
+has 'an answer to it is refused, with why' "$(box answer "$q" "$T/a")" 'cannot be read'
+has 'so is settling it' "$(box settled "$q" done)" 'cannot be read'
+bash "$C" watch >/dev/null 2>&1; check 'its mail to the coordinator is not dropped' "$(ls "$I/watch/due" | grep -c "ask-$q")" 1
+
 exit "$fail"
