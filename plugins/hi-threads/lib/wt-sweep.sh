@@ -179,13 +179,15 @@ EOF
     1) ;;
     *) sw_stay unknown 'git could not list the files it ignores'; return ;;
   esac
-  # A commit made on no branch and then left by a checkout: only this worktree's own log still has it.
+  # A commit made on no branch and then left by a checkout, or dropped by a reset: only this worktree's own log
+  # still has it. One replaced by an amend or a rebase does not count: its work went on in the next.
   while IFS= read -r sha; do
     [ -n "$sha" ] && sw_git "$p" cat-file -e "$sha^{commit}" 2>/dev/null || continue
     l=$(sw_git "$p" rev-list -n 1 "$sha" --not --all 2>/dev/null) || { sw_stay unknown "git could not say whether the commit $sha is kept"; return; }
     [ -z "$l" ] || _in_trunk "$sha" || { sw_stay left "the commit ${sha%"${sha#????????}"} made in it is on no branch"; return; }
   done <<EOF
-$(awk '/\tcheckout: moving from [0-9a-f]+ to / { s = $0; sub(/^.*\tcheckout: moving from /, "", s); sub(/ .*$/, "", s); if (length(s) >= 40) print $1 }' "$g/logs/HEAD" 2>/dev/null)
+$(awk '/\treset: moving to / { print $1; next }
+       /\tcheckout: moving from [0-9a-f]+ to / { s = $0; sub(/^.*\tcheckout: moving from /, "", s); sub(/ .*$/, "", s); if (length(s) >= 40) print $1 }' "$g/logs/HEAD" 2>/dev/null)
 EOF
   mount 2>/dev/null | grep -F " on $p/" >/dev/null && { sw_stay mount 'something is mounted inside it'; return; }
   l=$(find "$p" \( ! -user "$(id -u)" -o -type d ! -perm -200 \) -print 2>/dev/null) || { sw_stay unknown 'not all of its files can be read'; return; }

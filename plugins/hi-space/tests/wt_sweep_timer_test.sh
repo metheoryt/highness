@@ -41,6 +41,8 @@ P=$(landed withhook); printf 'scripts:\n  archive: %s\n' "'\"\$HOME/.local/bin/h
 printf '{"repos":[{"id":"R","path":"%s","gitRemoteIdentity":{"remoteUrl":"git@github.com:acme/app.git"}}]}\n' "$R" > "$SANDBOX/orca-data.json"
 st=$(cd "$R" && HI_ORCA_DATA="$SANDBOX/orca-data.json" bash "$HERE/../lib/repo-setup.sh" status | awk -F'\t' '$1 == "orca-archive" { print $2 }')
 assert_eq "orca with an archive hook: read as wired" WIRED "$st"
+out=$(HI_ORCA_DATA="$SANDBOX/orca-data.json" HI_SWEEP_TEARDOWN=1 HI_WT_RM_WAIT=0 FX_RM_HANG=1 sweep)
+assert_eq "orca with an archive hook that hangs: ended, a failed row" "failed yes" "$(row "$out" "$P" | cut -f1) $(there "$P")"
 reset_log; HI_ORCA_DATA="$SANDBOX/orca-data.json" FX_RM_PATH="$P" sweep >/dev/null
 assert_not_contains "orca with an archive hook: the teardown is Orca's, not run twice" "$(logged)" "own $P"
 assert_eq "orca with an archive hook: removed" no "$(there "$P")"

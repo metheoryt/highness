@@ -61,7 +61,8 @@ case "$1 $2" in
     # FX_RM_PATH: the tree this rm call really removes. FX_RM_KEEP: remove nothing (a
     # blocked archive hook). FX_RM_LEAK: deregister, then leave files behind (root-owned
     # files a container wrote, which neither git nor Orca can unlink). Like Orca 1.4.246+,
-    # it answers once the tree is gone and keeps the branch.
+    # it answers once the tree is gone and keeps the branch. FX_RM_HANG: a hook that never ends.
+    [ -z "${FX_RM_HANG:-}" ] || exec sleep 600
     if [ -n "${FX_RM_PATH:-}" ] && [ -z "${FX_RM_KEEP:-}" ]; then
       git -C "$FX_REPO" worktree remove --force "$FX_RM_PATH" >/dev/null 2>&1
       [ -n "${FX_RM_LEAK:-}" ] && mkdir -p "$FX_RM_PATH" && : > "$FX_RM_PATH/root-owned.pyc"

@@ -2098,15 +2098,18 @@ _remove_broken() {
 # _teardown <path>: the repo's own teardown in it. Exit 1 only for the sweep (GENTLE): it failed, or left
 # something that holds the workspace.
 _teardown() {
-  local td="${HI_WT_TEARDOWN:-$HERE/worktree-teardown.sh}" rc=0
+  local td="${HI_WT_TEARDOWN:-$HERE/worktree-teardown.sh}" rc=0 out
   if [ -z "$GENTLE" ]; then
     [ ! -f "$td" ] || (cd "$1" && bash "$td") >&2 || say "teardown exited $? (non-fatal)"
     return 0
   fi
   # A hung one would hold the sweep's lock, and with it every later sweep.
   # Its clock runs from here, not in the workspace: there it would be a process at work in it.
+  # Its words go through a file: what it leaves running would keep a pipe open.
   if [ -f "$td" ]; then
-    timed "${HI_SWEEP_TEARDOWN:-900}" env HI_TEARDOWN_STRICT=1 bash -c 'cd "$1" && exec bash "$2"' _ "$1" "$td" >&2 </dev/null || rc=$?
+    out=$(mktemp "${TMPDIR:-/tmp}/hi-teardown.XXXXXX") || { say "kept: no temporary file for the repo's teardown"; return 1; }
+    timed "${HI_SWEEP_TEARDOWN:-900}" env HI_TEARDOWN_STRICT=1 bash -c 'cd "$1" && exec bash "$2"' _ "$1" "$td" >"$out" 2>&1 </dev/null || rc=$?
+    cat "$out" >&2; rm -f "$out"
   fi
   [ "$rc" -ne 124 ] || { say "kept: the repo's teardown did not end in ${HI_SWEEP_TEARDOWN:-900}s"; return 1; }
   [ "$rc" -eq 0 ] || { say "kept: the repo's teardown failed (exit $rc)"; return 1; }
@@ -2126,9 +2129,9 @@ _do_remove() {
   if [ -n "$sel" ] && [ -n "$ORCA" ]; then
     # Orca runs the repo's teardown only through an archive hook, and says nothing when it has none.
     if [ -n "$GENTLE" ] && (cd "$p" && bash "$HERE/worktree-teardown.sh" --has) 2>/dev/null; then
-      # An orca.yaml in flow style is not read there: its archive command, if any, is unknown.
+      # An orca.yaml in flow style is not read there, so "nothing runs" may be wrong.
       case "$(cd "$MAIN" && bash "$HERE/repo-setup.sh" status 2>/dev/null </dev/null |
-        awk -F'\t' '$1 == "orca-yaml" && /flow style/ { f = 1 } $1 == "orca-archive" { t = $2 } END { print f ? "UNKNOWN" : t }')" in
+        awk -F'\t' '$1 == "orca-yaml" && /flow style/ { f = 1 } $1 == "orca-archive" { t = $2 } END { print (f && (t == "UNWIRED" || t == "ABSENT")) ? "UNKNOWN" : t }')" in
         WIRED|LEGACY|TWICE) ;;
         UNWIRED|ABSENT) _teardown "$p" || return 1 ;;
         # SHADOWED, CONFLICT: Orca runs another command, which may or may not run this one.
@@ -2136,7 +2139,9 @@ _do_remove() {
       esac
     fi
     # --run-hooks: without it the repo's archive hook (test-DB teardown) is skipped.
-    js=$("$ORCA" worktree rm --worktree "$(_osel "$sel" "$p")" $([ -n "$GENTLE" ] || echo --force) --run-hooks --json 2>/dev/null)
+    # In the sweep with an end: a hook that hangs would hold its lock.
+    js=$([ -z "$GENTLE" ] || { timed "${HI_SWEEP_TEARDOWN:-900}" "$ORCA" worktree rm --worktree "$(_osel "$sel" "$p")" --run-hooks --json 2>/dev/null; exit; }
+      "$ORCA" worktree rm --worktree "$(_osel "$sel" "$p")" --force --run-hooks --json 2>/dev/null)
     code=$(printf '%s' "$js" | jq -r '.error.code // empty' 2>/dev/null)
     if [ "$code" = worktree_archive_hook_failed ]; then
       say "the repo's archive hook failed, so Orca removed nothing: $(printf '%s' "$js" | jq -r '.error.message // "no message"' 2>/dev/null). Fix what it names and remove again; wt.sh never passes --allow-failed-archive-hook."

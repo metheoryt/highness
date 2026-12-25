@@ -23,8 +23,8 @@ assert_eq "the same clone, clean again: goes" would "$(row "$(sweep --dry-run)" 
 (cd "$P/notes/app" && git checkout -q --detach && git commit -q --allow-empty -m left && git checkout -q main)
 stays "a clone inside with a commit left on no branch" "$P" "git ignores notes/app/"
 rm -rf "$P/notes/app"; git clone -q -b main "$UP" "$P/notes/app"
-(cd "$P/notes/app" && git tag only "$(git commit-tree -m t 'HEAD^{tree}')"); stays "a clone inside with a commit only a tag holds" "$P" "git ignores notes/app/"
-git -C "$P/notes/app" tag -d only >/dev/null
+(cd "$P/notes/app" && git tag old "$(git commit-tree -m t 'HEAD^{tree}')")
+assert_eq "a clone inside with a tag of its remote's on no branch: goes" would "$(row "$(sweep --dry-run)" "$P" | cut -f1)"
 git -C "$P/notes/app" commit -q --allow-empty -m w; stays "a clone inside with an unpushed commit" "$P" "git ignores notes/app/"; drop "$P"
 mkdir -p "$R/.git/hi"; printf '#!/bin/sh\necho PORT=1 > .env\n' > "$R/.git/hi/worktree-setup.sh"; chmod +x "$R/.git/hi/worktree-setup.sh"
 P=$(HI_WT_SETUP="$HERE/../lib/worktree-setup.sh" landed setupmade)
@@ -76,5 +76,8 @@ out=$(HI_SWEEP_TEARDOWN=1 HI_WT_TEARDOWN="$SANDBOX/td" sweep); assert_contains "
 printf '#!/bin/sh\necho dump > dump.sql\n' > "$SANDBOX/td"
 out=$(HI_WT_TEARDOWN="$SANDBOX/td" sweep); assert_contains "teardown left a file: kept" "$(row "$out" "$P")" "uncommitted: dump.sql"
 assert_eq "teardown left a file: still there" yes "$(there "$P")"; drop "$P"
+P=$(landed bgtd); printf '#!/bin/sh\ncd /; sleep 300 & echo $! > "%s/bg"\n' "$SANDBOX" > "$SANDBOX/td"
+out=$(HI_WT_TEARDOWN="$SANDBOX/td" sweep); bg=$(cat "$SANDBOX/bg")
+assert_eq "a teardown that leaves a process behind elsewhere: the sweep does not wait for it" "removed yes" "$(row "$out" "$P" | cut -f1) $(kill -0 "$bg" 2>/dev/null && echo yes)"; kill "$bg"
 
 assert_summary

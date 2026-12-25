@@ -58,6 +58,10 @@ P=$(mkw netzero); (cd "$P" && echo try > try.txt && git add try.txt && git commi
 stays "an experiment and its revert, nowhere else" "$P" "it has no pull request"; drop "$P"
 P=$(landed leftcommit); (cd "$P" && git checkout -q --detach && echo o > o.txt && git add o.txt && git commit -qm o && git checkout -q work/leftcommit)
 stays "a commit left on no branch" "$P" "is on no branch"; drop "$P"
+P=$(landed dropped); (cd "$P" && echo o > o.txt && git add o.txt && git commit -qm o && git reset -q --hard origin/main)
+stays "a commit dropped by a reset" "$P" "is on no branch"; drop "$P"
+P=$(landed amended); (cd "$P" && echo o > am.txt && git add am.txt && git commit -qm o && echo o2 > am.txt && git commit -qa --amend -m o2 && git pull -q --no-rebase --no-edit origin main && git push -q origin HEAD:main)
+assert_eq "a commit replaced by an amend: goes" would "$(row "$(sweep --dry-run)" "$P" | cut -f1)"; drop "$P"
 P=$(landed inside)
 assert_contains "this session is in it: stays" "$(row "$(cd "$P" && bash "$WT" sweep 2>/dev/null)" "$P")" "this session is inside it"; drop "$P"
 
