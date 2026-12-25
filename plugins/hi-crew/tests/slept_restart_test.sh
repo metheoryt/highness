@@ -42,6 +42,10 @@ start; ended; lost n1; FAKE_REFUSE=recipient_held watch; watch
 check 'the notice and a refused send: the coordinator is told, once' "$(told)|$(events)" \
   "$(printf "0|S-1\tits background tasks died in a restart, and the watch could not tell it to continue (recipient_held): tell it yourself\tcoordinator")"
 
+start; err e1; lost n1; watch; check 'the sleep cut its turn off, then a restart killed its tasks: told once' "$(told)" 1
+# A chat brought back in a new terminal: Orca tells it the Run is its own, and its old terminal is dead.
+start; ended; lost n1; FAKE_HOLDER=term_old FAKE_GONE=term_old FAKE_MINE=run_s1 ORCA_TERMINAL_HANDLE=term_back watch; quiet 'the watch run by a chat whose Run is still on its dead terminal: not yet'
+
 # --- its item, with the watch holding the Run itself, stands while the notice is the last word
 I="$HIGHNESS_STATE/crew/inbox/S-1/s-1.json"; mkdir -p "${I%/*}"
 echo '{"id":"s-1","kind":"stand","ticket":"S-1","cause":"slept n1","closed":null}' >"$I"

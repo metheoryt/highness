@@ -21,6 +21,7 @@ export SENT="$T/sent" FAKE_WS="$WS" FAKE_TR="$TR"
 # What a fake Orca answers: FAKE_STATE (the Dispatch's state; "down": no answer), FAKE_INBOX (its
 # messages; "down": no answer), FAKE_WAIT (the pane's agentWait) with FAKE_PS (its programStatus),
 # FAKE_HOLDER (the terminal that holds the Run; unset: Orca does not say) with FAKE_GONE (it is closed),
+# FAKE_MINE (the Run Orca says is the asking terminal's own),
 # FAKE_REFUSE (the code a send to the worker is refused with; "gone-on": refused as busy, the
 # worker having just gone on by itself).
 cat >"$T/bin/orca" <<'EOF'
@@ -35,6 +36,8 @@ case "$1 $2" in
   "orchestration inbox")
     [ "${FAKE_INBOX:-}" != down ] || { echo '{"ok":false}'; exit 1; }
     printf '{"ok":true,"result":{"messages":[%s]}}\n' "${FAKE_INBOX:-}" ;;
+  "orchestration run-current") [ -n "${FAKE_MINE:-}" ] && [ -n "${ORCA_TERMINAL_HANDLE:-}" ] || exit 1
+    printf '{"ok":true,"result":{"runId":"%s"}}\n' "$FAKE_MINE" ;;
   "orchestration run-show") [ -n "${FAKE_HOLDER:-}" ] || exit 1
     printf '{"ok":true,"result":{"run":{"coordinator_handle":"%s"}}}\n' "$FAKE_HOLDER" ;;
   "terminal show")

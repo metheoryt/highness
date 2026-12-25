@@ -3995,7 +3995,7 @@ on_prompt() { # <facts json>
 }
 
 # turn_lost <transcript>: "<uuid> sleep" when the session's last turn ended on Claude Code's "went to
-# sleep mid-response" error, "<uuid> restart" when it ended by itself and all that came after it is Claude
+# sleep mid-response" error, "<uuid> restart" when it ended by itself, or on that error, and all that came after it is Claude
 # Code's notice that its background tasks died with the previous process, on which it starts no turn (measured
 # on 2.1.358: one notice for commands and monitors, one for each subagent, no new one at a second restart);
 # else nothing. A turn the restart cut off has the notice too, and Orca itself tells that worker to go on. The last
@@ -4008,13 +4008,14 @@ DIED_TEXT="didn't finish before the previous session ended"
 turn_lost() {
   tail -n 400 "$1" 2>/dev/null | jq -nRr --arg e "$SLEPT_TEXT" --arg n "$DIED_TEXT" '
     [inputs | fromjson? | select(type == "object" and (.type == "user" or .type == "assistant") and .isSidechain != true)]
-    | def notice: .type == "user" and .origin.kind? == "task-notification" and (.message.content | type) == "string"
+    | def slept: .isApiErrorMessage == true and .message.model == "<synthetic>"
+        and (.message.content | if type == "array" then (map(.text? // "") | join("")) else . end) == $e;
+      def notice: .type == "user" and .origin.kind? == "task-notification" and (.message.content | type) == "string"
         and (.message.content | startswith("<task-notification>") and contains("\n<status>stopped</status>\n")
           and ([capture("<summary>(?<s>[^\n]*)</summary>").s] | first // "" | test($n + "([.] Task ids: [^\n]*)?$")));
       (map(notice | not) | rindex(true)) as $i | (if $i == null then {} else .[$i] end) as $before | last // {}
-    | if .isApiErrorMessage == true and .message.model == "<synthetic>"
-        and (.message.content | if type == "array" then (map(.text? // "") | join("")) else . end) == $e then "\(.uuid) sleep"
-      elif notice and $before.type == "assistant" and $before.message.stop_reason == "end_turn" then "\(.uuid) restart"
+    | if slept then "\(.uuid) sleep"
+      elif notice and ($before | (.type == "assistant" and .message.stop_reason == "end_turn") or slept) then "\(.uuid) restart"
       else empty end' 2>/dev/null | grep -E '^[A-Za-z0-9-]+ (sleep|restart)$'
 }
 
@@ -4069,8 +4070,9 @@ slept_continue() {
   # A restart leaves the Run on a dead terminal until a session or the watch's own pane holds it again: the
   # next look speaks from that one, and the notice is not used up now, nor when Orca does not say who holds it.
   if [ "${lost#* }" = restart ]; then
-    m=$(run_holder "$run" </dev/null)
-    case "${m%%"$TAB"*}" in self|terminal|pass) handle=$(printf '%s' "$m" | cut -f2) ;; esac
+    # As everyone sees the Run: to a session in a new terminal Orca says it is its own, on the dead one.
+    m=$(unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID; run_holder "$run" </dev/null)
+    case "${m%%"$TAB"*}" in terminal|pass) handle=$(printf '%s' "$m" | cut -f2) ;; esac
     case "$handle" in term_*) ;; *) return 0 ;; esac
   fi
   mkdir -p "$DIR/watch/$key.slept" && mkdir "$c" 2>/dev/null && : >"$c/claimed" || return 0
