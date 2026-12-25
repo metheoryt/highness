@@ -75,16 +75,3 @@ any change re-asks every teammate's trust.
   markers; every step stays non-fatal.
 - An existing delegate is never overwritten: `scaffold-delegate` prints the diff against the
   template and exits 1. Show the diff; the user decides.
-
-## board
-
-The Orca board columns hi itself moves workspaces to, by label: **In progress** (`wt.sh create`
-puts every new workspace there) and **Review queue** (a review workspace). The set is per box,
-not per repo. `wt.sh board` knows more columns (Mains, In review, QA, Done, Waiting author, Needs
-me) for a plugin built on it, which checks those itself (`board.sh missing <column> ...`).
-
-- `missing <labels>`: a move to one of these is skipped (`board: Orca has no "<label>" column`).
-  Orca's CLI cannot add a column, so the person adds each by hand, spelled exactly: open the
-  **Workspace board**, its **Board settings** menu → **Statuses** → **Add status**, then **Rename**
-  it to the label. Never write Orca's profile database.
-- `unknown`: the set could not be read; the detail says why.

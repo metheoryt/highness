@@ -28,20 +28,20 @@
 #            hi-crew-user (whether every config dir Orca uses enables hi-crew at user scope, so
 #            a worker loads it in any repo: ok, or gaps naming the dirs that do not),
 #            session-state (that hi-crew registers the session-state hooks),
-#            orchestration, orca-skill, watch (these three from `crew.sh setup-status`), board
+#            orchestration, orca-skill, watch (these three from `crew.sh setup-status`)
 #   person   config, crew.agent, crew.model, crew.effort, crew.small (only when set),
 #            preferences, tracker (from crew.sh; tracker only when one is configured), session.language (set, default when null, unset), umbrella (only
 #            when one is in use: ok, or a row per one the person's file does not name), overlay,
 #            job:<id> (each recurring job highness recommends for the project in the cwd: on,
 #            missing with the command that adds it, declined; with hi-crew on, inside a repo)
-#   repo     orca-project, then every row of `repo-setup.sh status` except launcher and board,
+#   repo     orca-project, then every row of `repo-setup.sh status` except launcher,
 #            which the machine section already has. Only inside a git work tree.
 #
 # hi never depends on hi-crew: its rows come from the crew.sh of the hi-crew plugin enabled in the
 # worker profile, found through `claude plugin list --json`, and read `hi-crew off` without it.
 #
 # Seams: HI_ORCA (orca.sh), HI_CLAUDE (the claude binary, default claude), HI_CLAUDE_PROFILE
-# (the worker profile, skipping Orca's account), HI_ORCA_STATE_DB / HI_ORCA_BOARD (board.sh).
+# (the worker profile, skipping Orca's account), HI_ORCA_STATE_DB (orca-state.sh).
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLAUDE_BIN=${HI_CLAUDE:-claude}
@@ -370,8 +370,6 @@ rows_machine() {
     CREW_ROWS=''
     _row machine hi-crew off 'hi-crew is not enabled for workers: no orchestration, watch or crew rows'
   fi
-
-  bash "$HERE/repo-setup.sh" board | sed 's/^/machine	/'
 }
 
 rows_person() {
@@ -460,7 +458,7 @@ rows_repo() {
   else
     _row repo orca-project unknown 'Orca is not available'
   fi
-  bash "$HERE/repo-setup.sh" status 2>/dev/null | awk -F'\t' '$1 != "launcher" && $1 != "board" { print "repo\t" $0 }'
+  bash "$HERE/repo-setup.sh" status 2>/dev/null | awk -F'\t' '$1 != "launcher" { print "repo\t" $0 }'
 }
 
 case "${1:-}" in

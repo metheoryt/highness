@@ -385,17 +385,11 @@
 #                                     A ticket with no `pr` yet gets its PR looked up on its
 #                                     workspace's forge (lib/forge.sh) by the branch, and recorded when found (the worker records
 #                                     it itself at its draft-PR step: {{CREW}} in the spec)
-#                                     A ticket's Orca workspace follows its PR: the PR linked on it
-#                                     (a github.com PR on a workspace of the same repo, a GitLab
-#                                     MR), and its board column moved through wt.sh board
-#                                     (a column set by hand stays): merged → Done; else the
-#                                     tracker's done → Done, testing → QA, in_review → In review,
-#                                     when the root configures a tracker; else a draft PR → In
-#                                     progress, a ready one → In review. A PR closed unmerged, a
-#                                     tracker that did not answer, moves nothing; with no PR yet
-#                                     only the tracker moves it. No workspace, or no hi plugin: nothing
+#                                     The PR is linked on the ticket's Orca workspace (a github.com PR
+#                                     on a workspace of the same repo, a GitLab MR).
 #                                     Last it runs the queue of recurring background jobs
-#                                     (lib/jobs.sh tick; nothing when crew.jobs is unset), then
+#                                     (lib/jobs.sh tick; nothing when crew.jobs is unset) and, with
+#                                     `workspaces.auto_remove` on, the workspaces' sweep, then
 #                                     stamps the busy worker slots, their max and the jobs
 #                                     running for the status line's ⚙️ 2/3+1 (rise-check.sh slots).
 #                                     Up to HI_WATCH_AT_ONCE tickets (default 5) are looked at at a
@@ -633,8 +627,7 @@ CONFIG="$HERE/config.sh"
 TEMPLATE="$HERE/worker-spec.md"
 DIR="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/crew"
 . "$HERE/hi-lib.sh"   # hi_state_format
-# wt.sh: the board column and a workspace's removal go through it, so its rules hold here too (a
-# hand move on the board wins; nothing unsafe is removed).
+# wt.sh: a workspace's removal goes through it, so its rules hold here too (nothing unsafe is removed).
 WT_SH="${HI_WT_SH:-$HERE/wt.sh}"
 ORCA_SH="${HI_ORCA_SH:-$HERE/orca.sh}"
 # register.sh is the only reader and writer of the register and the log, where the facts and
@@ -3372,36 +3365,6 @@ tracker_cmd() { # <root> <named>
   else printf 'bash %s' "$(q "$HERE/tracker.sh")"; fi
 }
 
-# The Orca board column a ticket's workspace belongs in (a wt.sh board column), from its PR state
-# and, when the ticket's root configures a tracker, the ticket's role there: a merged PR is done;
-# else the tracker's done, testing (qa) or in_review; else an open PR, draft (active) or ready
-# (in_review). Exit 1 when neither says (a PR closed unmerged or none, no tracker role to go by)
-# or the tracker did not answer: the workspace stays where it is. The tracker is read only while
-# the PR is unmerged, and a key the tracker does not take (a GitHub tracker's keys are <repo>-<n>)
-# reads as no role.
-board_column() { # <facts json> <pr state json>
-  local st root role named
-  st=$(printf '%s' "$2" | jq -r '.state // ""')
-  [ "$st" = merged ] && { echo done; return 0; }
-  root=$(facts_root "$1"); named=$(facts_named "$1")
-  if (cd "$root" && bash "$CONFIG" get '.tracker.kind') >/dev/null 2>&1; then
-    # --root only for a named root (tracker_cmd); a derived one is read from inside it.
-    role=$(cd "$root" && bash "${HI_TRACKER_SH:-$HERE/tracker.sh}" ${named:+--root "$root"} read "$(printf '%s' "$1" | jq -r .key)" 2>/dev/null </dev/null)
-    case $? in
-      0) role=$(printf '%s' "$role" | jq -r '.role // empty' 2>/dev/null) || role='' ;;
-      3|4) role='' ;;   # a key this tracker does not take, a config it refuses: go by the PR
-      *) return 1 ;;    # the tracker did not answer: no move this pass, or QA would flap to In review
-    esac
-    case "$role" in
-      done) echo done; return 0 ;;
-      testing) echo qa; return 0 ;;
-      in_review) echo in_review; return 0 ;;
-    esac
-  fi
-  [ "$st" = open ] || return 1
-  if [ "$(printf '%s' "$2" | jq -r '.draft // false')" = true ]; then echo active; else echo in_review; fi
-}
-
 # Link the PR on the workspace in Orca: a github.com PR by its number (only on a workspace of that
 # same repo, since a bare number on another repo's workspace links someone else's PR), a GitLab
 # merge request by its url (Orca checks it against the workspace's project). Exit 0 when it is
@@ -3426,13 +3389,10 @@ ws_link() { # <workspace> <pr url>
   "$O" worktree set --worktree "path:$1" "$flag" "$val" --json 2>/dev/null </dev/null | jq -e '.ok == true' >/dev/null 2>&1
 }
 
-# Keep a ticket's Orca workspace in step with its PR, from the watch: the PR linked once, and the
-# board column (board_column) moved through `wt.sh board`, which keeps a column the person
-# set by hand. Each is asked of Orca only when it changed since the last pass (notes
-# watch/<KEY>.linked and watch/<KEY>.board): every Orca call costs seconds. A move Orca or wt.sh
-# could not make is tried again next pass. No workspace, or no hi plugin: nothing.
-ws_sync() { # <facts json> <pr state json>
-  local w="$DIR/watch" key ws pr col out
+# Link the PR on a ticket's Orca workspace, from the watch, once (note watch/<KEY>.linked: every Orca
+# call costs seconds). One Orca could not make is tried again next pass. No workspace: nothing.
+ws_sync() { # <facts json>
+  local w="$DIR/watch" key ws pr
   key=$(printf '%s' "$1" | jq -r .key)
   ws=$(printf '%s' "$1" | jq -r "$WS_PATH")
   pr=$(printf '%s' "$1" | jq -r '.pr // empty')
@@ -3440,13 +3400,6 @@ ws_sync() { # <facts json> <pr state json>
   if [ -n "$pr" ] && [ "$(cat "$w/$key.linked" 2>/dev/null)" != "$pr" ] && ws_link "$ws" "$pr"; then
     printf '%s\n' "$pr" >"$w/$key.linked"
   fi
-  col=$(board_column "$1" "$2") || return 0
-  [ "$(cat "$w/$key.board" 2>/dev/null)" = "$col" ] && return 0
-  [ -f "$WT_SH" ] || return 0
-  out=$(bash "$WT_SH" --repo "$ws" board "$ws" "$col" 2>/dev/null </dev/null) || out=''
-  case "$(printf '%s' "$out" | cut -f1)" in
-    moved|same|kept) printf '%s\n' "$col" >"$w/$key.board" ;;
-  esac
   return 0
 }
 
@@ -3691,8 +3644,7 @@ watch_ticket() {
   # No PR recorded yet (the worker records it at its draft-PR step): look it up by the branch,
   # and record what is found, so the digest and later passes read it from the facts.
   if [ -z "$pr" ]; then
-    # No PR yet: the board can still follow the tracker (a ticket done without one).
-    pr=$(find_pr "$t") || { ws_sync "$t" '{}' </dev/null; return 0; }
+    pr=$(find_pr "$t") || return 0
     (cmd_record "$key" "$(jq -cn --arg pr "$pr" '{pr: $pr}')") || return 0
     t=$(printf '%s' "$t" | jq -c --arg pr "$pr" '.pr = $pr')
   fi
@@ -3704,9 +3656,7 @@ watch_ticket() {
     return 0
   fi
   rm -f "$w/$key.unread"
-  # The Orca workspace follows the PR: linked, and in its board column (done once merged), in
-  # this same pass: once the pulse closes the ticket the watch never looks at it again.
-  ws_sync "$t" "$now" </dev/null
+  ws_sync "$t" </dev/null
   fp=$(patterns_json "$(facts_root "$t")"); [ -n "$fp" ] || fp='[]'
   ip=$(patterns_json "$(facts_root "$t")" bot_ignore_patterns); [ -n "$ip" ] || ip='[]'
   snap="$w/$key.json"

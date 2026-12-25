@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # lib/wt.sh list --state, continued (_wt_state.sh): reused branch names, landing past the PR's
-# head, trunk merged in after a squash, a closed PR's lagging HEAD, a stdin-reading gh, and memory
+# head, trunk merged in after a squash, a closed PR's lagging HEAD, a stdin-reading gh, and ignored links
 # links into a shared store.
 . "$(cd "$(dirname "$0")" && pwd)/_wt_state.sh"
 
@@ -75,25 +75,15 @@ touch "$FX/gh.drain"
 assert_eq "stdin-reading gh: every row still listed" "$n" "$(bash "$WT" list --state 2>/dev/null | grep -c .)"
 rm -f "$FX/gh.drain"
 
-# 14. memory: .claude/memory as a whole-directory link into a shared store, excluded via info/exclude
+# 14. ignored: .claude/memory as a whole-directory link into a shared store, excluded via info/exclude
 P=$(mk AB-109 dirlink); (cd "$P" && git commit -q --allow-empty -m w && git push -q origin HEAD)
 pr task/dev/AB-109-dirlink MERGED 19 "$(git -C "$P" rev-parse HEAD)"
-mkdir -p "$SANDBOX/store" "$SANDBOX/store-other"; echo shared > "$SANDBOX/store/project.md"
-mv "$R/.claude/memory" "$SANDBOX/main-memory-real"; ln -s "$SANDBOX/store" "$R/.claude/memory"
+mkdir -p "$SANDBOX/store"; echo shared > "$SANDBOX/store/project.md"
+printf '.claude/memory\n.claude/notes/\n' >> "$(git -C "$R" rev-parse --git-path info/exclude)"
 rm -rf "$P/.claude/memory"; mkdir -p "$P/.claude"; ln -s "$SANDBOX/store" "$P/.claude/memory"
-for g in "$R" "$P"; do printf '.claude/memory\n' >> "$(git -C "$g" rev-parse --git-path info/exclude)"; done
-assert_eq "memory dir link to main's: ok" ok "$(col "$(st AB-109-dirlink)" 13)"
-assert_eq "memory dir link to main's: safe" yes "$(col "$(st AB-109-dirlink)" 17)"
-rm "$P/.claude/memory"; ln -s "$SANDBOX/store-other" "$P/.claude/memory"
-assert_eq "memory dir link elsewhere: unique" unique "$(col "$(st AB-109-dirlink)" 13)"
-# 15. the main checkout has no copy (memory linked per checkout from elsewhere): a link out of
-# the tree loses nothing; one into it does
-rm "$R/.claude/memory"
-assert_eq "no main copy, dir link out of the tree: ok" ok "$(col "$(st AB-109-dirlink)" 13)"
-assert_eq "no main copy, dir link out of the tree: safe" yes "$(col "$(st AB-109-dirlink)" 17)"
-mkdir -p "$P/notes"; rm "$P/.claude/memory"; ln -s ../notes "$P/.claude/memory"
-assert_eq "no main copy, link into the tree: unique" unique "$(col "$(st AB-109-dirlink)" 13)"
-rm "$P/.claude/memory"; rmdir "$P/notes"; ln -s "$SANDBOX/store" "$P/.claude/memory"
-mv "$SANDBOX/main-memory-real" "$R/.claude/memory"
+assert_eq "a dir link out of the tree: ok" ok "$(col "$(st AB-109-dirlink)" 13)"
+assert_eq "a dir link out of the tree: safe" yes "$(col "$(st AB-109-dirlink)" 17)"
+mkdir -p "$P/.claude/notes"; echo idea > "$P/.claude/notes/a.md"; rm "$P/.claude/memory"; ln -s notes "$P/.claude/memory"
+assert_eq "a link into the tree: what it points at holds" unknown "$(col "$(st AB-109-dirlink)" 13)"
 
 assert_summary

@@ -29,7 +29,7 @@ For a team, add the marketplace and the plugins to the repo's `.claude/settings.
 2. In a new session, from the repo you will start tickets in: `/hi-crew:setup`. It checks the machine
    (jq, Orca and its orchestration, the launcher, that every Claude profile Orca uses loads each
    highness plugin once, stale project pins of them and live ones at another version than the user
-   install, the hi-crew watch, the board columns), your config (`crew.agent`, `crew.model`,
+   install, the hi-crew watch), your config (`crew.agent`, `crew.model`,
    `crew.effort`, `crew.small`, `session.language`, a repo overlay) and the repo
    (an Orca project, plus the repo-setup rows), and proposes one fix per gap. Some steps are yours in
    the Orca window; it gives them.
@@ -509,6 +509,25 @@ coordinates the goal's tickets, else to the one that holds autostart's Run; with
 declined comes back only when the plan's words change or you decide anew. Four weeks after its first
 finding, a kind you accept less than half the time turns itself off (`crew.sh findings on <kind>` turns it
 back on). `crew.sh findings list` shows them all.
+
+### Finished workspaces go by themselves
+
+`highness wt sweep` removes every workspace of the repo whose work has landed, whatever it was made for, on Orca
+or plain git; `--all` goes over every repo known on the machine, `--dry-run` only lists what would go and why.
+It never uses force, and a workspace stays whenever something in it could be lost or cannot be told: uncommitted or
+unlanded work, a file git ignores that nothing can make again, a session or a process in it, a worker that may come
+back to it. One with nothing done in it stays until it has stood a day untouched and its ticket, if any, is done.
+
+By itself it runs only when your own file (`~/.config/highness/config.json`) says so; a repo's file never turns it on.
+Look at the list first: `highness wt sweep --all --dry-run`.
+
+```json
+{"workspaces": {"auto_remove": true}}
+```
+
+The hi-crew watch then runs it about once an hour. Without Orca, one timer does (cron, systemd):
+`highness wt sweep --timer`. On a machine with Orca, a timer whose `PATH` lacks Orca's CLI removes nothing.
+Under Git Bash on Windows nothing is removed: it cannot see which Windows programs work in a folder. What went is in `~/.local/state/highness/workspaces/removed.tsv`, with each branch and commit.
 
 ### The sweep
 
