@@ -45,12 +45,6 @@ row=$(bash "$WT" find --path "$SANDBOX/${P#"$W"/}" 2>/dev/null); rc=$?
 assert_status "git bash: find --path in the shell's spelling, exit 0" 0 "$rc"
 assert_eq "git bash: and the row is an Orca one" orca "$(col "$row" 10)"
 
-# board - names the workspace in the shell's spelling
-reset_log
-printf '%s\tqa\n' "$SANDBOX/${P#"$W"/}" | bash "$WT" board - >/dev/null 2>"$SANDBOX/err"; rc=$?
-assert_status "git bash: board - in the shell's spelling, exit 0" 0 "$rc"
-assert_contains "git bash: board - moved it in Orca" "$(logged)" "--workspace-status"
-
 # a record written before the fix, in the shell's spelling, still meets its row
 bash "$WT" rec set --ticket AB-326 workspace "$SANDBOX/${P#"$W"/}" >/dev/null
 assert_eq "git bash: an old record's name still shows" 'AB-326 · git bash' "$(col "$(bash "$WT" find --ticket AB-326)" 7)"

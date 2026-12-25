@@ -302,4 +302,11 @@ check 'a no is kept' "$(rec "$T/um" 2)|$(jq -c .crew.jobs "$HIGHNESS_CONFIG")" '
 add a '{"run": "true"}'
 check 'and stops no other job' "$(line "$(tick)" a)|$(bash "$JS" list | cut -f1)" 'started|a'
 
+# the workspaces' sweep (wt-sweep.sh) goes with the tick, job or no job, once the person's own file says so
+reset; swept() { [ -s "$HIGHNESS_STATE/workspaces/last" ] && echo yes || echo no; }
+printf '{}' >"$HIGHNESS_CONFIG"; HI_WT_BACKEND=git tick >/dev/null; check 'no setting: no sweep of workspaces' "$(swept)" no
+printf '{"workspaces":{"auto_remove":true}}' >"$HIGHNESS_CONFIG"
+tick --dry-run >/dev/null; check 'a dry run starts none' "$(swept)" no
+HI_WT_BACKEND=git HI_ORCA="$T/none" tick >/dev/null; check 'the setting on: the tick sweeps' "$(swept)" yes
+
 exit "$fail"

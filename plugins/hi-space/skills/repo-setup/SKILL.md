@@ -1,6 +1,6 @@
 ---
 name: repo-setup
-description: Set up or re-check one repo for hi workspaces — the highness launcher, the Orca worktree hooks (a committed orca.yaml and each person's own hook fields), the repo's own worktree delegate, and the Orca board columns hi needs. One status table, then one proposed fix per gap. In "local" mode (the default; config repo_setup.mode) it never writes a file the repo tracks. Use when the user asks to set up, align, onboard or check a repo for Orca worktrees.
+description: Set up or re-check one repo for hi workspaces — the highness launcher, the Orca worktree hooks (a committed orca.yaml and each person's own hook fields) and the repo's own worktree delegate. One status table, then one proposed fix per gap. In "local" mode (the default; config repo_setup.mode) it never writes a file the repo tracks. Use when the user asks to set up, align, onboard or check a repo for Orca worktrees.
 ---
 
 # /hi-space:repo-setup
@@ -38,7 +38,7 @@ In this order, one payload per row, each shown before it runs and run only on a 
 are already fine get no line.
 
 Read `${CLAUDE_PLUGIN_ROOT}/lib/repo-setup-rows.md` with the Read tool: what each row's states mean
-and the fix for each (launcher, orca-yaml / orca-setup / orca-archive, delegate, board).
+and the fix for each (launcher, orca-yaml / orca-setup / orca-archive, delegate).
 
 ## 3. Close
 
