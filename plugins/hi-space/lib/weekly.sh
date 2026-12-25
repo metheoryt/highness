@@ -506,9 +506,11 @@ step_sheet() {
     | ($k + [$c[] | select(.owed) | select(.n as $n | any($k[]; .n == $n) | not) | . + {worth: $due, with: []}]) as $k
     | def free: select(.) | select(.owed != true) | select(.n as $n | any($k[]; .n == $n) | not) | .line;
       (reduce ($k[] | select(.owed != true) | .line as $l | .with[] | cand(.) | free | {l: ., to: $l}) as $x ({}; .[$x.l] //= $x.to)) as $into
-    | {lines: ($k | map(.line)), worth: ($k | map({(.line): .worth}) | add // {}), into: $into,
+    # Lines kept, but none it was given or none with a reason: no reply to say "nothing" on.
+    | if .lines != [] and $k == [] then empty else
+      {lines: ($k | map(.line)), worth: ($k | map({(.line): .worth}) | add // {}), into: $into,
        left: ([(if .lines == [] then $c[] | {is: .n} else empty end), (.left | arrays | .[] | objects) | . as $o | cand(.is) | free | select($into[.] == null) | {(.): (($o.why | strings | one | mask | .[:200]) // "")}] | add // {})}
-    | select(.lines != [] or .left != {} or $c == [])' "$W/reply" >"$W/sheet" || return 3
+      end' "$W/reply" >"$W/sheet" || return 3
   [ -s "$W/sheet" ] || return 3
   ids=$(jq -c .lines "$W/sheet"); s="sheet-$(name_of "$ROOT$TAB$(now)$TAB$ids")"
   log "$(jq -c --arg s "$s" '{kind: "report", crew: "weekly-sheet", sheet: $s} + .' "$W/sheet")" || return 1

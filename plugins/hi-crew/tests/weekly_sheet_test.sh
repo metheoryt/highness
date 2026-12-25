@@ -145,7 +145,8 @@ rm "$FAKE/down"; echo '{"drops": 1}' >"$FAKE/rules"; : >"$FAKE/calls"; run >/dev
 none; run >/dev/null; check 'the next asks only what was missing' "$(grep -c faults "$FAKE/calls") $(grep -c rules "$FAKE/calls")" '1 2'
 check 'and brings what the first one found' "$(of ease)" 1
 reset; ease cost; echo '{"lines": [{"is": "l77", "worth": "x"}]}' >"$FAKE/sheet"; run >/dev/null; check 'a weighing that names no line it was given fails' "$? $(sheet)" '1 nothing waits'
-rm "$FAKE/sheet"; : >"$FAKE/calls"; run >/dev/null; check 'the next pass only weighs' "$(cat "$FAKE/calls") $(of ease)" 'sheet 1'
+weigh '{lines: [{is: .[0].n}], left: map({is: .n, why: "x"})}'; rm "$FAKE/sheet"; run >/dev/null; check 'as does one with no reason for the line it keeps' "$? $(sheet)" '1 nothing waits'
+rm "$FAKE/weigh"; : >"$FAKE/calls"; run >/dev/null; check 'the next pass only weighs' "$(cat "$FAKE/calls") $(of ease)" 'sheet 1'
 reset; mkdir -p "$T/state/held"; echo '{"via": "job", "key": "weekly"}' >"$T/state/held/x.json"
 printf '#!/bin/sh\nexit 1\n' >"$T/no-budget"; HI_JOB=weekly run >/dev/null; check 'stopped at the budget line: the queue tries again' $? 75
 finish weekly_sheet
