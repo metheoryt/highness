@@ -530,7 +530,7 @@ names a private repo of the project; token-shaped strings, home paths and the ma
 In a repo whose `tracker` is Jira or YouTrack the whole team sees what is filed, so a loose end becomes a ticket
 there only when the model called it the team's work, not yours alone, and the context's authority list has
 `file-ticket` at `alone` or `veto`. Otherwise it stays on the register with the reason and the title. An open ticket with the same
-title is taken instead of a second one. Tickets already there are not gone through.
+title is taken instead of a second one. The lines the pass saw as evidence stay in the register's log. Tickets already there are not gone through.
 It needs a Claude Code with `--restricted` (2.1.355 has it).
 
 ### Channels
@@ -1018,8 +1018,8 @@ against the enforcers (hi-guard, Claude Code permissions, the forge); it enforce
   `judges-work` at `veto` (a change to what judges the work, beyond the tests of what the ticket changes: the worker
   makes it and says so in the pull request) and `file-ticket` at `pick`: filing a ticket for a problem the worker
   found outside its ticket. The spec always has the worker list such a problem under "Found along
-  the way" in its pull request and never fix it silently; the rung decides only whether it may also
-  file one (`alone` in a context whose agents keep the tracker, `person` where only people file).
+  the way" in its pull request and never fix it silently; the rung decides whether it may also
+  file one, and whether a sweep files in a team's Jira or YouTrack (`alone` in a context whose agents keep the tracker, `person` where only people file).
   A list that names no filing makes the worker propose it in its ask. Two more rungs at `pick`
   come from the check every worker makes on a fresh ticket before its direction (is the need
   real, is this the right change): `reframe-ticket`, building a different change than the ticket

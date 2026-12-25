@@ -698,6 +698,8 @@ out=$(cd "$T/root" && bash "$C" sections | jq -c 'select(.section == "tickets")'
 check "pulse.sections: {{TRACKER}} runs the adapter" "$(printf '%s\n' "$out" | jq -r .key | tr '\n' ' ')" 'widgets-3 widgets-4 '
 out=$(cd "$T/root" && bash "$C" spec --key widgets-3 --title Three)
 has "crew.process: {{TRACKER}} and {{KEY}} filled" "$out" "tracker.sh' --root '$(cd "$T/root" && git rev-parse --show-toplevel)' read widgets-3"
+has "spec: how a worker files a ticket" "$out" "tracker.sh' --root '$(cd "$T/root" && git rev-parse --show-toplevel)' create [--label"
+hasnt "spec: no {{TRACKER}} left" "$out" '{{TRACKER}}'
 team '{"tracker": {"kind": "jira", "base_url": "https://example.atlassian.net"}}'
 out=$(cd "$T/root" && bash "$C" sections | jq -c 'select(.section == "tickets")')
 has "a failing adapter shows as the section's error" "$(printf '%s' "$out" | jq -r .error)" 'no credential for example.atlassian.net'

@@ -244,7 +244,12 @@ reset; rule alone; repo api "$(issue 1 'Check the first run of D' x)"
 model '[{"id":"acme/api#1","verdict":"fault","why":"It crashed.","evidence":["Traceback: boom at 3"],"file":{"repo":"acme/api","title":"D crashes","body":"It crashed.","team":true}}]' "$SEEN" 'Traceback: boom at 3'
 run >/dev/null; check 'the fault of a first-run ticket goes beside it, on GitHub' "$(jq -r '.[1].title' "$G/acme_api.json")|$(made)" 'D crashes|'
 check 'the model is told where the team keeps its tickets' "$(grep -c "^\* $T/um/api.*jira$" "$FAKE/0.in")" 1
-rm "$T/um/api/.claude/highness.json"
+mv "$T/um/api/.claude" "$T/um/.claude"
+reset; rule veto; loose k 'it broke'; model "[$(work k true | jq -c '.verdict = "fault" | .evidence = ["Traceback: boom at 3"]')]" "$SEEN" 'Traceback: boom at 3'
+run >/dev/null; check "the tracker in the umbrella's file, file-ticket at veto: filed there" "$(gone k .ticket)|$(made)" 'AB-1|1'
+hasnt 'what was seen on this machine stays out of it' "$(cat "$G/jira")" boom
+check '  and in the log' "$(gone k '.evidence[0].quote')" 'Traceback: boom at 3'
+rm -r "$T/um/.claude"
 
 echo '--- a public repo'
 reset; echo PUBLIC >"$G/vis-acme_api"
