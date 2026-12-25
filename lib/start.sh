@@ -605,6 +605,8 @@ cmd_start() {
       + (if $left != "" then {starting: {made: true}} else {} end) + (if $un != "" then {unattended: true} else {} end)' 2>/dev/null) \
     || die 'start: --facts must be a JSON object'
   bad=$(record_refuses "$key" "$fields"); [ -z "$bad" ] || die "start: $bad; nothing started"
+  # Autostart asked already, and reads the first line here as what failed.
+  [ "$take" = exclusive ] || caps_by_hand "$key" "$root" "$(printf '%s' "$fields" | jq -r '.parent // ""')" "$(printf '%s' "$fields" | jq -r '.url // ""')"
   sf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-spec.XXXXXX") && cat "$spec" >"$sf" || die 'start: no temp file'
   [ -f "$DIR/specs/$key.md" ] || { mkdir -p "$DIR/specs" && cp "$sf" "$DIR/specs/$key.md"; }
   start_reserve start "$key" "$fields" "$take"

@@ -21,7 +21,8 @@ does (they keep it in their own config) and stop.
 
 1. `bash "$C" inbox`: the items of this place of work, `to sign`, `to talk over` and `stands still`. Show them short, and let the
    user pick; with only one, go on with it. A first line that says the watch is silent comes first: nothing moves until it
-   looks again; offer `/hi-crew:setup`.
+   looks again; offer `/hi-crew:setup`. A line that says no new ticket starts (five wait to be decided, or two talks on one
+   goal) comes before the items too: show it, it names what frees it; one that names a file that cannot be read is yours to look into.
 2. `bash "$C" inbox show <id>`: the whole item and the command that answers it.
 3. **Object first.** Before you show it, read the ticket with its comments, and what the item rests on. Then show
    the item and, when you disagree with its recommendation, say so first, in a sentence or two with the reason. When you

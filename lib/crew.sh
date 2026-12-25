@@ -477,7 +477,8 @@
 #                                     short of starting for over an hour (the budget, no coordinator,
 #                                     no root); "autostart skips <keys>: <why>" for tickets
 #                                     it does not start (the worker would not load hi-crew, the repo
-#                                     is not trusted, the goal is not live, the budget is spent, or
+#                                     is not trusted, the goal is not live, the budget is spent, a
+#                                     cap on what waits for the person is reached (lib/caps.sh), or
 #                                     the candidates command gave a "skip" reason of its own);
 #                                     nothing otherwise. The pulse shows both
 #   crew.sh usage-save                read Claude Code's statusline JSON on stdin and keep its
@@ -4466,6 +4467,8 @@ cmd_setup_status() {
 #                                a parked goal: no try spent, no slot taken (docs/domain.md,
 #                                Direction). No budget sets no limit (metheoryt, 2026-12-22); nor
 #                                does one not in that form, which the dry run names
+#   (crew.inbox)                 with it on, a ticket is skipped the same way while a cap on what
+#                                waits for the person holds it (lib/caps.sh)
 #
 # A slot is busy while an open ticket's worker is working: its PR is not merged or closed, and
 # its current dispatch has sent no worker_done. A worker that reported and waits on people
@@ -4505,11 +4508,12 @@ as_unhold() { [ -n "${AS_DRY:-}" ] || rm -f "$AS_DIR/held"; }
 # leaves it. A ticket is logged when it enters the file, not every pass.
 # A ticket whose goal is not live (as_goal_why) is kept here the same way, its log kind not-live, and
 # so is one the candidates command itself skips (as_skip_why): its kind, skip, is a third field, since
-# such a reason is only ever the current row's.
+# such a reason is only ever the current row's. A ticket a cap holds (caps.sh) has its kind there too,
+# capped: `held` says it only while the cap holds.
 as_unloaded() { # <key> <why> [<log kind>, default unloaded]
   local line="$1	$2"
   if [ -n "${AS_DRY:-}" ]; then as_log "${3:-unloaded}" "$1" "$2; not started"; return; fi
-  [ "${3:-}" != skip ] || line="$line	skip"
+  case "${3:-}" in skip|capped) line="$line	$3" ;; esac
   grep -qxF -- "$line" "$AS_DIR/unloaded" 2>/dev/null || as_log "${3:-unloaded}" "$1" "$2; not started, its one try kept"
   mkdir -p "$AS_DIR" && printf '%s\n' "$line" >>"$AS_DIR/unloaded.new"
 }
@@ -4592,8 +4596,11 @@ as_note_budget() {
 # "autostart skips <keys>: <why>", a line per reason in as_unloaded's file; nothing otherwise.
 # The pulse shows it: neither makes an event, nor starts anything to look at.
 cmd_held() {
-  local since='' reason='' now
-  [ ! -f "$AS_DIR/unloaded" ] || awk -F'\t' '
+  local since='' reason='' now caps=''
+  # An answer frees a cap at once, the file waits for the next pass.
+  ! grep "${TAB}capped\$" "$AS_DIR/unloaded" >/dev/null 2>&1 || caps=$(caps_lines "$(inbox_place "$(pass_root)")")
+  [ ! -f "$AS_DIR/unloaded" ] || CAPS=$caps awk -F'\t' '
+    $3 == "capped" && index(ENVIRON["CAPS"], "\t" $2) == 0 { next }
     !($2 in k) { o[++n] = $2; k[$2] = $1; next }
     { k[$2] = k[$2] ", " $1 }
     END { for (i = 1; i <= n; i++) print "autostart skips " k[o[i]] ": " o[i] }' "$AS_DIR/unloaded"
@@ -5232,7 +5239,7 @@ take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
 
 cmd_autostart() {
   need_jq
-  local dry='' root label max run handle rh busy nbusy free cands c key skip why errf linked goal n=0 passed='' rc
+  local dry='' root label max run handle rh busy nbusy free cands c key skip why errf linked goal n=0 passed='' rc place caps
   AS_NOTED=''
   [ "${1:-}" = --dry-run ] && dry=1
   AS_DRY=$dry
@@ -5263,6 +5270,8 @@ cmd_autostart() {
   nbusy=0; [ -z "$busy" ] || nbusy=$(printf '%s\n' "$busy" | wc -l | tr -d ' ')
   free=$(( ${max%.*} - nbusy ))
   [ -z "$dry" ] || printf 'slots\t%s free of %s\tbusy: %s\n' "$free" "${max%.*}" "$(printf '%s' "$busy" | paste -sd, -)"
+  place=$(inbox_place "$root"); caps=$(caps_lines "$place")
+  [ -z "$dry" ] || [ -z "$caps" ] || printf '%s\n' "$caps" | awk -F'\t' '{ print "cap\t" $1 "\t" $2 }'
   [ "$free" -gt 0 ] || { as_unhold; return 0; }
   rh=$(timed "$AS_LIMIT" as_under "$root" "$dry" </dev/null); rc=$?
   [ $rc -ne 124 ] || { rc=2; rh="cannot tell who holds the Run (no answer within $AS_LIMIT s)"; }
@@ -5337,6 +5346,9 @@ cmd_autostart() {
     goal=$(as_goal_of "$c" "$linked") || goal=''
     why=$(as_goal_why "${goal:-?}")
     if [ -n "$why" ]; then as_unloaded "$key" "$why" not-live; continue; fi
+    # What waits for the person is at a cap (caps.sh): skipped the same way, until they have answered.
+    why=$(caps_why "$caps" "$goal")
+    if [ -n "$why" ]; then as_unloaded "$key" "$why" capped; continue; fi
     # Its direction's budget spent: skipped the same way, so it starts once the period rolls on.
     [ -z "$dry" ] || as_note_budget "$goal"
     why=$(as_budget_why "$goal" "$passed")
@@ -5345,6 +5357,8 @@ cmd_autostart() {
     [ -n "$dry" ] || runner_holds || return 0
     # A real start is in autostart/starts already; a dry run's would-start is counted here.
     as_start "$c" "$root" "$run" "$handle" "$dry" "$goal" && { n=$((n + 1)); [ -z "$dry" ] || passed="$passed$NL$goal"; }
+    # A start takes minutes, and a worker may have asked meanwhile.
+    [ -n "$dry" ] || caps=$(caps_lines "$place")
   done <<EOF
 $cands
 EOF
@@ -6121,6 +6135,7 @@ cmd_dispatch() {
 
 . "$HERE/action.sh"
 . "$HERE/inbox.sh"
+. "$HERE/caps.sh"
 . "$HERE/look.sh"
 . "$HERE/answers.sh"
 . "$HERE/answer.sh"

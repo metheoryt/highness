@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# What holds nothing (_caps.sh): reports, another place of work, crew.inbox off. What cannot be read holds.
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_caps.sh"
+
+echo '--- reports'
+busy; for k in B-1 B-2 B-3 B-4 B-5; do worker $k; echo "{\"title\":\"$k\",\"text\":\"Done.\",\"left\":\"Read it\",\"undoable\":true,\"depends_on\":[]}" >"$T/r"; bash "$C" inbox report $k "$T/r" >/dev/null; done
+ready N-1; auto; check 'five reports hold nothing' "$(count) $(new)" '📥 5 sign N-1 '
+
+
+echo '--- its place alone, and what cannot be read'
+busy; mkdir -p "$T/far"; git -C "$T/far" init -q; for k in E-1 E-2 E-3 E-4 E-5; do worker $k; bash "$C" record $k "{\"root\":\"$T/far\"}"; ask $k; done
+ready N-1; auto; check 'five in another place of work hold nothing here' "$(new)" 'N-1 '
+busy; worker F-1; ask F-1; ready N-1; f=$(ls "$S"/inbox/F-1/q-*.json); cp "$f" "$T/whole"; printf '{"id":' >"$f"; auto
+check 'an item that cannot be read: nothing starts' "$(new)" ''
+has 'and why is said, with the file' "$(box 2>/dev/null | sed -n 1p)" "cannot be read ($f)"
+cp "$T/whole" "$f"; auto; check 'read again: it starts' "$(new)" 'N-1 '
+
+
+echo '--- crew.inbox off'
+busy; for k in A-1 A-2 A-3 A-4 A-5; do ask $k; done; ready N-1
+on '.crew.autostart.max_active = 30 | del(.crew.inbox, .crew.unattended)'; : >"$T/live/term_a"; printf term_a >"$T/bound/run_a"; auto
+check 'the same five files hold nothing' "$(new)" 'N-1 '
+
+[ "$fail" = 0 ] && echo 'caps_not: all passed'
+exit $fail

@@ -278,6 +278,8 @@ cmd_inbox() {
     return
   fi
   [ -z "$silent" ] || printf '%s: nothing starts, resumes or is noticed until it looks again (/hi-crew:setup checks it)\n' "$silent"
+  # What is held because of what waits, and what frees it (caps.sh).
+  caps_lines "$root" | cut -f2
   inbox_open | jq -c --arg r "$root" 'select(.root == $r or (.root // "") == "")' | inbox_full | jq -rs '
     def part($n; $f): [.[] | select((.folder | if IN("talk", "stand") then . else "sign" end) == $f)] | sort_by(.at)
       | if length == 0 then empty else "\($n) (\(length))", (.[] | "  \(.id)  \(.at[:16] | sub("T"; " "))  \(.kind)\(if .ticket then "  " + .ticket else "" end)  \(.title | gsub("[[:cntrl:]]+"; " "))"
