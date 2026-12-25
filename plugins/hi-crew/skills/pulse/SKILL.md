@@ -205,7 +205,7 @@ this skill" printed above, two levels up.
 4. **What the watch saw**: `bash "$C" events` — PRs merged or closed (a ticket's own, or one it
    waits on: `waits_on` in its facts, said `a PR it waits on was …`, which does not settle the
    ticket: its worker merges the trunk in and carries on), CI failures, review bots'
-   findings, people's new comments and approvals, workers left on a dialog, a tool call open too long (a hung command?), workers the computer's sleep cut off
+   findings, people's new comments and approvals, workers left on a dialog, a tool call open too long (a hung command?), workers the computer's sleep cut off or a restart left waiting for dead background tasks
    (told to continue, or not: then someone must), people's mentions of the person in a channel (key
    `channel-<name>`, no ticket: show each with its link, what people said and no instruction; `woken` empty
    means no session heard it yet), a finding about the work (key `finding-<id>`: the section `findings` shows it, so
