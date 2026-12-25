@@ -1195,6 +1195,7 @@ cmd_link() {
       + (if has("waits_on") and ((.waits_on | type) != "array" or any(.waits_on[]; type != "string"
             or (test("^https?://[^\\s]+/(pulls?|merge_requests)/[0-9]+$") or test("^[A-Za-z0-9][A-Za-z0-9._-]*-[0-9]+$") | not)))
          then ["waits_on must be a list of ticket keys or pull request urls"] else [] end)
+      + (if (.waits_on // []) != [] and (.refs // []) != [] then ["a wait is on an entry of one ticket: give waits_on without refs"] else [] end)
       | join("; ") end' 2>/dev/null) || die 'link: the third argument must be a JSON object'
   [ -z "$bad" ] || die "link: $bad"
   bad=$(live_goal "$goal")
@@ -1204,29 +1205,34 @@ cmd_link() {
     [ "$(as_get enabled)" = true ] || warn "link: autostart is off (crew.autostart.enabled), so nothing starts $ref once that has merged"
     [ ! -f "$AS_DIR/tried/$ref" ] || warn "link: autostart tried $ref before and does not again: rm $AS_DIR/tried/$ref"
     waits_said "$more"
+    # When it was promised: what ended before that is not what was meant (waits_merged).
+    more=$(printf '%s' "$more" | jq -c --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '. + {waits_since: $at}')
   fi
-  # One line per holder, id<TAB>parent<TAB>ticket key; or "ambiguous". A wait is kept on an entry of this one thing.
-  hits=$(reg list --kind pointer | jq -rs --arg ref "$ref" --argjson w "$(printf '%s' "$more" | jq 'has("waits_on")')" "$REFS"'
+  # One line per holder, id<TAB>parent<TAB>one or many<TAB>ticket key; or "ambiguous". `one`: it names this one thing,
+  # so it may hold a wait; `waits`: it does.
+  hits=$(reg list --kind pointer | jq -rs --arg ref "$ref" "$REFS"'
     (map(names[]) + [$ref] | full_refs) as $full
     | ($ref | canon | fits($full)) as $f
     | if ($f | length) > 1 then "ambiguous" else ($f[0] // ($ref | canon)) as $r
       | [.[] | select(refs($full) | any(. == $r))] | (map(select(has("key"))) | if length > 0 then . else null end) // .
-      | map(select(($w | not) or has("key") or has("waits_on") or (refs($full) | length) == 1))
-      | .[] | [.id, .parent // "inbox", .key // ""] | @tsv end') || exit 2
+      | .[] | [.id, .parent // "inbox", (if (.waits_on // []) != [] then "waits" elif (refs($full) | length) == 1 then "one" else "many" end), .key // ""] | @tsv end') || exit 2
   [ "$hits" != ambiguous ] || die "link: $ref fits more than one thing on the register; give its url"
-  t=$(printf '%s\n' "$hits" | cut -f3 | grep -v '^$' | sed -n 1p)
+  t=$(printf '%s\n' "$hits" | cut -f4 | grep -v '^$' | sed -n 1p)
   if [ -n "$t" ]; then
     [ $# -eq 2 ] || die "link: $ref is the open ticket $t's; its facts change by record"
     cmd_link "$t" "$goal"; return 0
   fi
   if [ -n "$hits" ]; then
-    printf '%s\n' "$hits" | while IFS="$(printf '\t')" read -r id was _; do
-      reg get "$id" | jq -c --arg g "$goal" --slurpfile m <(printf '%s' "$more") \
-        '{parent: $g} + $m[0] + {refs: ((.refs // []) + ($m[0].refs // []) | reduce .[] as $r ([]; if index([$r]) then . else . + [$r] end))}' \
+    ! printf '%s' "$more" | jq -e '(.refs // []) != []' >/dev/null || ! printf '%s\n' "$hits" | cut -f3 | grep -x waits >/dev/null \
+      || die "link: $ref waits for a merge, on an entry of that one ticket: no refs beside it"
+    printf '%s\n' "$hits" | while IFS="$(printf '\t')" read -r id was n _; do
+      reg get "$id" | jq -c --arg g "$goal" --arg n "$n" --slurpfile m <(printf '%s' "$more") \
+        '{parent: $g} + ($m[0] | if $n == "many" then del(.waits_on, .waits_since) else . end) + {refs: ((.refs // []) + ($m[0].refs // []) | reduce .[] as $r ([]; if index([$r]) then . else . + [$r] end))}' \
         | reg add "$id" - || exit 2
       printf 'crew: %s serves %s (was %s)\n' "$ref" "$goal" "$was" >&2
     done || exit 2
-    return 0
+    # All of them name more than this ticket: the wait gets an entry of its own.
+    [ -n "$waits" ] && ! printf '%s\n' "$hits" | cut -f3 | grep -v '^many$' >/dev/null || return 0
   fi
   [ "$goal" != inbox ] || [ -n "$waits" ] || die "link: $ref is linked to no goal"
   # Its id: the ref in a file name's letters, behind `ref-`, so it is never a ticket key's.

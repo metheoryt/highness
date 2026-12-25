@@ -69,9 +69,10 @@ waits_said() {
 
 # as_promises <candidates> <linked entries> <root> <run> <dry>: each start that waits on another ticket. Printed: the
 # candidates not to start now, "<key><TAB><why>". One that cannot come as things stand is told, once. Each is asked for
-# HI_PROMISE_LIMIT seconds at most (default 20), so a hung forge holds only what waits on it.
+# HI_PROMISE_LIMIT seconds at most (default 20), and after AS_LIMIT in all none is asked, so a hung forge holds only
+# what waits on it.
 as_promises() {
-  local e id ref key why rc note
+  local e id ref key why rc note since end=$((SECONDS + AS_LIMIT))
   [ -n "$5" ] || for note in "$AS_DIR"/promised/*; do
     # Started, or taken back.
     [ ! -f "$note" ] || printf '%s\n' "$2" | jq -e --arg i "${note##*/}" 'select(.id == $i and (.waits_on // []) != [])' >/dev/null 2>&1 || rm -f "$note"
@@ -80,9 +81,10 @@ as_promises() {
     # The ticket promised is the first ref: any more only name what it is about.
     id=$(fact "$e" id); ref=$(printf '%s' "$e" | jq -r '.refs[0] // .id'); note="$AS_DIR/promised/$id"
     key=$(printf '%s\n' "$1" | jq -rs --arg r "$ref" "$REFS"'map(select({key, url} as $c | [{refs: [$r]}] | linked_to($c) | length > 0) | .key) | .[0] // empty')
-    why=$(timed "${HI_PROMISE_LIMIT:-20}" waits_merged "$(printf '%s' "$e" | jq -r '.waits_on[]')" "$3" "$(fact "$e" updated_at)" </dev/null); rc=$?
+    since=$(fact "$e" waits_since); rc=124
+    [ "$SECONDS" -ge "$end" ] || { why=$(timed "${HI_PROMISE_LIMIT:-20}" waits_merged "$(printf '%s' "$e" | jq -r '.waits_on[]')" "$3" "$since" </dev/null); rc=$?; }
     case $rc in
-      0) why=$(as_stuck "$key" "$(fact "$e" updated_at)"); [ -z "$why" ] || { rc=2; why="what it waited on has merged, but $why"; } ;;
+      0) why=$(as_stuck "$key" "$since"); [ -z "$why" ] || { rc=2; why="what it waited on has merged, but $why"; } ;;
       1|2) [ -z "$key" ] || printf '%s\t%s\n' "$key" "$why" ;;
       *) rc=1; [ -z "$key" ] || printf '%s\t%s\n' "$key" 'it waits on another ticket, and whether that merged was not told in time' ;;
     esac
@@ -93,12 +95,21 @@ as_promises() {
     mkdir -p "$AS_DIR/promised" && printf '%s\n' "$why" >"$note" || continue
     # An item lies under a ticket's key; a ref may be a url.
     [ -n "$key" ] || case "$ref" in *[!A-Za-z0-9._-]*|.*) key=_watch ;; *) key=$ref ;; esac
-    EV_CAUSE="promise $id" event_kept "$AS_LIMIT" "$key" "$4" "$ref" "the promised start of $ref will not come: $why. Correct that, or take it back: crew.sh link $ref inbox '{\"waits_on\": []}'" </dev/null >/dev/null || rm -f "$note"
+    EV_CAUSE="promise $id" event_kept "$AS_LIMIT" "$key" "$4" "$ref" "the promised start of $ref will not come: $why. Correct that, or take it back: autostart's label off $ref first, then crew.sh link $ref $(as_keeps "$e") '{\"waits_on\": []}'" </dev/null >/dev/null || rm -f "$note"
   done
 }
 
+# as_keeps <entry>: the goal it serves, for a command that leaves it there; the inbox when that goal is over.
+as_keeps() {
+  local g
+  g=$(fact "$1" parent)
+  [ -n "$g" ] && [ -z "$(live_goal "$g")" ] || g=inbox
+  printf '%s\n' "$g"
+}
+
 # as_stuck <key of the candidate, or empty> <the promise's time>: why autostart does not start a ticket whose wait is
-# over; nothing when it will. What the pass before said of it (as_unloaded), but a wait or a budget, which end by themselves.
+# over; nothing when it will. What the pass before said of it (as_unloaded), but what ends by itself: a wait, a budget,
+# an answer that did not come.
 as_stuck() {
   local at
   [ -n "$1" ] || { echo 'it is not among the tickets autostart may start (closed, taken, or without its label)'; return; }
@@ -107,7 +118,7 @@ as_stuck() {
     [ "$at" \> "$2" ] || echo "autostart tried it before and does not again (rm $AS_DIR/tried/$1 to let it)"
     return
   fi
-  awk -F'\t' -v k="$1" '$1 == k && !f && $2 !~ /^it waits on / && $2 !~ /unattended starts is spent$/ { print $2; f = 1 }' "$AS_DIR/unloaded" 2>/dev/null
+  awk -F'\t' -v k="$1" '$1 == k && !f && $2 !~ /^it waits on / && $2 !~ /unattended starts is spent$|was not told within|could not be read/ { print $2; f = 1 }' "$AS_DIR/unloaded" 2>/dev/null
 }
 
 # tell <KEY> merged
