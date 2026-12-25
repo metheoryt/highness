@@ -540,7 +540,8 @@ _setup() {
   local s="${HI_WT_SETUP:-$HERE/worktree-setup.sh}"
   if [ -f "$s" ]; then
     say "setup: $s"
-    (cd "$1" && bash "$s") >&2 || say "setup exited $? (non-fatal)"
+    # HI_SETUP_NOTE: nobody works in it yet, so what appears meanwhile is the setup's own (ignored.sh).
+    (cd "$1" && HI_SETUP_NOTE=1 bash "$s") >&2 || say "setup exited $? (non-fatal)"
   else
     say "setup: no script at $s — skipped"
   fi
@@ -2094,17 +2095,34 @@ _remove_broken() {
   say "cleared git's record of the broken workspace \"$6\": the folder $1 stays with everything in it — $was${7:+ — resume the chat: claude --resume $7}"
 }
 
+# _teardown <path>: the repo's own teardown in it. Exit 1 only for the sweep (GENTLE): it failed, or left
+# something that holds the workspace.
+_teardown() {
+  local td="${HI_WT_TEARDOWN:-$HERE/worktree-teardown.sh}" rc=0
+  if [ -f "$td" ]; then (cd "$1" && HI_TEARDOWN_STRICT=$GENTLE bash "$td") >&2 || rc=$?; fi
+  if [ -z "$GENTLE" ]; then [ "$rc" -eq 0 ] || say "teardown exited $rc (non-fatal)"; return 0; fi
+  [ "$rc" -eq 0 ] || { say "kept: the repo's teardown failed (exit $rc)"; return 1; }
+  ! sw_hold "$TROW" again || { say "kept after its teardown: $SW_TEXT"; return 1; }
+}
+
 # _do_remove: removes TROW's workspace. 0 removed (a broken one: its record cleared, the folder
 # kept), 1 failed (nothing removed), 4 leaked. GENTLE (the sweep): without --force, so git and Orca
 # refuse what they would lose, and asked once more after the teardown, which may run for minutes.
 GENTLE=''
 _do_remove() {
-  local p sel b h kind key name session js code out n td bnote wait rc=0
+  local p sel b h kind key name session js code out n bnote wait rc=0
   p=$(_col "$TROW" 1); sel=$(_col "$TROW" 2); b=$(_col "$TROW" 3); h=$(_col "$TROW" 4); kind=$(_col "$TROW" 5)
   key=$(_col "$TROW" 6); name=$(_col "$TROW" 7); session=$(_col "$TROW" 9)
   [ -n "$p" ] || { say 'refusing an empty path'; return 1; }
   if _broken "$p"; then _remove_broken "$p" "$b" "$h" "$kind" "$key" "$name" "$session"; return; fi
   if [ -n "$sel" ] && [ -n "$ORCA" ]; then
+    # Orca runs the repo's teardown only through an archive hook, and says nothing when it has none.
+    if [ -n "$GENTLE" ] && (cd "$p" && bash "$HERE/worktree-teardown.sh" --has) 2>/dev/null; then
+      case "$(cd "$MAIN" && bash "$HERE/repo-setup.sh" status 2>/dev/null </dev/null | awk -F'\t' '$1 == "orca-archive" { print $2 }')" in
+        UNWIRED|ABSENT) _teardown "$p" || return 1 ;;
+        UNKNOWN|'') say 'kept: whether Orca runs the repo'"'"'s teardown cannot be told'; return 1 ;;
+      esac
+    fi
     # --run-hooks: without it the repo's archive hook (test-DB teardown) is skipped.
     js=$("$ORCA" worktree rm --worktree "$(_osel "$sel" "$p")" $([ -n "$GENTLE" ] || echo --force) --run-hooks --json 2>/dev/null)
     code=$(printf '%s' "$js" | jq -r '.error.code // empty' 2>/dev/null)
@@ -2113,13 +2131,7 @@ _do_remove() {
       return 1
     fi
   else
-    td="${HI_WT_TEARDOWN:-$HERE/worktree-teardown.sh}"
-    if [ -f "$td" ]; then
-      (cd "$p" && HI_TEARDOWN_STRICT=$GENTLE bash "$td") >&2 || { rc=$?
-        [ -z "$GENTLE" ] || { say "kept: the repo's teardown failed (exit $rc)"; return 1; }
-        say "teardown exited $rc (non-fatal)"; rc=0; }
-    fi
-    if [ -n "$GENTLE" ] && sw_hold "$TROW" again; then say "kept after its teardown: $SW_TEXT"; return 1; fi
+    _teardown "$p" || return 1
     out=$(git -C "$MAIN" worktree remove $([ -n "$GENTLE" ] || echo --force) "$p" 2>&1) || say "git worktree remove: $out"
   fi
   # The filesystem decides, never `ok`: Orca has answered ok:false for a removal that

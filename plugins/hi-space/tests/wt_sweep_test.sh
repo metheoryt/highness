@@ -54,6 +54,8 @@ pr work/unpushed CLOSED 9 "$(git -C "$P" rev-parse HEAD)"; stays "its PR closed 
 pr work/unpushed OPEN 9 "$(git -C "$P" rev-parse HEAD)"; stays "its PR open" "$P" "is open"
 pr work/unpushed MERGED 9 "$(git rev-parse origin/main)"; stays "new work past its merged PR" "$P" "was merged without"
 echo 1 > "$FX/gh.rc"; stays "the forge does not answer" "$P" "does not say"; rm -f "$FX/gh.rc"; drop "$P"
+P=$(mkw netzero); (cd "$P" && echo try > try.txt && git add try.txt && git commit -qm try && git revert --no-edit HEAD >/dev/null)
+stays "an experiment and its revert, nowhere else" "$P" "it has no pull request"; drop "$P"
 P=$(landed leftcommit); (cd "$P" && git checkout -q --detach && echo o > o.txt && git add o.txt && git commit -qm o && git checkout -q work/leftcommit)
 stays "a commit left on no branch" "$P" "is on no branch"; drop "$P"
 P=$(landed inside)

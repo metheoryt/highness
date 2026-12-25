@@ -9,8 +9,9 @@
 #   3. the local delegate <git-common-dir>/hi/worktree-setup.sh (written by the repo-setup skill
 #      where nothing may be committed; never tracked, shared by every worktree), else an older
 #      <git-common-dir>/us/worktree-setup.sh. It runs AFTER the committed one, not instead.
-# The ignored files 2 and 3 made are written down (ignored.sh), so they do not hold the removal of the
-# workspace later; one that is edited afterwards does.
+# Run by `wt.sh create` (HI_SETUP_NOTE), the ignored files 2 and 3 made are written down (ignored.sh), so they do
+# not hold the removal of the workspace later; one that is edited afterwards does. Run by Orca's hook they are not:
+# an agent may already write beside it, and its files must not pass for the setup's.
 #
 # Always exits 0: it never blocks a worktree's creation.
 set -u
@@ -56,7 +57,7 @@ if [ "$gitdir" != "$common" ]; then
 fi
 
 before='' note=''
-if [ "$gitdir" != "$common" ]; then before=$(ws_ignored "$wt_root") && note=1; fi
+if [ "$gitdir" != "$common" ] && [ -n "${HI_SETUP_NOTE:-}" ]; then before=$(ws_ignored "$wt_root") && note=1; fi
 
 # 2. The repo's committed setup script (first executable candidate wins).
 for rel in $CANDIDATES; do

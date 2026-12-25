@@ -99,6 +99,17 @@ sw_process() {
     END { for (i = 1; i <= n; i++) if ((a[i] in args) && !prompt(a[i])) { print a[i] ": " substr(args[a[i]], 1, 60); exit 0 } exit 1 }'
 }
 
+# sw_orca_here: Orca was used on this machine: it keeps a profile, or a workspace of this repo was made with it.
+sw_orca_here() {
+  local d
+  [ -z "${HI_ORCA_STATE_DB:-}" ] || return 0
+  for d in "$HOME/.config/orca/profiles" "$HOME/Library/Application Support/orca/profiles" \
+           "$HOME/AppData/Roaming/orca/profiles" /mnt/c/Users/*/AppData/Roaming/orca/profiles; do
+    [ ! -d "$d" ] || return 0
+  done
+  [ -n "${COMMON:-}" ] && grep -E '^backend: *orca *$' "$COMMON"/hi/*.md >/dev/null 2>&1
+}
+
 # sw_orca: Orca can be asked about this repo's workspaces, or the machine has none. Exit 1 with SW_TEXT: it is
 # installed and does not answer, so who is in a workspace cannot be told, nor whether one is Orca's.
 sw_orca() {
@@ -107,7 +118,11 @@ sw_orca() {
   why=$(bash "$ORCA_SH" available 2>/dev/null </dev/null)
   case "$why" in
     ok) ;;
-    'unavailable: could not resolve'*|'unavailable: orca CLI not on PATH'*) return 0 ;;
+    'unavailable: could not resolve'*|'unavailable: orca CLI not on PATH'*)
+      # A timer's bare PATH does not hold Orca's CLI: that says nothing of the machine.
+      sw_orca_here || return 0
+      SW_TEXT='Orca keeps its data on this machine, but its CLI is not on the PATH here, so who is in it cannot be asked'
+      return 1 ;;
     *) SW_TEXT="Orca is on this machine and cannot be asked who is in it (${why:-no answer})"; return 1 ;;
   esac
   if [ "$BACKEND" = orca ]; then
@@ -206,7 +221,8 @@ sw_landed() {
   return 1
 }
 
-# sw_ticket <key>: the ticket is done, or there is none by that key. Exit 1 with the reason to stay.
+# sw_ticket <key> <workspace>: the ticket is done, or there is none by that key: the tracker takes no such key,
+# and it was only read off the branch's name, never recorded. Exit 1 with the reason to stay.
 sw_ticket() {
   local k js rc
   k=$(printf '%s' "$1" | tr '#' '-')
@@ -217,7 +233,7 @@ sw_ticket() {
       { sw_stay unknown "nothing says whether its ticket $1 is done"; return 1; }
     js=$(cd "$MAIN" && bash "${HI_TRACKER_SH:-$HERE/tracker.sh}" --github "$js" read "$k" 2>/dev/null </dev/null); rc=$?
   fi
-  [ "$rc" -ne 3 ] || return 0   # no key of this tracker: a branch that only looks like one
+  [ "$rc" -ne 3 ] || [ "$(_rec_get ticket "$1" workspace 2>/dev/null)" = "$2" ] || return 0
   [ "$rc" -eq 0 ] && js=$(printf '%s' "$js" | jq -er '.role // "open"' 2>/dev/null) || { sw_stay unknown "its ticket $1 could not be read"; return 1; }
   [ "$js" = done ] || { sw_stay ticket "nothing is done in it yet, and its ticket $1 is open"; return 1; }
 }
@@ -256,7 +272,7 @@ sw_hold() {
   else
     SW_LAND="$SW_LAND, with nothing done in it"
     sw_quiet "$p" "$g" "${HI_SWEEP_FRESH:-1440}" || { sw_stay fresh 'nothing is done in it yet, and it was made or touched within a day'; return; }
-    [ -z "$key" ] || sw_ticket "$key" || return 0
+    [ -z "$key" ] || sw_ticket "$key" "$p" || return 0
   fi
   return 1
 }
@@ -340,6 +356,10 @@ cmd_sweep() {
     [ "$(bash "$HERE/config.sh" get --user .workspaces.auto_remove 2>/dev/null)" = true ] || return 0
     last=$(cat "$SW_DIR/last" 2>/dev/null); case "$last" in ''|*[!0-9]*) last=0 ;; esac
     [ $(($(date +%s) - last)) -ge "${HI_SWEEP_EVERY:-3600}" ] || return 0
+    # Two timers may call this, the watch and a unit whose PATH lacks Orca: that one must not use up the hour.
+    if [ "${HI_WT_BACKEND:-}" != git ] && sw_orca_here; then
+      p=$(bash "$ORCA_SH" resolve 2>/dev/null) && command -v "$p" >/dev/null 2>&1 || return 0
+    fi
   fi
   if [ -z "$dry" ] && [ -z "${HI_SWEEP_LOCKED:-}" ]; then
     sw_lock || { [ -n "$timer" ] || say 'sweep: another sweep is running'; return 1; }

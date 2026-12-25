@@ -15,10 +15,13 @@ P=$(landed clone); mkdir "$P/notes"; git clone -q -b main "$UP" "$P/notes/app"
 assert_eq "a clean clone inside, all of it on its remote: goes" would "$(row "$(sweep --dry-run)" "$P" | cut -f1)"
 echo SECRET=1 > "$P/notes/app/.env"; stays "a clone inside with an ignored file" "$P" "git ignores notes/app/"; rm "$P/notes/app/.env"
 git -C "$P/notes/app" commit -q --allow-empty -m w; stays "a clone inside with an unpushed commit" "$P" "git ignores notes/app/"; drop "$P"
-P=$(landed setupmade); mkdir -p "$P/.orca"; printf '#!/bin/sh\necho PORT=1 > .env\n' > "$P/.orca/worktree-setup.sh"; chmod +x "$P/.orca/worktree-setup.sh"
-(cd "$P" && bash "$HERE/../lib/worktree-setup.sh" >/dev/null 2>&1); rm -r "$P/.orca"
-assert_eq "what the setup made: goes" would "$(row "$(sweep --dry-run)" "$P" | cut -f1)"
+mkdir -p "$R/.git/hi"; printf '#!/bin/sh\necho PORT=1 > .env\n' > "$R/.git/hi/worktree-setup.sh"; chmod +x "$R/.git/hi/worktree-setup.sh"
+P=$(HI_WT_SETUP="$HERE/../lib/worktree-setup.sh" landed setupmade)
+assert_eq "what the setup made: goes" "PORT=1 would" "$(cat "$P/.env") $(row "$(sweep --dry-run)" "$P" | cut -f1)"
 echo TOKEN=mine >> "$P/.env"; stays "what the setup made, edited since" "$P" "git ignores .env"; drop "$P"
+P=$(landed hooksetup); (cd "$P" && bash "$HERE/../lib/worktree-setup.sh" >/dev/null 2>&1)
+stays "the setup run by a hook, where an agent may write beside it: nothing is taken for its own" "$P" "git ignores .env"; drop "$P"
+rm "$R/.git/hi/worktree-setup.sh"
 
 # people: a process, a Claude session, an open entry of the register
 P=$(landed proc); (cd "$P" && exec sleep 300) & pid=$!
@@ -40,6 +43,12 @@ F=$(landed justdone); out=$(HI_SWEEP_QUIET=60 sweep); assert_contains "landed a 
 age "$F"; out=$(HI_SWEEP_QUIET=60 sweep); assert_eq "landed, an hour quiet: removed" removed "$(row "$out" "$F" | cut -f1)"
 printf '#!/bin/sh\n[ -s "$FX/role" ] || exit 1\nprintf '"'"'{"role":"%%s"}\\n'"'"' "$(cat "$FX/role")"\n' > "$STUB/tracker"
 export HI_TRACKER_SH="$STUB/tracker"
+printf '#!/bin/sh\nexit 3\n' > "$STUB/tracker3"; chmod +x "$STUB/tracker3"
+T=$(bash "$WT" create --kind ticket --key AB-78 --name 'AB-78' --base origin/main --branch task/AB-78-x 2>/dev/null | cut -f1)
+B="$SANDBOX/named"; git worktree add -q -b utf-8-fix "$B" origin/main
+out=$(HI_TRACKER_SH="$STUB/tracker3" sweep)
+assert_contains "the tracker refuses a recorded ticket's key: stays" "$(row "$out" "$T")" "AB-78 could not be read"
+assert_eq "the tracker refuses what only the branch's name says: removed" removed "$(row "$out" "$B" | cut -f1)"; drop "$T"
 T=$(bash "$WT" create --kind ticket --key AB-77 --name 'AB-77' --base origin/main --branch task/AB-77-x 2>/dev/null | cut -f1)
 echo in_progress > "$FX/role"; stays "nothing done, its ticket open" "$T" "ticket AB-77 is open"
 : > "$FX/role"; stays "nothing done, its ticket unreadable" "$T" "could not be read"
