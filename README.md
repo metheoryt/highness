@@ -567,6 +567,26 @@ Messages are read only by a model with no tools, no MCP servers and no hooks. Yo
 wrote and the links, never the text, and nothing in a message counts as your yes. A poll with no mention
 costs no tokens; the pulse's read costs in proportion to what was written since the last one.
 
+### The weekly look
+
+`highness weekly run` (`lib/weekly.sh`) goes once a week over the traces of the work in a project: failed and denied tool
+calls in the transcripts, reverts, your corrections. It only proposes, and is off until you add it as a job:
+
+```
+bash lib/jobs.sh add weekly '{"run": "\"${HIGHNESS_BIN_DIR:-$HOME/.local/bin}/highness\" weekly run --repo <owner/repo>", "every": "weekly", "size": "long", "dir": "<project dir>"}'
+```
+
+- **A fault** seen in two separate pieces of work becomes a GitHub ticket with its count and one small change, five a pass at
+  most. Four weeks after it closes the count is run again and commented: helped, did not help (the ticket opens
+  again), or unknown. A public repo gets tickets only with `--public`, and never your words.
+- **The sheet**: at most five lines a week, each a yes or a no: up to three instructions to remove, one thing that would spare you
+  effort, up to three ideas, a mechanism due a second look, a kind of decision to move. It is in `/hi-crew:pulse`, and
+  in the inbox too with `crew.inbox` on. What you leave unanswered goes with the next sheet; a no does not come back.
+
+`weekly run --dry-run` files and writes nothing; `weekly readout` says what became of it all. Three model calls a pass:
+a first run over 389 sessions took 3.5 minutes, 1.2 million tokens (most read from cache), $3.55 at API prices. Under the queue it stops at the plan's budget line
+and goes on from there.
+
 ### The retro at close
 
 When a ticket is settled by a coordinator (not by the watch, `crew.close_out` above), it runs a short retro in its own session before

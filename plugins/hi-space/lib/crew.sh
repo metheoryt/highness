@@ -485,6 +485,8 @@
 #   crew.sh mention <channel>         the mentions a channel's poll found (lib/channel.sh), JSON lines on
 #                                     stdin: one message to the coordinator used last, one watch
 #                                     event each (key channel-<name>, woken empty: no one heard yet)
+#   crew.sh weekly <command>          the weekly look (lib/weekly.sh): sheet, answer, done, show, readout, again,
+#                                     offer, traces, run
 #   crew.sh findings <command>        the findings about how the work goes (lib/findings.sh): list,
 #                                     answer <id> yes|no ['<their words>'], done <id> '<what was changed>'
 #                                     [--decision-ends],
@@ -2327,7 +2329,7 @@ cmd_offer() {
       [ -n "$o" ] || return 0
       printf '%s' "$o" | jq -r --arg s "$w" --arg r "$(q "$place")" '(if .to == "pick" then "ask you first again about: \(.can)?" else "let agents do it and tell you after: \(.can)?" end) as $q
         | "your yes or no: crew.sh authority offer --root \($r) yes|no \(.id)" as $n
-        | if $s == "" then "\($q)\n  \(.why)\n  \($n)" else {section: "authority", group: "later", title: "\($q) \(.why)", next: $n} | tojson end' ;;
+        | if $s == "" then "\($q)\n  \(.why)\n  \($n)" else {section: "authority", group: "later", title: "\($q) \(.why)", next: $n, rung: .id, to} | tojson end' ;;
   esac
 }
 
@@ -3497,6 +3499,8 @@ sections_raw() {
   bash "$HERE/channel.sh" section 2>/dev/null
   # The findings about how the work goes (lib/findings.sh), each until the person answers it.
   bash "$HERE/findings.sh" section 2>/dev/null
+  # The weekly sheet (lib/weekly.sh): its lines until they are answered or the next one comes.
+  bash "$HERE/weekly.sh" section "$root" 2>/dev/null
   # The built-in forge sections (lib/forge.sh): what the team's sections and the workers' PRs
   # already show is not listed again. The line it says when a command waits for the person's
   # acceptance (lib/own-command.sh) becomes a pulse item too.
@@ -6152,6 +6156,8 @@ case "$sub" in
   events) cmd_events "$@" ;;
   mention) cmd_mention "$@" ;;
   findings) exec bash "$HERE/findings.sh" "$@" ;;
+  # A yes or a no to the sheet is the person's own.
+  weekly) case "${1:-}" in answer) not_worker 'weekly answer' ;; esac; exec bash "$HERE/weekly.sh" "$@" ;;
   prompts) cmd_prompts ;;
   states) cmd_states ;;
   sections) cmd_sections "$@" ;;
