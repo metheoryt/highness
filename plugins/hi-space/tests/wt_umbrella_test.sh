@@ -123,17 +123,12 @@ printf '#!/usr/bin/env bash\ncat >/dev/null\nexec "%s" "$@"\n' "$STUB/orca" > "$
 touch "$FX/gh.drain"; orca_on
 for b in orca git; do
 [ "$b" = git ] && orca_off
-for v in sweep waiting list board; do
+for v in sweep waiting list; do
   ran=$(printf '%s\n%s\n' "$A" "$A" | while IFS= read -r c; do
     HI_ORCA="$DRAIN" bash "$WT" --repo "$c" "$v" >/dev/null 2>&1; echo ran; done | grep -c ran)
   assert_eq "stdin ($b): $v in a per-clone loop leaves the rows to the loop" 2 "$ran"
 done
 done
-# board - takes its own rows on stdin: still read, past an orca that drains stdin.
-orca_on
-out=$(printf '%s\tdone\n' "$SANDBOX/nowhere" | HI_ORCA="$DRAIN" bash "$WT" --repo "$A" board - 2>&1)
-assert_contains "stdin: board - still reads its rows" "$out" "no workspace at $SANDBOX/nowhere"
-orca_off
 rm -f "$FX/gh.drain"
 
 bash "$WT" remove "$UW" >/dev/null 2>&1

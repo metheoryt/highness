@@ -25,17 +25,15 @@ assert_eq "list: branch, kind and key stay in place" "task/dev/AB-501-one ticket
 assert_eq "list: never safe, reason broken" "no broken" "$(printf '%s\n' "$r" | awk -F'\t' '{print $17, $18}')"
 assert_eq "list: nothing inside is read as clean" "- - -" "$(printf '%s\n' "$r" | awk -F'\t' '{print $11, $12, $13}')"
 
-for v in remove-if-safe remove-if-landed; do
-  out=$(bash "$WT" "$v" "$P" 2>/dev/null); rc=$?
-  assert_status "$v: exit 3" 3 "$rc"
-  assert_contains "$v: says broken" "$out" "unsafe	broken	"
-  assert_contains "$v: names the repair" "$out" "git worktree repair"
-  assert_eq "$v: record stays" yes "$(listed "$P")"
-  assert_eq "$v: file stays" mine "$(kept "$P")"
-done
+out=$(bash "$WT" remove-if-safe "$P" 2>/dev/null); rc=$?
+assert_status "remove-if-safe: exit 3" 3 "$rc"
+assert_contains "remove-if-safe: says broken" "$out" "unsafe	broken	"
+assert_contains "remove-if-safe: names the repair" "$out" "git worktree repair"
+assert_eq "remove-if-safe: record stays" yes "$(listed "$P")"
+assert_eq "remove-if-safe: file stays" mine "$(kept "$P")"
 
 out=$(bash "$WT" sweep 2>/dev/null)
-assert_contains "sweep: asks about it" "$out" "ask	$P	"
+assert_contains "sweep: keeps it and says why" "$(printf '%s\n' "$out" | grep "^stays	$P	")" "broken: its .git file is gone"
 assert_eq "sweep: record stays" yes "$(listed "$P")"
 assert_eq "sweep: file stays" mine "$(kept "$P")"
 

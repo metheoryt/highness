@@ -427,7 +427,8 @@ terminals() {
 # reports `done` after a finished turn), found by paneKey = tabId:leafId:
 # two calls for the whole workspace instead of a tui-idle wait per terminal. A chat's is its
 # state: done or idle is idle, any other state (working, a prompt, a new one) is busy. A bare
-# shell has no agentIdentity and no ps row: never listed. Exit 1: no Orca or no terminal list.
+# shell has no agentIdentity and no ps row: never listed. Exit 1: no Orca or no terminal list; with
+# HI_AGENTS_STRICT set also no `worktree ps`, without which no chat is seen.
 agents() {
   local want="${1:-}" real tl psf rc
   [ -n "$want" ] || { echo 'orca.sh agents: <worktree-path> is required' >&2; return 2; }
@@ -437,7 +438,9 @@ agents() {
   # worktree ps goes to jq through a file: as an argument (--argjson) a box with many
   # workspaces passes the kernel's limit on one ("Argument list too long").
   psf=$(mktemp "${TMPDIR:-/tmp}/hi-orca-ps.XXXXXX") || return 1
-  orca_json worktree ps --limit 10000 >"$psf" 2>/dev/null || echo '{}' >"$psf"
+  orca_json worktree ps --limit 10000 >"$psf" 2>/dev/null || {
+    [ -z "${HI_AGENTS_STRICT:-}" ] || { rm -f "$psf"; return 1; }
+    echo '{}' >"$psf"; }
   printf '%s' "$tl" | jq -r --arg a "$want" --arg b "$real" --slurpfile psa "$psf" "$JQ_POSIX"'
     def here: (. // "" | posix) as $p | $p != "" and ($p == $a or $p == $b);
     $psa[0] as $ps
