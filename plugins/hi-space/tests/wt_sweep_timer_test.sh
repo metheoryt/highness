@@ -47,7 +47,9 @@ assert_eq "orca with an archive hook: removed" no "$(there "$P")"
 P=$(landed otherhook); printf 'scripts:\n  archive: ./mine.sh\n' > "$R/orca.yaml"
 out=$(HI_ORCA_DATA="$SANDBOX/orca-data.json" FX_RM_PATH="$P" sweep)
 assert_contains "orca with another archive command: kept, the teardown may not run" "$(row "$out" "$P")" "teardown cannot be told"
-assert_eq "orca with another archive command: still there" yes "$(there "$P")"; drop "$P"
+assert_eq "orca with another archive command: still there" yes "$(there "$P")"
+printf 'scripts: {archive: "./mine.sh"}\n' > "$R/orca.yaml"; out=$(HI_ORCA_DATA="$SANDBOX/orca-data.json" FX_RM_PATH="$P" sweep)
+assert_contains "an orca.yaml that cannot be read: kept" "$(row "$out" "$P") $(there "$P")" "teardown cannot be told"; drop "$P"
 rm "$R/orca.yaml"
 
 # Orca was used here, but its CLI cannot be found (a timer's bare PATH): nothing goes, and the hour is not used up

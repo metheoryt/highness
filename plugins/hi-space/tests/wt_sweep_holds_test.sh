@@ -16,6 +16,15 @@ assert_eq "a clean clone inside, all of it on its remote: goes" would "$(row "$(
 echo SECRET=1 > "$P/notes/app/.env"; stays "a clone inside with an ignored file" "$P" "git ignores notes/app/"; rm "$P/notes/app/.env"
 git -C "$P/notes/app" worktree add -q --detach "$SANDBOX/of-inner"; stays "a clone inside with a worktree elsewhere" "$P" "git ignores notes/app/"
 git -C "$P/notes/app" worktree remove "$SANDBOX/of-inner"
+f=$(git -C "$P/notes/app" ls-files | sed -n 1p); git -C "$P/notes/app" update-index --assume-unchanged "$f"; echo more >> "$P/notes/app/$f"
+stays "a clone inside with a change git was told to overlook" "$P" "git ignores notes/app/"
+git -C "$P/notes/app" update-index --no-assume-unchanged "$f"; git -C "$P/notes/app" checkout -q -- "$f"
+assert_eq "the same clone, clean again: goes" would "$(row "$(sweep --dry-run)" "$P" | cut -f1)"
+(cd "$P/notes/app" && git checkout -q --detach && git commit -q --allow-empty -m left && git checkout -q main)
+stays "a clone inside with a commit left on no branch" "$P" "git ignores notes/app/"
+rm -rf "$P/notes/app"; git clone -q -b main "$UP" "$P/notes/app"
+(cd "$P/notes/app" && git tag only "$(git commit-tree -m t 'HEAD^{tree}')"); stays "a clone inside with a commit only a tag holds" "$P" "git ignores notes/app/"
+git -C "$P/notes/app" tag -d only >/dev/null
 git -C "$P/notes/app" commit -q --allow-empty -m w; stays "a clone inside with an unpushed commit" "$P" "git ignores notes/app/"; drop "$P"
 mkdir -p "$R/.git/hi"; printf '#!/bin/sh\necho PORT=1 > .env\n' > "$R/.git/hi/worktree-setup.sh"; chmod +x "$R/.git/hi/worktree-setup.sh"
 P=$(HI_WT_SETUP="$HERE/../lib/worktree-setup.sh" landed setupmade)
@@ -62,6 +71,8 @@ echo done > "$FX/role"; assert_eq "nothing done, its ticket done: removed" remov
 P=$(landed badtd); printf '#!/bin/sh\nexit 7\n' > "$SANDBOX/td"
 out=$(HI_WT_TEARDOWN="$SANDBOX/td" sweep); assert_eq "teardown failed: a failed row, still there" "failed yes" "$(row "$out" "$P" | cut -f1) $(there "$P")"
 assert_contains "the timer does not try again the same day" "$(row "$(HI_SWEEP_TIMER=1 sweep)" "$P")" "failed within the last day"
+printf '#!/bin/sh\nexec sleep 600\n' > "$SANDBOX/td"
+out=$(HI_SWEEP_TEARDOWN=1 HI_WT_TEARDOWN="$SANDBOX/td" sweep); assert_contains "a teardown that hangs: ended, and kept" "$(row "$out" "$P") $(there "$P")" "did not end in 1s"
 printf '#!/bin/sh\necho dump > dump.sql\n' > "$SANDBOX/td"
 out=$(HI_WT_TEARDOWN="$SANDBOX/td" sweep); assert_contains "teardown left a file: kept" "$(row "$out" "$P")" "uncommitted: dump.sql"
 assert_eq "teardown left a file: still there" yes "$(there "$P")"; drop "$P"

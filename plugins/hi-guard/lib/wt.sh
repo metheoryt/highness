@@ -2099,8 +2099,16 @@ _remove_broken() {
 # something that holds the workspace.
 _teardown() {
   local td="${HI_WT_TEARDOWN:-$HERE/worktree-teardown.sh}" rc=0
-  if [ -f "$td" ]; then (cd "$1" && HI_TEARDOWN_STRICT=$GENTLE bash "$td") >&2 || rc=$?; fi
-  if [ -z "$GENTLE" ]; then [ "$rc" -eq 0 ] || say "teardown exited $rc (non-fatal)"; return 0; fi
+  if [ -z "$GENTLE" ]; then
+    [ ! -f "$td" ] || (cd "$1" && bash "$td") >&2 || say "teardown exited $? (non-fatal)"
+    return 0
+  fi
+  # A hung one would hold the sweep's lock, and with it every later sweep.
+  # Its clock runs from here, not in the workspace: there it would be a process at work in it.
+  if [ -f "$td" ]; then
+    timed "${HI_SWEEP_TEARDOWN:-900}" env HI_TEARDOWN_STRICT=1 bash -c 'cd "$1" && exec bash "$2"' _ "$1" "$td" >&2 </dev/null || rc=$?
+  fi
+  [ "$rc" -ne 124 ] || { say "kept: the repo's teardown did not end in ${HI_SWEEP_TEARDOWN:-900}s"; return 1; }
   [ "$rc" -eq 0 ] || { say "kept: the repo's teardown failed (exit $rc)"; return 1; }
   ! sw_hold "$TROW" again || { say "kept after its teardown: $SW_TEXT"; return 1; }
 }
@@ -2118,7 +2126,9 @@ _do_remove() {
   if [ -n "$sel" ] && [ -n "$ORCA" ]; then
     # Orca runs the repo's teardown only through an archive hook, and says nothing when it has none.
     if [ -n "$GENTLE" ] && (cd "$p" && bash "$HERE/worktree-teardown.sh" --has) 2>/dev/null; then
-      case "$(cd "$MAIN" && bash "$HERE/repo-setup.sh" status 2>/dev/null </dev/null | awk -F'\t' '$1 == "orca-archive" { print $2 }')" in
+      # An orca.yaml in flow style is not read there: its archive command, if any, is unknown.
+      case "$(cd "$MAIN" && bash "$HERE/repo-setup.sh" status 2>/dev/null </dev/null |
+        awk -F'\t' '$1 == "orca-yaml" && /flow style/ { f = 1 } $1 == "orca-archive" { t = $2 } END { print f ? "UNKNOWN" : t }')" in
         WIRED|LEGACY|TWICE) ;;
         UNWIRED|ABSENT) _teardown "$p" || return 1 ;;
         # SHADOWED, CONFLICT: Orca runs another command, which may or may not run this one.

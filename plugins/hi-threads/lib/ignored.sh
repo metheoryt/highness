@@ -62,16 +62,19 @@ EOF
 }
 
 # ws_repo_saved <repository inside a workspace> <the same path in the main checkout>: nothing in it is only
-# there: a clone of its own (not a worktree of another repository), with no worktrees elsewhere, clean, no stash, each commit on a remote,
-# no unknown ignored file. What git cannot say is a no.
+# there: a clone of its own (not a worktree of another repository), with no worktrees elsewhere and no submodule's
+# repository, clean, no file git is told to overlook, no stash, each commit on a remote (one left by a checkout,
+# an amend or a reset too, and what only a tag holds), no unknown ignored file. What git cannot say is a no.
 ws_repo_saved() {
   local l
   [ -d "$1/.git" ] || return 1
   # A worktree of this clone, wherever it is, lives by this .git.
-  [ -z "$(ls -A "$1/.git/worktrees" 2>/dev/null)" ] || return 1
+  [ -z "$(ls -A "$1/.git/worktrees" "$1/.git/modules" 2>/dev/null)" ] || return 1
+  # assume-unchanged and skip-worktree: status says nothing of a change in these.
+  l=$(set -o pipefail; git -C "$1" ls-files -v 2>/dev/null | sed -n '/^[a-zS] /p') && [ -z "$l" ] || return 1
   l=$(git --no-optional-locks -C "$1" status --porcelain --untracked-files=all --ignore-submodules=none 2>&1) && [ -z "$l" ] || return 1
   l=$(git -C "$1" stash list 2>&1) && [ -z "$l" ] || return 1
-  l=$(git -C "$1" log -1 --format=%h HEAD --branches --not --remotes -- 2>&1) && [ -z "$l" ] || return 1
+  l=$(git -C "$1" log -1 --format=%h HEAD --branches --tags --reflog --not --remotes -- 2>&1) && [ -z "$l" ] || return 1
   ws_unknown "$1" "$2" >/dev/null; [ $? -eq 1 ]
 }
 
