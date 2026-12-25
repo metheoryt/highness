@@ -2119,8 +2119,10 @@ _do_remove() {
     # Orca runs the repo's teardown only through an archive hook, and says nothing when it has none.
     if [ -n "$GENTLE" ] && (cd "$p" && bash "$HERE/worktree-teardown.sh" --has) 2>/dev/null; then
       case "$(cd "$MAIN" && bash "$HERE/repo-setup.sh" status 2>/dev/null </dev/null | awk -F'\t' '$1 == "orca-archive" { print $2 }')" in
+        WIRED|LEGACY|TWICE) ;;
         UNWIRED|ABSENT) _teardown "$p" || return 1 ;;
-        UNKNOWN|'') say 'kept: whether Orca runs the repo'"'"'s teardown cannot be told'; return 1 ;;
+        # SHADOWED, CONFLICT: Orca runs another command, which may or may not run this one.
+        *) say 'kept: whether Orca runs the repo'"'"'s teardown cannot be told (the orca-archive row of /hi-space:repo-setup)'; return 1 ;;
       esac
     fi
     # --run-hooks: without it the repo's archive hook (test-DB teardown) is skipped.

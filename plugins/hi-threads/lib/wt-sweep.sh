@@ -79,6 +79,8 @@ sw_cwds() {
 # terminal, with nothing running under it and no script or command given. Exit 1: none; 2: it cannot be told.
 sw_process() {
   local in ps
+  # Git Bash lists only its own processes, never a Windows one (claude.exe, an editor).
+  ! command -v cygpath >/dev/null 2>&1 || return 2
   in=$(sw_cwds) || return 2
   in=$(printf '%s\n' "$in" | SW_P=$1 awk -F'\t' '$2 == ENVIRON["SW_P"] || index($2, ENVIRON["SW_P"] "/") == 1 { printf "%s ", $1 }')
   [ -n "$in" ] || return 1
@@ -139,7 +141,7 @@ sw_orca() {
 sw_people() {
   local l rc
   if [ -n "$ORCA" ]; then
-    l=$(bash "$ORCA_SH" agents "$1" 2>/dev/null </dev/null) || { sw_stay unknown 'Orca did not say who is in it'; return; }
+    l=$(HI_AGENTS_STRICT=1 bash "$ORCA_SH" agents "$1" 2>/dev/null </dev/null) || { sw_stay unknown 'Orca did not say who is in it'; return; }
     [ -z "$l" ] || { sw_stay session 'an agent session is open in it'; return; }
   fi
   l=$(bash "$SS_SH" list 2>/dev/null </dev/null | cut -f8 | SW_P=$1 awk '$0 == ENVIRON["SW_P"] || index($0, ENVIRON["SW_P"] "/") == 1' | sed -n 1p)

@@ -518,7 +518,8 @@ Look at the list first: `highness wt sweep --all --dry-run`.
 ```
 
 The hi-crew watch then runs it about once an hour. Without Orca, one timer does (cron, systemd):
-`highness wt sweep --timer`. On a machine with Orca, a timer whose `PATH` lacks Orca's CLI removes nothing. What went is in `~/.local/state/highness/workspaces/removed.tsv`, with each branch and commit.
+`highness wt sweep --timer`. On a machine with Orca, a timer whose `PATH` lacks Orca's CLI removes nothing.
+Under Git Bash on Windows nothing is removed: it cannot see which Windows programs work in a folder. What went is in `~/.local/state/highness/workspaces/removed.tsv`, with each branch and commit.
 
 ### The sweep
 

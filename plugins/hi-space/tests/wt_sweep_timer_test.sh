@@ -26,6 +26,7 @@ unset FX_RM_PATH
 P=$(landed agent); jq -n --arg p "$P" '{ok:true,result:{terminals:[{handle:"h1",connected:true,writable:true,worktreePath:$p,title:"t",agentIdentity:"claude",tabId:"T",leafId:"L"}]}}' > "$FX/terms.json"
 reset_log; stays "orca: an idle agent in it" "$P" "an agent session is open"
 assert_not_contains "orca: its terminal is not closed" "$(logged)" "terminal close"; rm "$FX/terms.json"
+echo '{"ok":false}' > "$FX/ps.json"; stays "orca does not say which chats are open" "$P" "Orca did not say who is in it"; rm "$FX/ps.json"
 printf '{"ok":true,"result":{"runtime":{"state":"starting","reachable":false}}}\n' > "$FX/status.json"
 stays "orca is here and does not answer" "$P" "cannot be asked who is in it"; drop "$P"
 
@@ -43,6 +44,10 @@ assert_eq "orca with an archive hook: read as wired" WIRED "$st"
 reset_log; HI_ORCA_DATA="$SANDBOX/orca-data.json" FX_RM_PATH="$P" sweep >/dev/null
 assert_not_contains "orca with an archive hook: the teardown is Orca's, not run twice" "$(logged)" "own $P"
 assert_eq "orca with an archive hook: removed" no "$(there "$P")"
+P=$(landed otherhook); printf 'scripts:\n  archive: ./mine.sh\n' > "$R/orca.yaml"
+out=$(HI_ORCA_DATA="$SANDBOX/orca-data.json" FX_RM_PATH="$P" sweep)
+assert_contains "orca with another archive command: kept, the teardown may not run" "$(row "$out" "$P")" "teardown cannot be told"
+assert_eq "orca with another archive command: still there" yes "$(there "$P")"; drop "$P"
 rm "$R/orca.yaml"
 
 # Orca was used here, but its CLI cannot be found (a timer's bare PATH): nothing goes, and the hour is not used up
