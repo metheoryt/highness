@@ -1704,6 +1704,8 @@ relayed_last() {
     2>/dev/null | tail -1
 }
 
+. "$HERE/words.sh"
+
 # bare_no_rule: a leans_on that says `no rule` without the trade-off it decides, in the form
 # `no rule: <what> vs <what>` (highness#240). Only a new relay is checked: lines already in
 # choices.jsonl keep their bare `no rule` and read back as they are.
@@ -1970,7 +1972,7 @@ cmd_choices() {
 
 # as_recommended, derived when read (see the choice line above). Names compare trimmed and
 # case-blind, so "Option A" picked against a recommended "option a" still counts as taken.
-CHOICE_AS_RECOMMENDED='def nm: tostring | ascii_downcase | sub("^\\s+"; "") | sub("\\s+$"; "");
+CHOICE_AS_RECOMMENDED="$JQ_LOWER"'def nm: tostring | lower | sub("^\\s+"; "") | sub("\\s+$"; "");
   . + {as_recommended: (if .recommended == null or .took == null then null
     else (.took == "option" and .picked != null and (.picked | nm) == (.recommended | nm)) end)}'
 
@@ -2256,10 +2258,10 @@ cmd_reports() {
 }
 
 # spec_rules <root> [<clone>] [<unknown>]: what the template's rules take from the context, into
-# R_MERGE, R_ASK, R_MARKER, R_PREFS, R_LOOK, R_CREW and R_INBOX. The ticket's clone may only narrow the merge and Asking
+# R_MERGE, R_ASK, R_MARKER, R_PREFS, R_LOOK, R_CREW, R_INBOX and R_LANGUAGE. The ticket's clone may only narrow the merge and Asking
 # lines (highness#616); with <unknown> set merging is a person's, since a ban of the clone's could not
 # be looked for. Dies on an invalid authority list or crew.merge.
-R_MERGE='' R_ASK='' R_MARKER='' R_PREFS='' R_LOOK='' R_CREW='' R_INBOX=''
+R_MERGE='' R_ASK='' R_MARKER='' R_PREFS='' R_LOOK='' R_CREW='' R_INBOX='' R_LANGUAGE=''
 spec_rules() {
   local root=$1 clone=${2:-}
   # The merge line and the Asking lines come from the context's authority list (lib/authority.sh):
@@ -2287,6 +2289,7 @@ spec_rules() {
   R_CREW="bash $(q "$HERE/crew.sh")"
   [ -z "${HIGHNESS_STATE:-}" ] || R_CREW="HIGHNESS_STATE=$(q "$HIGHNESS_STATE") $R_CREW"
   R_INBOX=$(! inbox_on || echo 1)
+  R_LANGUAGE=$(! inbox_on || person_rule)
   R_MERGE=$merge R_ASK=$ask
 }
 
@@ -2384,7 +2387,7 @@ not_worker() {
 # Asking part. So what a compaction or a resume restates is the template's own text, never a second
 # copy of it.
 spec_render() {
-  PREFS=$R_PREFS ASK=$R_ASK MARKER=$R_MARKER MERGE=$R_MERGE LOOK=$R_LOOK CREW=$R_CREW INBOX=$R_INBOX awk '
+  PREFS=$R_PREFS ASK=$R_ASK MARKER=$R_MARKER MERGE=$R_MERGE LOOK=$R_LOOK CREW=$R_CREW INBOX=$R_INBOX LANGUAGE_RULE=$R_LANGUAGE awk '
     function rep(s, ph, val,   out, i) {
       out = ""
       while ((i = index(s, ph)) > 0) { out = out substr(s, 1, i - 1) val; s = substr(s, i + length(ph)) }
@@ -2413,6 +2416,7 @@ spec_render() {
       if (line == "{{WATCHES}}") { print ENVIRON["WATCHES"]; next }
       if (line == "{{BACKGROUND}}") { if (ENVIRON["BACKGROUND"] != "") printf "%s", ENVIRON["BACKGROUND"]; next }
       if (line == "{{DECIDED}}") { if (ENVIRON["DECIDED"] != "") print "\n" ENVIRON["DECIDED"]; next }
+      if (line == "{{LANGUAGE}}") { if (ENVIRON["LANGUAGE_RULE"] != "") print ENVIRON["LANGUAGE_RULE"]; next }
       if (line == "{{IDEAS}}") { if (ENVIRON["IDEAS"] != "") print ENVIRON["IDEAS"]; next }
       line = rep(line, "{{PR}}", ENVIRON["PR"])
       line = rep(line, "{{BRANCH}}", ENVIRON["BRANCH"])

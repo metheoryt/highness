@@ -16,17 +16,21 @@
 #   crew.sh ask <KEY> --action <id>      asks for the yes to that step, with its text and its check
 #   crew.sh inbox report <KEY> <file.json>      what a worker's final report leaves for the person, before its
 #                                        worker_done; {"left": ""} when it leaves nothing
-#   crew.sh inbox [--root <dir>]         the items with no answer, by folder, oldest first, for the place
+#   crew.sh inbox [--for-person] [--root <dir>]   the items with no answer, by folder, oldest first, for the place
 #                                        of work <dir> (default: the cwd) is in
-#   crew.sh inbox --count [--root <dir>] one short line for a status line; nothing when nothing waits, or
-#                                        when the setting is off. Reads no log, no register, no Orca
-#   crew.sh inbox show <id>              the whole item, and what answers it
+#   crew.sh inbox --count [--for-person] [--root <dir>]   one short line for a status line; nothing when
+#                                        nothing waits, or when the setting is off. Reads no log, no register, no Orca
+#   crew.sh inbox show [--for-person] <id>   the whole item, and what answers it
 #   crew.sh inbox answer | did | done | undone   answer.sh
 #   crew.sh inbox move <id> talk|sign    the other folder, on the person's word
 #   crew.sh inbox seen <id>              the person has read a report's item, or has what stands still in hand
 #   crew.sh inbox settled <id> '<how>'   a question or a step that needs no answer any more: the person
 #                                        answered it in the worker's own session, or said no to a step no
 #                                        question asked for
+#
+# With --for-person the listing, the count and `show` have the scripts' own words in the person's language (words.sh).
+# Without it they are English whatever the language: the one form a script reads. So are the files, what is mailed to an
+# agent and every refusal.
 #
 # Files, each naming its place (`root`), its `folder` and its `kind`:
 #   $DIR/inbox/<KEY>/<id>.json     a question (q-…; o-…: one asked through Orca alone) or a report (r-…)
@@ -168,20 +172,41 @@ inbox_full() {
         | . + {title: $w.what, text: "Proposed: \($w.fix)", undoable: true, depends_on: [$w.goal // empty]} end'
 }
 
-# INBOX_TEXT: an item as the person and Orca's `ask` have it (jq -r; $check: a step's check line).
-INBOX_TEXT='def line($l; $v): if ($v // "") == "" then empty else "\($l): \($v)" end;
-  .title, "", (.text // empty), line("\nLeft for you"; .left),
-  (.points // [] | to_entries[] | .key as $n | .value | "", "\($n + 1). \(.question)",
-    (.options[] | "   - \(.name)", "     loses: \(.loses)", "     leans on: \(.leans_on)"),
-    "   Recommended: \(.recommended)", "   Unsure: \(.doubt)", "   A wrong choice would show: \(.shows)"),
-  (if .kind == "step" then "", "A prepared step, \(.id): it runs once, on your yes, at the HEAD you are shown (crew.sh action-show \(.ticket) \(.id)).", "Its check: \($check)" else empty end),
-  "", (if .undoable == null then empty elif .undoable then "It can be undone afterwards." else "It CANNOT be undone afterwards." end),
-  (if (.depends_on // []) == [] then empty else "Rests on: \(.depends_on | join(", "))" end)'
+# JQ_SAID: `said_item`, an item whose words a script wrote with those words in the person's language (words.sh). A
+# worker's own words are theirs, and stay.
+JQ_SAID="$JQ_SAY"'
+  def said_item: if $words == [] then . else "\(.ticket // ""): " as $k
+    | if (.kind | IN("stand", "unread", "finding", "sheet")) or .by != null
+      # The title of a stall is cut when it is kept (pass_stand), and a pair fits a text whole: it stands in .text.
+      then (.kind == "stand" and (.title | length) >= 300) as $long | (if $long and (.where // "") != ""
+          then .where as $w | (.title | ltrimstr($k)) as $cut | (.text | ltrimstr("hi-crew watch: ") | split(" on \($w)")[0] | gsub("[[:cntrl:]]+"; " ")) as $all
+            | if ($all | startswith($cut)) then .title = $k + $all else . end else . end)
+        | (if .title then .title |= (if startswith($k) then $k + (.[($k | length):] | say) else say end)
+            | if $long then .title |= .[:300] else . end else . end) | (if .text then .text |= say else . end)
+        | if .by == "close-out" then .left |= say else . end
+      # Asked through Orca alone (inbox_strays): the last part is the note, all before it is the worker speaking.
+      elif .kind == "question" and .points == null
+      then (if .title == "a question" then .title |= say else . end) | .text |= (split("\n\n") | .[-1] |= say | join("\n\n"))
+      else . end end;'
 
-inbox_text() { # <item json>
+# INBOX_TEXT: an item as the person and Orca's `ask` have it (jq -r; $check: a step's check line; $words: words.sh).
+INBOX_TEXT="$JQ_SAID"'
+  def trade_off: . as $l | [capture("^\\s*no\\s+rule\\s*:\\s*(?<a>.*\\S)\\s+vs\\.?\\s+(?<b>\\S.*)$"; "i")][0]
+    | if . == null or $words == [] then $l else "no rule: \(.a) vs \(.b)" | say end;
+  def line($l; $v): if ($v // "") == "" then empty else "\($l | say): \($v)" end;
+  said_item | .title, "", (.text // empty), (line("Left for you"; .left) | "\n" + .),
+  (.points // [] | to_entries[] | .key as $n | .value | "", "\($n + 1). \(.question)",
+    (.options[] | "   - \(.name)", "     \("loses" | say): \(.loses)", "     \("leans on" | say): \(.leans_on | trade_off)"),
+    "   \("Recommended" | say): \(.recommended)", "   \("Unsure" | say): \(.doubt)", "   \("A wrong choice would show" | say): \(.shows)"),
+  (if .kind == "step" then "", ("A prepared step, \(.id): it runs once, on your yes, at the HEAD you are shown (crew.sh action-show \(.ticket) \(.id))." | say), "\("Its check" | say): \($check | say)" else empty end),
+  "", (if .undoable == null then empty else (if .undoable then "It can be undone afterwards." else "It CANNOT be undone afterwards." end | say) end),
+  (if (.depends_on // []) == [] then empty else "\("Rests on" | say): \(.depends_on | join(", "))" end)'
+
+# inbox_text <item json> [<the pairs of words.sh>]: without them in English, as an agent is sent it.
+inbox_text() {
   local check=''
   case "$1" in *'"kind":"step"'*) check=$(act_check_line "$(act_meta "$(fact "$1" ticket)" "$(fact "$1" id)")" "$(git -C "$(jq -r .workspace "$(act_meta "$(fact "$1" ticket)" "$(fact "$1" id)")")" rev-parse HEAD 2>/dev/null)") ;; esac
-  printf '%s' "$1" | jq -r --arg check "$check" "$INBOX_TEXT"
+  printf '%s' "$1" | jq -r --arg check "$check" --argjson words "${2:-[]}" "$INBOX_TEXT"
 }
 
 # inbox_new <item json, whole>: keep it; kept already: nothing. Exit 1: it could not be kept.
@@ -207,10 +232,24 @@ ASK_FORM='The file, one JSON object, written for someone who has not followed th
    "recommended": "<an option'"'"'s name>",
    "doubt": "<what you are unsure of>",
    "shows": "<how a wrong choice would be noticed>"}]}'
+# person_rule: how a worker writes what the person reads; nothing when they named no language, or English.
+person_rule() {
+  local l help=''; l=$(person_language)
+  case "$(printf '%s' "$l" | tr 'A-Z' 'a-z')" in ''|english) return 0 ;; esac
+  # Items word for word: inbox_unfiled's, and, with no chat to tell it, pass_mail's (pass.sh).
+  help=" A \`worker_done\` that did not succeed, or comes with no pull request or with no report filed before it, reaches
+  them word for word: that in $l too."
+  ! pass_on || help="$help So does an escalation."
+  printf '%s\n' "- Write what the person reads in $l: a question with its options, what each loses, your doubt; what a report leaves
+  them; a prepared step's title and text. Plain words: what it is about first, and no internals they did not ask
+  about. Left as they are: names, commands, paths, code, quoted words, the keys of the file, \`minute\` and \`talk\`, and
+  the form \`no rule: <what> vs <what>\` around words in $l.$help All else you write (tickets, pull requests, commits,
+  other messages to agents) stays in the team's language. Their answer may come in any language."
+}
 
 cmd_ask() {
   local usage='usage: ask <KEY> <file.json> | ask <KEY> --action <id> | ask --help' key=${1:-} facts it id f n sent text step='' alone=false
-  [ "$key" != --help ] || { printf '%s\n\n%s\n' "$usage" "$ASK_FORM"; return 0; }
+  [ "$key" != --help ] || { printf '%s\n\n%s\n' "$usage" "$ASK_FORM"; person_rule; return 0; }
   case $# in 2) ;; 3) [ "$2" = --action ] || die "$usage"; step=$3 ;; *) die "$usage" ;; esac
   need_jq
   inbox_need ask "ask with Orca's own ask"
@@ -276,7 +315,7 @@ inbox_arrived() {
 }
 
 cmd_inbox() {
-  local root='' count='' silent='' sub=${1:-}
+  local root='' count='' mine='' silent='' sub=${1:-}
   need_jq
   case "$sub" in
     report|show|answer|did|undone|done|move|seen|settled|sweep) shift; inbox_need inbox; "inbox_cmd_$sub" "$@"; return ;;
@@ -284,8 +323,9 @@ cmd_inbox() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --count) count=1; shift ;;
+      --for-person) mine=1; shift ;;
       --root) root=${2:-}; [ -d "$root" ] || die "inbox: not a directory: '$root'"; shift 2 ;;
-      *) die "usage: inbox [--count] [--root <dir>] | show <id> | answer <id> [--head <sha> | --again] <reply-file> | did <KEY> <file.json> | undone <id> '<how>' [--not-done] | done [--since <when>] [--all] | move <id> talk|sign | seen <id> | settled <id> '<how>' | report <KEY> <file.json>" ;;
+      *) die "usage: inbox [--count] [--for-person] [--root <dir>] | show [--for-person] <id> | answer <id> [--head <sha> | --again] <reply-file> | did <KEY> <file.json> | undone <id> '<how>' [--not-done] | done [--since <when>] [--all] | move <id> talk|sign | seen <id> | settled <id> '<how>' | report <KEY> <file.json>" ;;
     esac
   done
   if [ -n "$count" ]; then inbox_on || return 0; else inbox_need inbox; fi
@@ -293,20 +333,21 @@ cmd_inbox() {
   # An item whose place is not known is shown in every one, never hidden.
   # A watch that stopped looking says nothing by itself (pass.sh).
   ! pass_on || silent=$(pass_silent)
+  if [ -n "$mine" ]; then words_load; else WORDS='[]'; fi
   if [ -n "$count" ]; then
-    inbox_open | jq -rs --arg r "$root" --arg s "$silent" 'map(select(.root == $r or (.root // "") == ""))
-      | [(map(select(.folder | IN("talk", "stand", "week") | not)) | length | select(. > 0) | "\(.) sign"), (map(select(.folder == "talk")) | length | select(. > 0) | "\(.) talk"),
-         (map(select(.folder == "stand")) | length | select(. > 0) | "\(.) stuck"),
-         (map(select(.folder == "week")) | select(length > 0) | "week"), ($s | select(. != ""))]
+    inbox_open | jq -rs --arg r "$root" --arg s "$silent" --argjson words "$WORDS" "$JQ_SAY"'map(select(.root == $r or (.root // "") == ""))
+      | [(map(select(.folder | IN("talk", "stand", "week") | not)) | length | select(. > 0) | "\(.) \("sign" | say)"), (map(select(.folder == "talk")) | length | select(. > 0) | "\(.) \("talk" | say)"),
+         (map(select(.folder == "stand")) | length | select(. > 0) | "\(.) \("stuck" | say)"),
+         (map(select(.folder == "week")) | select(length > 0) | "week" | say), ($s | select(. != "") | say)]
       | select(length > 0) | "📥 \(join(" "))"'
     return
   fi
-  [ -z "$silent" ] || printf '%s: nothing starts, resumes or is noticed until it looks again (/hi-crew:setup checks it)\n' "$silent"
-  inbox_open | jq -c --arg r "$root" 'select(.root == $r or (.root // "") == "")' | inbox_full | jq -rs '
+  [ -z "$silent" ] || printf '%s: nothing starts, resumes or is noticed until it looks again (/hi-crew:setup checks it)\n' "$silent" | said_lines
+  inbox_open | jq -c --arg r "$root" 'select(.root == $r or (.root // "") == "")' | inbox_full | jq -rs --argjson words "$WORDS" "$JQ_SAID"'
     def part($n; $f): [.[] | select((.folder | if IN("talk", "stand", "week") then . else "sign" end) == $f)] | sort_by(.at)
-      | if length == 0 then empty else "\($n) (\(length))", (.[] | "  \(.id)  \(.at[:16] | sub("T"; " "))  \(.kind)\(if .ticket then "  " + .ticket else "" end)  \(.title | gsub("[[:cntrl:]]+"; " "))"
-          + (if (.root // "") == "" then "  (of no known place of work)" else "" end)) end;
-    if length == 0 then "nothing waits" else part("to sign"; "sign"), part("to talk over"; "talk"), part("stands still"; "stand"), part("once a week"; "week") end'
+      | if length == 0 then empty else "\($n | say) (\(length))", (.[] | said_item | "  \(.id)  \(.at[:16] | sub("T"; " "))  \(.kind | say)\(if .ticket then "  " + .ticket else "" end)  \(.title | gsub("[[:cntrl:]]+"; " "))"
+          + (if (.root // "") == "" then "  \("(of no known place of work)" | say)" else "" end)) end;
+    if length == 0 then "nothing waits" | say else part("to sign"; "sign"), part("to talk over"; "talk"), part("stands still"; "stand"), part("once a week"; "week") end'
 }
 
 # inbox_file <what> <id>: the file that holds that item.
@@ -328,24 +369,25 @@ inbox_item() {
 
 inbox_cmd_show() {
   local it k id
-  [ $# -eq 1 ] || die 'usage: inbox show <id>'
+  if [ "${1:-}" = --for-person ]; then shift; words_load; else WORDS='[]'; fi
+  [ $# -eq 1 ] || die 'usage: inbox show [--for-person] <id>'
   it=$(inbox_item 'inbox show' "$1") || exit 2
   it=$(printf '%s\n' "$it" | inbox_full); [ -n "$it" ] || die "inbox show: $1 no longer holds"
   k=$(fact "$it" ticket); id=$1
   if [ "$(fact "$it" kind)" = sheet ]; then
-    bash "$HERE/weekly.sh" sheet "$(fact "$it" root)" || exit 2
-    printf '\n---\neach line has its own yes or no: crew.sh weekly answer <line> yes|no '"'<their words>'"'. All of a line: crew.sh weekly show <line>. What is left unanswered goes with the next sheet\n'
+    k=$(bash "$HERE/weekly.sh" sheet "$(fact "$it" root)") || exit 2; printf '%s\n' "$k" | said_lines
+    printf '\n---\neach line has its own yes or no: crew.sh weekly answer <line> yes|no '"'<their words>'"'. All of a line: crew.sh weekly show <line>. What is left unanswered goes with the next sheet\n' | said_lines
     return
   fi
-  inbox_text "$it"
-  printf '\n---\n%s, %s, since %s\n' "$(fact "$it" kind)${k:+ of $k}" "$(case "$(fact "$it" folder)" in (talk) echo 'to talk over' ;; (stand) echo 'stands still' ;; (*) echo 'to sign' ;; esac)" "$(fact "$it" at)"
+  inbox_text "$it" "$WORDS"
+  { printf '\n---\n%s, %s, since %s\n' "$(fact "$it" kind)${k:+ of $k}" "$(case "$(fact "$it" folder)" in (talk) echo 'to talk over' ;; (stand) echo 'stands still' ;; (*) echo 'to sign' ;; esac)" "$(fact "$it" at)"
   case "$(fact "$it" kind)" in
     stand) printf 'where: %s\nlook into it first, then say what you would do. It goes away by itself once its cause is gone; once the person has it in hand: crew.sh inbox seen %s\n' "$(fact "$it" where)" "$id" ;;
     question) printf 'answer: crew.sh inbox answer %s <reply-file>\n' "$id" ;;
     step) printf 'answer: crew.sh action-show %s %s, then on a yes crew.sh inbox answer %s --head <the HEAD shown> <reply-file>; on a no the same without --head\n' "$k" "$id" "$id" ;;
     report) printf 'once the person has read it: crew.sh inbox seen %s; when they have words for it: crew.sh inbox answer %s <reply-file>\n' "$id" "$id" ;;
     finding) printf 'answer: crew.sh inbox answer %s <reply-file>, {"answer": "yes" or "no", "reply": "<their words>"}\n' "$id" ;;
-  esac
+  esac; } | said_lines
 }
 
 inbox_cmd_move() {

@@ -258,4 +258,15 @@ hasnt 'trade_off: a side holding "over" picked both ways is no repeat' "$(bash "
 printf '%s\n' '{"key":"v-3","at":"2026-12-02T12:00:00Z","supersedes":"2026-12-02T11:00:00Z","options":[{"name":"ask first","leans_on":"no rule: control over spend vs hands-off"},{"name":"just go"}],"took":"option","picked":"just go"}' >>"$HIGHNESS_STATE/crew/choices.jsonl"
 has 'an answer replaced by relay --again no longer goes against' "$(bash "$P" repeats)" "$(printf 'trade_off\thands off over control over spend\t3\tv-1,v-2,v-3')"
 
+# --- a question written in the person's own language (highness#693): its options and trade-offs are told apart as in English
+rm -f "$HIGHNESS_STATE/log.jsonl"; cat >"$HIGHNESS_STATE/crew/choices.jsonl" <<'EOF'
+{"key":"w-1","at":"2026-12-01T10:00:00Z","question":"Файл или таблица?","options":[{"name":"Файл","leans_on":"values.md › Small"},{"name":"Таблица","leans_on":"no rule: скорость vs простота"}],"took":"option","picked":"таблица"}
+{"key":"w-2","at":"2026-12-02T10:00:00Z","question":"Мерить?","options":[{"name":"Мерить","leans_on":"no rule: Простота vs скорость"},{"name":"Не мерить"}],"took":"option","picked":"Не мерить"}
+{"key":"w-3","at":"2026-12-03T10:00:00Z","question":"Ждать?","options":[{"name":"Нет, сразу","leans_on":"no rule: спокойствие vs порядок"},{"name":"Ждать"}],"took":"option","picked":"Нет, сразу"}
+EOF
+hasnt 'another language: the reason of the option picked, not of the first one' "$(bash "$P" propose w-1)" 'values.md › Small'
+OUT=$(bash "$P" repeats)
+has 'another language: a repeated trade-off is seen' "$OUT" "$(printf 'trade_off\tскорость over простота\t2\tw-1,w-2')"
+hasnt 'another language: another trade-off is not mixed in' "$OUT" 'w-3'
+
 exit "$fail"

@@ -285,6 +285,12 @@ crew.sh inbox seen <id>             # you have read what a report left
 crew.sh inbox settled <id> '<how>'  # you answered in the worker's own chat, or said no to a step
 ```
 
+With `session.language` set in your own file, workers write all of this in your language, in plain words. Add
+`--for-person` to `inbox`, `inbox --count` or `inbox show` and the words around it, with what the watch writes itself,
+come in it too. Without the flag they are English whatever the language, so a script has one form to read. Highness
+ships those words for Russian; another language is one more file, `lib/words/<language>.json`, and until it is there
+they stay English. Tickets, pull requests and messages between agents are not touched.
+
 `/hi-crew:inbox` ("what waits for me") goes through them in any session: it reads the ticket, says first where it
 disagrees with the recommendation, and takes your word. The answer is kept, then mailed to the ticket's current worker,
 whichever session started it and whether or not that one is open; a worker that was lost gets it once it is resumed, and
@@ -312,7 +318,7 @@ directory:
 waits=$(bash <marketplace clone>/plugins/hi-crew/lib/crew.sh inbox --count 2>/dev/null)  # e.g. 📥 2 sign 1 talk
 ```
 
-It prints nothing when nothing waits. The place of work is the umbrella above the clone, else the clone's main
+It prints nothing when nothing waits; `inbox --count --for-person` says it in your language. The place of work is the umbrella above the clone, else the clone's main
 checkout. The files stay in the state directory (`~/.local/state/highness/crew/inbox`): their text can be
 private. Only your own file turns it on: a repo's file cannot.
 
@@ -741,7 +747,8 @@ every clone without a file of its own. Default: `push`.
 
 `session.language` (personal file only) is the language every highness skill answers in when the
 session has no words of the person's yet — a bare `/hi-crew:pulse` or `/hi-crew:start KEY`. Once
-the person writes, the chat follows what they write; unset, it is English.
+the person writes, the chat follows what they write; unset, it is English. What waits for you as files
+(What waits for you, above) is written in it too.
 
 `reflect.where` names your team's own guide to where its knowledge lives (docs, wikis, chats, other
 repos): `{"reflect": {"where": "docs/where-to-look.md"}}`, a path relative to the root of the repo

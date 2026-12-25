@@ -12,8 +12,9 @@
 # request merged) have stood for three weeks, and nothing on those tickets was taken back. Agreement alone offers
 # nothing. A kind the list holds back on purpose (`held`) is never offered, nor is a person's own.
 # The record of a kind starts again at the person's last word on it; to free it, also with another model.
+include "lower";
 def epoch: sub("\\.[0-9]+"; "") | fromdateiso8601? // 0;
-def nm: tostring | ascii_downcase | gsub("^\\s+|\\s+$"; "");
+def nm: tostring | lower | gsub("^\\s+|\\s+$"; "");
 def median: sort | .[(length / 2 | floor)];
 def span: if . >= 172800 then "\(. / 86400 | floor) days" elif . >= 7200 then "\(. / 3600 | floor) hours" else "\(. / 60 | floor) minutes" end;
 1814400 as $weeks3
