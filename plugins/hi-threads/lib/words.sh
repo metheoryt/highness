@@ -7,6 +7,7 @@
 #
 #   words/<language>.json   [["<the English a script writes>", "<the same in that language>"], …]. In both:
 #                             {1}  a part that is not translated: a name, a command, somebody's words
+#                                  At the start of a text it is one word.
 #                             <1>  a part that is words of ours too, translated in its turn
 #                           The first pair that fits a text whole is taken, so a longer one stands before a shorter
 #                           one that would also fit. A text no pair fits is shown in English.
@@ -36,9 +37,10 @@ JQ_SAY='def say_holes: [match("\\{[0-9]\\}|<[0-9]>"; "g").string];
   def say: . as $t | if $words == [] or type != "string" or . == "" then . else
     first($words[] | .[0] as $en | .[1] as $to | ($en | say_parts) as $lit
       | select(all($lit[]; . as $l | $t | contains($l))) | ($en | say_holes) as $h
-      # Ours is the longest that fits, any other the shortest.
+      # Ours is the longest that fits, any other the shortest; one that opens the text is a name, or it would take in
+      # words of ours that stand before it.
       | [$t | match("\\A" + ([range($lit | length) as $i | ($lit[$i] | gsub("(?<c>[\\[\\]\\\\.*+?^${}()|])"; "\\\(.c)")),
-          ($h[$i] // empty | if startswith("<") then "([\\s\\S]*)" else "([\\s\\S]*?)" end)] | join("")) + "\\z")][0]
+          ($h[$i] // empty | if startswith("<") then "([\\s\\S]*)" elif $i == 0 and $lit[0] == "" then "(\\S*?)" else "([\\s\\S]*?)" end)] | join("")) + "\\z")][0]
       | select(. != null) | [.captures[].string] as $got
       | (reduce range($h | length) as $i ({}; .[$h[$i]] = ($got[$i] | if $h[$i] | startswith("<") then say else . end))) as $v
       | ($to | say_parts) as $p | ($to | say_holes) as $q

@@ -14,6 +14,8 @@ latin() { printf '%s\n' "$1" | sed -E 's/crew\.sh [a-z-]+( (show|answer|seen|act
 
 # --- the table
 check 'each pair is two texts with the same holes' "$(jq -r '.[] | select((length != 2) or (map([scan("\\{[0-9]\\}|<[0-9]>")] | sort) | .[0] != .[1])) | .[0]' "$R")" ''
+check 'none stands in the way of a later one' "$(jq -r '.[] | select(.[0] | contains("\n") | not) | map(gsub("\\{(?<n>[0-9])\\}|<(?<m>[0-9])>"; "X\(.n // .m)")) | join("\t")' "$R" >"$T/two"
+  cut -f1 "$T/two" | say | paste -d '\t' "$T/two" - | awk -F'\t' '$2 != $3 { print $1 }')" ''
 check 'and stands there once' "$(jq -r 'map(.[0]) | group_by(.)[] | select(length > 1) | .[0]' "$R")" ''
 # The scripts with their quoting taken off, so that a text reads as it is written.
 cat "$L"/*.sh | sed -e "s/'\"'\"'/'/g" -e 's/\\"/"/g' -e 's/\\`/`/g' -e "s/\\\\u0027/'/g" >"$T/lib"
@@ -81,8 +83,8 @@ bash "$C" inbox answer "$ID" "$T/ra" >/dev/null 2>&1; check 'an option is known 
 sed 's/no rule: скорость vs /No  rule : скорость vs. /' "$T/rq.json" >"$T/rq2.json"; fresh; ru; bash "$C" ask K-1 "$T/rq2.json" >/dev/null
 has 'a trade-off in any form the check takes' "$(box show --for-person "$(id_of question)")" 'правила нет, выбор: скорость или простота'
 
-hasnt 'a call for help is mail to an agent while a chat holds the work' "$SPEC2" 'An escalation'
-jq -c '.crew.unattended = true' "$HIGHNESS_CONFIG" >"$T/u" && mv "$T/u" "$HIGHNESS_CONFIG"; has 'and is for the person when none does' "$(bash "$C" ask --help)" 'An escalation'
+hasnt 'a call for help is mail to an agent while a chat holds the work' "$SPEC2" 'an escalation'
+jq -c '.crew.unattended = true' "$HIGHNESS_CONFIG" >"$T/u" && mv "$T/u" "$HIGHNESS_CONFIG"; has 'and is for the person when none does' "$(bash "$C" ask --help)" 'So does an escalation'
 
 # --- a step, a report, a finding's frame, a file that cannot be read
 fresh; ru
@@ -117,6 +119,10 @@ W="the promised start of K-1 will not come: what it waited on has merged, but it
 stand "K-1: $W" "hi-crew watch: $W on K-1"; has 'a promised start that will not come' "$(box show --for-person s-1)" 'K-1: обещанный запуск K-1 не состоится: то, чего он ждал, влито, но его нет среди тикетов'
 W="its worker was lost (ctx_a); the watch could not resume it: K-1's workspace is gone (/w); start it afresh with /hi-crew:start"
 stand "K-1: $W" "hi-crew watch: $W on /w"; has 'a worker that could not be resumed, and why' "$(box show --for-person s-1)" "K-1: агент пропал (ctx_a); наблюдатель не смог его продолжить: рабочего места K-1 больше нет (/w); запустите заново"
+W="its worker was lost (ctx_a); the watch could not resume it: K-1: whether a worker runs is not known: Orca did not say what runs under run_x; nothing started"
+stand "K-1: $W" "$W"; check 'what stands before a name is ours, and what comes after' "$(box show --for-person s-1 | sed -n 1p)" 'K-1: агент пропал (ctx_a); наблюдатель не смог его продолжить: K-1: неизвестно, работает ли агент: Orca не ответила, что работает под run_x; ничего не запущено'
+W='its worker was lost (ctx_a); the watch could not resume it: nothing started: run_x moved to another session (tab: Mail), which coordinates it now; to take it here: bash crew.sh run --take run_x, then run the same command again'
+stand "K-1: $W" "$W"; has 'a Run another session took' "$(box show --for-person s-1 | sed -n 1p)" 'продолжить: ничего не запущено: run_x теперь ведёт другая сессия (вкладка: Mail); забрать сюда: bash'
 W='could not take the ticket (it is in progress under Ann, not you): its worker was stopped and its facts closed; the ticket was left as it was, the workspace /w/k is kept (rm /s/tried/K-1 to let autostart try it again)'
 stand "K-1: $W" "$W"; check 'a ticket that could not be taken' "$(latin "$(box show --for-person s-1)")" 'Ann rm '
 

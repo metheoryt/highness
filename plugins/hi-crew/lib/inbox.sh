@@ -236,9 +236,10 @@ ASK_FORM='The file, one JSON object, written for someone who has not followed th
 person_rule() {
   local l help=''; l=$(person_language)
   case "$(printf '%s' "$l" | tr 'A-Z' 'a-z')" in ''|english) return 0 ;; esac
-  # With no chat to tell it, these are the person's items word for word (pass_mail, pass.sh).
-  ! pass_on || help=" An escalation, and a \`worker_done\` that did not succeed or has no pull request,
-  reach them word for word: those in $l too."
+  # Items word for word: inbox_unfiled's, and, with no chat to tell it, pass_mail's (pass.sh).
+  help=" A \`worker_done\` that did not succeed, or comes with no pull request or with no report filed before it, reaches
+  them word for word: that in $l too."
+  ! pass_on || help="$help So does an escalation."
   printf '%s\n' "- Write what the person reads in $l: a question with its options, what each loses, your doubt; what a report leaves
   them; a prepared step's title and text. Plain words: what it is about first, and no internals they did not ask
   about. Left as they are: names, commands, paths, code, quoted words, the keys of the file, \`minute\` and \`talk\`, and
