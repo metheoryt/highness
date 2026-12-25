@@ -176,9 +176,13 @@ inbox_full() {
 # worker's own words are theirs, and stay.
 JQ_SAID="$JQ_SAY"'
   def said_item: if $words == [] then . else "\(.ticket // ""): " as $k
-    | (if (.kind | IN("stand", "unread", "finding", "sheet")) or .by != null or (.kind == "question" and .points == null)
-       then (if .title then .title |= (if startswith($k) then $k + (.[($k | length):] | say) else say end) else . end) | (if .text then .text |= say else . end) else . end)
-    | if .by == "close-out" then .left |= say else . end end;'
+    | if (.kind | IN("stand", "unread", "finding", "sheet")) or .by != null
+      then (if .title then .title |= (if startswith($k) then $k + (.[($k | length):] | say) else say end) else . end) | (if .text then .text |= say else . end)
+        | if .by == "close-out" then .left |= say else . end
+      # Asked through Orca alone (inbox_strays): the last part is the note, all before it is the worker speaking.
+      elif .kind == "question" and .points == null
+      then (if .title == "a question" then .title |= say else . end) | .text |= (split("\n\n") | .[-1] |= say | join("\n\n"))
+      else . end end;'
 
 # INBOX_TEXT: an item as the person and Orca's `ask` have it (jq -r; $check: a step's check line; $words: words.sh).
 INBOX_TEXT="$JQ_SAID"'

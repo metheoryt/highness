@@ -32,6 +32,9 @@ cat >"$T/not" <<'EOF'
 ^(started by autostart in X1 \(X1\)$|its start was cut off after its worker started; )
 ^its worker was lost \(X1\) with a question still open
 ^X1 (has no session now|is held by a chat)
+^(branch|workspace): (no temporary file|the root is not|--)
+^(no spec file|no temp file|the (root|workspace) is not a directory|this session has no hi-crew Run|someone else holds it|its ticket could not be read; not locked yet)
+^(cannot read the state of X1: its|its PR is still open: the issue|its workspace X1 is already gone$|X1 has the issue now: it keeps|X1 is X1, not merged: its|X1 move X1 )
 ^(groups: |query|s register| )
 is keptX1$|^PR #X1 is X1, but|^its new Dispatch X1X1 is recorded, but [^;]*$|^X1another open ticket|to settle, X1 it now$
 EOF
@@ -40,7 +43,7 @@ texts() {
   [ ! -f "$L/promise.sh" ] || awk -f "$HERE/_watch_texts.awk" "$L/promise.sh"
   sed -n '/^_reason_text/,/^}/p' "$L/wt.sh" | awk -f "$HERE/_watch_texts.awk"
 }
-texts | sed -e 's/%s/X1/g' -e 's/\\n$//' -e 's/^X1: //' | grep -E '[a-zA-Z]+ [a-zA-Z0-9]+ [a-zA-Z0-9]+' | sort -u >"$T/texts"
+texts | sed -E -e 's/%s/X1/g' -e 's/\\n$//' -e 's/^crew: (X1|start): //' -e 's/^start: //' -e 's/^X1: (finished|the watch)/\1/' | grep -E '[a-zA-Z]+ [a-zA-Z0-9]+ [a-zA-Z0-9]+' | sort -u >"$T/texts"
 [ "$(grep -c . "$T/texts")" -gt 100 ] && ok 'the texts of the watch are found' || no "only $(grep -c . "$T/texts") texts found"
 check 'each has its pair' "$(say <"$T/texts" | paste -d '\t' "$T/texts" - | awk -F'\t' '$1 == $2 { print $1 }' | grep -vE -f "$T/not")" ''
 check 'a new one with none would be seen' "$(echo 'its worker went for a walk' | say)" 'its worker went for a walk'
@@ -60,13 +63,14 @@ SPEC=$(bash "$C" spec --key K-1 --title One --brief-file "$T/brief" --root "$T/r
 ru
 check 'with it, the plain form a script reads is the same' "$(box --root "$T/root"; box show "$ID")" "$PLAIN"
 S=$(box show --for-person "$ID"); LIST=$(box --for-person --root "$T/root")
-has 'a question: its words' "$S" 'Рекомендация: Файл'; has 'the trade-off' "$S" 'правила нет: скорость против простота'; has 'and whether it can be undone' "$S" 'Потом это можно отменить.'
+has 'a question: its words' "$S" 'Рекомендация: Файл'; has 'the trade-off' "$S" 'правила нет, выбор: скорость или простота'; has 'and whether it can be undone' "$S" 'Потом это можно отменить.'
 check 'no English in it but names and commands' "$(latin "$S")" ''
 has 'the listing' "$LIST" 'на подпись (1)'; check 'no English there' "$(latin "$LIST")" ''
 check 'the count' "$PCOUNT|$(count)|$(box --count --for-person --root "$T/root")" "📥 1 sign|📥 1 sign|📥 1 на подпись"
 has 'what an agent is mailed keeps one form' "$(jq -r '.[0].body' "$T/messages")" 'loses: скорость'
 has 'the worker is told, in the form' "$(bash "$C" ask --help)" 'Write what the person reads in Russian'
 SPEC2=$(bash "$C" spec --key K-1 --title One --brief-file "$T/brief" --root "$T/root" --no-profile 2>/dev/null); has 'and in its spec' "$SPEC2" 'Write what the person reads in Russian'
+has 'and again after a compaction' "$(jq -nc --arg c "$T/ws" '{cwd: $c}' | bash "$C" reentry | jq -r .hookSpecificOutput.additionalContext)" 'Write what the person reads in Russian'
 check 'which is else the same' "$(printf '%s\n' "$SPEC2" | awk '/^- Write what the person reads in/ { s = 1; next } s && /^  / { next } { s = 0; print }')" "$SPEC"
 printf '%s' '{"body":"Файл","points":[{"picked":"ФАЙЛ","reply":"файл, конечно"}]}' >"$T/ra"
 bash "$C" inbox answer "$ID" "$T/ra" >/dev/null 2>&1; check 'an option is known by its name whatever its capitals' "$(bash "$C" choices K-1 | jq -r '"\(.picked) \(.as_recommended)"')" 'ФАЙЛ true'
@@ -91,6 +95,26 @@ has 'a stall' "$S" 'K-1: агент остановился 75 мин назад'
 has 'and in the plain form its own words' "$(box show s-1)" "$W"
 W='merged and reported, but the watch could not close it out: its issue could not be read (gh: no access). It is tried again at every look'
 stand "K-1: $W" "$W"; has 'one in another, with what a tool said' "$(box show --for-person s-1)" 'K-1: влито, отчёт есть, но наблюдатель не смог закрыть тикет: не удалось прочитать задачу (gh: no access). Он'
+W='an unattended start failed: worker-start: gh: no access (its workspace /w/k stays: the same start uses it again while it is clean); not retried (rm /s/tried/K-1 to retry)'
+stand "K-1: $W" "$W"; S=$(box show --for-person s-1); has 'a start that failed' "$S" 'K-1: запуск без человека не удался: Orca не запустила агента: gh: no access (рабочее место /w/k остаётся'
+check 'no English in it but what the tool said' "$(latin "$S")" 'access gh no rm '
+W='could not take the ticket (it is in progress under Ann, not you): its worker was stopped and its facts closed; the ticket was left as it was, the workspace /w/k is kept (rm /s/tried/K-1 to let autostart try it again)'
+stand "K-1: $W" "$W"; check 'a ticket that could not be taken' "$(latin "$(box show --for-person s-1)")" 'Ann rm '
+
+# --- a finding a script made; a question asked through Orca alone, whose words are the worker's
+fresh; ru
+HIGHNESS_NOW=2026-03-01T12:00:00Z bash "$L/goal.sh" open build '{"title":"Build","done_criterion":"works","due":"9w","plan":"First the parser."}' >/dev/null
+bash "$C" link K-1 build >/dev/null 2>&1
+bash "$C" watch >/dev/null 2>&1; bash "$C" watch >/dev/null 2>&1
+S=$(box show --for-person "$(id_of finding)"); has 'a finding: what is wrong' "$S" 'цель build: нет отчёта с 2026-03-01'; has 'and what is proposed' "$S" 'Предлагается: сверить план'
+check 'no English in it but names and commands' "$(latin "$S")" 'answer build no reply yes '
+fresh; ru
+B='Two of three, to sign, since Monday: loses?'
+jq -nc --arg b "$B" --arg r "$T/root" '{id: "o-1", kind: "question", ask: "msg_9", ticket: "K-1", root: $r, at: "2026-01-01T00:00:00Z", folder: "talk", title: $b,
+  text: "\($b)\n\n(Asked through Orca alone: its worker did not say whether it can be undone, nor what it rests on.)"}' >"$T/o"; mkdir -p "$T/state/crew/inbox/K-1"; cp "$T/o" "$T/state/crew/inbox/K-1/o-1.json"
+S=$(box show --for-person o-1); check 'the words of a worker are left as they are' "$(printf '%s\n' "$S" | sed -n '1p;3p')" "$B
+$B"
+has 'and the note on them is ours' "$S" '(Задано только через Orca'
 
 # --- a language with no table: the worker writes in it, the fixed words are English
 fresh; jq -c '.session.language = "Klingon"' "$HIGHNESS_CONFIG" >"$T/u" && mv "$T/u" "$HIGHNESS_CONFIG"
