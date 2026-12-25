@@ -175,7 +175,7 @@ bash "$R" restore-pending o/r 7 "$T/pend.json" >/dev/null; check 'restore-pendin
 check 'restore-pending: no event, the outdated comment in the body, nulls dropped' "$(jq -c . "$T/stdin.json")" \
   '{"body":"draft\n\nb.txt: gone","comments":[{"path":"a.txt","line":5,"side":"RIGHT","body":"mine"}]}'
 
-# --- deep mode: slices. Every changed file once, by its new path, with its changed lines; a slice
+# --- slices. Every changed file once, by its new path, with its changed lines; a slice
 # closes before a file would take it past the limits, and a file is never split.
 out=$(bash "$R" slices "$BASE" "$HEAD"); rc=$?
 check 'slices: exit 0' "$rc" 0
@@ -201,24 +201,6 @@ has 'slices: a binary file counts 0 lines' "$(bash "$R" slices "$BASE" refs/hi-r
 bash "$R" slices "$BASE" "$HEAD" --max-lines 0 2>/dev/null; check 'slices: a zero limit is usage' "$?" 2
 bash "$R" slices "$BASE" 2>/dev/null; check 'slices: no head is usage' "$?" 2
 bash "$R" slices deadbeef "$HEAD" 2>/dev/null; check 'slices: an unresolvable range fails' "$?" 3
-
-# --- key and task.
-check 'key: lowercase, one dash per slash' "$(bash "$R" key Own.er/Re_po 42)" 'review-own.er-re_po-42'
-check 'key: other bytes become dashes' "$(bash "$R" key 'o/r p' 1)" 'review-o-r-p-1'
-bash "$R" key o/r 4x 2>/dev/null; check 'key: a PR that is not a number is usage' "$?" 2
-out=$(bash "$R" task --pr-url https://github.com/o/r/pull/7 --key review-o-r-7 --base "$BASE" --head "$HEAD" --workspace /ws/rv-7); rc=$?
-check 'task: exit 0' "$rc" 0
-has 'task: the PR' "$out" 'https://github.com/o/r/pull/7 (o/r#7)'
-has 'task: the plugin by absolute path' "$out" "PLUGIN=$(cd "$HERE/.." && pwd -P)"
-has 'task: the shas' "$out" "BASE_SHA=$BASE"
-has 'task: the workspace' "$out" '`/ws/rv-7`'
-has 'task: no voice' "$out" 'VOICE=none'
-has 'task: subagents asked for' "$out" 'subagent_type: "hi:reviewer"'
-has 'task: the post is the person action' "$out" 'never by you'
-hasnt 'task: every placeholder filled' "$out" '{{'
-has 'task: a voice file' "$(bash "$R" task --pr-url https://github.com/o/r/pull/7 --key k --base b --head h --workspace w --voice /v.md)" 'VOICE=/v.md'
-bash "$R" task --pr-url https://example.com/x --key k --base b --head h --workspace w 2>/dev/null
-check 'task: not a github PR url is usage' "$?" 2
 
 # --- submit: posts only what the cards showed. The stub answers the PR head from $T/headsha.
 cat >"$T/bin/gh" <<'EOF'
@@ -269,32 +251,5 @@ check 'submit: the payload of that sha256 posts' "$(sb --head abc --sha256 "$psh
 : >"$STUB_LOG"
 check 'submit: a payload changed since the cards is exit 4' "$(sb --head abc --sha256 0000)" 'rc=4'
 check 'submit: and reaches no gh call' "$(wc -l <"$STUB_LOG" | tr -d ' ')" 0
-
-# --- bots: a known review bot, so review points at brief. The team's lists, or a bot's review.
-bo() { bash "$R" bots o/r "${1:-7}" 2>"$T/err"; echo "rc=$?"; }
-echo '[]' >"$T/reviews.json"
-check 'bots: none listed, no reviews: exit 1' "$(bo)" 'rc=1'
-echo '[{"id":1,"state":"COMMENTED","user":{"login":"ann","type":"User"}},{"id":2,"state":"APPROVED","user":{"login":"github-actions[bot]","type":"Bot"}}]' >"$T/reviews.json"
-check 'bots: a person s review and the Actions user are no review bot' "$(bo)" 'rc=1'
-echo '[{"id":3,"state":"COMMENTED","user":{"login":"coderabbitai[bot]","type":"Bot"}}]' >"$T/reviews.json"
-echo '[{"id":4,"state":"PENDING","user":{"login":"lazy[bot]","type":"Bot"}}]' >>"$T/reviews.json"
-check 'bots: a Bot s submitted review, across pages; a pending one is not' "$(bo)" 'coderabbitai[bot]
-rc=0'
-echo '[{"id":5,"state":"COMMENTED","user":{"login":"gatekeeper","type":"User"}}]' >"$T/reviews.json"
-check 'bots: a plain account reviewing is no bot unless listed' "$(bo)" 'rc=1'
-mkdir -p .claude && echo '{"review": {"bots": ["gatekeeper"]}}' >.claude/highness.json
-check 'bots: a review.bots login that reviewed' "$(bo)" 'gatekeeper
-rc=0'
-echo '[]' >"$T/reviews.json"
-echo '{"crew": {"bots": ["reviewer-x"]}}' >"$HIGHNESS_CONFIG"
-check 'bots: the team s lists count with no review yet' "$(bo)" 'gatekeeper
-reviewer-x
-rc=0'
-check 'bots: the PR s reviews unreadable: exit 3, the lists still printed' "$(bo 8)" 'gatekeeper
-reviewer-x
-rc=3'
-has 'bots: and the failure is said' "$(cat "$T/err")" 'reading the reviews of o/r#8 failed'
-bash "$R" bots o/r 2>/dev/null; check 'bots: no PR is usage' "$?" 2
-rm -f .claude/highness.json; echo '{}' >"$HIGHNESS_CONFIG"
 
 exit $fail

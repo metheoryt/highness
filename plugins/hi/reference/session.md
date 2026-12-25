@@ -11,7 +11,7 @@ The chat follows the user, not the skill.
    who writes Russian gets Russian, whatever language the skill text is in.
 2. **The first message of a session is the skill call itself.** Any word of another language in
    its arguments (`/hi:design как сделать кэш`) sets that language.
-3. **No words of the user's yet** (`/hi:reflect`, `/hi:debug KEY` as the first message; a
+3. **No words of the user's yet** (`/hi:reflect`, `/hi:design KEY` as the first message; a
    ticket key, PR number, path or flag is not a word): `session.language` from the user's own
    config, when it is set — a language name such as `Russian`:
    `bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get --user .session.language`.
@@ -29,7 +29,7 @@ It does not cover:
   cut files — English, unless the user or the team's conventions set another language for them.
 - **Outward text** (a ticket comment, a chat message to a colleague): the language of the place it
   lands, never the chat's by default.
-- **A review itself** (`/hi:review`, `/hi:brief`: its body and inline comments): the language of
+- **A review itself** (`/hi:brief`: its body and inline comments): the language of
   the pull request — its title, body and existing threads — never the chat's by default. The
   person's voice file (`review.voice`) may say otherwise.
 
@@ -40,9 +40,6 @@ person and hands what can be done without them to a hi-crew worker with `/hi-cre
 person's attention is the scarce thing: a session that builds in place sits on a test suite while
 they wait to talk. Without `/hi-crew:start` among the session's skills, the work is done here, as
 before.
-
-The methods used while building (`/hi:debug`, `/hi:tdd`) do not count: they go with whoever builds,
-here or in a worker, and never move the build by themselves.
 
 A worker needs a ticket. Before handing off, find it, or file it, in the repo's tracker (the
 `tracker` the highness config names, else a GitHub issue; `lib/tracker.sh create` of this plugin files
@@ -83,7 +80,7 @@ or hi-crew, when either is enabled) knows the root:
 
 ## Nothing reaches GitHub unasked
 
-For `/hi:review` and `/hi:brief`: the only write to GitHub is the review the person chose in the
+For `/hi:brief`: the only write to GitHub is the review the person chose in the
 verdict question, and the deletion of their own pending review it replaces. No reply in anyone's
 thread, no label, no re-request, no resolved thread: those are the person's, listed as
 `action for you:` lines.
