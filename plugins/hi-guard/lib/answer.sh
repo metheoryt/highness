@@ -184,6 +184,7 @@ inbox_cmd_answer() {
   # From here on nothing takes a Run: the one this session holds would be lost.
   HI_NO_BIND=1 ANSWERING=1; export HI_NO_BIND
   kind=$(jq -r 'if .item then "step" else .kind end' "$f"); key=$(jq -r '.ticket // .key // empty' "$f")
+  [ -n "$kind" ] || die "inbox answer: $id cannot be read: $f"
   [ -z "$head" ] || [ "$kind" = step ] || die "inbox answer: --head is a yes to a prepared step, and $id is a $kind"
   [ -z "$again" ] || [ "$kind" = question ] || die "inbox answer: --again is a second answer to a question, and $id is a $kind"
   case "$kind" in
