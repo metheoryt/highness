@@ -54,14 +54,14 @@ bash "$C" list >/dev/null; bash "$C" choices >/dev/null
 check 'the log did not grow' "$(wc -l <"$T/state/log.jsonl")" "$n"
 
 echo '--- close, and a key opened again starts clean'
-bash "$C" record A-1 '{"pr":"https://f/pr/3","retro_at":"x"}'
+bash "$C" record A-1 '{"pr":"https://f/pr/3","note":"x"}'
 bash "$C" close A-1 2>/dev/null
 check 'closed: out of the list' "$(bash "$C" list | jq -r .key | tr '\n' ' ')" 'R-3 '
 check 'closed: its entry is gone' "$([ -e "$T/state/register/A-1.json" ] && echo kept || echo gone)" gone
 check 'closed: get --any reads the last facts' "$(bash "$C" get --any A-1 | jq -r .pr)" 'https://f/pr/3'
 check 'closed: its facts on the close decision' "$(jq -r 'select(.crew == "closed" and .entry == "A-1") | .facts.pr' "$T/state/log.jsonl" | tail -1)" 'https://f/pr/3'
 bash "$C" record A-1 '{"title":"fourth","dispatch":"ctx_a4"}'
-check 'opened again: only its new facts' "$(bash "$C" get A-1 | jq -r '[.title, .dispatch, (.pr // "-"), (.retro_at // "-")] | join(" ")')" 'fourth ctx_a4 - -'
+check 'opened again: only its new facts' "$(bash "$C" get A-1 | jq -r '[.title, .dispatch, (.pr // "-"), (.note // "-")] | join(" ")')" 'fourth ctx_a4 - -'
 check 'opened again: open' "$(bash "$HERE/../../hi/lib/register.sh" state A-1 | jq -r .state)" open
 bash "$C" record A-1 '{"parent":"no-such-goal"}' 2>/dev/null
 check 'a parent must be an entry' "$?" 2

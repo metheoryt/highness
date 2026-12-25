@@ -297,7 +297,7 @@ then answers `approval_not_open`, and only the worker's terminal can answer it.
 A message from the dispatch of facts with a `worker_kind` and a `guide` (a worker `crew.sh dispatch`
 started for another plugin, such as a deep review): read that guide file and handle the message
 as it says. Its answers still go through `relay`, below; it has no ticket and no PR of its own,
-so no retro.
+so nothing of a ticket's close applies to it.
 
 - **A question** (`ask`) or a **decision gate**: the worker stops for a person's decision. Never answer it yourself, even
   when the answer looks obvious: show it to the user point by point,
@@ -374,13 +374,13 @@ so no retro.
   bots' findings and comments go to the worker itself as a round (the bots' as one round per push, once they stand still for `crew.bot_quiet`) (and an approval too, when crew.merge is
   `on_green`), and so does a PR the ticket waits on (`waits_on`) merging or closing; they reach
   you only when no worker Dispatch took them. A waited-on PR merging or closing (`a PR it waits on
-  was …`) is not the ticket settling: never close its facts or run its retro for it; tell the
+  was …`) is not the ticket settling: never close its facts for it; tell the
   user, and offer a round to the worker to merge the trunk in and carry on. Then
   `bash "$C" events --ack` (it reads this Run's events only; another session's stay for it), and handle it as `hi-crew:pulse` does: the ticket's own PR merged or
   closed → offer to close the facts; a person's comment, an approval, or a worker event that fell back to you →
   read it, show it with your read, and send the worker a round only on the user's decision.
   `closed out after its merge: …`: the watch settled the ticket by itself (`crew.close_out` in the user's own
-  config): its facts are closed and its workspace is gone, or stays for the reason named. Run no retro, close
+  config): its facts are closed and its workspace is gone, or stays for the reason named. Close
   and release nothing; tell the user only what the worker's report, quoted whole there, leaves for them, and
   why a workspace stays. When it says the issue stays open, give the issue the label the team's process has
   for what it waits for. `merged and reported, but not closed out: …` names what still waits: settle that.
@@ -452,10 +452,10 @@ so no retro.
   its chat, so do not restate them (same branch, same PR, no force-push, the review loop).
 
 When the ticket is settled (PR merged or closed) and `bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get --user .crew.close_out` is not
-`true` (when it is, the watch does all of this for a merged one once its worker reported), run the short retro in this session first
-(`reference/retro.md`, `lib/retro.sh`), then `bash "$C" close <KEY>` and offer to release the
-workspace. A ticket that stays open says what it waits for in the retro's note; `close` takes its
-in-progress label off.
+`true` (when it is, the watch does all of this for a merged one once its worker reported), run `bash "$C" close <KEY>` and offer to release the
+workspace. On a ticket that stays open after its pull request (a live proof, a later stage) comment first,
+the way the team comments: `Stays open: waits for <what, and who or when>`; `close` takes its
+in-progress label off, and the ticket then gets the label the team's process has for what it waits for.
 
 ## A design the person proposes
 

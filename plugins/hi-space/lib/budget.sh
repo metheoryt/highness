@@ -34,7 +34,7 @@
 #   crew.budget.on_unknown          "hold" (default) or "go" when no figure can be read
 #   crew.budget.five_hour_per_start points of the 5-hour window one worker takes, for `starts`
 #                                   (default 20: five workers started by hand at once spent a
-#                                   whole window, highness#37's retro)
+#                                   whole window, highness#37)
 #   crew.budget.seven_day_per_start points of the 7-day window one worker takes (default 2: the
 #                                   memory pass took about ten times more of the 5-hour window
 #                                   than of the 7-day one, #37). Both are estimates; tune them.

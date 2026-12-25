@@ -57,7 +57,7 @@
 #                                              becomes work loses its idea label)
 #   tracker.sh [--root DIR] --github <owner/repo> comment|read|move|unlabel <KEY> ... | search ...
 #                                              the same on that repo's GitHub issue, whatever tracker
-#                                              is configured (retro.sh, for a root with none; an idea's
+#                                              is configured (for a root with none; an idea's
 #                                              write-back from an ideas list); the key is
 #                                              <repo>-<number> in any case, another key is refused
 # An idea never rises: sections and candidates leave out every ticket carrying the idea label.

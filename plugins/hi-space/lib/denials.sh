@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# denials.sh — the denial log: one local file, one JSON object per line, for a retro or a person
+# denials.sh — the denial log: one local file, one JSON object per line, for a person
 # looking for false denials and rules worth loosening.
 #
 #   denials.sh permission-denied   Claude Code's PermissionDenied hook JSON on stdin
@@ -10,7 +10,7 @@
 # do not fire it, so nothing is logged twice, and a settings deny rule is not logged at all.
 #
 # The file: ${HIGHNESS_STATE:-${XDG_STATE_HOME:-~/.local/state}/highness}/denials.jsonl, created
-# owner-only. hi-crew's retro.sh reads the same path. A line:
+# owner-only. A line:
 #   time        ISO 8601 UTC
 #   session     the Claude Code session id (the transcript's file name without .jsonl)
 #   cwd         the session's cwd
@@ -29,7 +29,7 @@
 #
 # HI_GUARD_PROBE=1 in the environment: nothing is logged. hi-crew sets it when it puts an action
 # the person already approved to guard.sh as a probe; no agent met that decision, so a line would
-# read in a retro as a denial the worker hit. A probe's deny is kept on the action itself.
+# read as a denial the worker hit. A probe's deny is kept on the action itself.
 
 DENIAL_MAX=2000
 
