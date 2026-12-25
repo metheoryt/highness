@@ -75,9 +75,9 @@ keeps for them, and `# source: personal`, their own notes); both are theirs.
 2. **Past problems**: what the touched code has been through, from what this session can reach:
    `git log` on the touched paths, the tracker the intent text names, earlier review threads. Look
    for this only to judge whether a bold idea (below) holds.
-3. **CI**, for a GitHub PR: `gh pr checks <number> --repo <repo>` → `CI: passing`, `CI: failing —
+3. **CI**: `gh pr checks <number> --repo <repo>` → `CI: passing`, `CI: failing —
    <name>: <reason>`, `CI: pending`, `CI: none` (it says no checks are reported) or `CI: not read — <why>` (any
-   other error). Anything but passing is the brief's first line; failing or not read, no approval is
+   other error; another forge whose checks the team's tools do not show). Anything but passing is the brief's first line; failing or not read, no approval is
    recommended.
 4. **The diff** is read through one `hi:reviewer` subagent per slice (step 1; Agent tool,
    `subagent_type: "hi:reviewer"`), all launched in one message (at most six at a time; more go in
@@ -198,7 +198,8 @@ Every call below runs in the checkout, with
    Exit 1 → it folds into the body as `<path>:<line>: <comment>`, since GitHub rejects the whole
    review for one comment off the diff. Exit 3 → say the error; no post.
 2. **Their pending review.** `bash "$R" pending <repo> <number> "$ME" > "$D/<number>.pending.seen.json"`
-   (exit 1: none; remove the file). Its comments are part of what will be posted: each
+   (exit 1: none; remove the file). Its body and comments are part of what will be posted: the
+   body joined to the drafted one, each comment
    through the anchor check, one whose line is no longer in the diff folded into the body, a
    draft comment that repeats one of theirs dropped. Posting replaces that pending review, so a
    comment left out here would be lost.
