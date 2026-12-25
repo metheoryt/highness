@@ -27,7 +27,7 @@ check 'nothing in it is written nowhere any more' "$gone" ''
 # --- everything the watch may say of a ticket has a pair. Not for the person: plain news, notes, what a worker is told, keys.
 cat >"$T/not" <<'EOF'
 ^(asked|closeout|dialog|hold|pr|unread|tool|slept|waits|skipped|X1X1closeout done) X1
-^(cannot tell whether a worker|hi-crew is not loaded|effort 'X1'|model 'X1'|Orca passes no|no tracker highness reads|whether it carries the label)
+^(cannot tell whether a worker|effort 'X1'|model 'X1'|Orca passes no|no tracker highness reads|whether it carries the label)
 ^(continue after the|a new Task and Dispatch: |Orca skips its runs |the watch told it to continue$|crew: X1: X1: |the computer (went to sleep|or Orca restarted)|the watch resumed it$|X1: the watch told it to continue$)
 ^(started by autostart in X1 \(X1\)$|its start was cut off after its worker started; )
 ^its worker was lost \(X1\) with a question still open
@@ -36,6 +36,7 @@ cat >"$T/not" <<'EOF'
 ^(no spec file|no temp file|the (root|workspace) is not a directory|this session has no hi-crew Run|someone else holds it|its ticket could not be read; not locked yet)
 ^(cannot read the state of X1: its|its PR is still open: the issue|its workspace X1 is already gone$|X1 has the issue now: it keeps|X1 is X1, not merged: its|X1 move X1 )
 ^The worker was (not sent this: its pane|sent this as a new round)
+^(tell X1 |the pull request of X1 is X1 already|X1 \(this session asked to hear of it once\)|it serves X1, whose budget|it serves X1 X1, which is|X1, whose budget)
 ^(groups: |query|s register| )
 is keptX1$|^PR #X1 is X1, but|^its new Dispatch X1X1 is recorded, but [^;]*$|^X1another open ticket|to settle, X1 it now$
 EOF
@@ -107,6 +108,8 @@ has 'a title cut when it was kept' "$(box show --for-person s-1 | sed -n 1p)" 'K
 W='an unattended start failed: worker-start: gh: no access (its workspace /w/k stays: the same start uses it again while it is clean); not retried (rm /s/tried/K-1 to retry)'
 stand "K-1: $W" "$W"; S=$(box show --for-person s-1); has 'a start that failed' "$S" 'K-1: запуск без человека не удался: Orca не запустила агента: gh: no access (рабочее место /w/k остаётся'
 check 'no English in it but what the tool said' "$(latin "$S")" 'access gh no rm '
+W="the promised start of K-1 will not come: what it waited on has merged, but it is not among the tickets autostart may start (closed, taken, or without its label). Correct that, or take it back: autostart's label off K-1 first, then crew.sh link K-1 inbox '{}'"
+stand "K-1: $W" "hi-crew watch: $W on K-1"; has 'a promised start that will not come' "$(box show --for-person s-1)" 'K-1: обещанный запуск K-1 не состоится: то, чего он ждал, влито, но его нет среди тикетов'
 W='could not take the ticket (it is in progress under Ann, not you): its worker was stopped and its facts closed; the ticket was left as it was, the workspace /w/k is kept (rm /s/tried/K-1 to let autostart try it again)'
 stand "K-1: $W" "$W"; check 'a ticket that could not be taken' "$(latin "$(box show --for-person s-1)")" 'Ann rm '
 

@@ -312,5 +312,19 @@
 ["an agent here is busy (a terminal or a chat)", "агент здесь занят (терминал или чат)"],
 ["its tmux window ({1}) is still open", "его окно tmux ({1}) ещё открыто"],
 
+["the promised start of {1} will not come: <2>. Correct that, or take it back: autostart's label off {3} first, then {4}", "обещанный запуск {1} не состоится: <2>. Исправьте это или отмените обещание: сначала снимите с {3} метку автозапуска, затем {4}"],
+["what it waited on has merged, but <1>", "то, чего он ждал, влито, но <1>"],
+["it waits on {1}, which ended with no pull request", "он ждёт {1}, а тот закончился без пул-реквеста"],
+["it waits on {1}, whose pull request was closed without a merge", "он ждёт {1}, а его пул-реквест закрыт без слияния"],
+["it is not among the tickets autostart may start (closed, taken, or without its label)", "его нет среди тикетов, которые автозапуск может начать (закрыт, взят или без метки)"],
+["autostart tried it before and does not again (rm {1} to let it)", "автозапуск уже пробовал его начать и больше не будет (чтобы попробовал: rm {1})"],
+["the candidates command skips it and gives no reason", "команда, которая отбирает тикеты, пропускает его и не говорит почему"],
+["it serves {1}, which is not on the register", "он относится к {1}, а этого нет в реестре"],
+["it serves {1}, which is not a goal or a direction", "он относится к {1}, а это не цель и не направление"],
+["it serves goal {1}, which is {2}: an unattended start is only on an open or driven goal, or under an open direction such as the inbox", "он относится к цели {1}, её состояние: {2}, а без человека запускается только то, что относится к открытой цели или направлению"],
+["it serves direction {1}, which is {2}: an unattended start is only on an open or driven goal, or under an open direction such as the inbox", "он относится к направлению {1}, его состояние: {2}, а без человека запускается только то, что относится к открытой цели или направлению"],
+["hi-crew is not loaded in {1} under {2}, so its hooks, the budget pause among them, do not run in a worker there (/hi-crew:setup enables it at user scope)", "в {1} под {2} не подключён hi-crew, поэтому его хуки, в том числе пауза по бюджету, у агента там не работают (подключить: /hi-crew:setup)"],
+["{1}: its main checkout is not trusted in the workers' Claude config; on the person's yes: {2}", "{1}: в настройках Claude для агентов нет доверия к основной копии репозитория; если доверяете: {2}"],
+
 ["<1>; <2>", "<1>; <2>"]
 ]
