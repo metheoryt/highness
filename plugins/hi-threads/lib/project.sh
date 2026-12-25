@@ -1,8 +1,8 @@
 # project.sh — sourced by the passes over a project that a model judges and a script writes for (sweep.sh,
 # weekly.sh): which repos the project has, what may be written where, one pass at a time.
 #
-# The caller sets HERE, STATE and W (its temp dir; its labels one a line in $W/labels, BOARD the GitHub project); `project` sets ROOT and fills $W/all, $W/scope and
-# $W/not. The caller defines own_jobs (the projects with such a pass of their own, one path a line), die and
+# The caller sets HERE, STATE, W (its temp dir, with the labels of what it files one a line in $W/labels) and
+# BOARD (the GitHub project of it, or empty); `project` sets ROOT and fills $W/all, $W/scope and $W/not. The caller defines own_jobs (the projects with such a pass of their own, one path a line), die and
 # reads DRY, PUBLIC (may it write text in public repos), LOCK and DIR (its state dir). bash 3.2, jq 1.7.
 
 sum() { printf '%s' "$1" | cksum | cut -d' ' -f1; }

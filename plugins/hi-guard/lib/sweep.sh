@@ -285,7 +285,8 @@ say() { printf '%s\t%s\t%s\n' "$1" "$(f .item.id)" "$2" | tee -a "$W/did"; }
 
 # file_ticket: file the plan's ticket, where the team of its repo keeps them. TICKET is it as owner/repo#N, or
 # the tracker's own key; one already there with this item's mark or the same title is taken. Exit 1 with WHY
-# when it was not filed. The fault of a first-run ticket goes beside it, on GitHub.
+# when it was not filed. The fault of a first-run ticket goes beside it, on GitHub. What was seen, lines of this
+# machine's logs and state, stays out of a team's Jira or YouTrack: the register's log has it.
 file_ticket() {
   local repo id p kind='' mark
   TICKET=''; repo=$(f '.file.repo | strings' | tr 'A-Z' 'a-z'); id=$(f .item.id)
@@ -296,9 +297,9 @@ file_ticket() {
   # Jira and YouTrack would show the comment, so there the mark is plain text.
   if [ -n "$kind" ]; then mark="hi:sweep $id"; else mark="<!-- hi:sweep $id -->"; fi
   # The title is checked and cleaned with the body: its first line.
-  printf '%s' "$P" | jq -r --arg m "$MARKER" --arg mark "$mark" '(.file.title | gsub("\\s+"; " ") | .[:200]),
+  printf '%s' "$P" | jq -r --arg m "$MARKER" --arg mark "$mark" --arg kind "$kind" '(.file.title | gsub("\\s+"; " ") | .[:200]),
     "\($m) \(.file.body[:10000])\n\n" + (if .item.kind == "ticket" then "Found while checking \(.item.id)." else "From a loose end a session left on \(.item.said_at[:10])." end)
-    + (if (.evidence | length) > 0 then "\n\nSeen:\n" + (.evidence | map("- `\(.quote | gsub("`"; ""))` (\(.from))") | join("\n")) else "" end)
+    + (if $kind == "" and (.evidence | length) > 0 then "\n\nSeen:\n" + (.evidence | map("- `\(.quote | gsub("`"; ""))` (\(.from))") | join("\n")) else "" end)
     + "\n\n\($mark)"' >"$W/post"
   if [ -n "$kind" ]; then file_team "$p" "$kind" "$mark"; else file_in "$repo" "$mark"; fi
 }
