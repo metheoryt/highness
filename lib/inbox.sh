@@ -115,15 +115,34 @@ inbox_gone() {
   jq -c 'select(.status == "settled" or (.kind == "question" and .closed != null)) | .id, (.ask // empty)' "${all[@]}" | jq -sc .
 }
 
+# inbox_unread <file>: what stands in the listing for a file that cannot be read, under the id its name says, so it is neither
+# lost nor taken for answered. Of no known place, so shown in every one.
+inbox_unread() {
+  local k=${1%/*}; k=${k##*/}
+  case "$1" in *.jsonl) k=${1##*/}; k=${k%.jsonl} ;; esac
+  case "$k" in .*) k='' ;; esac
+  jq -nc --arg f "$1" --arg k "$k" '{id: ($f | sub(".*/"; "") | sub("[.]jsonl?$"; "")), kind: "unread", folder: "stand", at: "", title: "cannot be read: \($f)",
+    text: "Look at the file, then repair it or take it away. Until then nobody is told what it holds."} + (if $k == "" then {} else {ticket: $k} end)'
+}
+
+# inbox_read <jq filter> <file>…: the filter over each item's file; in place of one that cannot be read, inbox_unread.
+inbox_read() {
+  local do="if type == \"object\" then ($1) else error(\"no item\") end" out f; shift
+  if [ -z "$(grep -L '{' "$@")" ] && out=$(jq -c "$do" "$@" 2>/dev/null); then [ -z "$out" ] || printf '%s\n' "$out"; return 0; fi
+  for f in "$@"; do
+    if grep '{' "$f" >/dev/null 2>&1 && out=$(jq -c "$do" "$f" 2>/dev/null); then [ -z "$out" ] || printf '%s\n' "$out"; else inbox_unread "$f"; fi
+  done
+}
+
 # inbox_open: every item with no answer, of every place, one JSON object a line, a finding's and a sheet's as it is kept.
 inbox_open() {
   local f k out steps=() items=() found=() ans=()
   for f in "$DIR"/inbox/*/*.json; do [ ! -f "$f" ] || items+=("$f"); done
   for f in "$DIR"/actions/*/*.json; do [ ! -f "$f" ] || steps+=("$f"); done
   for f in "$DIR"/inbox/.findings/*.json "$DIR"/inbox/.week/*.json; do [ ! -f "$f" ] || found+=("$f"); done
-  [ ${#found[@]} -eq 0 ] || cat "${found[@]}"
-  out=$([ ${#items[@]} -eq 0 ] || jq -c 'select(.closed == null)' "${items[@]}"
-    [ ${#steps[@]} -eq 0 ] || jq -c 'select(.status == "prepared" and .item != null and .item.closed == null)
+  [ ${#found[@]} -eq 0 ] || inbox_read . "${found[@]}"
+  out=$([ ${#items[@]} -eq 0 ] || inbox_read 'select(.closed == null)' "${items[@]}"
+    [ ${#steps[@]} -eq 0 ] || inbox_read 'select(.status == "prepared" and .item != null and .item.closed == null)
       | {id, kind: "step", ticket: .key, at: .prepared_at, asked_at} + .item' "${steps[@]}")
   [ -n "$out" ] || return 0
   while IFS= read -r k; do
@@ -132,7 +151,9 @@ inbox_open() {
 $(printf '%s\n' "$out" | jq -r 'select(.kind | IN("report", "stand") | not) | .ticket' | sort -u)
 EOT
   [ ${#ans[@]} -gt 0 ] || { printf '%s\n' "$out"; return 0; }
-  printf '%s\n' "$out" | jq -c --slurpfile a <(cat "${ans[@]}") "$JQ_ITEM"'. as $i
+  # A line that cannot be read hides none of the other answers.
+  jq . "${ans[@]}" >/dev/null 2>&1 || for f in "${ans[@]}"; do jq . "$f" >/dev/null 2>&1 || inbox_unread "$f"; done
+  printf '%s\n' "$out" | jq -c --slurpfile a <(jq -cR 'fromjson? | objects' "${ans[@]}") "$JQ_ITEM"'. as $i
     | select(($i.kind | IN("report", "stand")) or (any($a[]; .key == $i.ticket and (.ask == ($i.ask // $i.id) or (.ask_body | item_of) == $i.id)) | not))'
 }
 
@@ -300,7 +321,9 @@ inbox_file() {
 # inbox_item <what> <id>: that item while it waits; dies once it does not.
 inbox_item() {
   inbox_file "$1" "$2" >/dev/null || exit 2
-  inbox_open | jq -c --arg i "$2" 'select(.id == $i)' | grep . || die "$1: $2 waits for no answer any more"
+  local it; it=$(inbox_open | jq -c --arg i "$2" 'select(.id == $i)'); [ -n "$it" ] || die "$1: $2 waits for no answer any more"
+  [ "$1" = 'inbox show' ] || [ "$(fact "$it" kind)" != unread ] || die "$1: $2 $(fact "$it" title)"
+  printf '%s\n' "$it"
 }
 
 inbox_cmd_show() {
