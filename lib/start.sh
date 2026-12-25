@@ -606,7 +606,7 @@ cmd_start() {
     || die 'start: --facts must be a JSON object'
   bad=$(record_refuses "$key" "$fields"); [ -z "$bad" ] || die "start: $bad; nothing started"
   # Autostart asked already, and reads the first line here as what failed.
-  [ "$take" = exclusive ] || caps_by_hand "$key" "$root" "$(printf '%s' "$fields" | jq -r '.parent // ""')" "$(printf '%s' "$fields" | jq -r '.url // ""')"
+  [ "$take" = exclusive ] || caps_by_hand "$key" "$root" "$(printf '%s' "$fields" | jq -r '.parent // ""')" "$(printf '%s' "$fields" | jq -c '{url, pr}')"
   sf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-spec.XXXXXX") && cat "$spec" >"$sf" || die 'start: no temp file'
   [ -f "$DIR/specs/$key.md" ] || { mkdir -p "$DIR/specs" && cp "$sf" "$DIR/specs/$key.md"; }
   start_reserve start "$key" "$fields" "$take"

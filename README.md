@@ -311,8 +311,8 @@ What waits for you also holds new work, so that it does not pile up faster than 
 prepared steps waiting in a place of work, in either folder, autostart starts no new ticket there; with two talks waiting on one goal,
 none of that goal. Reports, findings and what stands still do not count. What runs goes on: a lost worker is resumed, an answer
 delivered, a merged ticket closed out. The first lines of `crew.sh inbox` and `crew.sh autostart --dry-run` say what is held and what
-frees it; a held ticket keeps its one try and starts by itself once fewer wait. A ticket you start by hand
-starts all the same, with one line that says a cap is reached. An item that cannot be read holds new starts too, and the line names it.
+frees it; a held ticket keeps its one try and starts by itself once fewer wait. A ticket you start by hand, or a pull request you hand over,
+starts all the same, with one line that says a cap is reached. An item of an open ticket there that cannot be read holds new starts too, and the line names the file.
 
 The place of work is the umbrella above the clone, else the clone's main
 checkout. The files stay in the state directory (`~/.local/state/highness/crew/inbox`): their text can be

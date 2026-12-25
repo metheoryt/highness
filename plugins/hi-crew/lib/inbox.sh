@@ -113,19 +113,20 @@ inbox_gone() {
   jq -c 'select(.status == "settled" or (.kind == "question" and .closed != null)) | .id, (.ask // empty)' "${all[@]}" | jq -sc .
 }
 
-# inbox_open: every item with no answer, of every place, one JSON object a line, a finding's as it is kept.
+# inbox_open [<files to leave out, one a line>]: every item with no answer, of every place, one JSON object a line, a finding's as it is kept.
 inbox_open() {
   local f k out steps=() items=() found=() ans=()
-  for f in "$DIR"/inbox/*/*.json; do [ ! -f "$f" ] || items+=("$f"); done
-  for f in "$DIR"/actions/*/*.json; do [ ! -f "$f" ] || steps+=("$f"); done
-  for f in "$DIR"/inbox/.findings/*.json; do [ ! -f "$f" ] || found+=("$f"); done
+  local left="$NL${1:-}$NL"
+  for f in "$DIR"/inbox/*/*.json; do [ ! -f "$f" ] || case "$left" in *"$NL$f$NL"*) ;; *) items+=("$f") ;; esac; done
+  for f in "$DIR"/actions/*/*.json; do [ ! -f "$f" ] || case "$left" in *"$NL$f$NL"*) ;; *) steps+=("$f") ;; esac; done
+  for f in "$DIR"/inbox/.findings/*.json; do [ ! -f "$f" ] || case "$left" in *"$NL$f$NL"*) ;; *) found+=("$f") ;; esac; done
   [ ${#found[@]} -eq 0 ] || cat "${found[@]}"
   out=$([ ${#items[@]} -eq 0 ] || jq -c 'select(.closed == null)' "${items[@]}"
     [ ${#steps[@]} -eq 0 ] || jq -c 'select(.status == "prepared" and .item != null and .item.closed == null)
       | {id, kind: "step", ticket: .key, at: .prepared_at, asked_at} + .item' "${steps[@]}")
   [ -n "$out" ] || return 0
   while IFS= read -r k; do
-    f=$(ans_file "$k"); [ ! -f "$f" ] || ans+=("$f")
+    f=$(ans_file "$k"); [ ! -f "$f" ] || case "$left" in *"$NL$f$NL"*) ;; *) ans+=("$f") ;; esac
   done <<EOT
 $(printf '%s\n' "$out" | jq -r 'select(.kind | IN("report", "stand") | not) | .ticket' | sort -u)
 EOT

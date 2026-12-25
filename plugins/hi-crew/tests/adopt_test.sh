@@ -349,5 +349,13 @@ echo '{"crew":{"process":"P","model":"opus","small":{"model":"claude-sonnet-5-6"
 sed 's|^  "pr view")|  "issue view") echo "{\\"number\\":7,\\"title\\":\\"t\\",\\"state\\":\\"OPEN\\",\\"url\\":\\"u\\",\\"labels\\":[{\\"name\\":\\"small\\"}]}" ;;\n&|' "$T/bin/gh" >"$T/gh.new" && cat "$T/gh.new" >"$T/bin/gh"
 reset; prview OPEN; out=$(bash "$C" adopt r-7 --pr "$PR" --workspace "$T/new-AB-7" 2>&1)
 has 'adopt: the label decides' "$(cat "$T/starts" 2>/dev/null)" '--model claude-sonnet-5-6 --effort medium'
+# Two talks on the goal the pull request is linked to (lib/caps.sh, highness#666).
+echo '{"crew":{"process":"P","inbox":true}}' >"$T/user.json"; reset; prview OPEN
+bash "$HERE/../../hi/lib/goal.sh" open ship '{"done_criterion":"it ships","appetite":"2w"}' >/dev/null; bash "$C" link "$PR" ship 2>/dev/null
+for k in T-1 T-2; do bash "$C" record $k "{\"title\":\"T\",\"root\":\"$T/root\",\"run\":\"run_aaa111\",\"dispatch\":\"ctx_$k\",\"parent\":\"ship\",\"asks\":\"file\"}"
+  jq -nc '{title: "Which", text: "t", takes: "talk", undoable: true, depends_on: [], points: [{question: "A?", options: [{name: "A", loses: "x", leans_on: "a rule"}, {name: "B", loses: "y", leans_on: "a rule"}], recommended: "A", doubt: "d", shows: "s"}]}' >"$T/q.json"; bash "$C" ask $k "$T/q.json" >/dev/null 2>&1; done
+out=$(bash "$C" adopt AB-7 --pr "$PR" --workspace "$T/new-AB-7" 2>&1); rc=$?
+has 'adopt: a cap on what waits is said' "$out" 'AB-7: 2 or more talks wait on the goal ship'
+check 'and it goes on' "$rc $(grep -c worker-start "$T/starts")" '0 1'
 
 exit $fail
