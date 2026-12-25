@@ -51,6 +51,13 @@ fault nothing | faults; run >/dev/null; check 'a cause with no trace behind it' 
 reset; jq -nc '{authority: [{id: "trees", can: "add a tree", degree: "alone", match: "tree add"}]}' >"$HIGHNESS_CONFIG"
 failed a "$WS/one" "$GATE" '' 1 'git tree add x'; failed b "$WS/two" "$GATE" '' 1 'git tree add y'; run >/dev/null
 has 'a denial of what the list gives is marked' "$(cat "$FAKE/faults.in")" '"list":"trees (alone): add a tree"'
+failed c "$WS/two" "$GATE" '' 1 'git push it'; run >/dev/null
+hasnt 'not when one of its denials was of something else' "$(cat "$FAKE/faults.in")" '"list"'
+mkdir -p "$T/um/api/.claude"; echo '{"crew": {"merge": "never"}}' >"$T/um/api/.claude/highness.json"
+jq -nc '{crew: {merge: "on_green"}}' >"$HIGHNESS_CONFIG"; rm "$T"/claude/projects/p/*
+failed a "$WS/one" "$GATE" '' 1 'gh pr merge 1'; failed b "$WS/two" "$GATE" '' 1 'gh pr merge 2'; run >/dev/null
+hasnt 'nor when the clone keeps it from the agent' "$(cat "$FAKE/faults.in")" '"list"'
+rm -r "$T/um/api/.claude"; run >/dev/null; has 'which without that it is given' "$(cat "$FAKE/faults.in")" '"list":"merge (alone)'
 
 echo '--- corrections'
 reset; for s in slower quicker; do jq -nc --arg w "$s" --arg c "$WS/one" --arg at "$(at 2)" '{kind: "feedback", at: $at, session: $w, cwd: $c, text: "go \($w) here"}' | bash "$R" log append -; done

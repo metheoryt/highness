@@ -452,7 +452,8 @@ refused, and the refusal says where it went: answer in that tab, or take it on t
     and offer `every` or adding one to `preferences`).
   A line is written only so: `bash "$P" diff <file> <lines> [--under '<heading>']` shown, their yes, `write` with the same arguments. Then `bash "$P"
   verdict <id> yes --layer <every|context|team>`. On a no, `bash "$P" verdict <id> no`: it is
-  never proposed again, even when a new ticket repeats it.
+  never proposed again, even when a new ticket repeats it. When they ask to keep what they decided on one ticket:
+  `bash "$P" propose <KEY>` prints raw lines from its choices; reword, show and write them the same way.
 - **A section item**: its `next` says what to do; do it with the team's own tools (the item's
   `url`, the skill the team's process names). Starting a ticket on a worker is `/hi-crew:start`.
 - **Closed out after its merge** (an event): the watch settled it; no close or release. Show what the

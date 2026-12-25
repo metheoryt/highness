@@ -87,7 +87,8 @@ _meet() { # <key> [<json>]
 _waits() {
   local rec e f k v
   rec=$(_rec)
-  printf '%s' "$rec" | jq -c '.accepted as $a | (.waits // [])[]
+  # What the retro ran at a ticket's close: nothing runs it any more (highness#601), so nothing waits for a yes.
+  printf '%s' "$rec" | jq -c '.accepted as $a | (.waits // [])[] | select(.key | IN("crew.retro_comment", "crew.retro_sink") | not)
     | . + {old: ($a[.key] // null)}' | while IFS= read -r e; do
     f=$(printf '%s' "$e" | jq -r .file); k=$(printf '%s' "$e" | jq -r .key); v=$(printf '%s' "$e" | jq -c .value)
     [ "$(TEAM=$f; _shared "$k")" = "$v" ] || continue

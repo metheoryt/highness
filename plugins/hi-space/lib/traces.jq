@@ -2,7 +2,7 @@
 # whole transcripts; $since and $till are UTC times. One JSON row a line:
 #   {k: "seen", s: session, cwd}             the session was at work in that time; one a file
 #   {k: "error"|"denied"|"refused", id, at, s, cwd, tool, sig, cmd}   a tool call that failed, one a rule or a
-#     hook stopped, one the person turned down. `id` is the call's own: a resumed or forked session carries the
+#     hook stopped (with `full`, what it was about), one the person turned down. `id` is the call's own: a resumed or forked session carries the
 #     calls of the one it grew from, and whoever counts takes each once. `sig` is the shape of the message: its
 #     telling line, less paths, ids and numbers, so the same fault reads the same in every session.
 # Headless sessions (`claude -p`) and subagents' rows are left out. `cwd` is the one the session began in.
@@ -30,12 +30,13 @@ foreach (inputs | . as $l | input_filename as $f | (fromjson? // null) | select(
   | if .skip or $r.isSidechain == true then .
     elif $r.type == "assistant" then
       reduce ($r.message.content[]? | select(type == "object" and .type == "tool_use")) as $t (.;
-        .u[$t.id] = {tool: ($t.name // "?"), cmd: ($t.input | if type == "object" then (.command // .file_path // .pattern // "") else "" end | tostring | .[:200])})
+        .u[$t.id] = {tool: ($t.name // "?"), cmd: ($t.input | if type == "object" then (.command // .file_path // .pattern // "") else "" end | tostring | .[:200]),
+          full: ($t.input | if type == "object" then (.command // .file_path // .path // tojson) else "" end | tostring | .[:2000])})
     elif $r.type == "user" and ($r.timestamp // "" | . >= $since and . < $till) then
       .u as $u | .cwd as $cwd | ($f | split("/") | last | rtrimstr(".jsonl")) as $s
       | (if .seen or $cwd == null then . else .seen = true | .out = [{k: "seen", s: $s, cwd: $cwd}] end)
       | .out += [$r.message.content | arrays | .[] | select(type == "object" and .type == "tool_result" and .is_error == true)
           | (.content | body) as $x | ($u[.tool_use_id // ""] // {tool: "?", cmd: ""}) as $t
-          | {k: ($x | kind), id: .tool_use_id, at: $r.timestamp, s: $s, cwd: $cwd, tool: $t.tool, sig: ($x | shape), cmd: $t.cmd}]
+          | {k: ($x | kind), id: .tool_use_id, at: $r.timestamp, s: $s, cwd: $cwd, tool: $t.tool, sig: ($x | shape), cmd: $t.cmd} | if .k == "denied" then .full = ($t.full // "") else . end]
     else . end;
   .out[])

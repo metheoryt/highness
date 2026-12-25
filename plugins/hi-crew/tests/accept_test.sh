@@ -238,4 +238,13 @@ own "$R" >/dev/null
 n=$(for p in hi hi-crew hi-threads; do printf '{"session_id":"one","cwd":"%s"}' "$R" | (cd / && bash "$PLUGINS/$p/lib/accept.sh" hook); done | grep -c additionalContext)
 assert_eq "three plugins, one session: said once" 1 "$n"
 
+# A command of the retro that an older copy left waiting: nothing runs it any more (highness#601).
+team '{"forge":{"commands":{"sections":"echo A"}},"crew":{"process":"team process","retro_comment":"echo R"}}'
+own "$R" >/dev/null
+rec=$(grep -lF "\"root\":\"$(cd "$R" && pwd -P)\"" "$HIGHNESS_STATE"/accepted/*.json)
+jq -c --arg f "$(jq -r '[.waits[]?.file][0] // empty' "$rec")" --arg d "$(cd "$R" && pwd -P)/.claude/highness.json" \
+  '.waits = [{key: "crew.retro_comment", file: (if $f == "" then $d else $f end), value: "echo R", told: false}]' "$rec" >"$rec.n" && mv "$rec.n" "$rec"
+assert_eq "a retro command left waiting: nothing pending" '' "$(cd "$R" && bash "$A" pending)"
+assert_eq "and nobody is asked for it" '' "$(hook "$R")"
+
 assert_summary
