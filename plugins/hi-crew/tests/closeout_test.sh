@@ -29,6 +29,10 @@ check 'its PR does not close it (Refs): the issue stays open, the label off' "$(
 has 'Refs: said' "$(told)" 'stays open'
 setup 5; echo REOPENED >"$T/reason"; pass
 check 'an issue someone opened again is not closed' "$(state)" 'closed gone OPEN bug'
+# Its workspace is a clone of the issue's repo, the PR on another host: that one closes nothing on GitHub.
+setup 48; git -C "$T/ws" init -q; git -C "$T/ws" remote add origin https://github.com/team/proj.git; X=https://ghe.example/team/proj/pull/9
+bash "$C" record "$K" "{\"pr\":\"$X\"}"; jq -nc --arg p "$X" '{state: "merged", pr: $p}' >"$S/watch/$K.json"; bash "$C" close-out >/dev/null 2>&1
+check 'a PR on another host than the issue closes nothing there' "$(state)" 'closed gone OPEN bug'
 setup 6; echo CLOSED >"$T/issue"; pass
 check 'an issue the merge closed: its label comes off' "$(state)" "$DONE"
 

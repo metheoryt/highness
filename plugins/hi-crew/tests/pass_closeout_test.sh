@@ -54,6 +54,14 @@ none 46; filed; git -C "$T/ws" remote add upstream https://github.com/up/proj.gi
 check 'a fork, and GitHub did not say: not now' "$(facts) $(place)" 'open there'
 echo '[]' >"$T/prlist"; out; check 'a fork with no pull request in either: closed out' "$(facts) $(place)" 'closed gone'; rm "$T/prlist"
 
+# A tracker other than GitHub Issues, whose ticket reads well: its status is not the close-out's to ask about.
+printf '#!/bin/sh\ncat >/dev/null; echo asked >>"$FAKE/curl.log"\necho %s; printf 200\n' \
+  "'"'{"key":"PROJ-48","fields":{"summary":"T","status":{"name":"Open","statusCategory":{"key":"new"}},"labels":[],"comment":{"comments":[]}}}'"'" >"$T/bin/curl"; chmod +x "$T/bin/curl"
+none 48; filed; conf '{"unattended":true}'; jq '. + {trackers: {"jira.example": {email: "a@b", token_command: "echo t"}}}' "$HIGHNESS_CONFIG" >"$T/c" && mv "$T/c" "$HIGHNESS_CONFIG"
+printf '{"crew":{"pr_state":"cat {{ROOT}}/state.json"},"tracker":{"kind":"jira","base_url":"https://jira.example"}}' >"$T/root/.claude/highness.local.json"; out
+check 'a ticket in another tracker: closed out, no item about its issue' "$(facts) $(place)|$(items)" 'closed gone|'
+printf '{"crew":{"pr_state":"cat {{ROOT}}/state.json"}}' >"$T/root/.claude/highness.local.json"
+
 none 39; filed; printf '%s' "$REPORT" | sed 's/succeeded/failed/' >"$T/inbox"; out; check 'a failure reported: stays with the person' "$(facts) $(place)" 'open there'
 none 40; filed; conf "{}"; out; check 'with the setting off: as before' "$(state)" 'open there OPEN in-progress bug'
 
