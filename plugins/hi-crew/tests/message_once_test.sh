@@ -23,9 +23,16 @@ new; ask; echo done >"$T/d/ctx_a"; : >"$T/cut"; say "$id" "$T/reply" >/dev/null;
 check 'the message is noted with the round it began, sent once' "$(to 'Take A') $(row 'Take A' '"\(.status) \(.to)"')" 'dispatch:ctx_a delivered ctx_f'
 check 'and so is the ticket' "$(bash "$C" get K-1 | jq -r .dispatch)" ctx_f; check 'its turn began: nothing stands still' "$(stuck)" ''
 new; ask; echo done >"$T/d/ctx_a"; echo unseen >"$T/cut"; say "$id" "$T/reply" >/dev/null; rm "$T/cut"; look
-has 'its turn not seen to start: it stands still' "$(stuck)" 'may not have reached its worker'
+has 'its turn not seen to start: it stands still' "$(stuck)" 'may not have reached its worker'; has 'and names the round' "$(stuck)" ctx_f
 new; ask; echo done >"$T/d/ctx_a"; : >"$T/cut"; say "$id" "$T/reply" >/dev/null; rm "$T/cut" "$T/round"; look
 check 'no round is seen: not called delivered, nor sent again' "$(to 'Take A') $(row 'Take A' .status)" 'dispatch:ctx_a kept'
+
+new; ask; echo done >"$T/d/ctx_a"; echo silent >"$T/cut"; say "$id" "$T/reply" >/dev/null; rm "$T/cut"; look; look
+check 'the round began without the message: it goes to that round, and no second one begins' "$(to 'Take A') $(row 'Take A' .to)" 'dispatch:ctx_f ctx_f'
+new; ask; echo done >"$T/d/ctx_a"; : >"$T/cut"; say "$id" "$T/reply" >/dev/null; rm "$T/cut" "$T/round"; report; say "$id" "$T/word" >/dev/null
+check 'while that round is not seen nothing else is sent' "$(to 'all good')" ''; : >"$T/round"; look; check 'then it is, there' "$(to 'all good')" dispatch:ctx_f
+new; ask; echo done >"$T/d/ctx_a"; : >"$T/cut"; say "$id" "$T/reply" >/dev/null; rm "$T/cut" "$T/round"; echo running >"$T/d/ctx_b"; bash "$C" record K-1 '{"dispatch":"ctx_b"}' >/dev/null 2>&1; look
+check 'another worker came instead of that round: it is sent the message' "$(to 'Take A') $(row 'Take A' .to)" 'dispatch:ctx_a dispatch:ctx_b ctx_b'
 
 echo '--- sent again to the worker after a lost one'
 new; ask; say "$id" "$T/reply" >/dev/null; : >"$T/refuse"; next

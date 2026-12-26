@@ -34,7 +34,7 @@ new; report; say "$id" "$T/word" >/dev/null; m=$(row 'all good' .id)
 jq -c --arg m "$m" '. + {re: $m}' "$T/it.json" >"$T/re"; a=$(bash "$C" action K-1 "$T/step.sh" "$T/re"); has 'a step replies too' "$(box thread "$m")" "replied to by $a"
 jq '.re = "q-none"' "$T/re" >"$T/bad"; has 'a step that replies to nothing: refused' "$(bash "$C" action K-1 "$T/step.sh" "$T/bad" 2>&1)" 'no item or message q-none'
 new; report; bash "$C" close K-1 >/dev/null 2>&1; say "$id" "$T/word" >/dev/null; say "$id" --add "$T/more" >/dev/null; check 'the ticket closed: no one is sent it' "$(to 'mind the index')" ''
-ticket K-1 "$T/root" ctx_a; say "$id" --add "$T/more" >/dev/null; check 'open again, the same words: sent' "$(to 'mind the index')" dispatch:ctx_a
+ticket K-1 "$T/root" ctx_a; say "$id" --add "$T/more" >/dev/null; check 'open again, the same words: sent, after what they add to' "$(jq -r '[.[] | if .body | contains("all good") then "first" elif .body | contains("mind the index") then "more" else empty end] | join(" ")' "$T/messages")" 'first more'
 new; ask; echo dead >"$T/d/ctx_a"; say "$id" "$T/reply" >/dev/null; say "$id" --add "$T/more" >/dev/null
 jq -c 'if .adds then . else .re = "msg_q" end' "$A" >"$T/a" && cp "$T/a" "$A"; echo running >"$T/d/ctx_a"
 jq -c 'if .adds then . else .status = "kept" | .tried = "ctx_a" end' "$A" >"$T/a" && cp "$T/a" "$A"; : >"$T/down"; bash "$C" deliver K-1 >/dev/null 2>&1

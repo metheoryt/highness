@@ -2,7 +2,7 @@
 # them, addressed to a role, on disk before anyone is signalled, delivered once to whoever works on the ticket, read whole.
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_inbox.sh"
 # Orca: a Dispatch's state is in $T/d/<id> (running; done; dead), what is sent to one in $T/messages, as Orca keeps it.
-# $T/cut: it takes the message and its answer is lost (with "down" in it, its inbox too from then on); $T/refuse: it does not take it; $T/down: its inbox is not read;
+# $T/cut: it takes the message and its answer is lost (with "down" in it, its inbox too from then on; with "silent", a round began without it); $T/refuse: it does not take it; $T/down: its inbox is not read;
 # $T/round: the workspace's newest Dispatch is ctx_f. $T/unseen: the follow-up's turn is not seen to start; $T/dialog: a question on the pane only the person may answer.
 cat >"$T/bin/orca" <<'SH'
 #!/bin/sh
@@ -28,7 +28,9 @@ case "$1 $2" in
     # What stands in the record at this moment.
     cat "$HIGHNESS_STATE"/crew/answers/*.jsonl 2>/dev/null | jq -c 'select(.tried != null and .status == "kept") | .id' >>"$FAKE/before"
     new=''; [ "$(cat "$FAKE/d/${to#dispatch:}")" != done ] || new=ctx_f
+    cp "$FAKE/messages" "$FAKE/m0"
     jq -c --arg t "$to" --rawfile b "$body" '. + [{id: "m\(length)", run_id: "run_a", type: "status", to_handle: $t, created_at: (now | todate), body: $b}]' "$FAKE/messages" >"$FAKE/m" && mv "$FAKE/m" "$FAKE/messages"
+    if [ "$(cat "$FAKE/cut" 2>/dev/null)" = silent ]; then mv "$FAKE/m0" "$FAKE/messages"; : >"$FAKE/round"; echo running >"$FAKE/d/ctx_f"; exit 1; fi
     if [ -e "$FAKE/cut" ]; then [ "$(cat "$FAKE/cut")" != down ] || : >"$FAKE/down"; [ -z "$new" ] || { : >"$FAKE/round"; echo "$(cat "$FAKE/cut")" | grep . >"$FAKE/d/ctx_f" || echo running >"$FAKE/d/ctx_f"; }; exit 1; fi
     if [ -z "$new" ]; then echo '{"ok":true,"result":{}}'
     elif [ -e "$FAKE/unseen" ]; then echo unseen >"$FAKE/d/ctx_f"; echo '{"ok":true,"result":{"dispatchId":"ctx_f","taskId":"task_f","state":"outcome_unknown"}}'

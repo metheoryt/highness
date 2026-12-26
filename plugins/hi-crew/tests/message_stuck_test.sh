@@ -15,4 +15,6 @@ check 'a word on a closed ticket: kept for the record, sent to no later worker, 
 new; ask; echo dead >"$T/d/ctx_a"; say "$id" "$T/reply" >/dev/null; HI_MESSAGE_STUCK=0 look; bash "$C" close K-1 >/dev/null 2>&1; look
 has 'it stood still before its ticket was closed: it says now that no worker will come' "$(stuck)" 'the ticket is closed'
 
+new; ask; say "$id" "$T/reply" >/dev/null; : >"$T/refuse"; next; bash "$C" close K-1 >/dev/null 2>&1; look
+has 'a worker had it, and stopped: that is what is said' "$(stuck)" 'the worker that had what you said stopped'; hasnt 'not that none had it' "$(stuck)" 'reached no worker'
 exit "$fail"

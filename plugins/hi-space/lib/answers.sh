@@ -34,7 +34,8 @@
 #     not known is looked up in Orca by both before it is repeated, so it arrives once
 #   - nothing is typed into a pane where a question only the person may answer waits: it stays kept
 #   - a follow-up whose turn Orca did not see start is `unseen`: never sent again blind, and it stands still (pass.sh)
-#     begins: at that try its worker had finished, so it was to begin a new round, which is looked for too
+#     begins: at that try its worker had finished, so it was to begin a new round, which is looked for too. Until that
+#     round is seen nothing else goes to the ticket: it would begin a second one
 #   - what Orca did not take the watch sends again; kept for too long, it stands still (message.sh)
 #   - one that is due again, its worker lost, is kept again (repeat, since), so all of this holds for it too
 # adds: a further word on what was answered (inbox answer --add); its ask is its own id, and after is the ask of the
@@ -105,7 +106,7 @@ ans_choices() {
 # ans_due <KEY> <current dispatch>: the ids of the answers to send, oldest first: the kept ones, and
 # each delivered one that died with its worker: the Dispatch it went to was lost, nothing came from
 # it after the answer, and the ticket has another Dispatch now. Only while Orca's inbox still
-# reaches back to the question, or to the message itself: past that, silence is not known.
+# reaches back to the question: past that, silence is not known.
 ans_due() {
   local f m='' id st to at ask
   f=$(ans_file "$1")
@@ -115,8 +116,8 @@ ans_due() {
       [ -n "$2" ] && [ "$to" != "$2" ] && [ "$(dispatch_end "$to")" = lost ] || continue
       [ -n "$m" ] || m=$(inbox 2>/dev/null </dev/null) || m=''
       [ -n "$m" ] || m='[]'
-      ! printf '%s' "$m" | jq -e --arg d "$to" --arg at "$at" --arg ask "$ask" --arg i "[message $id]" '
-        any(.[]; (.id == $ask or (.item_ticket != null and .thread_id == $ask)) and .unsure == null or .to_handle == "dispatch:\($d)" and ((.body // "") | contains($i))) and all(.[]; (.dispatch != $d and .asker != $d) or .created_at <= $at
+      ! printf '%s' "$m" | jq -e --arg d "$to" --arg at "$at" --arg ask "$ask" '
+        any(.[]; (.id == $ask or (.item_ticket != null and .thread_id == $ask)) and .unsure == null) and all(.[]; (.dispatch != $d and .asker != $d) or .created_at <= $at
           or ((.payload // "{}" | fromjson? // {}) .stopReason // "") == "lost")' >/dev/null 2>&1 || printf '%s\n' "$id"
     done
 }
@@ -182,13 +183,17 @@ EOF
         case $? in
           0) if [ "$(dispatch_end "$tried")" = lost ]; then st=repeat a=$(printf '%s' "$a" | jq -c '.repeat = true')
              elif ! printf '%s' "$a" | jq -e '.begins == true' >/dev/null; then to=$tried
-             # It was to begin a round: the newest Dispatch of the workspace is that one, or none is known yet.
+             # It was to begin a round: a Dispatch in the workspace that no one recorded is that one. One that was
+             # recorded may be another worker's, so it is sent the message as said before.
              elif [ "$cur" = "$tried" ]; then
-               warn "deliver: $key: $id has arrived, and the round it was to begin is not seen yet"; rc=1; continue
+               warn "deliver: $key: $id has arrived, and the round it was to begin is not seen yet"; rc=1; break
+             elif [ "$cur" = "$(printf '%s' "$facts" | jq -r '.dispatch // empty')" ]; then
+               st=repeat a=$(printf '%s' "$a" | jq -c '.repeat = true')
              else
                to=$cur
-               worker_show "$cur" | jq -e '.result | .stage == "input_accepted" or .state == "succeeded"' >/dev/null 2>&1 || unseen=true
-               if [ "$cur" != "$(printf '%s' "$facts" | jq -r '.dispatch // empty')" ] && [ "$facts" != '{}' ]; then
+               worker_show "$cur" | jq -e '.result | .stage == "input_accepted" or .state == "succeeded"' >/dev/null 2>&1 \
+                 || unseen=true OC_OUT=$(jq -nc --arg d "$cur" '{result: {dispatchId: $d}}')   # unseen_start reads it
+               if [ "$facts" != '{}' ]; then
                  (cmd_record "$key" "$(jq -nc --arg d "$cur" '{dispatch: $d}')") || warn "deliver: $key: its new round $cur could not be recorded; record it by hand"
                  facts=$(cmd_get "$key" 2>/dev/null) || facts='{}'
                fi
@@ -236,8 +241,12 @@ EOF
         # No clear answer: is it there?
         if [ -z "$sent" ]; then
           msg_arrived "$id" "$cur"
-          # One that was to begin a round is noted at the next look, once that round is seen.
-          case $? in 0) [ "$end" = done ] || sent=ok OC_OUT='{"ok":true}' ;; 1) sent=refused ;; esac
+          # One that was to begin a round is noted at the next look, once that round is seen: Orca may have begun it
+          # even when it has no message.
+          case $? in 0) [ "$end" = done ] || sent=ok OC_OUT='{"ok":true}' ;; 1) [ "$end" = done ] || sent=refused ;; esac
+          if [ -z "$sent" ] && [ "$end" = done ]; then
+            warn "deliver: $key: $id was sent, and the round it was to begin is not seen yet"; rc=1; break
+          fi
         fi
         case "$sent" in unseen) unseen=true ;; refused) ans_set "$key" "$id" '{"tried": null}' ;; esac
       fi

@@ -115,6 +115,8 @@
 ["failed", "не удался"],
 ["what you said has not reached its worker", "сказанное вами не дошло до агента"],
 ["what you said reached no worker: the ticket is closed", "сказанное вами не дошло ни до кого: тикет закрыт"],
+["the worker that had what you said stopped, and the next one has not got it", "агент, который получил сказанное вами, остановился, а до следующего оно не дошло"],
+["the worker that had what you said stopped, and the ticket is closed", "агент, который получил сказанное вами, остановился, а тикет закрыт"],
 ["what you said may not have reached its worker: <1>", "сказанное вами могло не дойти до агента: <1>"],
 ["Said {1}, and kept: whoever works on the ticket next is sent it.\n\n{2}", "Сказано {1} и сохранено: это получит тот, кто возьмётся за тикет следующим.\n\n{2}"],
 ["Look at the file, then repair it or take it away. Until then nobody is told what it holds.", "Посмотрите файл и почините его или уберите. До тех пор никто не узнает, что в нём."],

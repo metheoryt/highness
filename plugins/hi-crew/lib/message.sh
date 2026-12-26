@@ -63,7 +63,7 @@ msg_line() {
 
 # inbox_add <id> <reply json> <item file> <kind> <KEY>: inbox answer --add.
 inbox_add() (
-  id=$1 f=$3 kind=$4 key=$5
+  local n; id=$1 f=$3 kind=$4 key=$5
   case "$kind" in question|report) ;; step) die "inbox answer: $id is a prepared step: it takes one yes or no, and nothing is added to it" ;;
     *) die "inbox answer: $id is a $kind: only what was said on a question or a report can be added to" ;; esac
   said=$(printf '%s' "$2" | jq -r '.body // .reply // empty | strings'); [ -n "$said" ] || die 'inbox answer: the reply file has no "body"'
@@ -73,12 +73,18 @@ inbox_add() (
   st=kept; cmd_get --last "$key" >/dev/null 2>&1 || st=noted
   line=$(msg_line "$key" "$f" "$2" "$st" "$(event_id "$said")" | jq -c --arg a "$(jq -r '.ask // .id' "$f")" '. + {ask: .id, mail: true, retry: true, adds: true, after: $a}') || die 'inbox answer: could not build the message'
   a=$(ans_file "$key"); m=$(printf '%s' "$line" | jq -r .id)
+  # Open again: what was said while it was closed, which this adds to, now has someone to go to, and goes first.
+  if [ "$st" = kept ]; then
+    while IFS= read -r n; do
+      [ -z "$n" ] || ans_set "$key" "$n" "$(jq -nc --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{status: "kept", since: $now, mail: true, retry: true}')" \
+        || die "inbox answer: could not keep it in $a; nothing sent"
+    done <<EOT
+$([ ! -f "$a" ] || jq -r --arg i "$id" 'select(.status == "noted" and .re == $i) | .id' "$a")
+EOT
+  fi
   if msg_known "$key" "$m"; then
     line=$(jq -c --arg i "$m" 'select(.id == $i)' "$a")
-    # Said while the ticket was closed, and it is open again: now there is someone to send it to.
-    if [ "$(fact "$line" status)" = noted ] && [ "$st" = kept ]; then
-      ans_set "$key" "$m" "$(jq -nc --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{status: "kept", since: $now}')" || die "inbox answer: could not keep it in $a; nothing sent"
-    fi
+
     case "$(fact "$line" status)" in kept|noted) ;; *) printf 'sent once: it was said already, %s\n' "$(fact "$line" at)"; exit 0 ;; esac
   else ans_put "$key" "$line" || die "inbox answer: could not keep it in $a; nothing sent"; fi
   [ "$st" = kept ] || { printf 'kept: %s is closed, so no worker is sent it. What is still to do needs a ticket\n' "$key"; exit 0; }
@@ -99,6 +105,10 @@ msg_overdue() {
     f2="$DIR/inbox/$key/s-$(event_id "$key${NL}message $id").json"
     what='what you said has not reached its worker'
     [ -n "$open" ] || what='what you said reached no worker: the ticket is closed'
+    if printf '%s' "$m" | jq -e '.repeat == true' >/dev/null; then
+      what='the worker that had what you said stopped, and the next one has not got it'
+      [ -n "$open" ] || what='the worker that had what you said stopped, and the ticket is closed'
+    fi
     # Told already, in these words, or the person has it in hand.
     [ ! -f "$f2" ] || jq -e --arg t "$key: $what" '.closed.how == "its cause is gone" or (.closed == null and .title != $t)' "$f2" >/dev/null 2>&1 || continue
     place=$(inbox_place "$(facts_root "$t")" </dev/null)
