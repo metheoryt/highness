@@ -43,6 +43,8 @@ check 'a commit the trunk lacks: the workspace stays, the ticket is closed' "$(f
 has 'and that is an item' "$(items)" 'its workspace stays'
 none 36; filed; printf 'no-pr dirty' >"$T/unsafe"; out; check 'uncommitted changes: it stays' "$(facts) $(place)" 'closed there'
 
+none 47; filed; : >"$T/ws/new"; out; check 'a file no commit holds, begun after wt.sh looked: it stays' "$(facts) $(place)" 'closed there'
+
 none 37; filed; echo '{"url":"https://github.com/team/proj/pull/7","state":"open"}' >"$T/pr.json"; out
 check 'its branch has a pull request after all: not closed out' "$(facts) $(place)" 'open there'
 none 38; filed; : >"$T/noforge"; out; check 'the forge does not say: not now' "$(facts) $(place) $(items)" 'open there '
