@@ -38,5 +38,9 @@ check 'a later round still at work: left alone' "$(state)" 'open there OPEN in-p
 setup 15; echo '{"state":"open","head":"abc"}' >"$T/root/state.json"; watch
 check 'its PR still open: left alone' "$(state)" 'open there OPEN in-progress bug'
 echo '{"state":"merged","head":"abc"}' >"$T/root/state.json"
+setup 49; bash "$C" record "$K" '{"worker_kind":"review"}'; pass
+check 'a worker that is on no ticket (a review) is left alone' "$(state)" 'open there OPEN in-progress bug'
+setup 50; bash "$C" record "$K" '{"take_failed":"2026-01-01T00:00:00Z"}'; pass
+check 'an issue its worker could not take is left alone' "$(state)" 'open there OPEN in-progress bug'
 
 exit "$fail"
