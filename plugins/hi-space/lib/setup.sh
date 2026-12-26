@@ -45,9 +45,11 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLAUDE_BIN=${HI_CLAUDE:-claude}
-# Every plugin of this marketplace (.claude-plugin/marketplace.json; setup_test.sh holds the
-# list equal to it).
+# Every plugin of this marketplace (.claude-plugin/marketplace.json; setup_test.sh holds the two
+# lists equal to it). BUNDLE only brings others by its dependencies, so it is never missing; an
+# install of it is a highness install like any other.
 PLUGINS='hi hi-space hi-crew hi-guard hi-threads'
+BUNDLE='highness'
 
 _row() { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4"; }
 
@@ -113,7 +115,7 @@ _gone_row() { # <config dir> <plugin list>
     [ -z "$pp" ] || [ -d "$pp" ] || continue
     out="$out${out:+; }${pp:+cd '$pp' && }CLAUDE_CONFIG_DIR='$1' claude plugin uninstall $id --scope $sc"
   done <<EOF
-$(printf '%s' "$2" | jq -r --arg live " $PLUGINS " '
+$(printf '%s' "$2" | jq -r --arg live " $PLUGINS $BUNDLE " '
     .[]? | select((.id // "") | endswith("@highness"))
       | (.id | sub("@highness$"; "")) as $n | select($live | contains(" " + $n + " ") | not)
       | select(.enabled != true or ((.errors // []) | length > 0))
@@ -217,7 +219,7 @@ _stale_pins() { # <installed_plugins.json>
          | select(.scope == "project" or .scope == "local") | [$k, (.projectPath // "")] | @tsv' \
     "$1" 2>/dev/null | while IFS='	' read -r id pp; do
     [ -n "$pp" ] && [ ! -d "$pp" ] || continue
-    for p in $PLUGINS; do
+    for p in $PLUGINS $BUNDLE; do
       case "$id" in "$p"@*) printf '%s\t%s\n' "$id" "$pp"; break ;; esac
     done
   done
@@ -238,7 +240,7 @@ _drift() { # <installed_plugins.json>
             ($u.version // ""), ($u.gitCommitSha // "")] | @tsv' \
     "$1" 2>/dev/null | while IFS='	' read -r id sc pp pv ps uv us; do
     [ -n "$pp" ] && [ -d "$pp" ] || continue
-    case " $PLUGINS " in *" ${id%@*} "*) ;; *) continue ;; esac
+    case " $PLUGINS $BUNDLE " in *" ${id%@*} "*) ;; *) continue ;; esac
     [ "$pv" = unknown ] && pv=''; [ "$uv" = unknown ] && uv=''
     if [ -n "$pv" ] && [ -n "$uv" ] && [ "$pv" != "$uv" ]; then :
     elif [ -n "$ps" ] && [ -n "$us" ] && [ "$ps" != "$us" ]; then

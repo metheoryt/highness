@@ -28,8 +28,8 @@ echo '  ok   no path climbs out of a plugin root'
 # agent or the person to another plugin's /<plugin>: command unless the same paragraph names the
 # check: "enabled", "installed", or the command being among the session's skills. lib/ is shared
 # by every plugin, so it is not scanned.
-LIVE='hi hi-space hi-crew hi-guard hi-threads'
-have=$(cd "$ROOT/plugins" && ls -d */ | tr -d / | sort | tr '\n' ' ' | sed 's/ $//')
+LIVE='hi hi-space hi-crew hi-guard hi-threads' # beside plugins/highness, which holds only its dependencies (bundle_test.sh)
+have=$(cd "$ROOT/plugins" && ls -d */ | tr -d / | grep -vx highness | sort | tr '\n' ' ' | sed 's/ $//')
 want=$(printf '%s\n' $LIVE | sort | tr '\n' ' ' | sed 's/ $//')
 [ "$have" = "$want" ] || { echo "  FAIL plugins/ holds [$have], this test knows [$want]: add the new one to LIVE"; exit 1; }
 XREF='
