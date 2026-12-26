@@ -63,7 +63,8 @@ Domain model, the review of a pull request and its brief. `hi-space`: Workspace,
 Orca's worktree hooks call. `hi-guard`: Guard. `hi-crew`: Worker, Coordinator, Register and its
 Entry, Direction, Goal, Small items, Pointer to work, Inbox, Message, Recurring job, Channel, Capacity, Authority list, Ask,
 Assistant, Decision, Irreversible action, Look, Report, Rise, Feedback, Finding, Pulse, Setup row, Status line; and the launcher too, so a worker
-never needs `hi-space`. `hi-threads`: Thread.
+never needs `hi-space`. `hi-threads`: Thread. `highness` carries no term: it is the one-command install
+that brings `hi`, `hi-crew` and `hi-space` (metheoryt, 2026-12-27) `tests/bundle_test.sh::the bundle brings the usual set`.
 
 What lasts and what is temporary: every term says which weakness it makes up for, a model's or a
 person's, and the product it leans on when there is one. A part against a person's weakness lasts;

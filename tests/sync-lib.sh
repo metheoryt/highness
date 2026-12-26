@@ -12,10 +12,12 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$ROOT/lib"
 [ -d "$SRC" ] || { echo "sync-lib: no $SRC" >&2; exit 2; }
+# plugins/highness only brings the others by its dependencies: no script, so no copy.
+DIRS=(); for d in "$ROOT"/plugins/*/; do [ "$(basename "$d")" = highness ] || DIRS+=("$d"); done
 
 if [ "${1:-}" = --check ]; then
   rc=0
-  for d in "$ROOT"/plugins/*/; do
+  for d in "${DIRS[@]}"; do
     p=$(basename "$d")
     if out=$(diff -r "$SRC" "$d/lib" 2>&1); then echo "  ok   plugins/$p/lib"
     else
@@ -29,7 +31,7 @@ fi
 [ $# -eq 0 ] || { echo 'usage: tests/sync-lib.sh [--check]' >&2; exit 2; }
 
 stray=''
-for d in "$ROOT"/plugins/*/; do
+for d in "${DIRS[@]}"; do
   [ -d "$d/lib" ] || continue
   while IFS= read -r f; do
     [ -n "$f" ] || continue
@@ -43,7 +45,7 @@ if [ -n "$stray" ]; then
   for f in $stray; do echo "  $f" >&2; done
   exit 1
 fi
-for d in "$ROOT"/plugins/*/; do
+for d in "${DIRS[@]}"; do
   rm -rf "$d/lib" && cp -Rp "$SRC" "$d/lib" || { echo "sync-lib: copy into $d failed" >&2; exit 1; }
 done
-echo "sync-lib: lib/ copied into $(ls -d "$ROOT"/plugins/*/ | wc -l | tr -d ' ') plugins"
+echo "sync-lib: lib/ copied into ${#DIRS[@]} plugins"

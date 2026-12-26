@@ -1,0 +1,11 @@
+{
+  "name": "highness",
+  "version": "0.1.172",
+  "description": "The usual set in one install: hi (design, research, writing, review), hi-crew (ticket workers) and hi-space (workspaces). It holds nothing of its own and only brings those three; hi-threads and hi-guard are installed apart. Install it to start with highness. Hooks: none of its own, only those of the three.",
+  "license": "MIT",
+  "dependencies": [
+    "hi",
+    "hi-crew",
+    "hi-space"
+  ]
+}

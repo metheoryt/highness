@@ -111,7 +111,7 @@ assert_eq "plugins: no claude → unknown" unknown "$(row "$out" machine plugins
 # --- every highness plugin is checked: the list is the marketplace's (#60) ------------------
 MKT=$(cd "$HERE/../../.." && pwd -P)/.claude-plugin/marketplace.json
 want=$(jq -r '[.plugins[].name] | sort | join(" ")' "$MKT")
-have=$(sed -n "s/^PLUGINS='\(.*\)'$/\1/p" "$S" | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')
+have=$(sed -n "s/^PLUGINS='\(.*\)'$/\1/p; s/^BUNDLE='\(.*\)'$/\1/p" "$S" | tr ' ' '\n' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')
 assert_eq "setup.sh checks every plugin of the marketplace" "$want" "$have"
 out=$(cd "$SANDBOX" && bash "$S" status)
 assert_eq "plugin:hi-threads is checked" off "$(row "$out" machine plugin:hi-threads)"
@@ -129,6 +129,7 @@ L=$(jq -nc --argjson e "$E" --arg pp "$PROJ" --arg gone "$SANDBOX/gone-proj" '[
   {id: "hi-old@highness", scope: "user", enabled: true, errors: $e},
   {id: "hi-old@highness", scope: "project", enabled: false, errors: null, projectPath: $pp},
   {id: "hi-old@highness", scope: "local", enabled: false, errors: null, projectPath: $gone},
+  {id: "highness@highness", scope: "project", enabled: false, projectPath: $pp},
   {id: "hi-new@highness", scope: "user", enabled: true, errors: null},
   {id: "other@elsewhere", scope: "user", enabled: true, errors: $e}]')
 out=$(cd "$SANDBOX" && FAKE_PLUGINS="$L" bash "$S" status)

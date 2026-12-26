@@ -20,15 +20,13 @@ yours come back to you.
 
 ## Install
 
-In Claude Code:
+In a terminal, with an up-to-date [Claude Code](https://code.claude.com):
 
 ```
-/plugin marketplace add metheoryt/highness
-/plugin install hi@highness
-/plugin install hi-crew@highness
+claude plugin install highness --marketplace metheoryt/highness
 ```
 
-Then open a new session in your repo. This checks what is missing on your machine and offers to set it up:
+Then open a new Claude Code session in your repo. This checks what is missing on your machine and offers to set it up:
 
 ```
 /hi-crew:setup
@@ -71,7 +69,8 @@ command.
 
 ## The plugins
 
-Each one works alone. Take what you need.
+The install above brings `hi`, `hi-crew` and `hi-space`. To add another, or to take only some instead, install
+them by name, such as `claude plugin install hi-threads --marketplace metheoryt/highness`.
 
 | Plugin | Install it to |
 |---|---|
@@ -79,7 +78,7 @@ Each one works alone. Take what you need.
 | `hi-crew` | hand tickets to workers and keep track of them |
 | `hi-space` | give every piece of work its own copy of the repo |
 | `hi-guard` | stop agents from running `sudo` and whatever else you forbid |
-| `hi-threads` | remember what was left unfinished, across all your sessions |
+| `hi-threads` | remember what was left unfinished, across all your sessions (a model call after every turn) |
 
 ## The rules of the realm
 

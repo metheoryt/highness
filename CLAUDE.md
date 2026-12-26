@@ -1,6 +1,6 @@
 # highness
 
-Public Claude Code plugin marketplace of five plugins, each self-sufficient and serving one direction: `hi` (the craft: design rounds and `/hi:reflect`, a blind second design before building; `/hi:rebuild`; a standing text of a few lines in every session; writing, research and the domain model; pull request briefs), `hi-space` (workspaces), `hi-guard` (Bash guard), `hi-crew` (ticket workers on Orca, with setup, account and meet), `hi-threads` (a journal of work threads across sessions).
+Public Claude Code plugin marketplace of five plugins, each self-sufficient and serving one direction: `hi` (the craft: design rounds and `/hi:reflect`, a blind second design before building; `/hi:rebuild`; a standing text of a few lines in every session; writing, research and the domain model; pull request briefs), `hi-space` (workspaces), `hi-guard` (Bash guard), `hi-crew` (ticket workers on Orca, with setup, account and meet), `hi-threads` (a journal of work threads across sessions). A sixth, `highness`, is the one-command install: only a manifest whose `dependencies` bring `hi`, `hi-crew` and `hi-space` (`tests/bundle_test.sh`).
 
 `docs/domain.md` is the domain model: the terms, their states and the rules with the test that holds each. Read it before a change.
 
