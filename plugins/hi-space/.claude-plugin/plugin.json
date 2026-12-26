@@ -1,6 +1,6 @@
 {
   "name": "hi-space",
-  "version": "0.1.169",
+  "version": "0.1.170",
   "description": "Workspaces over Orca or git worktrees, one per piece of work, with lineage, a removal check and a per-tree setup, and repo setup for them; needs only git, and uses Orca when present. Install it to work in isolated workspaces. Hooks: at session start (the launcher, the tab title, the umbrella notice, a setup fault told once) and when an update replaces the plugins under an open session (one line).",
   "license": "MIT"
 }
