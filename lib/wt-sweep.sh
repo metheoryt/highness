@@ -91,7 +91,7 @@ sw_process() {
     function prompt(p,   w, c, i, sh) {
       if (kids[p] || tty[p] !~ /[0-9a-z]/) return 0
       c = split(args[p], w, " "); sh = w[1]; sub(/^-/, "", sh); sub(/^.*\//, "", sh)
-      if (sh !~ /^(ba|z|fi|da|k|)sh$/) return 0
+      if (sh !~ /^(ba|z|fi|da|k)?sh$/) return 0
       for (i = 2; i <= c; i++) {
         if (w[i] == "--rcfile" || w[i] == "--init-file") { i++; continue }
         if (w[i] !~ /^-/ || w[i] ~ /^-[a-z]*c$/ || w[i] == "--command") return 0
