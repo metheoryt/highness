@@ -47,6 +47,12 @@ none 37; filed; echo '{"url":"https://github.com/team/proj/pull/7","state":"open
 check 'its branch has a pull request after all: not closed out' "$(facts) $(place)" 'open there'
 none 38; filed; : >"$T/noforge"; out; check 'the forge does not say: not now' "$(facts) $(place) $(items)" 'open there '
 out; out; has 'the third time: an item' "$(items)" 'could not close it out'; rm "$T/noforge"
+none 45; filed; git -C "$T/ws" checkout -q --detach; out; check 'on no branch, and none recorded: not closed on a guess' "$(facts) $(place)" 'open there'
+# With a second remote it may be a fork, whose pull request is in the parent: GitHub is asked of both.
+none 46; filed; git -C "$T/ws" remote add upstream https://github.com/up/proj.git; out
+check 'a fork, and GitHub did not say: not now' "$(facts) $(place)" 'open there'
+echo '[]' >"$T/prlist"; out; check 'a fork with no pull request in either: closed out' "$(facts) $(place)" 'closed gone'; rm "$T/prlist"
+
 none 39; filed; printf '%s' "$REPORT" | sed 's/succeeded/failed/' >"$T/inbox"; out; check 'a failure reported: stays with the person' "$(facts) $(place)" 'open there'
 none 40; filed; conf "{}"; out; check 'with the setting off: as before' "$(state)" 'open there OPEN in-progress bug'
 

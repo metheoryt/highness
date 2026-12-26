@@ -7,6 +7,7 @@ for u in dirty unpushed; do
   setup 7; echo "$u" >"$T/unsafe"; pass
   check "$u: the workspace stays, the ticket is closed" "$(state)" 'closed there CLOSED bug'
   has "$u: named with the reason" "$(told)" "$T/ws stays: why $u"
+  check "$u, with crew.inbox off: no item" "$(ls "$S/inbox" 2>/dev/null)" ''
 done
 setup 8; echo 't_w t_person' >"$T/agents"; pass
 check 'another session in the workspace: not now' "$(state)" 'open there CLOSED bug'

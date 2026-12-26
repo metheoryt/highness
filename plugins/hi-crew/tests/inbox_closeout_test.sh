@@ -18,6 +18,10 @@ check 'its worker said nothing is left: no item' "$(facts) $(count)" 'closed '
 
 setup 3; box report "$K" "$T/none.json" >/dev/null; echo 5 >"$T/unsafe"; pass
 check 'the workspace stays: that is an item' "$(facts) $(place) $(count)" 'closed there 📥 1 sign'
+setup 6; mkdir -p "$S/inbox"; : >"$S/inbox/$K"; pass
+check 'what it leaves could not be kept for the person: still open' "$(facts)" open
+rm "$S/inbox/$K"; pass
+check 'once it can: closed, with the item' "$(facts) $(count)" 'closed 📥 1 sign'
 
 git -C "$T/ws" init -q 2>/dev/null || { mkdir -p "$T/ws"; git -C "$T/ws" init -q; }
 git -C "$T/ws" -c user.name=t -c user.email=t@t commit -q --allow-empty -m one

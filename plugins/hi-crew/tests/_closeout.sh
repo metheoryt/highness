@@ -55,8 +55,12 @@ cat >"$T/bin/gh" <<'SH'
 #!/bin/sh
 printf '%s\n' "$*" >>"$FAKE/gh.log"
 [ ! -f "$FAKE/down" ] || { echo 'HTTP 502' >&2; exit 1; }
+[ ! -f "$FAKE/slow" ] || sleep 60
+# `nogh` holds the words of the one call that gets no answer.
+[ ! -f "$FAKE/nogh" ] || case "$*" in *"$(cat "$FAKE/nogh")"*) echo 'HTTP 502' >&2; exit 1 ;; esac
 case "$1 $2" in
   "pr view") jq -nc --arg c "$(cat "$FAKE/closes")" '{closingIssuesReferences: ($c | split(" ") | map(select(. != "") | {url: "https://github.com/team/proj/issues/\(.)"}))}' ;;
+  "pr list") cat "$FAKE/prlist" || exit 1 ;;
   "issue view") case "$*" in *stateReason*) jq -nc --arg r "$(cat "$FAKE/reason")" '{stateReason: $r}'; exit 0 ;; esac
     jq -nc --arg n "$3" --arg s "$(cat "$FAKE/issue")" --slurpfile l "$FAKE/labels" --slurpfile c "$FAKE/comments" '{number: ($n | tonumber), title: "T",
       url: "https://github.com/team/proj/issues/\($n)", state: $s, labels: ($l[0] | map({name: .})), comments: $c[0], assignees: [], body: ""}' ;;
@@ -76,7 +80,7 @@ REPORT='[{"id":"m1","run_id":"run_a","type":"worker_done","created_at":"2026-01-
 on() { printf '{"crew":{"close_out":true}}' >"$HIGHNESS_CONFIG"; }
 # A merged and reported ticket on issue <n>, its PR closing it; everything else at rest.
 setup() { # <KEY number>
-  rm -rf "$T/state" "$T/down" "$T/norun" "$T/restart" "$T"/kill.*; mkdir -p "$S/handles" "$S/watch" "$T/ws"; on
+  rm -rf "$T/state" "$T/down" "$T/norun" "$T/restart" "$T/nogh" "$T/slow" "$T"/kill.*; mkdir -p "$S/handles" "$S/watch" "$T/ws"; on
   echo "[]" >"$T/comments"; rm -f "$T/pr.json" "$T/noforge"
   : >"$T/sent"; : >"$T/gh.log"; : >"$T/wt.log"; : >"$T/unsafe"; : >"$T/reason"
   echo term_c >"$S/handles/run_a"; echo t_w >"$T/agents"; echo ctx_a >"$T/disp"; echo succeeded >"$T/dstate"
@@ -94,5 +98,7 @@ pass() {
 facts() { bash "$C" get --last "$K" >/dev/null 2>&1 && echo open || echo closed; }
 place() { [ -d "$T/ws" ] && echo there || echo gone; }
 state() { echo "$(facts) $(place) $(cat "$T/issue") $(jq -r 'join(" ")' "$T/labels")"; }
+# A report as the log keeps it, once a coordinator handled it.
+logged() { bash "$HERE/../lib/register.sh" log append "$(jq -nc --arg k "$K" --arg d "$1" --arg o "$2" --arg s "$3" --arg at "$4" '{kind: "report", entry: $k, crew: "worker_done", dispatch: $d, outcome: $o, did: $s, at: $at}')"; }
 told() { cut -f5 "$S/watch/events" 2>/dev/null | grep -v '^PR ' ; }
 DONE='closed gone CLOSED bug'
