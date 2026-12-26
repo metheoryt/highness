@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# What cannot be delivered for too long stands still, until it is (_message.sh).
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_message.sh"
+
+echo '--- what cannot be delivered'
+new; ask; echo dead >"$T/d/ctx_a"; say "$id" "$T/reply" >/dev/null; look; check 'at first nothing is said' "$(stuck)" ''
+HI_MESSAGE_STUCK=0 look; has 'too long: it stands still' "$(stuck)" 'has not reached its worker'; check 'counted' "$(count)" '📥 1 stuck'
+s=$(id_of stand); has 'with the words' "$(box show "$s")" 'Take A'
+box seen "$s"; HI_MESSAGE_STUCK=0 look; check 'seen: not told again' "$(stuck)" ''
+new; ask; echo dead >"$T/d/ctx_a"; say "$id" "$T/reply" >/dev/null; HI_MESSAGE_STUCK=0 look; next; look; check 'delivered: gone' "$(stuck)" ''
+new; ask; echo dead >"$T/d/ctx_a"; say "$id" "$T/reply" >/dev/null; HI_MESSAGE_STUCK=0 look; bash "$C" close K-1 >/dev/null 2>&1; look; check 'its ticket closed: it still stands' "$(stuck | grep -c .)" 1
+new; ask; echo dead >"$T/d/ctx_a"; say "$id" "$T/reply" >/dev/null; bash "$C" close K-1 >/dev/null 2>&1; look; has 'closed before anyone was told: said at the next look' "$(stuck)" 'the ticket is closed'
+new; report; bash "$C" close K-1 >/dev/null 2>&1; say "$id" "$T/word" >/dev/null; ticket K-1 "$T/root" ctx_a; look
+check 'a word on a closed ticket: kept for the record, sent to no later worker, stands nowhere' "$(row 'all good' .status)$(to 'all good')$(stuck)" noted
+
+exit "$fail"

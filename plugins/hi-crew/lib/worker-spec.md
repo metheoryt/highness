@@ -239,6 +239,9 @@ The file, written for someone who has not followed the work:
 
 A file that lacks something is refused, with what is missing. If the person answers you in this session
 instead, or the question falls away: `{{CREW}} inbox settled <id> '<how>'`.
+What the person says comes to you ending in `[message <id>]`: the same id again is the same message, not to be acted on
+twice. It asks for no reply. When what you ask or report next answers it, name it in that file: `"re": "<id>"`. What was said on this
+ticket before you, whole: `{{CREW}} inbox thread {{KEY}}`.
 {{/INBOX}}
 
 - A person's answer takes a while: the coordinator shows them your ask and ends its turn while

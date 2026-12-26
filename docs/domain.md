@@ -61,7 +61,7 @@ Which plugin carries a term matters only for its skills and hooks, since every p
 of `lib/`; each plugin works alone (highness#457, metheoryt, 2026-12-21). `hi`: Blind design,
 Domain model, the review of a pull request and its brief. `hi-space`: Workspace, and the launcher
 Orca's worktree hooks call. `hi-guard`: Guard. `hi-crew`: Worker, Coordinator, Register and its
-Entry, Direction, Goal, Small items, Pointer to work, Inbox, Recurring job, Channel, Capacity, Authority list, Ask,
+Entry, Direction, Goal, Small items, Pointer to work, Inbox, Message, Recurring job, Channel, Capacity, Authority list, Ask,
 Assistant, Decision, Irreversible action, Look, Report, Rise, Feedback, Finding, Pulse, Setup row, Status line; and the launcher too, so a worker
 never needs `hi-space`. `hi-threads`: Thread.
 
@@ -543,6 +543,30 @@ Leans on: Orca (the mail that wakes a worker).
 - An item whose file cannot be read stands in the listing as such, with the file: it hides no other item and is not taken for answered. `plugins/hi-crew/tests/inbox_kinds_test.sh::a broken report: it stands beside the question`, `plugins/hi-crew/tests/inbox_kinds_test.sh::a question that cannot be read is not taken for answered`
 - The inbox belongs to a context, not to a machine. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/inbox_test.sh::not in another one`
 - A yes to what cannot be undone counts only as the person's own words in a session of theirs, checked against its transcript, for the exact script and commit. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/inbox_answer_test.sh::a yes before it was shown`, `plugins/hi-crew/tests/inbox_answer_test.sh::the last word is another one`, `plugins/hi-crew/tests/inbox_answer_test.sh::nor through relay`, `plugins/hi-crew/tests/inbox_answer_test.sh::a worker's session answers nothing` (in part: only with `crew.inbox` on; whether the words are a yes no script can tell, so they are kept with the run)
+
+## Message
+What one says to another about a piece of work: who **from**, who **for**, what it replies to (`re`), the text. The
+record of messages is the inbox and the answers together: an *Inbox* item is a message to the person, what the person
+says to a ticket is a line of the ticket's answers. An **address** is a role: the person, a ticket (whoever works on it
+now, or next), a place's coordinator; it has room for a machine, and none is named yet. An **exchange** is the messages
+that reply to one another. States of one to a ticket: kept, delivered, replied to; or replaced by a later answer; or kept
+for the record, said once its ticket was closed.
+Not: a watch event (what the *Coordinator* and a worker hear of a pull request), or Orca's mail, which is only the last
+hop. Code: `message.sh`, `answers.sh` (`deliver`), `inbox.sh`. Only with `crew.inbox` on.
+Makes up for: a session is busy, idle or gone when something is said to it.
+Leans on: Orca (it holds mail for a busy worker and wakes an idle one).
+
+- A message is on disk, with its address, before anyone is signalled; there is no second store beside the inbox and the answers. (metheoryt, 2026-12-25) `plugins/hi-crew/tests/message_test.sh::ask: on disk before it was sent`, `plugins/hi-crew/tests/message_test.sh::ask: from whom, for whom, on what`, `plugins/hi-crew/tests/message_test.sh::ask: its item is a message too`
+- It is addressed to a role, never to a session: a finished worker gets it as a new round, for one that is gone it waits for the next. (metheoryt, 2026-12-25) `plugins/hi-crew/tests/message_test.sh::report: finished: a new round, once`, `plugins/hi-crew/tests/message_test.sh::report: the next worker has it, once` (in part: nothing is sent to a coordinator's address yet)
+- One carrier sends it: at once when it is said, and again at each look of the watch until Orca takes it. (metheoryt, 2026-12-25: the watch is the only carrier; the first try at once is the worker's choice in #690) `plugins/hi-crew/tests/inbox_answer_test.sh::Orca did not take it: the watch sends it`
+- It arrives once, and a repeat is known by its id: a try whose end is not known is looked up before it is made again. (metheoryt, 2026-12-25) `plugins/hi-crew/tests/message_once_test.sh::it had arrived: noted, not sent again`, `plugins/hi-crew/tests/message_once_test.sh::nor sent again while it cannot`, `plugins/hi-crew/tests/message_add_test.sh::the same words again: one message` (in part: past Orca's last 500 messages it is sent again rather than lost, with the same id)
+- Nothing is typed into a pane that shows a question only the person may answer, and a round whose turn was not seen to start is not begun again. `plugins/hi-crew/tests/message_once_test.sh::nothing sent`, `plugins/hi-crew/tests/message_once_test.sh::a round whose turn was not seen to start: not sent again`
+- What is not delivered within an hour, or whose ticket is closed first, stands still in the inbox until it is delivered or the person has seen it. (metheoryt, 2026-12-25) `plugins/hi-crew/tests/message_stuck_test.sh::too long: it stands still`, `plugins/hi-crew/tests/message_stuck_test.sh::delivered: gone`, `plugins/hi-crew/tests/message_stuck_test.sh::closed before anyone was told: said at the next look`
+- Delivered is not done: only a reply shows that something was acted on, and a reply asks for none. (metheoryt, 2026-12-25) `plugins/hi-crew/tests/message_add_test.sh::delivered is not done`, `plugins/hi-crew/tests/message_add_test.sh::a reply asks nothing of the person`
+- A further word on what was answered leaves the answer standing and allows nothing; only `--again` replaces one. (metheoryt, 2026-12-25) `plugins/hi-crew/tests/message_add_test.sh::nothing is taken back`, `plugins/hi-crew/tests/message_add_test.sh::and nothing new is allowed`, `plugins/hi-crew/tests/message_add_test.sh::both reach the next worker, in their order`
+- An exchange is read whole with one command, by the person and by an agent, after its ticket closed too. (metheoryt, 2026-12-25) `plugins/hi-crew/tests/message_add_test.sh::the item, whole`, `plugins/hi-crew/tests/message_add_test.sh::a closed ticket is read too`
+- What was written before this stays, is read as the same record and is still delivered. (metheoryt, 2026-12-25) `plugins/hi-crew/tests/message_test.sh::read as the same exchange`, `plugins/hi-crew/tests/message_test.sh::and still delivered`
+- Agents writing to one another. (metheoryt, 2026-12-25) Held by: nothing; not built.
 
 ## Decision
 What the person settled. In force it lives in one place: a rung's in the authority list, a goal's in its

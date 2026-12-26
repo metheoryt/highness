@@ -302,7 +302,7 @@ pass_stand() {
   id="s-$(event_id "$1$NL${2:-${7:-}}")"; f="$DIR/inbox/$1/$id.json"
   at=$(jq -r 'select(.closed == null) | .at' "$f" 2>/dev/null); [ -n "$at" ] || at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   jq -nc --arg id "$id" --arg k "$1" --arg c "$2" --arg r "$3" --arg t "$4" --arg w "$5" --arg b "$6" --arg at "$at" '
-    {id: $id, kind: "stand", ticket: $k, root: $r, at: $at, folder: "stand", cause: $c, where: $w, depends_on: [],
+    {id: $id, kind: "stand", from: {role: "watch"}, for: {role: "person"}, ticket: $k, root: $r, at: $at, folder: "stand", cause: $c, where: $w, depends_on: [],
      title: ($t | gsub("[[:cntrl:]]+"; " ") | .[:300]), text: $b}' | inbox_write "$f"
 }
 
@@ -396,6 +396,8 @@ pass_gone() {
   case "$cause" in
     '') return 1 ;;
     hold) ! pass_on || [ ! -f "$DIR/pass/${which%% *}.fails" ]; return ;;
+    # What the person said (message.sh): a worker has it, whether or not its ticket was closed since.
+    message) jq -es --arg i "$which" 'any(.[]; .id == $i and .status != "kept")' "$(ans_file "$key")" >/dev/null 2>&1; return ;;
   esac
   t=$(start_raw "$key"); rc=$?
   [ "$rc" -ne 2 ] || return 1

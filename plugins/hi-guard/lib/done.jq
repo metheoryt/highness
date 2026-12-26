@@ -54,7 +54,8 @@ def rung: .rung // (if (.on | tostring | startswith("authority:")) then "other" 
       if any($written[]; .pr == $m.pr and (.off == null or .off > $m.at)) then "written"
       elif .merges == "person" then "person"
       elif .merges == null then "unknown" else "silent" end)}]) as $merged
-| [$answers[] | select(.status != "superseded" and .at >= $since and here(place(.key)))] as $asked
+# What was added to an answer, or said once the ticket was closed, was asked by no one again.
+| [$answers[] | select((.status | IN("superseded", "noted") | not) and (.adds | not) and .at >= $since and here(place(.key)))] as $asked
 | [$did[] | select($undone[.id // ""].not_done | not)] as $did
 | [$did[] | rung | select(. != null)] as $rungs
 | def by: group_by(.) | map({n: length, r: .[0]}) | sort_by(-.n) | map("\(.r) \(.n)") | join(", ");
