@@ -16,6 +16,7 @@ bash "$C" record $K '{"dispatch":"ctx_b","run":"run_a","created_at":"2099-01-01T
 SH
 pass
 check 'a chat closes it and starts it again meanwhile: the new start stays open' "$(bash "$C" get --last "$K" | jq -r .dispatch)" ctx_b
+check 'and nothing says it was closed out' "$(told)" ''
 
 # The same while the last close asks the forge: the event is kept by then, so the first read after it is that one.
 printf '{"crew":{"pr_state":"sh {{ROOT}}/state.sh"}}' >"$T/root/.claude/highness.local.json"

@@ -29,8 +29,35 @@ check 'its PR does not close it (Refs): the issue stays open, the label off' "$(
 has 'Refs: said' "$(told)" 'stays open'
 setup 5; echo REOPENED >"$T/reason"; pass
 check 'an issue someone opened again is not closed' "$(state)" 'closed gone OPEN bug'
+# Its workspace is a clone of the issue's repo, the PR on another host: that one closes nothing on GitHub.
+setup 48; git -C "$T/ws" init -q; git -C "$T/ws" remote add origin https://github.com/team/proj.git; X=https://ghe.example/team/proj/pull/9
+bash "$C" record "$K" "{\"pr\":\"$X\"}"; jq -nc --arg p "$X" '{state: "merged", pr: $p}' >"$S/watch/$K.json"; bash "$C" close-out >/dev/null 2>&1
+check 'a PR on another host than the issue closes nothing there' "$(state)" 'closed gone OPEN bug'
 setup 6; echo CLOSED >"$T/issue"; pass
 check 'an issue the merge closed: its label comes off' "$(state)" "$DONE"
+
+# --- GitHub answers in part: nothing is claimed on a guess
+for c in 'closingIssuesReferences' 'stateReason'; do
+  setup 28; echo "$c" >"$T/nogh"; pass
+  check "no answer to $c: the issue and the ticket stay as they are" "$(state)|$(told)" 'open there OPEN in-progress bug|'
+done
+setup 28; echo 'issue close' >"$T/nogh"; pass
+check 'its issue could not be closed: not said to be, the ticket stays' "$(state)|$(told)" 'open there OPEN bug|'
+rm "$T/nogh"; pass
+check 'it answers again: closed out' "$(state)" "$DONE"
+setup 29; bash "$C" record other-1 '{"repo":"team/proj","url":"https://github.com/team/proj/issues/29"}'; pass
+check 'another open ticket has the issue: it is not touched' "$(state)" 'closed gone OPEN in-progress bug'
+has 'and that ticket is named' "$(told)" 'other-1 has it now'
+
+# --- what the report is read from
+setup 30; echo '[]' >"$T/inbox"; logged ctx_a succeeded 'the right one' 2026-01-02T00:00:00Z; logged ctx_old failed 'an older worker' 2026-01-03T00:00:00Z; pass
+check "Orca's inbox no longer has the report: the log's, of this worker" "$(state) $(told | grep -c 'its subject: the right one')" "$DONE 1"
+setup 45; jq -c '[.[0] + {id: "m0", created_at: "2026-01-01T00:00:00Z", subject: "an earlier round", body: "Old."}] + .' "$T/inbox" >"$T/in2" && mv "$T/in2" "$T/inbox"; pass
+check 'of two reports of one worker the last is told' "$(facts) $(told | grep -c 'run the "live" check') $(told | grep -c 'an earlier round')" 'closed 1 0'
+setup 31; printf '%s' "$REPORT" | sed 's/,\\"outcome\\":\\"succeeded\\"//' >"$T/inbox"; pass
+check "a report that names no outcome: Orca's word on it" "$(grep -c outcome "$T/inbox") $(state)" "0 $DONE"
+setup 32; bash "$C" record "$K" '{"workspace":""}'; pass
+check 'a ticket with no workspace is closed out' "$(facts) $(cat "$T/issue")" 'closed CLOSED'
 
 setup 24; printf '{"crew":{"pr_state":"cat {{ROOT}}/state.json"},"tracker":{"kind":"jira","base_url":"https://jira.example"}}' >"$T/root/.claude/highness.local.json"; pass
 check 'a ticket in another tracker: its status is not touched, the rest is done' "$(state) $(grep -c '^issue' "$T/gh.log")" 'closed gone OPEN in-progress bug 0'

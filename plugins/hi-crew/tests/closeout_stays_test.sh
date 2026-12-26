@@ -7,6 +7,7 @@ for u in dirty unpushed; do
   setup 7; echo "$u" >"$T/unsafe"; pass
   check "$u: the workspace stays, the ticket is closed" "$(state)" 'closed there CLOSED bug'
   has "$u: named with the reason" "$(told)" "$T/ws stays: why $u"
+  check "$u, with crew.inbox off: no item" "$(ls "$S/inbox" 2>/dev/null)" ''
 done
 setup 8; echo 't_w t_person' >"$T/agents"; pass
 check 'another session in the workspace: not now' "$(state)" 'open there CLOSED bug'
@@ -37,5 +38,9 @@ check 'a later round still at work: left alone' "$(state)" 'open there OPEN in-p
 setup 15; echo '{"state":"open","head":"abc"}' >"$T/root/state.json"; watch
 check 'its PR still open: left alone' "$(state)" 'open there OPEN in-progress bug'
 echo '{"state":"merged","head":"abc"}' >"$T/root/state.json"
+setup 49; bash "$C" record "$K" '{"worker_kind":"review"}'; pass
+check 'a worker that is on no ticket (a review) is left alone' "$(state)" 'open there OPEN in-progress bug'
+setup 50; bash "$C" record "$K" '{"take_failed":"2026-01-01T00:00:00Z"}'; pass
+check 'an issue its worker could not take is left alone' "$(state)" 'open there OPEN in-progress bug'
 
 exit "$fail"
