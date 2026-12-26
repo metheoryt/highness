@@ -18,5 +18,5 @@ has 'it stood still before its ticket was closed: it says now that no worker wil
 new; ask; say "$id" "$T/reply" >/dev/null; : >"$T/refuse"; next; bash "$C" close K-1 >/dev/null 2>&1; look
 has 'a worker had it, and stopped: that is what is said' "$(stuck)" 'the worker that had what you said stopped'; hasnt 'not that none had it' "$(stuck)" 'reached no worker'
 new; ask; : >"$T/cut"; : >"$T/down"; say "$id" "$T/reply" >/dev/null; rm "$T/cut" "$T/down"; echo dead >"$T/d/ctx_a"; HI_MESSAGE_STUCK=0 look
-has 'the same when that it had it was learnt after it was lost' "$(stuck)" 'the worker that had what you said stopped'
+check 'that it had it is learnt after it was lost: not said to have reached no one' "$(stuck)" ''
 exit "$fail"

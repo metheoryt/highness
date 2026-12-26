@@ -3,7 +3,7 @@
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_inbox.sh"
 # Orca: a Dispatch's state is in $T/d/<id> (running; done; dead), what is sent to one in $T/messages, as Orca keeps it.
 # $T/cut: it takes the message and its answer is lost (with "down" in it, its inbox too from then on; with "silent", a round began without it); $T/refuse: it does not take it; $T/down: its inbox is not read;
-# $T/replycut: it takes a reply to a question and does not say so. $T/round: the workspace's newest Dispatch is ctx_f. $T/unseen: the follow-up's turn is not seen to start; $T/dialog: a question on the pane only the person may answer.
+# $T/replycut: it takes a reply to a question and does not say so (with "down", its inbox too from then on). $T/round: the workspace's newest Dispatch is ctx_f. $T/unseen: the follow-up's turn is not seen to start; $T/dialog: a question on the pane only the person may answer.
 cat >"$T/bin/orca" <<'SH'
 #!/bin/sh
 case "$1 $2" in
@@ -21,6 +21,7 @@ case "$1 $2" in
   "orchestration reply")
     if [ -e "$FAKE/replied" ] && [ -e "$FAKE/replycut" ]; then echo '{"ok":false,"error":{"code":"answer_conflict","message":"answered"}}'; exit 1; fi
     while [ $# -gt 0 ]; do case "$1" in --body-file) cat "$2" >"$FAKE/replied" ;; esac; shift; done
+    [ "$(cat "$FAKE/replycut" 2>/dev/null)" != down ] || : >"$FAKE/down"
     [ -e "$FAKE/replycut" ] || { echo '{"ok":true,"result":{}}'; exit 0; }
     jq -c --rawfile b "$FAKE/replied" '. + [{id: "r1", run_id: "run_a", type: "status", thread_id: "msg_q", to_handle: "dispatch:ctx_a", created_at: (now | todate), body: $b}]' "$FAKE/messages" >"$FAKE/m" && mv "$FAKE/m" "$FAKE/messages"; exit 1 ;;
   "orchestration run-current") echo '{"ok":true,"result":{"runId":"run_a"}}' ;;

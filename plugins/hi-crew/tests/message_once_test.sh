@@ -36,7 +36,8 @@ check 'another worker came instead of that round: it is sent the message' "$(to 
 new; ask; echo done >"$T/d/ctx_a"; : >"$T/cut"; say "$id" "$T/reply" >/dev/null; rm "$T/cut" "$T/round"; bash "$C" record K-1 '{"dispatch":"ctx_f"}' >/dev/null 2>&1; look
 check 'that round was recorded by another hand first: not sent again' "$(to 'Take A') $(row 'Take A' .to)" 'dispatch:ctx_a ctx_f'
 new; ask; echo done >"$T/d/ctx_a"; : >"$T/cut"; say "$id" "$T/reply" >/dev/null; rm "$T/cut" "$T/round"; say "$id" --again "$T/reply" >/dev/null
-check 'a second answer waits for that round too' "$(to 'Take A')" dispatch:ctx_a; : >"$T/round"; look; check 'then it goes there' "$(to 'Take A')" 'dispatch:ctx_a dispatch:ctx_f'
+: >"$T/down"; look; rm "$T/down"
+check 'a second answer waits for that round too, also when Orca cannot be asked' "$(to 'Take A')" dispatch:ctx_a; : >"$T/round"; look; check 'then it goes there' "$(to 'Take A')" 'dispatch:ctx_a dispatch:ctx_f'
 
 echo '--- sent again to the worker after a lost one'
 new; ask; say "$id" "$T/reply" >/dev/null; : >"$T/refuse"; next
@@ -45,11 +46,16 @@ rm "$T/refuse"; look; check 'the watch sends it' "$(to 'Take A')" 'dispatch:ctx_
 new; report; say "$id" "$T/word" >/dev/null; say "$id" --add "$T/more" >/dev/null; next; check 'a word on a report and a further one too, once each' "$(to 'all good')|$(to 'mind the index')" 'dispatch:ctx_a dispatch:ctx_b|dispatch:ctx_a dispatch:ctx_b'
 new; ask; say "$id" "$T/reply" >/dev/null; echo down >"$T/cut"; next; rm "$T/cut" "$T/down"; look; say "$id" --add "$T/more" >/dev/null
 check 'cut off in that send: still once each' "$(to 'Take A')" 'dispatch:ctx_a dispatch:ctx_b'
+new; ask; : >"$T/cut"; : >"$T/down"; say "$id" "$T/reply" >/dev/null; rm "$T/cut" "$T/down"
+jq '. + [{id: "m_done", run_id: "run_a", type: "worker_done", to_handle: "run:run_a", created_at: "2099-01-01T00:00:00Z", body: "Did it", payload: ({dispatchId: "ctx_a"} | tojson)}]' "$T/messages" >"$T/m" && mv "$T/m" "$T/messages"; next; look
+check 'it had arrived, and that worker reported before it was lost: not sent again' "$(to 'Take A') $(row 'Take A' .status)" 'dispatch:ctx_a delivered'
 
 echo '--- a question asked through Orca, its worker waiting in the ask'
 new; jq '. + [{id: "msg_q", run_id: "run_a", type: "question", from_handle: "dispatch:ctx_a", dispatch_id: "ctx_a", to_handle: "run:run_a", created_at: "2026-12-20T10:00:00Z", subject: "Which?", body: "Which?", payload: ({question: "Which?", dispatchId: "ctx_a"} | tojson)}]' "$T/messages" >"$T/m" && mv "$T/m" "$T/messages"; cp "$T/messages" "$T/m1"
 bash "$C" relay K-1 --id msg_q "$T/reply" >/dev/null 2>&1; has 'the reply names the message too' "$(cat "$T/replied" 2>/dev/null)" "[message msg_q-"
 new; cp "$T/m1" "$T/messages"; : >"$T/replycut"; bash "$C" relay K-1 --id msg_q "$T/reply" >/dev/null 2>&1; look
 check 'Orca took the reply and did not say so: no mail beside it' "$(to 'Take A') $(row 'Take A' .status)" 'dispatch:ctx_a delivered'
+new; cp "$T/m1" "$T/messages"; echo down >"$T/replycut"; bash "$C" relay K-1 --id msg_q "$T/reply" >/dev/null 2>&1; rm "$T/down"; echo done >"$T/d/ctx_a"; look
+check 'nor when its worker has finished since' "$(to 'Take A') $(row 'Take A' .status)" 'dispatch:ctx_a delivered'
 
 exit "$fail"

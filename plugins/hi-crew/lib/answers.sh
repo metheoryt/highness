@@ -14,7 +14,7 @@
 # Store: $DIR/answers/<KEY>.jsonl, one answer per line:
 #   {id, key, at, ask, asked_by, run, question, ask_body, body, choices, action?,
 #    status: kept | delivered | superseded | noted, to?, delivered_at?, mail?, retry?, again?, allows?, said?,
-#    from?, for?, re?, adds?, after?, on?, tried?, begins?, unseen?, repeat?, since?}
+#    from?, for?, re?, adds?, after?, on?, tried?, tried_at?, begins?, unseen?, repeat?, since?}
 # mail: the question is a file (inbox.sh), so ask is the item's id and the answer goes as mail alone.
 # retry: given through `inbox answer`, so the watch sends one that Orca did not take.
 # again: it replaces an earlier answer, which its mail says.
@@ -168,8 +168,9 @@ deliver() (
   bf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-answer.XXXXXX") || exit 1
   # An answer replaced by --again whose round is not seen yet holds the ticket as well.
   while IFS= read -r id; do
-    [ -n "$id" ] && msg_arrived "$id" "$cur" || continue
-    warn "deliver: $key: $id has arrived, and the round it was to begin is not seen yet"; rm -f "$bf"; exit 1
+    [ -n "$id" ] || continue
+    msg_arrived "$id" "$cur"; [ $? -ne 1 ] || continue
+    warn "deliver: $key: $id may have arrived, and the round it was to begin is not seen yet"; rm -f "$bf"; exit 1
   done <<EOF
 $([ "$end" != done ] || jq -r --arg d "$cur" 'select(.status == "superseded" and .begins == true and .tried == $d and .to == null) | .id' "$f")
 EOF
@@ -178,7 +179,7 @@ EOF
     IFS="$TAB" read -r st by ask run aid mail retry env tried <<EOF
 $(printf '%s' "$a" | jq -r '(.for != null) as $env | [(if .repeat and .status == "kept" then "repeat" else .status end), .asked_by // "-", .ask, .run // "-", .action // "-", .mail // "-", .retry // (if $env then true else "-" end), $env, .tried // "-"] | @tsv')
 EOF
-    to='' why='' unseen=''
+    to='' why='' unseen='' at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     if [ "$env" = true ]; then
       if [ "$st" = delivered ]; then
         ans_again "$key" "$id" || { rc=1; continue; }
@@ -192,7 +193,11 @@ EOF
       if [ "$tried" != - ]; then
         msg_arrived "$id" "$tried"
         case $? in
-          0) if [ "$(dispatch_end "$tried")" = lost ]; then
+          0) at=$(printf '%s' "$a" | jq -r --arg at "$at" '.tried_at // $at')
+             if [ "$(dispatch_end "$tried")" = lost ]; then
+               # Delivered, to one lost since: due again only as any such is.
+               ans_set "$key" "$id" "$(jq -nc --arg d "$tried" --arg at "$at" '{status: "delivered", to: $d, delivered_at: $at}')" || { rc=1; continue; }
+               ans_due "$key" "$cur" | grep -xF -- "$id" >/dev/null || continue
                ans_again "$key" "$id" || { rc=1; continue; }
                a=$(jq -c --arg id "$id" 'select(.id == $id)' "$f") st=repeat
              elif ! printf '%s' "$a" | jq -e '.begins == true' >/dev/null; then to=$tried
@@ -220,6 +225,9 @@ EOF
     [ "$mail" != true ] || by=-
     if [ -z "$to" ] && [ "$st" = kept ] && [ "$by" != - ] && [ "$(dispatch_end "$by")" = live ]; then
       printf '%s' "$a" | jq -j '.body + (if .for then "\n\n[message \(.id)]" else "" end)' >"$bf"
+      if [ "$env" = true ] && ! ans_set "$key" "$id" "$(jq -nc --arg d "$by" --arg at "$at" '{tried: $d, begins: false, tried_at: $at}')"; then
+        warn "deliver: $key: $id is not sent: $f cannot be written"; rc=1; continue
+      fi
       orca_bound "$run" orchestration reply --id "$ask" --body-file "$bf" ${from[@]+"${from[@]}"}
       if oc_ok; then to=$by
       else
@@ -249,7 +257,7 @@ EOF
         + (if .for then "\n\n[message \(.id)]" else "" end)' >"$bf"
       # A yes to an action no question asked for: its ask is the action, which Orca knows nothing of.
       for_ask=(--for "$ask"); [ "$ask" != "$aid" ] && [ "$mail" != true ] || for_ask=()
-      if [ "$env" = true ] && ! ans_set "$key" "$id" "$(jq -nc --arg d "$cur" --arg e "$end" '{tried: $d, begins: ($e == "done")}')"; then
+      if [ "$env" = true ] && ! ans_set "$key" "$id" "$(jq -nc --arg d "$cur" --arg e "$end" --arg at "$at" '{tried: $d, begins: ($e == "done"), tried_at: $at}')"; then
         warn "deliver: $key: $id is not sent: $f cannot be written"; rc=1; continue
       fi
       orca_bound "$(printf '%s' "$facts" | jq -r --arg r "$run" '.run // $r')" orchestration send --to "dispatch:$cur" ${for_ask[@]+"${for_ask[@]}"} \
@@ -293,7 +301,7 @@ EOF
       warn "deliver: $key: $why"
       ! inbox_on || pass_stand "$key" "unseen $to" "$(inbox_place "$(facts_root "$facts")")" "$key: $why" "crew.sh inbox thread $id" "$why" || rc=1
     fi
-    ans_set "$key" "$id" "$(jq -nc --arg to "$to" --arg u "$unseen" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{status: "delivered", to: $to, delivered_at: $now} + (if $u != "" then {unseen: true} else {} end)')" \
+    ans_set "$key" "$id" "$(jq -nc --arg to "$to" --arg u "$unseen" --arg now "$([ "$env" = true ] && [ "$tried" != - ] && printf '%s' "$at" || date -u +%Y-%m-%dT%H:%M:%SZ)" '{status: "delivered", to: $to, delivered_at: $now} + (if $u != "" then {unseen: true} else {} end)')" \
       || { warn "deliver: $key: the answer to $ask was sent to $to, but could not be marked: $f"; rc=1; }
     [ "$aid" = - ] || [ ! -f "$(act_meta "$key" "$aid")" ] || act_set "$(act_meta "$key" "$aid")" '{"delivered": true}'
     # The ask answered, a report on the ticket's dues. Orca took the answer, but this session wrote
