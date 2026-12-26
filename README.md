@@ -9,6 +9,7 @@
   <a href="plugins/hi/.claude-plugin/plugin.json"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmetheoryt%2Fhighness%2Fmain%2Fplugins%2Fhi%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version&color=be8c2d" alt="version"></a>
   <a href="https://github.com/stablyai/orca"><img src="https://img.shields.io/badge/workers_on-Orca-261608" alt="Workers run on Orca"></a>
   <a href="docs/development.md#requirements"><img src="https://img.shields.io/badge/bash-3.2%2B-261608" alt="bash 3.2 or newer"></a>
+  <a href="docs/development.md#requirements"><img src="https://img.shields.io/badge/runs_on-Linux_%7C_macOS-261608" alt="Runs on Linux and macOS"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-be8c2d" alt="MIT license"></a>
 </p>
 
@@ -99,6 +100,12 @@ Each one works alone. Take what you need.
 - [The domain model](docs/domain.md): the ideas behind it and the rules the code holds to
 - [Orca, requirements and tests](docs/development.md)
 
-[MIT](LICENSE) license. The crown is from H. G. Ströhl's *Heraldischer Atlas* (1899, public domain, via
+## License
+
+[MIT](LICENSE): use it, change it, build on it, at work too; keep the copyright notice. It comes as it is,
+with no promise of support. Ideas and bugs are welcome as
+[issues](https://github.com/metheoryt/highness/issues); pull requests are open to collaborators only.
+
+The crown is from H. G. Ströhl's *Heraldischer Atlas* (1899, public domain, via
 [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Royal_crown_-_Heraldischer_Atlas_(147953875).jpg)); the lettering is
 set in Manufacturing Consent (OFL).
