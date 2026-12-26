@@ -1,15 +1,15 @@
 <p align="center">
-  <img src="docs/assets/highness.svg" alt="highness: a gold crown whose points are linked like a network" width="820">
+  <img src="docs/assets/highness.png" alt="Highness, under a royal crown" width="400">
 </p>
 
 <h3 align="center">You reign. Agents do the work.</h3>
 
 <p align="center">
-  <a href="https://code.claude.com/docs/en/plugins"><img src="https://img.shields.io/badge/Claude_Code-plugins-43206b" alt="Claude Code plugins"></a>
-  <a href="plugins/hi/.claude-plugin/plugin.json"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmetheoryt%2Fhighness%2Fmain%2Fplugins%2Fhi%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version&color=dcae4c" alt="version"></a>
-  <a href="https://github.com/stablyai/orca"><img src="https://img.shields.io/badge/workers_on-Orca-43206b" alt="Workers run on Orca"></a>
-  <a href="docs/development.md#requirements"><img src="https://img.shields.io/badge/bash-3.2%2B-43206b" alt="bash 3.2 or newer"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-dcae4c" alt="MIT license"></a>
+  <a href="https://code.claude.com/docs/en/plugins"><img src="https://img.shields.io/badge/Claude_Code-plugins-261608" alt="Claude Code plugins"></a>
+  <a href="plugins/hi/.claude-plugin/plugin.json"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmetheoryt%2Fhighness%2Fmain%2Fplugins%2Fhi%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version&color=be8c2d" alt="version"></a>
+  <a href="https://github.com/stablyai/orca"><img src="https://img.shields.io/badge/workers_on-Orca-261608" alt="Workers run on Orca"></a>
+  <a href="docs/development.md#requirements"><img src="https://img.shields.io/badge/bash-3.2%2B-261608" alt="bash 3.2 or newer"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-be8c2d" alt="MIT license"></a>
 </p>
 
 One agent is a helper. Ten agents are ten chats you have to babysit. **highness** is a set
@@ -99,4 +99,6 @@ Each one works alone. Take what you need.
 - [The domain model](docs/domain.md): the ideas behind it and the rules the code holds to
 - [Orca, requirements and tests](docs/development.md)
 
-[MIT](LICENSE) license. The lettering of the logo is drawn from [Cinzel](https://github.com/googlefonts/cinzel) (OFL).
+[MIT](LICENSE) license. The crown is from H. G. Ströhl's *Heraldischer Atlas* (1899, public domain, via
+[Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Royal_crown_-_Heraldischer_Atlas_(147953875).jpg)); the lettering is
+set in Manufacturing Consent (OFL).
