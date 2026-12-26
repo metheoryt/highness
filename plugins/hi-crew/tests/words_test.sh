@@ -40,10 +40,11 @@ cat >"$T/not" <<'EOF'
 ^(tell X1 |the pull request of X1 is X1 already|X1 \(this session asked to hear of it once\)|it serves X1, whose budget|it serves X1 X1, which is|X1, whose budget)
 ^X1's (session was relaunched, and its|PR is X1)
 ^(groups: |query|s register| )
+^(crew\.sh inbox thread X1$|X1: that the message X1 is not delivered could not be kept)
 is keptX1$|^PR #X1 is X1, but|^its new Dispatch X1X1 is recorded, but [^;]*$|^X1another open ticket|to settle, X1 it now$
 EOF
 texts() {
-  local f; for f in crew lost closeout start pass hold action; do awk -f "$HERE/_watch_texts.awk" "$L/$f.sh"; done
+  local f; for f in crew lost closeout start pass hold action message answers; do awk -f "$HERE/_watch_texts.awk" "$L/$f.sh"; done
   [ ! -f "$L/promise.sh" ] || awk -f "$HERE/_watch_texts.awk" "$L/promise.sh"
   sed -n '/^run_held_why/,/^}/p' "$L/runs.sh" | sed 's/printf /echo /' | awk -f "$HERE/_watch_texts.awk"
   sed -n '/^_reason_text/,/^}/p' "$L/wt.sh" | awk -f "$HERE/_watch_texts.awk"

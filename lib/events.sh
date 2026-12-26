@@ -63,18 +63,22 @@ ev_arrived() {
 # and tells the coordinator itself when it stays unread. An answer that is no clear refusal (none at
 # all, a timeout) is looked up in the inbox at once. EV_OUT is Orca's answer.
 EV_OUT=''
+# ev_receipt <Orca's answer to a send>: ok, refused, unseen (3 above), or nothing: no clear answer.
+ev_receipt() {
+  # Only a new round's receipt has a state; the worker has the message when it is `ready`.
+  printf '%s' "$1" | jq -r '(.result.state? // "" | tostring) as $s
+      | if $s == "failed" then "refused"
+      elif $s != "" and $s != "ready" then "unseen"
+      elif .ok == true then "ok"
+      elif .ok == false and ((.error.code // "") | . != "" and (test("time|unavailable|abort|disconnect|connection|lost|unknown") | not)) then "refused"
+      else "" end' 2>/dev/null
+}
 ev_send() {
   local out m
   out=$("$(orca_cmd)" orchestration send --to "$2" --from "$3" --type status --subject "$4" --body "$5 [event $1]" \
     --json 2>/dev/null </dev/null) || :
   EV_OUT=$out
-  # Only a new round's receipt has a state; the worker has the message when it is `ready`.
-  case "$(printf '%s' "$out" | jq -r '(.result.state? // "" | tostring) as $s
-      | if $s == "failed" then "refused"
-      elif $s != "" and $s != "ready" then "unseen"
-      elif .ok == true then "ok"
-      elif .ok == false and ((.error.code // "") | . != "" and (test("time|unavailable|abort|disconnect|connection|lost|unknown") | not)) then "refused"
-      else "" end' 2>/dev/null)" in
+  case "$(ev_receipt "$out")" in
     ok) return 0 ;;
     refused) return 1 ;;
     unseen) return 3 ;;

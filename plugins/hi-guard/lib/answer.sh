@@ -10,7 +10,8 @@
 #       a finding     {"answer": "yes"|"no", "reply"}
 #                     Kept in answers.sh first, then mailed to the ticket's current Dispatch; that takes no Run.
 #                     A worker that is gone gets it with its next Dispatch. Exit 3, nothing sent: it was
-#                     answered already; says what and when. --again: a question's second answer, on the person's word
+#                     answered already; says what and when. --again: a question's second answer, on the
+#                     person's word. --add: a further word on an answer that stands (message.sh)
 #   crew.sh inbox did <KEY> <file.json>    before a change outside a pull request, and before the worker merges its
 #                                own: {what, where, on, departs, back}. On its own authority it names the rung's id,
 #                                and is refused when the authority list, read now, leaves that to the person. Prints
@@ -100,11 +101,11 @@ ask_drop() {
   done
 }
 
-# answers_again: the watch sends an answer kept for a worker that lives, which Orca did not take at the time.
+# answers_again: the watch sends what was kept for a worker that lives, which Orca did not take at the time.
 answers_again() {
   local f key
   for f in "$DIR"/answers/*.jsonl; do
-    [ -f "$f" ] && jq -se 'any(.[]; (.mail == true or .retry == true) and .status == "kept")' "$f" >/dev/null 2>&1 || continue
+    [ -f "$f" ] && jq -se 'any(.[]; (.mail == true or .retry == true or .for != null) and .status == "kept")' "$f" >/dev/null 2>&1 || continue
     key=${f##*/}; key=${key%.jsonl}
     cmd_get --last "$key" >/dev/null 2>&1 && deliver "$key" >/dev/null 2>&1 </dev/null
   done
@@ -172,8 +173,8 @@ answer_said() {
 answer_twice() { warn "nothing sent: it was answered already, $1"; exit 3; }
 
 inbox_cmd_answer() {
-  local usage='usage: inbox answer <id> [--head <sha> | --again] <reply-file>' id=${1:-} head='' again='' file f it kind key said='' msg rc tmp
-  case $# in 2) file=$2 ;; 3) [ "$2" = --again ] || die "$usage"; again=$2 file=$3 ;; 4) [ "$2" = --head ] && [ -n "$3" ] || die "$usage"; head=$3 file=$4 ;; *) die "$usage" ;; esac
+  local usage='usage: inbox answer <id> [--head <sha> | --again | --add] <reply-file>' id=${1:-} head='' again='' add='' file f it kind key said='' msg rc tmp
+  case $# in 2) file=$2 ;; 3) case "$2" in --again) again=$2 ;; --add) add=1 ;; *) die "$usage" ;; esac; file=$3 ;; 4) [ "$2" = --head ] && [ -n "$3" ] || die "$usage"; head=$3 file=$4 ;; *) die "$usage" ;; esac
   [ -f "$file" ] && it=$(jq -ce 'select(type == "object")' "$file" 2>/dev/null) || die "inbox answer: the reply file is not a JSON object: $file"
   ! own_worker || die "inbox answer: this session is a worker's, and an answer is the person's own. If they answered here: crew.sh inbox settled $id '<how>'"
   # An answered finding has no file any more.
@@ -187,6 +188,7 @@ inbox_cmd_answer() {
   [ -n "$kind" ] || die "inbox answer: $id cannot be read: $f"
   [ -z "$head" ] || [ "$kind" = step ] || die "inbox answer: --head is a yes to a prepared step, and $id is a $kind"
   [ -z "$again" ] || [ "$kind" = question ] || die "inbox answer: --again is a second answer to a question, and $id is a $kind"
+  [ -z "$add" ] || { inbox_add "$id" "$it" "$f" "$kind" "$key"; return; }
   case "$kind" in
     finding) answer_finding "$id" "$it"; return ;;
     sheet) die "inbox answer: $id is the weekly sheet: each line has its own yes or no, crew.sh weekly answer <line> yes|no '<their words>' (crew.sh inbox show $id)" ;;
@@ -210,6 +212,7 @@ inbox_cmd_answer() {
     [ "$kind" = report ] || die "inbox answer: $key is closed, so no worker waits for this"
     said=$(printf '%s' "$it" | jq -r '.reply // .body // empty'); [ -n "$said" ] || die 'inbox answer: the reply file has no "reply"'
     (cmd_choice "$key" "$(jq -nc --arg i "$id" --arg r "$said" --arg q "$(jq -r .left "$f")" '{question: $q, recommended: null, took: "own", picked: null, reply: $r, item: $i}')") || exit 2
+    msg_note "$key" "$f" "$it" || die "inbox answer: could not keep the words in $(ans_file "$key")"
     inbox_close "$f" "answered: $said" || die "inbox answer: could not close $id"
     printf 'kept: %s is closed, so no worker is sent it. What is still to do needs a ticket\n' "$key"
     return 0

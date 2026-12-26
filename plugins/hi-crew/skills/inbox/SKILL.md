@@ -52,8 +52,13 @@ does (they keep it in their own config) and stop.
    - **a finding**: `{"answer": "yes"|"no", "reply": "<their words>"}` and `inbox answer`.
 
 6. Say in one line what the command printed. `answered already` (exit 3): another session was first; show what was
-   answered, and when. To change it: `bash "$C" inbox answer <id> --again <reply-file>` (a question only), on the user's word.
+   answered, and when. Ask which they mean, when their words leave it open: to change it, `bash "$C" inbox answer <id> --again
+   <reply-file>` (a question only); to add to it, the first answer standing, `inbox answer <id> --add <reply-file>` with
+   `{"body": "<their words>"}` (a question or a report). Both on the user's word.
    `kept: … has no worker to take it now`: offer the `resume` command it names.
+
+`bash "$C" inbox thread --for-person <id>` (or a ticket's key) shows an exchange whole: what was asked, said and replied, and
+what is not delivered yet. `delivered` says only that the worker has it, never that it was done.
 
 `bash "$C" inbox move <id> talk|sign` puts an item in the other folder, on their word.
 

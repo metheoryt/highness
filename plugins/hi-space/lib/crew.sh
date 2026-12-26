@@ -89,7 +89,7 @@
 #                                     HEAD now and runs it with relay --action --head
 #                                     (lib/action.sh)
 #   crew.sh ask <KEY> <file.json> | ask <KEY> --action <id>
-#   crew.sh inbox [--count] [--root <dir>] | show | answer | move | seen | settled | report | did | done | undone
+#   crew.sh inbox [--count] [--root <dir>] | show | answer | thread | move | seen | settled | report | did | done | undone
 #                                     with `crew.inbox` true in the person's own file: a worker's question,
 #                                     prepared step or report as a file that waits for the person, and
 #                                     the listing of them (lib/inbox.sh); the answer from any session, and
@@ -1750,7 +1750,7 @@ BARE_NO_RULE='def bare_no_rule: (. // "") | tostring
 # its lines carry supersedes, the `at` of the answer they replace.
 # On success it prints one line: relayed <KEY> <what was picked> → <dispatch>.
 cmd_relay() {
-  local key='' id='' file='' aid='' ahead='' again='' said=null ask reply line out body prev rc=''
+  local key='' id='' file='' aid='' ahead='' again='' said=null env='' ask reply line out body prev rc=''
   local usage='usage: relay <KEY> [--id <message_id>] [--action <action_id> --head <sha>] [--again] <reply-file>'
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -1844,10 +1844,12 @@ cmd_relay() {
       || die "relay: action $aid was run already ($(jq -r .status "$out")); nothing sent. The worker prepares a new one"
     if jq -e '.item.undoable == false' "$out" >/dev/null && inbox_on; then said=$(own_yes "$out" "$ahead" "$reply") || exit 2; fi
   fi
+  # With the inbox on, what the person says is a message of the record (lib/message.sh).
+  ! inbox_on || env=1
   # The reply, the ask and the body (an action's whole output) go to jq and Orca through pipes,
   # never as arguments: see cmd_record.
   line=$(jq -nc --slurpfile r <(printf '%s' "$reply") --slurpfile a <(printf '%s' "$ask") --arg key "$key" --arg n "$$" \
-      --rawfile sent <(printf '%s' "$body") --argjson said "$said" --arg retry "${ANSWERING:-}" --arg again "$again" --arg aid "$aid" --arg prev "$prev" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+      --rawfile sent <(printf '%s' "$body") --argjson said "$said" --arg retry "${ANSWERING:-}" --arg env "$env" --arg again "$again" --arg aid "$aid" --arg prev "$prev" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$JQ_ITEM"'
     $r[0] as $r | $a[0] as $a
     | ($a.payload // "{}" | fromjson? // {}) as $p
     | ($a.body // $p.question // $a.subject // "") as $q | "\($a.id)-\($now)-\($n)" as $answer
@@ -1869,7 +1871,9 @@ cmd_relay() {
       # An item goes as mail; what a choice of its option allows, when it can be undone (lib/answer.sh).
       + (if $a.item_ticket then {mail: true} else {} end) + (if $retry != "" then {retry: true} else {} end)
       + (if $again != "" and ($a.item_ticket or $retry != "") then {again: true} else {} end)
-      + (if $a.undoable and any($choices[]; .took == "option") then {allows: true} else {} end)') || die 'relay: could not build the answer'
+      + (if $a.undoable and any($choices[]; .took == "option") then {allows: true} else {} end)
+      + (if $env == "" then {} else {from: {role: "person"}, for: {role: "ticket", id: $key}, re: (if $aid != "" then $aid else ($a.body | item_of) // $a.id end)}
+          + (if $a.item_ticket and ($a.id | startswith("r-")) then {on: "report"} else {} end) end)') || die 'relay: could not build the answer'
   if [ -n "$aid" ]; then
     act_approve "$key" "$aid" "$ahead" "$line" || die "relay: action $aid was not run; nothing sent"
     out=$(act_start "$key" "$aid")
@@ -1933,7 +1937,7 @@ relay_send() {
   fi
   [ -z "$err" ] || printf '%s\n' "$err" >&2
   printf 'relayed %s %s → %s\n' "$1" "$(printf '%s' "$2" | jq -r '.choices
-    | (if .[0].question == null and .[0].took == null and length == 1 then "(no points)"
+    | (if . == [] then "(added)" elif .[0].question == null and .[0].took == null and length == 1 then "(no points)"
        else map(.picked // .took // "?" | tostring) | join(", ") end)
       + (if .[0].supersedes then " (again, supersedes \(.[0].supersedes))" else "" end)')" "$(printf '%s' "$2" | jq -r .to)"
 }
@@ -3875,6 +3879,7 @@ cmd_watch() {
   if inbox_on; then
     step inbox_cmd_sweep </dev/null || :
     step answers_again </dev/null || :
+    step msg_overdue </dev/null || :
     step pass_sweep </dev/null || :
   fi
   # The budget hold (lib/hold.sh): pause the autostarted workers of an account over the person's
@@ -6147,6 +6152,7 @@ cmd_dispatch() {
 
 . "$HERE/action.sh"
 . "$HERE/inbox.sh"
+. "$HERE/message.sh"
 . "$HERE/look.sh"
 . "$HERE/answers.sh"
 . "$HERE/answer.sh"

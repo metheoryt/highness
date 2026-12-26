@@ -3,7 +3,8 @@
 # repo's file never turns it on, and without it no command here writes, no worker is told of it and the
 # watch does nothing for it.
 #
-# An item is written before anything is signalled, by the one who has it:
+# An item is written before anything is signalled, by the one who has it. The file of a question or a report may name in
+# `re` the message of the person's it replies to:
 #
 #   crew.sh ask <KEY> <file.json>        a worker's question: the file, and mail to the coordinator, if there
 #                                        is one (answer.sh). A worker started before highness#648 (its
@@ -22,6 +23,7 @@
 #                                        nothing waits, or when the setting is off. Reads no log, no register, no Orca
 #   crew.sh inbox show [--for-person] <id>   the whole item, and what answers it
 #   crew.sh inbox answer | did | done | undone   answer.sh
+#   crew.sh inbox thread <id>|<KEY>      the whole exchange (message.sh, which has what every item is: a message)
 #   crew.sh inbox move <id> talk|sign    the other folder, on the person's word
 #   crew.sh inbox seen <id>              the person has read a report's item, or has what stands still in hand
 #   crew.sh inbox settled <id> '<how>'   a question or a step that needs no answer any more: the person
@@ -213,7 +215,7 @@ inbox_text() {
 inbox_new() {
   local f; f="$DIR/inbox/$(fact "$1" ticket)/$(fact "$1" id).json"
   [ ! -e "$f" ] || return 0
-  printf '%s\n' "$1" | inbox_write "$f"
+  printf '%s\n' "$1" | jq -c "$JQ_MESSAGE"'. + {from: from_of, for: for_of}' | inbox_write "$f"
 }
 
 # inbox_facts <what> <KEY>: the open ticket's facts, asked of no one.
@@ -261,7 +263,7 @@ cmd_ask() {
     jq -e '.status == "prepared" and .item.closed == null' "$f" >/dev/null && ! inbox_answered "$key" "$id" || die "ask: $id was answered or run already; prepare a new one if the step is still needed"
     it=$(jq -c '{id, kind: "step", ticket: .key, at: .prepared_at, asked_at} + .item' "$f")
   else
-    it=$(inbox_form ask question "$2" "$alone") || exit 2
+    it=$(inbox_form ask question "$2" "$alone") && msg_re ask "$key" "$it" || exit 2
     # The same words again after the first was closed (settled, or with its ticket) are a new question.
     n=''
     while id="q-$(event_id "$key$NL$it$n")"; f="$DIR/inbox/$key/$id.json"; [ -f "$f" ] && jq -e '.closed != null and .closed.how != "answered in Orca"' "$f" >/dev/null; do n="$n$NL"; done
@@ -269,7 +271,8 @@ cmd_ask() {
     # A minute's answer to what can be undone is to sign; all else is talked over.
     [ -f "$f" ] || printf '%s' "$it" | jq -c --arg id "$id" --arg k "$key" --arg r "$(inbox_place "$(facts_root "$facts")")" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
       {title, text, undoable, depends_on, takes, points: [.points[] | {question, options, recommended, doubt, shows} + (if (.rung | type) == "string" and .rung != "" then {rung} else {} end)]}
-      + {id: $id, kind: "question", ticket: $k, root: $r, at: $at, folder: (if .takes == "minute" and .undoable then "sign" else "talk" end)}' \
+      + (if .re then {re} else {} end)
+      + {id: $id, kind: "question", ticket: $k, from: {role: "ticket", id: $k}, for: {role: "person"}, root: $r, at: $at, folder: (if .takes == "minute" and .undoable then "sign" else "talk" end)}' \
       | inbox_write "$f" || die "ask: could not keep the question in $f; no one asked"
     it=$(cat "$f")
   fi
@@ -318,14 +321,14 @@ cmd_inbox() {
   local root='' count='' mine='' silent='' sub=${1:-}
   need_jq
   case "$sub" in
-    report|show|answer|did|undone|done|move|seen|settled|sweep) shift; inbox_need inbox; "inbox_cmd_$sub" "$@"; return ;;
+    report|show|answer|did|undone|done|move|seen|settled|sweep|thread) shift; inbox_need inbox; "inbox_cmd_$sub" "$@"; return ;;
   esac
   while [ $# -gt 0 ]; do
     case "$1" in
       --count) count=1; shift ;;
       --for-person) mine=1; shift ;;
       --root) root=${2:-}; [ -d "$root" ] || die "inbox: not a directory: '$root'"; shift 2 ;;
-      *) die "usage: inbox [--count] [--for-person] [--root <dir>] | show [--for-person] <id> | answer <id> [--head <sha> | --again] <reply-file> | did <KEY> <file.json> | undone <id> '<how>' [--not-done] | done [--since <when>] [--all] | move <id> talk|sign | seen <id> | settled <id> '<how>' | report <KEY> <file.json>" ;;
+      *) die "usage: inbox [--count] [--for-person] [--root <dir>] | show [--for-person] <id> | answer <id> [--head <sha> | --again | --add] <reply-file> | thread [--for-person] <id>|<KEY> | did <KEY> <file.json> | undone <id> '<how>' [--not-done] | done [--since <when>] [--all] | move <id> talk|sign | seen <id> | settled <id> '<how>' | report <KEY> <file.json>" ;;
     esac
   done
   if [ -n "$count" ]; then inbox_on || return 0; else inbox_need inbox; fi
@@ -433,11 +436,11 @@ inbox_close() {
 }
 
 # inbox_ticket_closed <KEY>: its questions, prepared steps and what stood still are settled with it. Its reports
-# wait on, and so does its issue left open (pass.sh).
+# wait on, and so do its issue left open (pass.sh) and what no worker of it was told (message.sh).
 inbox_ticket_closed() {
   local f
   for f in "$DIR/inbox/$1"/*.json; do
-    [ -f "$f" ] && jq -e '(.kind == "question" or (.kind == "stand" and (.cause | startswith("issue ") | not))) and .closed == null' "$f" >/dev/null 2>&1 && inbox_close "$f" 'the ticket was closed'
+    [ -f "$f" ] && jq -e '(.kind == "question" or (.kind == "stand" and (.cause | startswith("issue ") or startswith("message ") | not))) and .closed == null' "$f" >/dev/null 2>&1 && inbox_close "$f" 'the ticket was closed'
   done
   for f in "$(act_dir "$1")"/*.json; do
     [ -f "$f" ] && jq -e '.status == "prepared" and .item != null and .item.closed == null' "$f" >/dev/null 2>&1 \
@@ -450,11 +453,12 @@ inbox_cmd_report() {
   local it facts d id
   [ $# -eq 2 ] || die 'usage: inbox report <KEY> <file.json>'
   facts=$(inbox_facts 'inbox report' "$1") || exit 2
-  it=$(inbox_form 'inbox report' report "$2") || exit 2
+  it=$(inbox_form 'inbox report' report "$2") && msg_re 'inbox report' "$1" "$it" || exit 2
   d=$(worker_dispatch "$facts" </dev/null) || d=$(fact "$facts" dispatch)
   id="r-$(event_id "$1$NL$d$NL$it")"
   it=$(printf '%s' "$it" | jq -c --arg id "$id" --arg k "$1" --arg d "$d" --arg r "$(inbox_place "$(facts_root "$facts")")" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
     {title: (.title // ""), text: (.text // ""), left, undoable, depends_on: (.depends_on // []), id: $id, kind: "report", ticket: $k, dispatch: $d, root: $r, at: $at, folder: "sign"}
+    + (if .re then {re} else {} end)
     + (if .left | test("\\S") then {} else {closed: {at: $at, how: "nothing left"}} end)')
   inbox_new "$it" || die "inbox report: could not keep it in $DIR/inbox/$1"
   printf 'kept %s\n' "$id"

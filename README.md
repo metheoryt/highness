@@ -279,6 +279,8 @@ missing. No item brings a desktop notification: the count in your status line (b
 crew.sh inbox                       # what waits in this place of work, by folder: to sign, to talk over
 crew.sh inbox show <id>             # one item whole, and the command that answers it
 crew.sh inbox answer <id> <file>    # your answer, from any session
+crew.sh inbox answer <id> --add <file>   # a further word on what you answered; the answer stands
+crew.sh inbox thread <id>|<KEY>     # the whole exchange, or all of a ticket's, with what became of each message
 crew.sh inbox done                  # the week's decisions and changes made without you, each with its way back
 crew.sh inbox move <id> talk|sign   # the other folder
 crew.sh inbox seen <id>             # you have read what a report left
@@ -286,7 +288,7 @@ crew.sh inbox settled <id> '<how>'  # you answered in the worker's own chat, or 
 ```
 
 With `session.language` set in your own file, workers write all of this in your language, in plain words. Add
-`--for-person` to `inbox`, `inbox --count` or `inbox show` and the words around it, with what the watch writes itself,
+`--for-person` to `inbox`, `inbox --count`, `inbox show` or `inbox thread` and the words around it, with what the watch writes itself,
 come in it too. Without the flag they are English whatever the language, so a script has one form to read. Highness
 ships those words for Russian; another language is one more file, `lib/words/<language>.json`, and until it is there
 they stay English. Tickets, pull requests and messages between agents are not touched.
@@ -297,6 +299,11 @@ whichever session started it and whether or not that one is open; a worker that 
 is not resumed as if it had asked nothing. The first answer stands: a second session is shown it. A yes to a step that
 cannot be undone counts only as your own last words in that session, after it showed you the step; the script checks
 the transcript. A question may not offer such a thing as an option at all.
+
+What you say goes to the ticket, not to a session: a busy worker gets it when it can take it, an idle one is woken, a
+finished one gets a new round, and for one that is gone it waits for the next. It arrives once. What no worker has after
+an hour (`HI_MESSAGE_STUCK`, in minutes), or whose ticket was closed first, is listed as what stands still. `inbox thread` shows
+each message as delivered or replied to: delivered means only that the worker has it.
 
 An answer that picks an option lets the worker do that option, and only that, without asking again. Before each change
 outside a pull request, and before it merges its own, it writes down what, where, on which answer or which kind of
