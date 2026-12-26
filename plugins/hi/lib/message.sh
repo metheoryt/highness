@@ -84,7 +84,6 @@ EOT
   fi
   if msg_known "$key" "$m"; then
     line=$(jq -c --arg i "$m" 'select(.id == $i)' "$a")
-
     case "$(fact "$line" status)" in kept|noted) ;; *) printf 'sent once: it was said already, %s\n' "$(fact "$line" at)"; exit 0 ;; esac
   else ans_put "$key" "$line" || die "inbox answer: could not keep it in $a; nothing sent"; fi
   [ "$st" = kept ] || { printf 'kept: %s is closed, so no worker is sent it. What is still to do needs a ticket\n' "$key"; exit 0; }

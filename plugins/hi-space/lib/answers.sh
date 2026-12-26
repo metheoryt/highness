@@ -130,7 +130,7 @@ msg_arrived() {
 }
 # ans_again <KEY> <message id>: it is kept again, for the worker after the lost one that had it.
 ans_again() {
-  ans_set "$1" "$2" "$(jq -nc --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{status: "kept", repeat: true, since: $now, to: null, tried: null, begins: null, unseen: null}')" \
+  ans_set "$1" "$2" "$(jq -nc --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{status: "kept", repeat: true, since: $now, to: null, tried: null, tried_at: null, begins: null, unseen: null}')" \
     || { warn "deliver: $1: $2 is not sent again: $(ans_file "$1") cannot be written"; return 1; }
 }
 # msg_pane <dispatch>: the question on that worker's pane that only the person may answer (screen.sh); exit 1: none.
@@ -199,7 +199,7 @@ EOF
                ans_set "$key" "$id" "$(jq -nc --arg d "$tried" --arg at "$at" '{status: "delivered", to: $d, delivered_at: $at}')" || { rc=1; continue; }
                ans_due "$key" "$cur" | grep -xF -- "$id" >/dev/null || continue
                ans_again "$key" "$id" || { rc=1; continue; }
-               a=$(jq -c --arg id "$id" 'select(.id == $id)' "$f") st=repeat
+               a=$(jq -c --arg id "$id" 'select(.id == $id)' "$f") st=repeat tried=- at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
              elif ! printf '%s' "$a" | jq -e '.begins == true' >/dev/null; then to=$tried
              # It was to begin a round: the ticket's Dispatch now is that one, unless `resume` started a worker in the
              # place of the one tried, which is sent the message as said before.
@@ -207,7 +207,7 @@ EOF
                warn "deliver: $key: $id has arrived, and the round it was to begin is not seen yet"; rc=1; break
              elif printf '%s' "$facts" | jq -e --arg d "$tried" '.resumed // [] | index([$d])' >/dev/null; then
                ans_again "$key" "$id" || { rc=1; continue; }
-               a=$(jq -c --arg id "$id" 'select(.id == $id)' "$f") st=repeat
+               a=$(jq -c --arg id "$id" 'select(.id == $id)' "$f") st=repeat tried=- at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
              else
                to=$cur
                worker_show "$cur" | jq -e '.result | .stage == "input_accepted" or .state == "succeeded"' >/dev/null 2>&1 \

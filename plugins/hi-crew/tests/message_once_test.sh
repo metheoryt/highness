@@ -9,7 +9,12 @@ look; check 'nor sent again while it cannot' "$(to 'Take A')" dispatch:ctx_a
 rm "$T/down"; look; check 'it had arrived: noted, not sent again' "$(to 'Take A') $(row 'Take A' .status)" 'dispatch:ctx_a delivered'
 new; ask; : >"$T/refuse"; say "$id" "$T/reply" >/dev/null; rm "$T/refuse"
 jq -c '.tried = "ctx_a"' "$A" >"$T/a" && cp "$T/a" "$A"; look; check 'cut off before the send: sent' "$(to 'Take A')" dispatch:ctx_a
-new; ask; : >"$T/cut"; : >"$T/down"; say "$id" "$T/reply" >/dev/null; rm "$T/cut" "$T/down"; next
+# old_try: as if it was asked, and that try made, long ago. sent_now: the times kept are those of the send that came after it.
+old_try() { jq -c '.tried_at = "2020-01-01T00:00:00Z"' "$A" >"$T/a" && cp "$T/a" "$A"
+  jq -c '.at = "2019-12-31T00:00:00Z" | .asked_at = .at' "$S/inbox/K-1/$id.json" >"$T/a" && cp "$T/a" "$S/inbox/K-1/$id.json"; }
+sent_now() { row 'Take A' '[.tried_at, .delivered_at] | map(. != null and . > "2021") | all'; }
+new; ask; : >"$T/cut"; : >"$T/down"; say "$id" "$T/reply" >/dev/null; rm "$T/cut" "$T/down"; old_try; next
+check 'sent to the next one: with the time of that send' "$(sent_now)" true
 check 'it had arrived at one that died with it: the next one has it too' "$(to 'Take A')" 'dispatch:ctx_a dispatch:ctx_b'
 new; ask; : >"$T/dialog"; has 'a question on the pane that only the person may answer: nothing is typed there' "$(say "$id" "$T/reply")" 'only the person can answer'
 check 'nothing sent' "$(to 'Take A')" ''; rm "$T/dialog"; look; check 'it is gone: sent' "$(to 'Take A')" dispatch:ctx_a
@@ -31,8 +36,8 @@ new; ask; echo done >"$T/d/ctx_a"; echo silent >"$T/cut"; say "$id" "$T/reply" >
 check 'the round began without the message: it goes to that round, and no second one begins' "$(to 'Take A') $(row 'Take A' .to)" 'dispatch:ctx_f ctx_f'
 new; ask; echo done >"$T/d/ctx_a"; : >"$T/cut"; say "$id" "$T/reply" >/dev/null; rm "$T/cut" "$T/round"; report; say "$id" "$T/word" >/dev/null
 check 'while that round is not seen nothing else is sent' "$(to 'all good')" ''; : >"$T/round"; look; check 'then it is, there' "$(to 'all good')" dispatch:ctx_f
-new; ask; echo done >"$T/d/ctx_a"; : >"$T/cut"; say "$id" "$T/reply" >/dev/null; rm "$T/cut" "$T/round"; echo running >"$T/d/ctx_b"; bash "$C" record K-1 '{"dispatch":"ctx_b","resumed":["ctx_a"]}' >/dev/null 2>&1; look
-check 'another worker came instead of that round: it is sent the message' "$(to 'Take A') $(row 'Take A' .to)" 'dispatch:ctx_a dispatch:ctx_b ctx_b'
+new; ask; echo done >"$T/d/ctx_a"; : >"$T/cut"; say "$id" "$T/reply" >/dev/null; rm "$T/cut" "$T/round"; old_try; echo running >"$T/d/ctx_b"; bash "$C" record K-1 '{"dispatch":"ctx_b","resumed":["ctx_a"]}' >/dev/null 2>&1; look
+check 'another worker came instead of that round: it is sent the message' "$(to 'Take A') $(row 'Take A' .to)" 'dispatch:ctx_a dispatch:ctx_b ctx_b'; check 'with the time of that send' "$(sent_now)" true
 new; ask; echo done >"$T/d/ctx_a"; : >"$T/cut"; say "$id" "$T/reply" >/dev/null; rm "$T/cut" "$T/round"; bash "$C" record K-1 '{"dispatch":"ctx_f"}' >/dev/null 2>&1; look
 check 'that round was recorded by another hand first: not sent again' "$(to 'Take A') $(row 'Take A' .to)" 'dispatch:ctx_a ctx_f'
 new; ask; echo done >"$T/d/ctx_a"; : >"$T/cut"; say "$id" "$T/reply" >/dev/null; rm "$T/cut" "$T/round"; say "$id" --again "$T/reply" >/dev/null
