@@ -128,6 +128,11 @@ msg_arrived() {
   local m; m=$(ev_mail) || return 2
   printf '%s' "$m" | jq -e --arg i "[message $1]" --arg d "dispatch:$2" 'any(.[]; .to_handle == $d and ((.body // "") | contains($i)))' >/dev/null
 }
+# ans_again <KEY> <message id>: it is kept again, for the worker after the lost one that had it.
+ans_again() {
+  ans_set "$1" "$2" "$(jq -nc --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{status: "kept", repeat: true, since: $now, to: null, tried: null, begins: null, unseen: null}')" \
+    || { warn "deliver: $1: $2 is not sent again: $(ans_file "$1") cannot be written"; return 1; }
+}
 # msg_pane <dispatch>: the question on that worker's pane that only the person may answer (screen.sh); exit 1: none.
 msg_pane() {
   local p; p=$(worker_show "$1" | jq -r '.result.terminal // empty | strings' 2>/dev/null) || p=''
@@ -161,6 +166,13 @@ deliver() (
     from=(--from "$d")
   fi
   bf=$(mktemp "${TMPDIR:-/tmp}/hi-crew-answer.XXXXXX") || exit 1
+  # An answer replaced by --again whose round is not seen yet holds the ticket as well.
+  while IFS= read -r id; do
+    [ -n "$id" ] && msg_arrived "$id" "$cur" || continue
+    warn "deliver: $key: $id has arrived, and the round it was to begin is not seen yet"; rm -f "$bf"; exit 1
+  done <<EOF
+$([ "$end" != done ] || jq -r --arg d "$cur" 'select(.status == "superseded" and .begins == true and .tried == $d and .to == null) | .id' "$f")
+EOF
   for id in $(ans_due "$key" "$cur"); do
     a=$(jq -c --arg id "$id" 'select(.id == $id)' "$f")
     IFS="$TAB" read -r st by ask run aid mail retry env tried <<EOF
@@ -169,8 +181,7 @@ EOF
     to='' why='' unseen=''
     if [ "$env" = true ]; then
       if [ "$st" = delivered ]; then
-        ans_set "$key" "$id" "$(jq -nc --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{status: "kept", repeat: true, since: $now, tried: null, begins: null, unseen: null}')" \
-          || { warn "deliver: $key: $id is not sent again: $f cannot be written"; rc=1; continue; }
+        ans_again "$key" "$id" || { rc=1; continue; }
         a=$(jq -c --arg id "$id" 'select(.id == $id)' "$f") st=repeat tried=-
       fi
       # A further word goes after the answer it adds to.
@@ -181,19 +192,22 @@ EOF
       if [ "$tried" != - ]; then
         msg_arrived "$id" "$tried"
         case $? in
-          0) if [ "$(dispatch_end "$tried")" = lost ]; then st=repeat a=$(printf '%s' "$a" | jq -c '.repeat = true')
+          0) if [ "$(dispatch_end "$tried")" = lost ]; then
+               ans_again "$key" "$id" || { rc=1; continue; }
+               a=$(jq -c --arg id "$id" 'select(.id == $id)' "$f") st=repeat
              elif ! printf '%s' "$a" | jq -e '.begins == true' >/dev/null; then to=$tried
-             # It was to begin a round: a Dispatch in the workspace that no one recorded is that one. One that was
-             # recorded may be another worker's, so it is sent the message as said before.
+             # It was to begin a round: the ticket's Dispatch now is that one, unless `resume` started a worker in the
+             # place of the one tried, which is sent the message as said before.
              elif [ "$cur" = "$tried" ]; then
                warn "deliver: $key: $id has arrived, and the round it was to begin is not seen yet"; rc=1; break
-             elif [ "$cur" = "$(printf '%s' "$facts" | jq -r '.dispatch // empty')" ]; then
-               st=repeat a=$(printf '%s' "$a" | jq -c '.repeat = true')
+             elif printf '%s' "$facts" | jq -e --arg d "$tried" '.resumed // [] | index([$d])' >/dev/null; then
+               ans_again "$key" "$id" || { rc=1; continue; }
+               a=$(jq -c --arg id "$id" 'select(.id == $id)' "$f") st=repeat
              else
                to=$cur
                worker_show "$cur" | jq -e '.result | .stage == "input_accepted" or .state == "succeeded"' >/dev/null 2>&1 \
                  || unseen=true OC_OUT=$(jq -nc --arg d "$cur" '{result: {dispatchId: $d}}')   # unseen_start reads it
-               if [ "$facts" != '{}' ]; then
+               if [ "$cur" != "$(printf '%s' "$facts" | jq -r '.dispatch // empty')" ] && [ "$facts" != '{}' ]; then
                  (cmd_record "$key" "$(jq -nc --arg d "$cur" '{dispatch: $d}')") || warn "deliver: $key: its new round $cur could not be recorded; record it by hand"
                  facts=$(cmd_get "$key" 2>/dev/null) || facts='{}'
                fi
@@ -212,7 +226,12 @@ EOF
         why=$(oc_said)
         # The question closed meanwhile, or it took another answer before (relay --again): as mail.
         # So does one from a session that does not hold the Run (inbox answer).
-        case "${retry#-}$(oc_code)" in dispatch_inactive|answer_conflict|question_not_found|dispatch_not_found) ;;
+        # Unless Orca has this very reply: it took it, and did not say so.
+        if [ "$env" = true ]; then
+          msg_arrived "$id" "$by"
+          case $? in 0) to=$by ;; 2) warn "deliver: $key: $id may have arrived already, and Orca cannot be asked now"; rc=1; continue ;; esac
+        fi
+        [ -n "$to" ] || case "${retry#-}$(oc_code)" in dispatch_inactive|answer_conflict|question_not_found|dispatch_not_found) ;;
           trueconsumer_fenced|truedispatch_inactive|trueanswer_conflict|truequestion_not_found|truedispatch_not_found) mail=true ;; *) end=refused ;; esac
       fi
     fi
@@ -230,7 +249,7 @@ EOF
         + (if .for then "\n\n[message \(.id)]" else "" end)' >"$bf"
       # A yes to an action no question asked for: its ask is the action, which Orca knows nothing of.
       for_ask=(--for "$ask"); [ "$ask" != "$aid" ] && [ "$mail" != true ] || for_ask=()
-      if [ "$env" = true ] && ! ans_set "$key" "$id" "$(jq -nc --arg d "$cur" --arg e "$end" --arg s "$st" '{tried: $d, begins: ($e == "done")} + (if $s == "repeat" then {repeat: true} else {} end)')"; then
+      if [ "$env" = true ] && ! ans_set "$key" "$id" "$(jq -nc --arg d "$cur" --arg e "$end" '{tried: $d, begins: ($e == "done")}')"; then
         warn "deliver: $key: $id is not sent: $f cannot be written"; rc=1; continue
       fi
       orca_bound "$(printf '%s' "$facts" | jq -r --arg r "$run" '.run // $r')" orchestration send --to "dispatch:$cur" ${for_ask[@]+"${for_ask[@]}"} \
