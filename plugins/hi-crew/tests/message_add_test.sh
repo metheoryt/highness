@@ -29,4 +29,15 @@ jq -c '.session.language = "Russian"' "$HIGHNESS_CONFIG" >"$T/u" && mv "$T/u" "$
 has 'in the language of the person, on their word' "$(box thread --for-person "$m")" 'вы → K-1  слова об отчёте'; has 'an agent reads one form' "$(box thread "$m")" 'the person → K-1'
 bash "$C" close K-1 >/dev/null 2>&1; has 'a closed ticket is read too' "$(box thread K-1)" 'all good'
 
+echo '--- a step as the reply, words said while the ticket was closed, an answer that goes first'
+new; report; say "$id" "$T/word" >/dev/null; m=$(row 'all good' .id)
+jq -c --arg m "$m" '. + {re: $m}' "$T/it.json" >"$T/re"; a=$(bash "$C" action K-1 "$T/step.sh" "$T/re"); has 'a step replies too' "$(box thread "$m")" "replied to by $a"
+jq '.re = "q-none"' "$T/re" >"$T/bad"; has 'a step that replies to nothing: refused' "$(bash "$C" action K-1 "$T/step.sh" "$T/bad" 2>&1)" 'no item or message q-none'
+new; report; bash "$C" close K-1 >/dev/null 2>&1; say "$id" "$T/word" >/dev/null; say "$id" --add "$T/more" >/dev/null; check 'the ticket closed: no one is sent it' "$(to 'mind the index')" ''
+ticket K-1 "$T/root" ctx_a; say "$id" --add "$T/more" >/dev/null; check 'open again, the same words: sent' "$(to 'mind the index')" dispatch:ctx_a
+new; ask; echo dead >"$T/d/ctx_a"; say "$id" "$T/reply" >/dev/null; say "$id" --add "$T/more" >/dev/null
+jq -c 'if .adds then . else .re = "msg_q" end' "$A" >"$T/a" && cp "$T/a" "$A"; echo running >"$T/d/ctx_a"
+jq -c 'if .adds then . else .status = "kept" | .tried = "ctx_a" end' "$A" >"$T/a" && cp "$T/a" "$A"; : >"$T/down"; bash "$C" deliver K-1 >/dev/null 2>&1
+check 'an answer known by its message in Orca is still waited for' "$(to 'mind the index')" ''
+
 exit "$fail"

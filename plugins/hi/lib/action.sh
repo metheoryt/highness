@@ -84,6 +84,7 @@ cmd_action() {
   need_jq
   local key=$1 src=$2 facts ws head pr id d
   keyfile "$key" >/dev/null || exit 2
+  [ "$item" = null ] || msg_re action "$key" "$item"
   [ -s "$src" ] || die "action: no script, or an empty one: $src"
   facts=$(cmd_get "$key") || die "action: no open facts for $key"
   ws=$(printf '%s' "$facts" | jq -r "$WS_PATH")
@@ -92,7 +93,7 @@ cmd_action() {
   head=$(git -C "$ws" rev-parse HEAD 2>/dev/null) || die "action: cannot read HEAD in $ws"
   pr=$(printf '%s' "$facts" | jq -r '.pr // empty')
   d=$(act_dir "$key"); mkdir -p "$d" || die "action: cannot write $d"
-  [ "$item" = null ] || item=$(printf '%s' "$item" | jq -c --arg k "$1" --arg r "$(inbox_place "$(facts_root "$facts")")" '{from: {role: "ticket", id: $k}, for: {role: "person"}, title, text, undoable, depends_on, root: $r, folder: "sign"} + (if .back then {back} else {} end)')
+  [ "$item" = null ] || item=$(printf '%s' "$item" | jq -c --arg k "$1" --arg r "$(inbox_place "$(facts_root "$facts")")" '{from: {role: "ticket", id: $k}, for: {role: "person"}, title, text, undoable, depends_on, root: $r, folder: "sign"} + (if .back then {back} else {} end) + (if .re then {re} else {} end)')
   id="a$(date -u +%Y%m%d%H%M%S)-$$"
   [ ! -e "$d/$id.sh" ] || die "action: $id exists"
   cp "$src" "$d/$id.sh" && chmod a-w "$d/$id.sh" || die "action: cannot store the script"

@@ -2,8 +2,8 @@
 # them, addressed to a role, on disk before anyone is signalled, delivered once to whoever works on the ticket, read whole.
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_inbox.sh"
 # Orca: a Dispatch's state is in $T/d/<id> (running; done; dead), what is sent to one in $T/messages, as Orca keeps it.
-# $T/cut: it takes the message and its answer is lost; $T/refuse: it does not take it; $T/down: its inbox is not read;
-# $T/unseen: the follow-up's turn is not seen to start; $T/dialog: a question on the pane only the person may answer.
+# $T/cut: it takes the message and its answer is lost (with "down" in it, its inbox too from then on); $T/refuse: it does not take it; $T/down: its inbox is not read;
+# $T/round: the workspace's newest Dispatch is ctx_f. $T/unseen: the follow-up's turn is not seen to start; $T/dialog: a question on the pane only the person may answer.
 cat >"$T/bin/orca" <<'SH'
 #!/bin/sh
 case "$1 $2" in
@@ -17,6 +17,9 @@ case "$1 $2" in
       *) echo '{"ok":false,"error":{"code":"dispatch_not_found"}}' ;;
     esac ;;
   "terminal read") if [ -e "$FAKE/dialog" ]; then echo '{"ok":true,"result":{"terminal":{"source":"screen","tail":["This session belongs to another account","Enter to confirm · Esc to exit"]}}}'; else echo '{"ok":true,"result":{"terminal":{"source":"screen","tail":["> "]}}}'; fi ;;
+  "orchestration worker-list") if [ -e "$FAKE/round" ]; then jq -nc --arg w "$FAKE/ws" '{ok: true, result: {workers: [{dispatchId: "ctx_f", worktreeId: $w, workspace: $w, liveness: "live", state: "running"}]}}'; else echo '{"ok":true,"result":{"workers":[]}}'; fi ;;
+  "orchestration reply")
+    while [ $# -gt 0 ]; do case "$1" in --body-file) cat "$2" >"$FAKE/replied" ;; esac; shift; done; echo '{"ok":true,"result":{}}' ;;
   "orchestration run-current") echo '{"ok":true,"result":{"runId":"run_a"}}' ;;
   "orchestration send")
     [ ! -e "$FAKE/refuse" ] || { echo '{"ok":false,"error":{"code":"x","message":"no"}}'; exit 1; }
@@ -26,7 +29,7 @@ case "$1 $2" in
     cat "$HIGHNESS_STATE"/crew/answers/*.jsonl 2>/dev/null | jq -c 'select(.tried != null and .status == "kept") | .id' >>"$FAKE/before"
     new=''; [ "$(cat "$FAKE/d/${to#dispatch:}")" != done ] || new=ctx_f
     jq -c --arg t "$to" --rawfile b "$body" '. + [{id: "m\(length)", run_id: "run_a", type: "status", to_handle: $t, created_at: (now | todate), body: $b}]' "$FAKE/messages" >"$FAKE/m" && mv "$FAKE/m" "$FAKE/messages"
-    [ ! -e "$FAKE/cut" ] || exit 1
+    if [ -e "$FAKE/cut" ]; then [ "$(cat "$FAKE/cut")" != down ] || : >"$FAKE/down"; [ -z "$new" ] || { : >"$FAKE/round"; echo "$(cat "$FAKE/cut")" | grep . >"$FAKE/d/ctx_f" || echo running >"$FAKE/d/ctx_f"; }; exit 1; fi
     if [ -z "$new" ]; then echo '{"ok":true,"result":{}}'
     elif [ -e "$FAKE/unseen" ]; then echo unseen >"$FAKE/d/ctx_f"; echo '{"ok":true,"result":{"dispatchId":"ctx_f","taskId":"task_f","state":"outcome_unknown"}}'
     else echo running >"$FAKE/d/ctx_f"; echo '{"ok":true,"result":{"dispatchId":"ctx_f","taskId":"task_f","state":"ready"}}'; fi ;;
@@ -34,7 +37,7 @@ case "$1 $2" in
 esac
 SH
 S="$T/state/crew"; A="$S/answers/K-1.jsonl"
-new() { fresh; rm -rf "$T/d" "$T/cut" "$T/refuse" "$T/down" "$T/unseen" "$T/dialog"; mkdir -p "$T/d" "$S/handles"; echo running >"$T/d/ctx_a"; : >"$T/before"
+new() { fresh; rm -rf "$T/d" "$T/cut" "$T/refuse" "$T/down" "$T/unseen" "$T/dialog" "$T/round" "$T/replied"; mkdir -p "$T/d" "$S/handles"; echo running >"$T/d/ctx_a"; : >"$T/before"
   echo term_coord >"$S/handles/run_a"; bash "$C" record K-1 '{"asks":"file"}'; }
 ask() { bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; id=$(id_of question); }
 report() { id=$(box report K-1 "$T/r.json" | awk '{ print $2 }'); }

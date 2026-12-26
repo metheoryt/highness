@@ -95,6 +95,7 @@
 ["a word on a report", "слова об отчёте"],
 ["nothing was said", "ничего не сказано"],
 ["not delivered yet", "ещё не доставлено"],
+["the worker that had it stopped: not with the next one yet", "агент, который это получил, остановился: следующему ещё не доставлено"],
 ["replaced by a later answer", "заменено более поздним ответом"],
 ["kept for the record: its ticket was closed", "сохранено для истории: тикет уже был закрыт"],
 ["sent {1}, and may not have arrived", "отправлено {1}, но могло не дойти"],

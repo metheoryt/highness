@@ -12,5 +12,7 @@ new; ask; echo dead >"$T/d/ctx_a"; say "$id" "$T/reply" >/dev/null; HI_MESSAGE_S
 new; ask; echo dead >"$T/d/ctx_a"; say "$id" "$T/reply" >/dev/null; bash "$C" close K-1 >/dev/null 2>&1; look; has 'closed before anyone was told: said at the next look' "$(stuck)" 'the ticket is closed'
 new; report; bash "$C" close K-1 >/dev/null 2>&1; say "$id" "$T/word" >/dev/null; ticket K-1 "$T/root" ctx_a; look
 check 'a word on a closed ticket: kept for the record, sent to no later worker, stands nowhere' "$(row 'all good' .status)$(to 'all good')$(stuck)" noted
+new; ask; echo dead >"$T/d/ctx_a"; say "$id" "$T/reply" >/dev/null; HI_MESSAGE_STUCK=0 look; bash "$C" close K-1 >/dev/null 2>&1; look
+has 'it stood still before its ticket was closed: it says now that no worker will come' "$(stuck)" 'the ticket is closed'
 
 exit "$fail"

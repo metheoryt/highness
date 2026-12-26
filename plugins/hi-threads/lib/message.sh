@@ -21,7 +21,7 @@
 #                                oldest first, each whole, with what became of it. Delivered is not done: only a reply
 #                                says that something was acted on. Reads files alone, so a closed ticket's too
 #
-# A worker replies with an item that names the message in `re` (ask, inbox report); one that leaves nothing asks
+# A worker replies with an item that names the message in `re` (ask, action, inbox report); one that leaves nothing asks
 # nothing of the person.
 
 # msg_stuck: after so many minutes undelivered it stands still. An hour, as long as the watch waits elsewhere
@@ -71,11 +71,15 @@ inbox_add() (
   answer_said "$key" "$id" "$(jq -r '.ask // .id' "$f")" >/dev/null || jq -e '.closed != null' "$f" >/dev/null \
     || die "inbox answer: nothing sent: $id has no answer to add to yet; the same without --add gives it"
   st=kept; cmd_get --last "$key" >/dev/null 2>&1 || st=noted
-  line=$(msg_line "$key" "$f" "$2" "$st" "$(event_id "$said")" | jq -c '. + {ask: .id, mail: true, retry: true, adds: true}') || die 'inbox answer: could not build the message'
+  line=$(msg_line "$key" "$f" "$2" "$st" "$(event_id "$said")" | jq -c --arg a "$(jq -r '.ask // .id' "$f")" '. + {ask: .id, mail: true, retry: true, adds: true, after: $a}') || die 'inbox answer: could not build the message'
   a=$(ans_file "$key"); m=$(printf '%s' "$line" | jq -r .id)
   if msg_known "$key" "$m"; then
     line=$(jq -c --arg i "$m" 'select(.id == $i)' "$a")
-    [ "$(fact "$line" status)" = kept ] || { printf 'sent once: it was said already, %s\n' "$(fact "$line" at)"; exit 0; }
+    # Said while the ticket was closed, and it is open again: now there is someone to send it to.
+    if [ "$(fact "$line" status)" = noted ] && [ "$st" = kept ]; then
+      ans_set "$key" "$m" "$(jq -nc --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{status: "kept", since: $now}')" || die "inbox answer: could not keep it in $a; nothing sent"
+    fi
+    case "$(fact "$line" status)" in kept|noted) ;; *) printf 'sent once: it was said already, %s\n' "$(fact "$line" at)"; exit 0 ;; esac
   else ans_put "$key" "$line" || die "inbox answer: could not keep it in $a; nothing sent"; fi
   [ "$st" = kept ] || { printf 'kept: %s is closed, so no worker is sent it. What is still to do needs a ticket\n' "$key"; exit 0; }
   relay_send "$key" "$line"
@@ -91,11 +95,12 @@ msg_overdue() {
   jq -cR 'fromjson? | objects | select(.status == "kept" and (.for != null or .mail == true or .retry == true))' "${all[@]}" | while IFS= read -r m; do
     key=$(fact "$m" key); id=$(fact "$m" id); open=1
     t=$(cmd_get --last "$key" 2>/dev/null </dev/null) || { open=''; t=$(cmd_get --any --last "$key" 2>/dev/null </dev/null) || t='{}'; }
-    [ -z "$open" ] || printf '%s' "$m" | jq -e --arg s "$(msg_stuck)" 'now - (.at | fromdateiso8601) >= ($s | tonumber) * 60' >/dev/null 2>&1 || continue
+    [ -z "$open" ] || printf '%s' "$m" | jq -e --arg s "$(msg_stuck)" 'now - (.since // .at | fromdateiso8601) >= ($s | tonumber) * 60' >/dev/null 2>&1 || continue
     f2="$DIR/inbox/$key/s-$(event_id "$key${NL}message $id").json"
-    [ ! -f "$f2" ] || jq -e '.closed.how == "its cause is gone"' "$f2" >/dev/null 2>&1 || continue
     what='what you said has not reached its worker'
     [ -n "$open" ] || what='what you said reached no worker: the ticket is closed'
+    # Told already, in these words, or the person has it in hand.
+    [ ! -f "$f2" ] || jq -e --arg t "$key: $what" '.closed.how == "its cause is gone" or (.closed == null and .title != $t)' "$f2" >/dev/null 2>&1 || continue
     place=$(inbox_place "$(facts_root "$t")" </dev/null)
     pass_stand "$key" "message $id" "$place" "$key: $what" "crew.sh inbox thread $id" \
       "$(printf '%s' "$m" | jq -r '"Said \(.at), and kept: whoever works on the ticket next is sent it.\n\n\(.body)"')" || warn "$key: that the message $id is not delivered could not be kept"
@@ -147,7 +152,7 @@ inbox_cmd_thread() {
     | ([$all[] | select(.kind != null and .re == $i) | .id] | join(", ")) as $replies
     | ([$all[] | select(.kind == null and .status != "superseded" and (re_of == $i or .ask == $m.ask and $m.ask != null))] | length > 0) as $answered
     | (if .kind == null then
-         (if .status == "kept" then "not delivered yet" elif .status == "superseded" then "replaced by a later answer"
+         (if .status == "kept" and .repeat then "the worker that had it stopped: not with the next one yet" elif .status == "kept" then "not delivered yet" elif .status == "superseded" then "replaced by a later answer"
           elif .status == "noted" then "kept for the record: its ticket was closed"
           elif .unseen then "sent \(.delivered_at | min), and may not have arrived" else "delivered \(.delivered_at | min)" end | say)
          + (if $replies != "" then ", " + ("replied to by \($replies)" | say) elif .status == "delivered" then ", " + ("no reply to it" | say) else "" end)

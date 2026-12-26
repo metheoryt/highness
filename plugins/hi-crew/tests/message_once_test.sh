@@ -18,4 +18,25 @@ check 'a round whose turn was not seen to start: not sent again' "$(to 'Take A')
 has 'it stands still' "$(stuck)" 'may not have reached its worker'
 echo running >"$T/d/ctx_f"; look; check 'the worker took it after all: gone' "$(stuck)" ''
 
+echo '--- a new round whose start Orca did not tell of'
+new; ask; echo done >"$T/d/ctx_a"; : >"$T/cut"; say "$id" "$T/reply" >/dev/null; rm "$T/cut"; look
+check 'the message is noted with the round it began, sent once' "$(to 'Take A') $(row 'Take A' '"\(.status) \(.to)"')" 'dispatch:ctx_a delivered ctx_f'
+check 'and so is the ticket' "$(bash "$C" get K-1 | jq -r .dispatch)" ctx_f; check 'its turn began: nothing stands still' "$(stuck)" ''
+new; ask; echo done >"$T/d/ctx_a"; echo unseen >"$T/cut"; say "$id" "$T/reply" >/dev/null; rm "$T/cut"; look
+has 'its turn not seen to start: it stands still' "$(stuck)" 'may not have reached its worker'
+new; ask; echo done >"$T/d/ctx_a"; : >"$T/cut"; say "$id" "$T/reply" >/dev/null; rm "$T/cut" "$T/round"; look
+check 'no round is seen: not called delivered, nor sent again' "$(to 'Take A') $(row 'Take A' .status)" 'dispatch:ctx_a kept'
+
+echo '--- sent again to the worker after a lost one'
+new; ask; say "$id" "$T/reply" >/dev/null; : >"$T/refuse"; next
+check 'refused: it waits' "$(row 'Take A' .status)" kept; has 'and the exchange says so' "$(box thread "$id")" 'not with the next one yet'
+rm "$T/refuse"; look; check 'the watch sends it' "$(to 'Take A')" 'dispatch:ctx_a dispatch:ctx_b'; has 'as sent again' "$(jq -r '.[-1].body' "$T/messages")" 'Sent again'
+new; report; say "$id" "$T/word" >/dev/null; say "$id" --add "$T/more" >/dev/null; next; check 'a word on a report and a further one too, once each' "$(to 'all good')|$(to 'mind the index')" 'dispatch:ctx_a dispatch:ctx_b|dispatch:ctx_a dispatch:ctx_b'
+new; ask; say "$id" "$T/reply" >/dev/null; echo down >"$T/cut"; next; rm "$T/cut" "$T/down"; look; say "$id" --add "$T/more" >/dev/null
+check 'cut off in that send: still once each' "$(to 'Take A')" 'dispatch:ctx_a dispatch:ctx_b'
+
+echo '--- a question asked through Orca, its worker waiting in the ask'
+new; jq '. + [{id: "msg_q", run_id: "run_a", type: "question", from_handle: "dispatch:ctx_a", dispatch_id: "ctx_a", to_handle: "run:run_a", created_at: "2026-12-20T10:00:00Z", subject: "Which?", body: "Which?", payload: ({question: "Which?", dispatchId: "ctx_a"} | tojson)}]' "$T/messages" >"$T/m" && mv "$T/m" "$T/messages"
+bash "$C" relay K-1 --id msg_q "$T/reply" >/dev/null 2>&1; has 'the reply names the message too' "$(cat "$T/replied" 2>/dev/null)" "[message msg_q-"
+
 exit "$fail"
