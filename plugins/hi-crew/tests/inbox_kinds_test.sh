@@ -6,8 +6,11 @@
 jq -c '.undoable = true' "$T/it.json" >"$T/it2.json" && mv "$T/it2.json" "$T/it.json"
 echo '--- a prepared step'
 fresh; a=$(bash "$C" action K-1 "$T/step.sh" "$T/it.json"); sweep
+has 'a step opens with what a yes does' "$(box show "$a" | sed -n 3p)" 'your yes deletes it'
 check 'a step is to sign before its question' "$(count)" '📥 1 sign'
 bash "$C" ask K-1 --action "$a" >/dev/null 2>&1; sweep
+m="$T/state/crew/actions/K-1/$a.json"; cp "$m" "$T/m"; jq -c 'del(.item.opens, .item.asked_at)' "$T/m" >"$m"
+has 'a step from before the rule can still be asked about, and shows' "$(bash "$C" ask K-1 --action "$a" 2>&1; box show "$a")" 'Nothing reads it now.'; cp "$T/m" "$m"
 check 'asked: still one item' "$(count) $(asked)" '📥 1 sign 1'
 has 'the question carries the check line' "$(jq -r '.[0].body' "$T/messages")" 'NOT INDEPENDENTLY CHECKED'
 box move "$a" talk; check 'moved' "$(count)" '📥 1 talk'; box move "$a" sign
@@ -52,7 +55,8 @@ check 'and the yes to the step answers its own question' "$(jq -r '.answer.ask' 
 fresh; a=$(bash "$C" action K-1 "$T/step.sh" "$T/it.json"); box settled "$a" 'not needed'
 jq -nc --arg b "$a is gone, may I go on?" '[{id: "msg_s", run_id: "run_a", type: "question", thread_id: "msg_s", created_at: "2026-01-01T00:00:00Z", body: $b, payload: "{\"dispatchId\":\"ctx_a\"}"},
   {id: "msg_n", run_id: "run_a", type: "question", thread_id: "msg_n", created_at: "2026-01-01T00:00:00Z", body: "whose?", payload: "{}"}]' >"$T/messages"
-sweep; check 'a question that only mentions a settled step is its own; one of no known worker is not taken' "$(count)" '📥 1 talk'
+sweep; has 'one asked past the form opens with whose it is' "$(box show "$(id_of question)")" 'The agent on K-1 (One) asks you this'
+check 'a question that only mentions a settled step is its own; one of no known worker is not taken' "$(count)" '📥 1 talk'
 
 echo '--- a report'
 fresh; echo '{"left":" "}' >"$T/r0.json"
@@ -60,7 +64,7 @@ box report K-1 "$T/r0.json" >/dev/null; check 'nothing left: nothing waits' "$(c
 jq -c '. + {left: "Run the live check."}' "$T/it.json" >"$T/r.json"
 box report K-1 "$T/r.json" >/dev/null; bash "$C" close K-1 >/dev/null 2>&1
 check 'it outlives its ticket' "$(count)" '📥 1 sign'
-id=$(id_of report); has 'show: what is left' "$(box show "$id")" 'Left for you: Run the live check.'
+id=$(id_of report); has 'its first sentence is kept' "$(box show "$id" | sed -n 3p)" 'your yes deletes it'; has 'show: what is left' "$(box show "$id")" 'Left for you: Run the live check.'
 box seen "$id"; check 'seen: gone' "$(count)" ''
 has 'seen is for a report alone' "$(ticket K-1 "$T/root" ctx_a; bash "$C" ask K-1 "$T/q.json" >/dev/null; box seen "$(id_of question)")" 'waits for an answer'
 
@@ -70,6 +74,7 @@ jq -nc '[{id: "msg_x", run_id: "run_a", type: "question", thread_id: "msg_x", cr
   {id: "msg_y", run_id: "run_a", type: "worker_done", created_at: "2026-01-02T00:00:00Z", subject: "merged", body: "Left: a check.", payload: "{\"dispatchId\":\"ctx_a\"}"}]' >"$T/messages"
 sweep; sweep
 check 'a question and a report that were not filed: listed once each' "$(count)" '📥 1 sign 1 talk'
+has 'a report nobody filed opens with what it is' "$(box show "$(id_of report)" | sed -n 3p)" 'This is what the agent on K-1 (One) said at the end'
 has 'the report whole' "$(box show "$(id_of report)")" 'Left: a check.'
 bash "$C" relay K-1 --id msg_x "$T/reply" >/dev/null 2>&1; check 'its answer closes the question' "$(count)" '📥 1 sign'
 box seen "$(id_of report)"; sweep; check 'a report that was seen does not come back' "$(count)" ''
@@ -89,8 +94,21 @@ jq -nc '{type: "plan", about: "build", stands: "First the parser", said: "the ed
 bash "$C" watch >/dev/null 2>&1; bash "$C" watch >/dev/null 2>&1
 has "listed in the place of its goal's tickets, with no session open" "$(box --root "$T/root")" 'finding  the editor went first'
 check 'listed once; not in another place' "$(box --root "$T/root" | grep -c 'editor went') $(count "$T/other")" '1 '
+has 'a finding opens with what it is' "$(box show "$(id_of finding)" | sed -n 3p)" 'does not fit the plan of the goal build (Build): on your yes'
+I=$(cat "$T/state/crew/inbox/.findings"/*.json)
 echo '{"answer":"no","reply":"no"}' >"$T/no"; f=$(id_of finding); box answer "$f" "$T/no" >/dev/null; check 'answered: gone' "$(count)" ''
 has 'answered again: refused, with the first' "$(box answer "$f" "$T/no")" 'answered already'
+# Tickets that stand still under no goal, or under a direction, are not said to be a goal's.
+stood() {
+  rm -rf "$T/state"; export HIGHNESS_NOW=2026-03-01T12:00:00Z; local i f   # K-1 would be newer than the clock here
+  [ "$1" = inbox ] || G open "$1" '{"kind":"direction","title":"The way","bar":"x","due":"9w"}' >/dev/null
+  for i in 1 2 3; do bash "$HERE/../lib/register.sh" add "A-$i" "{\"kind\":\"pointer\",\"parent\":\"$1\",\"key\":\"A-$i\"}" >/dev/null; done
+  HIGHNESS_NOW=2026-03-09T12:00:00Z; bash "$C" findings check >/dev/null; f=$(bash "$C" findings list --open | jq -r .finding)
+  mkdir -p "$T/state/crew/inbox/.findings"; printf '%s' "$I" | jq -c --arg i "$f" '.id = $i' >"$T/state/crew/inbox/.findings/$f.json"
+  box show "$f" | sed -n 3p; unset HIGHNESS_NOW
+}
+has 'tickets of no goal' "$(stood inbox)" 'The tickets that belong to no goal have not moved'
+has 'tickets of a direction' "$(stood way)" 'The tickets under the direction way (The way), a line of work'
 
 echo '--- a file that cannot be read'
 fresh; bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; I="$T/state/crew"; q=$(id_of question); mkdir -p "$I/inbox/A-0" "$I/actions/A-0" "$I/inbox/.findings" "$I/answers" "$I/watch/due"
@@ -104,6 +122,7 @@ broken 'answers file' "$I/answers/K-1.jsonl" '{'
 printf '{\n{"key":"K-1","ask":"%s"}\n' "$q" >"$I/answers/K-1.jsonl"; check 'an answer after a broken line still counts' "$(count)" '📥 1 stuck'; rm "$I/answers/K-1.jsonl"
 printf '{' >"$I/inbox/K-1/$q.json"; echo '{}' >"$I/watch/due/ask-$q.json"; echo '{"reply":"A"}' >"$T/a"
 check 'a question that cannot be read is not taken for answered' "$(count)" '📥 1 stuck'
+has 'it opens with what is wrong' "$(box show "$q" | sed -n 3p)" 'is damaged'
 has 'show names its file' "$(box show "$q")" "$I/inbox/K-1/$q.json"
 has 'an answer to it is refused, with why' "$(box answer "$q" "$T/a")" 'cannot be read'
 has 'so is settling it' "$(box settled "$q" done)" 'cannot be read'

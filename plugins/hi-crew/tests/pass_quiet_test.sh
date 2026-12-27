@@ -2,7 +2,7 @@
 # A conversation is not interrupted by workers (lib/pass.sh, highness#677): under the Run the watch holds, the chat that
 # started a ticket is sent nothing of it.
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_pass.sh"
-Q='{"title":"Which way","text":"Two ways.","takes":"minute","undoable":true,"depends_on":[],"points":[{"question":"Which?","options":[{"name":"A","loses":"time","leans_on":"no rule: speed vs care"},{"name":"B","loses":"care","leans_on":"no rule: care vs speed"}],"recommended":"A","doubt":"I am unsure of the time.","shows":"it is late"}]}'
+Q='{"title":"Which way","opens":"The work can go two ways; your answer picks one.","text":"Two ways.","takes":"minute","undoable":true,"depends_on":[],"points":[{"question":"Which?","options":[{"name":"A","loses":"time","leans_on":"no rule: speed vs care"},{"name":"B","loses":"care","leans_on":"no rule: care vs speed"}],"recommended":"A","doubt":"I am unsure of the time.","shows":"it is late"}]}'
 
 # --- a chat that started a ticket
 alone; look; chat; ticket Q-1; look

@@ -75,7 +75,7 @@ this skill" printed above, two levels up.
    **Begun work** (section `begun work`, `lib/wt-begun.sh`): one line for all that lies unfinished in the clones with no
    ticket. Show it as it is. When they want to go through it, `bash "${CLAUDE_PLUGIN_ROOT}/lib/wt.sh" begun --list`; what they
    give up leaves with `begun --drop <id>`, on their word only, and nothing in the clone changes.
-   **The weekly look** (section `weekly look`, `lib/weekly.sh`): the lines of this week's sheet, the most important first, each a yes or a no, shown with what a yes covers besides (`With it`). Take
+   **The weekly look** (section `weekly look`, `lib/weekly.sh`): say in a sentence what it is (a weekly look at how their agents work, which proposes changes: a yes makes one, a no drops it), then the lines of this week's sheet, the most important first, each a yes or a no, shown with what happened, the risk and what a yes covers besides (`With it`). Take
    the person's word for each: `bash "$C" weekly answer <line> yes|no '<their words>'`. A yes prints what is to be done: do
    it, or make it a ticket, then `bash "$C" weekly done <line> '<what was changed, where>'`.
 

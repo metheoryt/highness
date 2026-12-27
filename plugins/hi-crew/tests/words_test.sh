@@ -10,7 +10,7 @@ SAY=$(HERE=$L; . "$L/words.sh"; printf '%s' "$JQ_SAY")
 say() { jq -rR --argjson words "$(jq -c . "$R")" "$SAY say"; }   # a text a line
 # latin <text>: the English words left in it, without commands with their <places>, paths, ids and what a test names as a name.
 latin() { printf '%s\n' "$1" | sed -E 's/crew\.sh [a-z-]+( (show|answer|seen|action-show))?( --head)?//g; s/<[^<>]*>//g; s#https?://[^ ]*##g; s#/[A-Za-z][^ ]*##g; s/[a-z]*-?[0-9a-f]{8,}[0-9-]*//g; s/K-[0-9]|--head|HEAD|Orca|Claude|ctx_[a-z]|o\/r#7|values\.md//g' \
-  | grep -oE '[A-Za-z]{2,}' | sort -u | tr '\n' ' '; }
+  | grep -oE '[A-Za-z]{2,}' | LC_ALL=C sort -u | tr '\n' ' '; }
 
 # --- the table
 check 'each pair is two texts with the same holes' "$(jq -r '.[] | select((length != 2) or (map([scan("\\{[0-9]\\}|<[0-9]>")] | sort) | .[0] != .[1])) | .[0]' "$R")" ''
@@ -58,12 +58,12 @@ has 'what a tool said is left as it is' "$(echo 'the watch could not resume it: 
 
 # --- a question, written by the worker in the person's language
 fresh
-RQ='{"title":"Где хранить разбор","text":"Разбору нужно место, где он держит данные.","takes":"minute","undoable":true,"depends_on":["o/r#7"],
+RQ='{"title":"Где хранить разбор","opens":"Разбор где-то хранит то, что прочитал; ваш ответ выберет место.","text":"Разбору нужно место, где он держит данные.","takes":"minute","undoable":true,"depends_on":["o/r#7"],
   "points":[{"question":"Файл или таблица?","options":[{"name":"Файл","loses":"скорость на больших данных","leans_on":"values.md"},{"name":"Таблица","loses":"простоту","leans_on":"no rule: скорость vs простота"}],
   "recommended":"Файл","doubt":"Скорость не измерена.","shows":"Страница открывается медленно."}]}'
 echo "$RQ" >"$T/rq.json"; bash "$C" ask K-1 "$T/rq.json" >/dev/null; ID=$(id_of question)
 PLAIN=$(box --root "$T/root"; box show "$ID"); PCOUNT=$(count)
-check 'no language: --for-person changes nothing' "$(box --for-person --root "$T/root"; box show --for-person "$ID")" "$PLAIN"
+check 'no language: --for-person translates nothing, and lists each with its first sentence' "$(box --for-person --root "$T/root" | grep -v '^      Разбор где-то хранит'; box show --for-person "$ID")" "$PLAIN"
 check 'nor is a worker told anything of one' "$(bash "$C" ask --help | grep -c 'What the person\|what the person reads')" 0
 echo "Do it." >"$T/brief"
 SPEC=$(bash "$C" spec --key K-1 --title One --brief-file "$T/brief" --root "$T/root" --no-profile 2>/dev/null); has 'its spec is there' "$SPEC" 'Do it.'; hasnt 'nor in its spec' "$SPEC" 'what the person reads in'; hasnt 'and no mark is left there' "$SPEC" '{{LANGUAGE'
@@ -76,7 +76,7 @@ has 'the listing' "$LIST" 'на подпись (1)'; check 'no English there' "$
 check 'the count' "$PCOUNT|$(count)|$(box --count --for-person --root "$T/root")" "📥 1 sign|📥 1 sign|📥 1 на подпись"
 has 'what an agent is mailed keeps one form' "$(jq -r '.[0].body' "$T/messages")" 'loses: скорость'
 has 'the worker is told, in the form' "$(bash "$C" ask --help)" 'Write what the person reads in Russian'
-SPEC2=$(bash "$C" spec --key K-1 --title One --brief-file "$T/brief" --root "$T/root" --no-profile 2>/dev/null); has 'and in its spec' "$SPEC2" 'Write what the person reads in Russian'
+SPEC2=$(bash "$C" spec --key K-1 --title One --brief-file "$T/brief" --root "$T/root" --no-profile 2>/dev/null); has 'the first sentence too' "$SPEC2" 'the first sentence of each (`opens`)'; has 'and in its spec' "$SPEC2" 'Write what the person reads in Russian'
 has 'and again after a compaction' "$(jq -nc --arg c "$T/ws" '{cwd: $c}' | bash "$C" reentry | jq -r .hookSpecificOutput.additionalContext)" 'Write what the person reads in Russian'
 check 'which is else the same' "$(printf '%s\n' "$SPEC2" | awk '/^- Write what the person reads in/ { s = 1; next } s && /^  / { next } { s = 0; print }')" "$SPEC"
 printf '%s' '{"body":"Файл","points":[{"picked":"ФАЙЛ","reply":"файл, конечно"}]}' >"$T/ra"
@@ -90,12 +90,12 @@ jq -c '.crew.unattended = true' "$HIGHNESS_CONFIG" >"$T/u" && mv "$T/u" "$HIGHNE
 
 # --- a step, a report, a finding's frame, a file that cannot be read
 fresh; ru
-echo '{"title":"Убрать старую таблицу","text":"Её больше никто не читает.","undoable":false,"depends_on":[]}' >"$T/ri.json"
+echo '{"title":"Убрать старую таблицу","opens":"Старая таблица занимает место; ваше согласие её удалит.","text":"Её больше никто не читает.","undoable":false,"depends_on":[]}' >"$T/ri.json"
 A=$(bash "$C" action K-1 "$T/step.sh" "$T/ri.json"); S=$(box show --for-person "$A")
 has 'a step: what a yes does' "$S" 'после вашего «да»'; has 'that it cannot be undone' "$S" 'НЕЛЬЗЯ отменить'; has 'its check' "$S" 'НЕЗАВИСИМО НЕ ПРОВЕРЕНО'
 check 'no English in it but names and commands' "$(latin "$S")" ''
 has 'and a script still finds it cannot be undone' "$(box show "$A")" 'It CANNOT be undone afterwards.'
-echo '{"title":"Готово","text":"Разбор переписан.","left":"Включить его на сервере.","undoable":true,"depends_on":[]}' >"$T/rr.json"
+echo '{"title":"Готово","opens":"Разбор готов; он заработает, когда вы его включите.","text":"Разбор переписан.","left":"Включить его на сервере.","undoable":true,"depends_on":[]}' >"$T/rr.json"
 bash "$C" inbox report K-1 "$T/rr.json" >/dev/null; S=$(box show --for-person "$(id_of report)")
 has 'a report: what it leaves' "$S" 'Осталось вам: Включить'; check 'no English in it but names and commands' "$(latin "$S")" ''
 echo broken >"$T/state/crew/inbox/K-1/q-broken.json"; has 'a file that cannot be read' "$(box --for-person --root "$T/root")" 'не читается: '
@@ -119,6 +119,26 @@ stand "K-1: $W" "$W"; S=$(box show --for-person s-1); has 'a start that failed' 
 check 'no English in it but what the tool said' "$(latin "$S")" 'access gh no rm '
 W="the promised start of K-1 will not come: what it waited on has merged, but it is not among the tickets autostart may start (closed, taken, or without its label). Correct that, or take it back: autostart's label off K-1 first, then crew.sh link K-1 inbox '{}'"
 stand "K-1: $W" "hi-crew watch: $W on K-1"; has 'a promised start that will not come' "$(box show --for-person s-1)" 'K-1: обещанный запуск K-1 не состоится: то, чего он ждал, влито, но его нет среди тикетов'
+# Each cause of a stall, and each other thing a script writes, has a first sentence, in the person's language too.
+for c in 'hold x' 'message m' 'unseen c' 'issue u' 'start' 'again' 'begun i' 'unlocked c' 'take c' 'promise k' 'dialog 1' 'tool 1' 'idle 1' 'slept s' 'lost c' 'failed c' 'unclosed c' 'help c' 'people u' 'approval u' 'unapproved b' 'review u' 'closed u' 'ci u' 'bots h' 'unread' 'closeout x' 'action a' 'skipped' ''; do
+  jq -c --arg c "$c" '.cause = $c | .about = "Разбор"' "$T/state/crew/inbox/K-1/s-1.json" >"$T/s" && cp "$T/s" "$T/state/crew/inbox/K-1/s-1.json"
+  en=$(box show s-1 | sed -n 3p); to=$(box show --for-person s-1 | sed -n 3p)
+  case "$en" in *' is '*|*' may '*|*' nobody '*|*' nothing '*|*' until '*|*' waits '*) ;; *) no "[$c] has no first sentence: $en" ;; esac
+  case "$c" in hold*) ;; *) case "$en$to" in *'K-1 (Разбор)'*'K-1 (Разбор)'*) ;; *) no "[$c] does not name its ticket: $en" ;; esac ;; esac
+  [ -z "$(latin "$to")" ] || no "[$c] in English: $to"
+  printf '%s\n' "$en"
+done | sort -u >"$T/firsts"; grep FAIL "$T/firsts" && fail=1
+first() { jq -c --arg c "$1" '.cause = $c' "$T/state/crew/inbox/K-1/s-1.json" >"$T/s" && cp "$T/s" "$T/state/crew/inbox/K-1/s-1.json"; box show s-1 | sed -n 3p; }
+hasnt 'a brief Orca did not see taken is not called the words of the person' "$(first 'unseen c')" 'What you said'
+has 'one that may still run is not said to have stopped' "$(first 'failed c')" 'or still run'
+jq -c '.title = "K-1: its worker reported with no pull request, and nothing closes the ticket out by itself: done"' "$T/state/crew/inbox/K-1/s-1.json" >"$T/s"; cp "$T/state/crew/inbox/K-1/s-1.json" "$T/s0"; cp "$T/s" "$T/state/crew/inbox/K-1/s-1.json"
+hasnt 'nor is a good report that an older version kept as failed' "$(first 'failed c')" 'went wrong'; has 'in their language too' "$(box show --for-person s-1)" 'прислал отчёт, но пул-реквеста у него нет'; cp "$T/s0" "$T/state/crew/inbox/K-1/s-1.json"
+jq -c '.ticket = "_watch"' "$T/state/crew/inbox/K-1/s-1.json" >"$T/s"; cp "$T/state/crew/inbox/K-1/s-1.json" "$T/s0"; cp "$T/s" "$T/state/crew/inbox/K-1/s-1.json"
+has 'a promised start of a ticket named by a link is not said to be of no ticket' "$(first 'promise k')" 'that ticket, named above'; has 'in their language' "$(box show --for-person s-1)" 'Агент должен был начать работу над тикетом'; cp "$T/s0" "$T/state/crew/inbox/K-1/s-1.json"
+has 'the outcome of a step they were asked about' "$(first 'action a')" 'that waited for your yes'
+has 'the list has the first sentence under each' "$(box --for-person --root "$T/root" | grep -A1 ' s-1 ')" '      Шаг по K-1 (Разбор), который ждал'
+hasnt 'the list a script reads has not' "$(box --root "$T/root")" 'waited for your yes'
+check 'what stands still opens by its cause' "$(grep -c . "$T/firsts")" 16
 W="its worker was lost (ctx_a); the watch could not resume it: K-1's workspace is gone (/w); close it (crew.sh close K-1), then start it afresh with /hi-crew:start"
 stand "K-1: $W" "hi-crew watch: $W on /w"; has 'a worker that could not be resumed, and why' "$(box show --for-person s-1)" "K-1: агент пропал (ctx_a); наблюдатель не смог его продолжить: рабочего места K-1 больше нет (/w); закройте задачу (crew.sh close K-1) и запустите заново"
 W="its worker was lost (ctx_a); the watch could not resume it: K-1: whether a worker runs is not known: Orca did not say what runs under run_x; nothing started"
@@ -133,14 +153,15 @@ fresh; ru
 HIGHNESS_NOW=2026-03-01T12:00:00Z bash "$L/goal.sh" open build '{"title":"Build","done_criterion":"works","due":"9w","plan":"First the parser."}' >/dev/null
 bash "$C" link K-1 build >/dev/null 2>&1
 bash "$C" watch >/dev/null 2>&1; bash "$C" watch >/dev/null 2>&1
-S=$(box show --for-person "$(id_of finding)"); has 'a finding: what is wrong' "$S" 'цель build: нет отчёта с 2026-03-01'; has 'and what is proposed' "$S" 'Предлагается: сверить план'
-check 'no English in it but names and commands' "$(latin "$S")" 'answer build no reply yes '
+S=$(box show --for-person "$(id_of finding)"); has 'a finding: what goes wrong, on what, and what a yes does' "$S" 'По цели build (Build) давно нет обычных отчётов'; has 'a finding: what is wrong' "$S" 'цель build: нет отчёта с 2026-03-01'; has 'and what is proposed' "$S" 'Предлагается: сверить план'
+check 'no English in it but names and commands' "$(latin "$S")" 'Build answer build no reply yes '
 fresh; ru
 B='Two of three, to sign, since Monday: loses?'
 jq -nc --arg b "$B" --arg r "$T/root" '{id: "o-1", kind: "question", ask: "msg_9", ticket: "K-1", root: $r, at: "2026-01-01T00:00:00Z", folder: "talk", title: $b,
   text: "\($b)\n\n(Asked through Orca alone: its worker did not say whether it can be undone, nor what it rests on.)"}' >"$T/o"; mkdir -p "$T/state/crew/inbox/K-1"; cp "$T/o" "$T/state/crew/inbox/K-1/o-1.json"
-S=$(box show --for-person o-1); check 'the words of a worker are left as they are' "$(printf '%s\n' "$S" | sed -n '1p;3p')" "$B
+S=$(box show --for-person o-1); check 'the words of a worker are left as they are' "$(printf '%s\n' "$S" | sed -n '1p;5p')" "$B
 $B"
+has 'under a first sentence of ours' "$S" 'Об этом вас спрашивает агент, который работает над K-1'
 has 'and the note on them is ours' "$S" '(Задано только через Orca'
 
 # --- a language with no table: the worker writes in it, the fixed words are English

@@ -6,7 +6,7 @@ printf '#!/bin/sh\nexit 0\n' >"$T/bin/notify"; chmod +x "$T/bin/notify"; export 
 on() { printf '{"crew":{"close_out":true,"inbox":true}}' >"$HIGHNESS_CONFIG"; }
 box() { bash "$C" inbox "$@" 2>&1; }
 count() { box --count --root "$T/root"; }
-echo 'echo ran' >"$T/step.sh"; echo '{"title":"A step","text":"What it does.","undoable":true,"depends_on":[]}' >"$T/it.json"
+echo 'echo ran' >"$T/step.sh"; echo '{"title":"A step","opens":"A small step of the work; your yes runs it.","text":"What it does.","undoable":true,"depends_on":[]}' >"$T/it.json"
 echo '{"left":""}' >"$T/none.json"
 
 setup 1; pass

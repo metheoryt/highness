@@ -102,13 +102,14 @@ od_full() {
       # One that looks given up no more is no part of that question.
       | if .several then .entries |= map(select(.drop)) else . end | select(.entries != [])
       | if .several then .title = ("\(.entries | length) pieces of begun work look given up" | say)
-          | .text = ([("Nobody has come back to these for long. On your yes they leave the list, but for those you name; nothing in a clone is deleted." | say),
-              (.entries[] | "", "- \(name)", "  \(.entry)", (facts | "  " + .))] | join("\n"))
+          | .opens = ("Nobody has come back to these for long. On your yes they leave the list, but for those you name; nothing in a clone is deleted." | say)
+          | .text = ([(.entries[] | "", "- \(name)", "  \(.entry)", (facts | "  " + .))][1:] | join("\n"))
           | .advice = ("give them up" | say)
         else .entries[0] as $e | .title = ($e | name) | .advice = ($e.advice | say)
-          | .text = ([(if $e.source == "trace" then "Begun work lies in a clone and nobody holds it. Your answer keeps it on the list or takes it off; the clone stays as it is."
+          | .opens = (if $e.source == "trace" then "Begun work lies in a clone and nobody holds it. Your answer keeps it on the list or takes it off; the clone stays as it is."
                        elif $e.source == "turns" then "A session left this undone and nobody has come back to it. Your answer keeps it on the list or takes it off."
-                       else "This was put on the list by hand, and its time has come. Your answer keeps it there or takes it off." end | say), "", ($e | facts)] | join("\n")) end end'
+                       else "This was put on the list by hand, and its time has come. Your answer keeps it there or takes it off." end | say)
+          | .text = ([$e | facts] | join("\n")) end end'
 }
 
 # od_unraised: the rows of od_past no open item is about.
