@@ -20,12 +20,13 @@
 
 # selected_org: whose a chat started now is: the organization of the account Orca has selected, or,
 # when Orca names none, that account itself, "dir:<its config dir>" (one account is one organization).
+# With HI_WORKER_ACCOUNT, the account the pass picked (place.sh), of that one.
 selected_org() {
   local o d
-  o=$("$(orca_cmd)" account list --json 2>/dev/null </dev/null | jq -r '(.result.claude // .result // {}) as $c
+  o=$("$(orca_cmd)" account list --json 2>/dev/null </dev/null | jq -r --arg h "${HI_WORKER_ACCOUNT:-}" '(.result.claude // .result // {}) as $c
     | ($c.activeAccountIdsByRuntime.host // $c.activeAccountId // "system") as $id
-    | ([$c.accounts[]? | select(.id == $id)] | first) as $a
-    | (if $a then $a.organizationUuid else $c.systemDefaultOrganizationUuid end) // ""' 2>/dev/null) || o=''
+    | ([$c.accounts[]? | select(if $h != "" then (.home // "" | rtrimstr("/")) == ($h | rtrimstr("/")) else .id == $id end)] | first) as $a
+    | (if $h != "" and $a == null and ($c.systemDefaultHome // "" | rtrimstr("/")) != ($h | rtrimstr("/")) then "" elif $a then $a.organizationUuid else $c.systemDefaultOrganizationUuid end) // ""' 2>/dev/null) || o=''
   if [ -z "$o" ]; then
     d=$(as_account 2>/dev/null) || d=''
     d=$(cd -P "$d" 2>/dev/null && pwd -P) || d=''

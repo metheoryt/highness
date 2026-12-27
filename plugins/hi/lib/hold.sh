@@ -265,6 +265,8 @@ cmd_resume() {
   local m
   command -v jq >/dev/null 2>&1 || return 0
   for m in "$HELD"/*.json; do
+    # The accounts with room, asked once for all who wait (place.sh).
+    [ ! -f "$m" ] || [ -n "${HI_ROOMS+x}" ] || { HI_ROOMS=$(bash "$HERE/budget.sh" rooms 2>/dev/null </dev/null); export HI_ROOMS; }
     [ -f "$m" ] && resume_lock "$m" || continue
     # Another pass may have resumed it before the lock.
     [ ! -f "$m" ] || resume_one "$m"
@@ -286,7 +288,14 @@ resume_one() {
   f=$(claim_file "$d"); was="$f.$(basename "$m" .json)"; rm -f "$was"
   if held "$d"; then
     [ ! -f "$f" ] || cp -p "$f" "$was"
-    one_goes "$d" && claim_one "$d" "$w" || { rm -f "$was"; return 0; }
+    if ! { one_goes "$d" && claim_one "$d" "$w"; }; then
+      rm -f "$was"
+      # It waits for room here: another account may have some (place.sh). Its marker goes with the move.
+      if [ "$via" = crew ] && bash "$HERE/crew.sh" elsewhere "$(printf '%s' "$j" | jq -r .key)" "$d" >/dev/null 2>&1 </dev/null; then
+        rm -f "$m"; log "moved	$w"; printf 'moved\t%s\n' "$w"
+      fi
+      return 0
+    fi
   fi
   rc=0
   if [ "$via" = crew ]; then resume_crew "$j" || rc=$?; else resume_wt "$j" || rc=$?; fi

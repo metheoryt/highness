@@ -130,7 +130,7 @@ endpoint answers both for an account whose token needs a refresh and for one who
 past due — it runs one tiny `claude -p`, which refreshes the token, and reads again once. A probe
 that fails says why, and that line decides. `claude auth status` cannot tell: it says logged in
 for a past-due account. The budget holds a dead account whatever its cache says, `budget.sh
-room` never offers one, and `account.sh select` refuses a dead or limited account (`--force`
+rooms` never lists one, and `account.sh select` refuses a dead or limited account (`--force`
 overrides). `bash lib/budget.sh check` prints the verdict. Other launchers of background agents can call
 it the same way: exit 0 is go, 1 is hold.
 
@@ -138,11 +138,36 @@ The account is the one Orca launches agents on (`crew.sh account` prints it): Or
 account; with none, the profile home `claude-profiles/selected-host` in Orca's data dir names; else
 `crew.budget.config_dir` in your own config; else the profile home whose statusline cache is the
 freshest. A hold that lasts over an hour shows in `/hi-crew:pulse` as
-"autostart held <N> h: <reason>" (`crew.sh held`). When the budget is the reason and another of
-Orca's Claude accounts is under its line (`budget.sh room`), the pulse offers to switch to it.
-It never switches on its own, because which plan pays is your call. On your yes it selects that
-account and `/hi-crew:account` moves the live sessions onto it. Then `hold.sh repoint <its config dir>`
-points the workers the budget paused at the new account, and they continue if it has room.
+"autostart held <N> h: <reason>" (`crew.sh held`).
+
+**Several accounts.** With more than one Claude account in Orca, the usage check above is made for each of them.
+Every ten minutes or so the watch looks, and picks the account of each worker that autostart starts. An account is
+free when both its windows are under the line of the formula above. Of the free ones a new worker gets the one whose
+7-day window resets first, so that what is about to reset is spent first. The watch never changes the account
+selected in Orca. Your own sessions, and workers you started by hand, stay where they are; one that reaches 100% of
+the plan waits there for the reset.
+
+An autostarted worker whose account is over the line, or that Claude stopped at 100% of the plan, pauses, and the
+watch's next look moves it to a free account. One that was lost comes back the same way:
+
+- **The same organization:** in the same workspace, with its whole chat. Such an account goes before one of another
+  organization, even one that resets sooner.
+- **Another organization, only if you allow it for that repository:** a new worker goes on in the same workspace, on
+  the same branch and pull request. Files not committed yet stay there and it is told of them. The old chat is not
+  passed on, so what was only in it is lost to the new worker.
+
+To allow it, name the account by its email or its organization's id in your own `~/.config/highness/config.json`,
+beside what is there:
+
+    {"repos": {"acme/app": {"crew": {"accounts": ["me@other.example"]}}}}
+
+A list committed in the repository does not count. With no list, a worker already started stays in the organization
+its chat belongs to, and a new one starts in the organization of the account selected in Orca; when no account of it
+is free, they wait.
+
+All of this needs Orca's permission setting for Claude to be full access, and python3 to read that setting.
+Otherwise every worker runs on the selected account alone and waits there.
+`budget.sh rooms` lists the free accounts, best first.
 
 **Moving sessions to another account.** After `orca account select`, sessions that are already
 running stay on the old account. `/hi-crew:account` (`lib/account.sh move` in hi) moves them: the
@@ -175,8 +200,8 @@ so in a new pane with a new terminal handle: the chat survives, and a worker's D
 With workers running, set Orca's Settings → Accounts → "When you switch accounts while Claude is
 running in terminals" to **Never restart**, then switch and run `/hi-crew:account`. Under "Ask" a
 switch in the status bar shows a dialog where you can untick the workers, but a switch from the
-CLI restarts everything with no dialog, so `/hi-crew:account` (`account.sh select`) and the pulse
-refuse to switch unless the setting is Never restart. `/hi-crew:setup` shows the setting as the
+CLI restarts everything with no dialog, so `/hi-crew:account` (`account.sh select`)
+refuses to switch unless the setting is Never restart. `/hi-crew:setup` shows the setting as the
 `account-switch` row.
 
 **Pausing a running worker.** Each watch pass also writes the verdict for the account as a flag
@@ -208,13 +233,12 @@ Known gaps:
   worker can spend past the line for up to one watch interval.
 - Taking over an autostarted hi-crew worker's session by hand does not exempt it from the pause
   (the hook knows it by its directory).
-- Orca has no per-launch account choice, so the watch cannot move a start to a less-used account.
-  It skips the start instead. Switching Orca's selected account would also move your own new
-  sessions.
+- Orca has no account choice of its own for a start, so for an account that is not the selected one highness opens
+  the worker's pane itself and gives Orca's Dispatch to it.
 
 **A worker the plan's own limit stopped.** A worker that reaches 100% in the middle of a turn is stopped by Claude
 Code, not by the pause. Once that limit has reset, the next pass of the watch (every ten minutes) tells it to
-continue, once, and tells its coordinator. This goes for every ticket worker, autostarted or not. It does not touch
+continue, once, and tells its coordinator; an autostarted one may go on earlier on another account (above). This goes for every ticket worker, autostarted or not. It does not touch
 your own sessions, nor a worker with an open question to you or a dialog on its screen, nor the others left alone
 after a sleep (below).
 

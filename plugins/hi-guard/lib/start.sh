@@ -422,6 +422,7 @@ start_ask() {
 start_run() {
   local verb=$1 key=$2 root=$3 more=$4 rc err said; shift 4
   LEFT=''
+  more=$(place_fact "$key" "$more")
   start_ask "$key" || { WHY="its reservation was taken by another session"; return 1; }
   worker_start "$root" "$@"; rc=$?
   if [ $rc -eq 1 ]; then
