@@ -64,6 +64,22 @@ P=$(landed settled); (cd "$P" && git switch -q --detach && echo mine > same.txt 
   git switch -q --detach && echo theirs > same.txt && git add same.txt && git commit -qm theirs && git push -q origin HEAD:main && git switch -q --detach "$c" && ! git rebase -q origin/main && echo both > same.txt && git add same.txt && GIT_EDITOR=: git rebase --continue && git push -q origin HEAD:main && git switch -q work/settled) >/dev/null 2>&1
 goes "a commit on no branch, rebased over a conflict, and that landed" "$P"
 
+P=$(landed samehour); (cd "$P" && echo a > s.txt && git add s.txt && git commit -qm s && git push -q origin HEAD:main && git switch -q --detach && echo b > s.txt && git commit -q -a --amend --no-edit && git switch -q work/samehour && git switch -q --detach HEAD~1 && git switch -q work/samehour)
+keeps "an amend of a landed commit, on no branch" "$P" left "is on no branch"; drop "$P"
+# given <key>: a rebase of the landed branch's new commit stops on a conflict; $2 runs, and it is given up
+given() {
+  P=$(landed "$1"); (cd "$P" && echo 1 > "$1.a" && git add . && git commit -qm "a $1" && echo 1 > "$1.b" && git add . && git commit -qm "b $1" && git push -q origin HEAD:refs/heads/tmp &&
+    git switch -q --detach HEAD~2 && echo 2 > "$1.b" && git add . && git commit -qm "c $1" && c=$(git rev-parse HEAD) && git switch -q "work/$1" && ! git rebase -q "$c" && git checkout -q -f && eval "$2"
+    git rebase --abort; git push -q origin HEAD:main "$c:refs/heads/c-$1"; git fetch -q) >/dev/null 2>&1
+}
+given stopped 'echo n > n.txt && git add n.txt && git commit -qm meanwhile'
+keeps "a commit made while a rebase stood still, then given up" "$P" left "is on no branch"; drop "$P"
+given halfway :; goes "a rebase given up halfway, nothing made in it" "$P"
+P=$(landed stale); (cd "$P" && git switch -q --detach && echo s > st.txt && git add st.txt && git commit -qm st && git push -q origin HEAD:main && git update-ref refs/remotes/origin/main HEAD~1 && git switch -q work/stale)
+mv "$UP" "$UP.off"; ris "$P"; mv "$UP.off" "$UP"
+assert_eq "a left commit, origin silent: not known" "3 unknown" "$rc $(printf '%s\n' "$out" | awk -F'\t' '$1 == "unsafe" { print $2 }')"
+goes "a left commit that landed since the last fetch" "$P"
+
 P=$(landed midway); git -C "$P" rev-parse HEAD > "$R/.git/worktrees/midway/MERGE_HEAD"
 keeps "a merge under way" "$P" midway "MERGE_HEAD"
 drop "$P"
