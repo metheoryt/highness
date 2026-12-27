@@ -48,14 +48,25 @@ echo '{"state":"CLOSED","number":9,"url":"u"}' >"$FX/prs/view-9.json"; begun 9 >
 assert_eq "closed without a merge: given up" "dropped closed" "$(ended far)"
 
 # a local branch of another name than the one its pull request is from
-branch near; git -C "$R" push -q origin near:other; git -C "$R" fetch -q; git -C "$R" branch -q -u origin/other near
-mine other 11 0; begun 4 >/dev/null
-assert_eq "one entry, with the pull request of the branch it tracks" "near https://github.com/acme/app/pull/11" "$(found | jq -r 'select(.branch == "near" or .branch == "other") | "\(.branch) \(.pr)"')"
+branch near; git -C "$R" push -q origin near:other; git -C "$R" fetch -q
+mine other 11 0 "$(git -C "$R" rev-parse near)"; begun 4 >/dev/null
+prs() { found | jq -r 'select(.branch == "near" or .branch == "other") | "\(.branch) \(.pr // "" | sub(".*/"; "") | if . == "" then "-" else . end)"' | sort | tr '\n' ' '; }
+assert_eq "tracking nothing: the branch and the pull request are two" "near - other 11 " "$(prs)"
+git -C "$R" branch -q -u origin/other near; out=$(begun 4)
+assert_eq "one entry, with the pull request of the branch it tracks" "near 11 " "$(prs)"
+assert_eq "the pull request's own one went over to it" "joined carried" "$(ended other)"
+git -C "$R" checkout -q near; echo more >"$R/more.txt"; git -C "$R" add .; git -C "$R" commit -qm more; git -C "$R" checkout -q main
+reg add W-1 '{"kind":"pointer","parent":"inbox","key":"W-1","pr":"https://github.com/acme/app/pull/11"}'; begun 4 >/dev/null
+assert_eq "commits of its own beside that pull request, which a worker holds: still an entry" "near - " "$(prs)"
+assert_eq "what is gone from an entry does not make it change each time" keep "$(did "$(begun 4)" "branch near")"
+reg finish W-1 '{"state":"done"}'
 echo '[]' >"$FX/prs/.json"; git -C "$R" branch -qD near; begun 4 >/dev/null
 
 # ── what the forge is asked ──────────────────────────────────────────────────
 branch elsewhere; pr elsewhere MERGED 12 1234567890123456789012345678901234567890
-assert_contains "merged at a commit this clone never had: it cannot be told" "$(begun 4)" "whether branch elsewhere has landed could not be told"
+out=$(begun 4)
+assert_contains "merged at a commit this clone never had: it cannot be told" "$out" "whether branch elsewhere has landed could not be told"
+assert_eq "that is said of the branch, not of the clone" unsure "$(printf '%s\n' "$out" | awk -F'\t' '/elsewhere/ { print $1 }')$(printf '%s\n' "$out" | grep '^unread')"
 git -C "$R" branch -qD elsewhere
 branch m1; pr m1 MERGED 13 "$(git -C "$R" rev-parse m1)"; branch m2
 begun 4 >/dev/null; git -C "$R" for-each-ref --format='%(refname:lstrip=2)' refs/heads >"$SANDBOX/left"
@@ -63,10 +74,13 @@ begun 4 >/dev/null; git -C "$R" for-each-ref --format='%(refname:lstrip=2)' refs
 assert_eq "a branch that landed is not asked about again" "0 1" "$(grep -c -- '--head m1 ' "$WT_TEST_LOG") $(grep -c -- '--head m2 ' "$WT_TEST_LOG")"
 git -C "$R" branch -qD m1 m2; begun 4 >/dev/null
 branch n1; branch n2; branch n3
-for i in 1 2 3; do HI_BEGUN_ASKS=1 begun 4 >"$SANDBOX/asked"; done
-assert_eq "one ask a pass: three passes find three branches" "n1 n2 n3" "$(found | jq -r 'select(.branch | startswith("n")) | .branch' | sort | tr '\n' ' ' | sed 's/ $//')"
+# The first of them is held by a worker, so it never gets an entry and is asked about each time.
+git -C "$R" worktree add -q "$SANDBOX/n1" n1; reg add N-1 "$(jq -nc --arg w "R::$SANDBOX/n1" '{kind: "pointer", parent: "inbox", key: "N-1", workspace: $w}')"
+# dark is asked about first: it has an entry.
+for i in 1 2 3 4; do HI_BEGUN_ASKS=1 begun 4 >"$SANDBOX/asked"; done
+assert_eq "one ask a pass: four passes reach four branches" "n2 n3" "$(found | jq -r 'select(.branch | startswith("n")) | .branch' | sort | tr '\n' ' ' | sed 's/ $//')"
 assert_contains "and what was put off is said" "$(cat "$SANDBOX/asked")" "too many branches to ask the forge about"
-git -C "$R" branch -qD n1 n2 n3; begun 4 >/dev/null
+reg finish N-1 '{"state":"done"}'; git -C "$R" worktree remove --force "$SANDBOX/n1"; git -C "$R" branch -qD n1 n2 n3; begun 4 >/dev/null
 
 # ── changes in a clone that is pulled every day ──────────────────────────────
 echo keep >"$R/keep.txt"; touch -t 202006010000 "$R/keep.txt"
@@ -80,9 +94,11 @@ timer() { (cd "$SANDBOX" && HI_NOW=$((NOW + $1 * DAY)) bash "$WT" begun --timer 
 mkdir -p "$R/.claude"; echo '{"begun":{"enabled":true}}' >"$R/.claude/highness.json"
 timer 5 >/dev/null; assert_eq "off, though a repo's file says on: nothing" "no no" "$([ -e "$ST/begun/last.json" ] && echo yes || echo no) $([ -n "$(of late .id)" ] && echo yes || echo no)"
 rm -r "$R/.claude"; echo '{"begun":{"enabled":true}}' >"$HIGHNESS_CONFIG"
-mkdir -p "$HOME/.config/orca/profiles"; (orca_on; HI_ORCA="$SANDBOX/none" timer 5 >/dev/null)
-assert_eq "a timer that cannot reach this machine's Orca does not use up the day" no "$([ -e "$ST/begun/tried" ] && echo yes || echo no)"
-rm -r "$HOME/.config/orca"
+mkdir -p "$HOME/.config/orca/profiles" "$ST/begun"; echo $((NOW + 3 * DAY)) >"$ST/begun/tried"
+blind() { (orca_on; HI_ORCA="$SANDBOX/none" timer "$1" >/dev/null); }
+blind 4; assert_eq "a timer that cannot reach this machine's Orca leaves the day to one that can" $((NOW + 3 * DAY)) "$(cat "$ST/begun/tried")"
+blind 5; assert_eq "nobody took it for a day more: it runs, and says what it could not read" Orca "$(jq -r '.unread[0].repo' "$ST/begun/last.json")"
+rm -r "$HOME/.config/orca" "$ST/begun/tried"
 timer 5 >/dev/null; assert_eq "on: found" yes "$([ -n "$(of late .id)" ] && echo yes)"
 assert_eq "the pass is written down" "1 1 0" "$(jq -r '"\(.repos) \(.read) \(.unread | length)"' "$ST/begun/last.json")"
 git -C "$R" branch -qD late; timer 5 >/dev/null; assert_eq "once a day" yes "$([ -n "$(of late .id)" ] && echo yes)"

@@ -55,6 +55,10 @@ branch away; git -C "$R" worktree add -q "$SANDBOX/away" away; echo a >"$SANDBOX
 was=$(of away '"\(.dirty) \(.path) \(.tip)"'); mv "$SANDBOX/away" "$SANDBOX/away.off"; begun 4 >/dev/null
 assert_eq "with commits too: nothing of the entry is lost" "$was" "$(of away '"\(.dirty) \(.path) \(.tip)"')"
 mv "$SANDBOX/away.off" "$SANDBOX/away"
+git -C "$R" worktree add -q --detach "$SANDBOX/off" origin/main; echo o >"$SANDBOX/off/o.txt"; git -C "$SANDBOX/off" add .; git -C "$SANDBOX/off" commit -qm o; begun 4 >/dev/null
+mv "$SANDBOX/off" "$SANDBOX/off.off"; begun 4 >/dev/null
+assert_eq "commits on no branch, their checkout away: the entry stays" yes "$(found | jq -r --arg p "$SANDBOX/off" 'select(.path == $p and .tip != null) | "yes"')"
+mv "$SANDBOX/off.off" "$SANDBOX/off"
 git -C "$R" worktree prune; begun 4 >/dev/null
 assert_eq "git lists it no more: the changes are gone, never clean" "dropped deleted" "$(ended gone)"
 assert_summary

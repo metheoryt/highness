@@ -21,13 +21,15 @@
 # (its checkout), `tip` (unlanded commits up to there), `dirty` (what the changes look like), `pr`, `touched`, and `ends`: what
 # would show it is over. The pull request is never in `refs`: the live check would finish the entry with it, though
 # commits made after its merge are nowhere else. It rises nowhere (register.sh). It ends
-#   joined    a worker's entry has the work now
+#   joined    a worker's entry has the work now, or the branch here that its pull request is of
 #   done      it landed, nothing uncommitted is left, or its branch holds other commits now (the log keeps the old tip)
 #   dropped   its branch or checkout was deleted, or its pull request closed: the log keeps the tip
 #   dropped   on the person's word (--drop). The same tip and changes are not brought again; anything new on it is
 #
-#   $STATE/begun/last.json   the last whole pass: at, repos, read, unread [{repo, why}], open, added, finished
+#   $STATE/begun/last.json   the last whole pass: at, repos, read, unread [{repo, why}] (clones), unsure [{repo, why}]
+#                            (single branches or checkouts it cannot tell of), open, added, finished
 #   $STATE/begun/landed      branches whose merged pull request holds their tip, TSV: clone, branch, tip
+#   $STATE/begun/asked       where the asking stopped in a clone with too many branches, TSV: clone, branch
 #   $STATE/begun/tried      when the timer last began one (epoch)
 
 BG_DIR="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/begun"
@@ -129,17 +131,18 @@ bg_unit() {
       | with_entries(select(.value != "")))}'
   bg_seen "$1"
 }
-bg_unsure() { # <unit> <why>
-  jq -nc --arg id "$(bg_id "$1")" --arg w "$2" '{id: $id, is: "unknown", why: $w}'; bg_seen "$1"; bg_note "$2"
+bg_unsure() { # <unit> <why>: of this one piece; what bg_note says is of the clone
+  jq -nc --arg id "$(bg_id "$1")" --arg w "$2" --arg r "$MAIN" '{id: $id, is: "unknown", why: $w, clone: $r}'; bg_seen "$1"
 }
 
 # bg_scan: this repo, on stdout: one JSON line for each piece of begun work, for each open entry whose work is no
-# longer there ({is: "over", how}), for each it cannot tell of; last, {repo, trees, notes, landed}. $HI_BEGUN_KNOWN:
-# the register's open entries of this kind.
-# The forge is asked about at most HI_BEGUN_ASKS branches (60) of a clone in one pass. A branch that landed once is
-# remembered with its tip (`landed`) and not asked about again, and those with no entry go first, so each pass gets further.
+# longer there ({is: "over", how}), for each it cannot tell of; last, {repo, trees, notes, landed, asked}.
+# $HI_BEGUN_KNOWN: the register's open entries of this kind.
+# The forge is asked about at most HI_BEGUN_ASKS branches (60) of a clone in one pass. A pass that stopped there says
+# after which (`asked`), and the next one starts from it, so every branch has its turn. A branch that landed once is
+# remembered with its tip (`landed`) and not asked about again.
 bg_scan() {
-  local tab now quiet trees row p h b c st sha at moved up l ahead pr prs='[]' kind unit asks=0 NOTES=''
+  local tab now quiet trees row p h b c st sha at moved up l ahead pr prs='[]' kind unit asks=0 asked='' full='' NOTES=''
   tab=$(printf '\t'); now=$(bg_now); quiet=$((now - ${HI_BEGUN_QUIET:-259200}))
   BG_W=$(mktemp -d "${TMPDIR:-/tmp}/hi-begun.XXXXXX") || return 1
   trap 'rm -rf "$BG_W"' EXIT
@@ -163,12 +166,12 @@ bg_scan() {
     p=$(_col "$row" 1); h=$(_col "$row" 2); b=$(_col "$row" 3)
     unit="b:$b"; [ -n "$b" ] || unit="p:$p"
     if [ ! -d "$p" ]; then
-      # Changes were seen in it: they went with the folder, or it is on a disk that is not here now.
-      ! jq -e --arg u "$unit" --arg p "$p" 'select(.unit == $u and .path == $p and .dirty)' "$BG_W/entries" >/dev/null ||
+      # Something was seen in it that no branch holds: it went with the folder, or it is on a disk that is not here now.
+      ! jq -e --arg u "$unit" --arg p "$p" 'select(.unit == $u and .path == $p and ((.dirty // "") != "" or .branch == null))' "$BG_W/entries" >/dev/null ||
         bg_unsure "$unit" "the checkout $p is not there, though git still lists it"
       continue
     fi
-    c=$(bg_changes "$p") || { bg_unsure "$unit" "git could not read the checkout $p"; continue; }
+    c=$(bg_changes "$p") || { bg_unsure "$unit" "git could not read the checkout $p"; bg_note "git could not read the checkout $p"; continue; }
     if [ -n "$b" ]; then printf '%s\t%s\t%s\n' "$b" "$p" "$c" >>"$BG_W/changes"; continue; fi
     ahead='' at=$(_col "$c" 2)
     if [ -n "$BG_T" ]; then
@@ -188,11 +191,16 @@ EOF
   # Each branch, with what its checkout holds.
   while IFS="$tab" read -r sha at b; do
     [ -n "$sha" ] || continue
-    # Its pull request may be from a branch of another name, the one it tracks (as _pr has it).
+    # Its pull request may be from a branch of another name, the one it tracks (as _pr has it). With commits that one
+    # does not have it is work of its own: cut from it, say, to go on elsewhere.
     pr=''
     if [ -n "$prs" ]; then
-      up=$(sw_git "$MAIN" for-each-ref --format='%(upstream:lstrip=3)' "refs/heads/$b" 2>/dev/null); [ "$up" != "${BG_T#origin/}" ] || up=''
-      pr=$(printf '%s' "$prs" | jq -c --arg b "$b" --arg up "$up" '[.[] | select((.fork | not) and (.branch == $up or .branch == $b))] | max_by([.branch == $up, .number]) // empty')
+      pr=$(printf '%s' "$prs" | jq -c --arg b "$b" '[.[] | select((.fork | not) and .branch == $b)] | max_by(.number) // empty')
+      up=$(sw_git "$MAIN" for-each-ref --format='%(upstream:lstrip=3)' "refs/heads/$b" 2>/dev/null)
+      if [ -z "$pr" ] && [ -n "$up" ] && [ "$up" != "${BG_T#origin/}" ]; then
+        pr=$(printf '%s' "$prs" | jq -c --arg b "$up" '[.[] | select((.fork | not) and .branch == $b)] | max_by(.number) // empty')
+        [ -z "$pr" ] || sw_git "$MAIN" merge-base --is-ancestor "$sha" "$(printf '%s' "$pr" | jq -r .head)" 2>/dev/null || pr=''
+      fi
       [ -z "$pr" ] || printf '%s' "$pr" | jq -r .url >>"$BG_W/claimed"
     fi
     unit="b:$b"; ! grep -Fx -- "$unit" "$BG_W/seen" >/dev/null || continue
@@ -214,9 +222,9 @@ EOF
       if _in_trunk "$sha"; then :
       elif [ -n "$pr" ]; then st=1
       elif [ "$asks" -ge "${HI_BEGUN_ASKS:-60}" ]; then
-        bg_unsure "$unit" 'it has too many branches to ask the forge about in one pass: the rest come next time'; continue
+        full=$asked; bg_unsure "$unit" "branch $b was put off to the next pass"; continue
       else
-        asks=$((asks + 1)); bg_landed "$b" "$sha"; st=$?
+        asks=$((asks + 1)); asked=$b; bg_landed "$b" "$sha"; st=$?
         [ "$st" -ne 0 ] || printf '%s\t%s\n' "$b" "$sha" >>"$BG_W/landed"
       fi
       [ "$st" -ne 1 ] || ahead=$(sw_git "$MAIN" rev-list --count "$BG_T..$sha" 2>/dev/null)
@@ -229,9 +237,10 @@ EOF
     bg_unit "$unit" "$b" "$p" "${ahead:+$sha}" "$ahead" "$c" "$pr" "$at"
   done <<EOF
 $(sw_git "$MAIN" for-each-ref --format="%(objectname)$tab%(committerdate:unix)$tab%(refname:lstrip=2)" refs/heads 2>/dev/null |
-  awk -F'\t' -v f="$BG_W/known" 'BEGIN { while ((getline u < f) > 0) known[u] = 1 }
-    ("b:" $3) in known { late = late $0 "\n"; next } { print } END { printf "%s", late }')
+  after=$(awk -F'\t' -v m="$MAIN" '$1 == m { print $2 }' "$BG_DIR/asked" 2>/dev/null) LC_ALL=C awk -F'\t' '
+    BEGIN { a = ENVIRON["after"] } a != "" && ($3 "") <= a { late = late $0 "\n"; next } { print } END { printf "%s", late }')
 EOF
+  [ -z "$full" ] || bg_note 'it has too many branches to ask the forge about in one pass: the rest come next time'
 
   # Open pull requests with no branch here.
   while IFS= read -r pr; do
@@ -255,11 +264,11 @@ EOF
     l=$(bg_over "$row" "$unit" "$prs") || { bg_unsure "$unit" "$l"; continue; }
     jq -nc --arg id "$(bg_id "$unit")" --arg h "$l" '{id: $id, is: "over", how: $h}'
   done <"$BG_W/entries"
-  jq -nc --arg r "$MAIN" --arg t "$(printf '%s\n' "$trees" | cut -f1)" --arg n "$NOTES" --rawfile l "$BG_W/landed" '{repo: $r, trees: ($t | split("\n")), landed: ($l | split("\n") | map(select(. != ""))), notes: ($n | split("\n") | map(select(. != "")) | unique)}'
+  jq -nc --arg r "$MAIN" --arg t "$(printf '%s\n' "$trees" | cut -f1)" --arg n "$NOTES" --rawfile l "$BG_W/landed" --arg f "$full" '{repo: $r, asked: $f, trees: ($t | split("\n")), landed: ($l | split("\n") | map(select(. != ""))), notes: ($n | split("\n") | map(select(. != "")) | unique)}'
 }
 
 # bg_over <entry> <unit> <the person's open pull requests, empty when not read>: how work no longer found here ended:
-# landed | clean | replaced | kept | deleted | closed. Exit 1 with the reason: it cannot be told.
+# landed | clean | replaced | kept | carried | deleted | closed. Exit 1 with the reason: it cannot be told.
 bg_over() {
   local tip b url st p
   tip=$(printf '%s' "$1" | jq -r '.tip // ""'); b=$(printf '%s' "$1" | jq -r '.branch // ""'); url=$(printf '%s' "$1" | jq -r '.pr // ""')
@@ -279,6 +288,8 @@ bg_over() {
     if [ -n "$p" ] && [ ! -d "$p" ]; then echo deleted; else echo clean; fi
     return 0
   fi
+  # A branch here is what the pull request is of now, and speaks for it.
+  ! grep -Fx -- "$url" "$BG_W/claimed" >/dev/null || { echo carried; return 0; }
   st=$(_col "$(_ask_pr pr view "$url")" 1)
   case "$st" in merged) echo landed ;; closed) echo closed ;; *) echo "the state of $url could not be told"; return 1 ;; esac
 }
@@ -301,14 +312,14 @@ BG_PLAN='
   | $mine[$s.id] as $old | $s.entry as $e
   | (if $s.is == "unknown" then (if $old then {do: "keep", id: $s.id, title: $old.title} else empty end)
           elif $s.is == "over" then
-            (if $old then {do: "finish", id: $s.id, title: $old.title, why: $s.how, state: (if $s.how | IN("deleted", "closed") then "dropped" else "done" end)} else empty end)
+            (if $old then {do: "finish", id: $s.id, title: $old.title, why: $s.how, state: ({deleted: "dropped", closed: "dropped", carried: "joined"}[$s.how] // "done")} else empty end)
           else
             (first($held[] | select((.ws != "" and .ws == $e.path)
               or (.ws != "" and .branch != "" and .branch == $e.branch and (.ws as $w | $trees[$e.clone] | index([$w]) != null))
               or ($e.pr and any(.refs[]; named($e.pr))))) // null)
             | . as $by
             | if $by then (if $old then {do: "finish", id: $s.id, title: $old.title, state: "joined", why: "held by \($by.id)"} else {do: "held", id: $s.id, title: $e.title, why: "held by \($by.id)"} end)
-              elif $old then (if ($old | {title, clone, unit, branch, path, tip, dirty, pr, touched, ends} | with_entries(select(.value != null))) == $e then {do: "keep", id: $s.id, title: $e.title}
+              elif $old then (if ($old | {title, clone, unit, branch, path, tip, dirty, pr, touched, ends} | with_entries(select((.value // "") != ""))) == $e then {do: "keep", id: $s.id, title: $e.title}
                 else {do: "update", id: $s.id, title: $e.title, entry: ({branch: "", path: "", tip: "", dirty: "", pr: ""} + $e)} end)
               # Given up on the person'"'"'s word, and nothing new on it since; less of it is nothing new.
               elif ($past[$s.id] | . != null and .state == "dropped" and .by != "begun" and
@@ -340,6 +351,12 @@ bg_apply() {
   return "$rc"
 }
 
+# bg_keep <file> <jq: its rows of a clone's last line>: writes $BG_DIR/<file> anew.
+bg_keep() {
+  { awk -F'\t' -v f="$W/read" 'BEGIN { while ((getline r < f) > 0) read[r] = 1 } !($1 in read)' "$BG_DIR/$1" 2>/dev/null
+    jq -r 'select(.repo) | .repo as $r | '"$2"' | "\($r)\t\(.)"' "$W/scan"; } >"$BG_DIR/$1.tmp" && mv "$BG_DIR/$1.tmp" "$BG_DIR/$1"
+}
+
 # bg_repos: the repos a whole pass goes through; what could not be asked for them goes to $W/unread.
 bg_repos() {
   local o
@@ -357,12 +374,14 @@ bg_section() {
   at=$(jq -r '.at | fromdateiso8601' "$BG_DIR/last.json" 2>/dev/null) || at=0
   age=$((($(bg_now) - ${at:-0}) / 86400))
   bg_reg list --kind pointer | jq -cs --slurpfile l <(cat "$BG_DIR/last.json" 2>/dev/null || echo '{}') --argjson at "${at:-0}" --argjson age "$age" '
-    (map(select(.source == "trace")) | length) as $n | ($l[0].unread // []) as $u
+    # What it is not sure of is said beside the rest and never brings the line by itself: some of it can never be told.
+    (map(select(.source == "trace")) | length) as $n | ($l[0].unread // []) as $u | ($l[0].unsure // [] | length) as $q
     | (if $at == 0 then "no whole search has ended yet" elif $age >= 3 then "the last search ended \($age) days ago: it has stopped" else null end) as $stale
     | select($n > 0 or $stale or ($u | length) > 0)
     | {section: "begun work", group: (if $stale then "you" else "later" end), id: "begun-work",
        title: "\($n) pieces of begun work lie in the clones, held by no ticket",
-       next: ([$stale, (if ($u | length) > 0 then "not all could be read: \($u | map(.repo | split("/") | last) | unique | join(", "))" else null end), "highness wt begun --list"] | map(values) | join("; "))}'
+       next: ([$stale, (if ($u | length) > 0 then "not all could be read: \($u | map(.repo | split("/") | last) | unique | join(", "))" else null end),
+         (if $q > 0 then "of \($q) more it cannot tell whether they landed (highness wt begun --all --dry-run names them)" else null end), "highness wt begun --list"] | map(values) | join("; "))}'
 }
 
 cmd_begun() {
@@ -387,11 +406,14 @@ cmd_begun() {
     [ "$(bash "$HERE/config.sh" get --user .begun.enabled 2>/dev/null)" = true ] || return 0
     last=$(cat "$BG_DIR/tried" 2>/dev/null); case "$last" in ''|*[!0-9]*) last=0 ;; esac
     [ $(($(bg_now) - last)) -ge "${HI_BEGUN_EVERY:-86400}" ] || return 0
-    # Two timers may call this, the watch and a unit whose PATH lacks Orca or gh: that one must not use up the day.
-    if [ "${HI_WT_BACKEND:-}" != git ] && sw_orca_here; then
-      r=$(bash "$ORCA_SH" resolve 2>/dev/null) && command -v "$r" >/dev/null 2>&1 || return 0
+    # Two timers may call this, the watch and a unit whose PATH lacks Orca or gh. That one leaves the day to the
+    # other; when nobody took it for a day more, it runs, and names what it could not read.
+    if [ $(($(bg_now) - last)) -lt $((2 * ${HI_BEGUN_EVERY:-86400})) ]; then
+      if [ "${HI_WT_BACKEND:-}" != git ] && sw_orca_here; then
+        r=$(bash "$ORCA_SH" resolve 2>/dev/null) && command -v "$r" >/dev/null 2>&1 || return 0
+      fi
+      command -v gh >/dev/null 2>&1 || [ ! -d "${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}" ] || return 0
     fi
-    command -v gh >/dev/null 2>&1 || [ ! -d "${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}" ] || return 0
   fi
   W=$(mktemp -d "${TMPDIR:-/tmp}/hi-begun.XXXXXX") || return 1
   trap 'rm -rf "$W"' EXIT
@@ -428,18 +450,18 @@ EOF
   done
   bg_apply "$W/scan" "$dry" >"$W/rows" || rc=1
   if [ -z "$dry" ]; then
-    # What landed: this pass's word for the clones it read, the earlier one for the rest.
+    # What landed, and where the asking stopped: this pass's word for the clones it read, the earlier one for the rest.
     jq -r 'select(.repo) | .repo' "$W/scan" >"$W/read"
-    { awk -F'\t' -v f="$W/read" 'BEGIN { while ((getline r < f) > 0) read[r] = 1 } !($1 in read)' "$BG_DIR/landed" 2>/dev/null
-      jq -r 'select(.repo) | .repo as $r | .landed[] | "\($r)\t\(.)"' "$W/scan"; } >"$BG_DIR/landed.tmp" && mv "$BG_DIR/landed.tmp" "$BG_DIR/landed" || rc=1
+    bg_keep landed '.landed[]' && bg_keep asked '.asked | select(. != "")' || rc=1
   fi
   cat "$W/rows"
+  jq -r 'select(.is == "unknown") | ["unsure", .id, .clone, .why] | @tsv' "$W/scan"
   while IFS="$tab" read -r r i; do printf 'unread\t\t%s\t%s\n' "$r" "$i"; done <"$W/unread"
   if [ -n "$all" ] && [ -z "$dry" ] && [ "$rc" -eq 0 ]; then
-    jq -nc --argjson at "$(bg_now)" --argjson n "$n" --arg u "$(cat "$W/unread")" --arg open "$(bg_reg list --kind pointer | jq -c 'select(.source == "trace")' | grep -c .)" \
+    jq -nc --argjson at "$(bg_now)" --argjson n "$n" --slurpfile scan "$W/scan" --arg u "$(cat "$W/unread")" --arg open "$(bg_reg list --kind pointer | jq -c 'select(.source == "trace")' | grep -c .)" \
       --arg added "$(grep -c '^add' "$W/rows")" --arg fin "$(grep -c '^finish' "$W/rows")" '
       ($u | split("\n") | map(select(. != "") | split("\t") | {repo: .[0], why: .[1]})) as $u
-      | {at: ($at | todate), repos: $n, read: ($n - ([$u[].repo | select(startswith("/"))] | unique | length)), unread: $u, open: ($open | tonumber), added: ($added | tonumber), finished: ($fin | tonumber)}' \
+      | {at: ($at | todate), repos: $n, read: ($n - ([$u[].repo | select(startswith("/"))] | unique | length)), unread: $u, unsure: [$scan[] | select(.is == "unknown") | {repo: .clone, why}], open: ($open | tonumber), added: ($added | tonumber), finished: ($fin | tonumber)}' \
       >"$BG_DIR/last.json.tmp" && mv "$BG_DIR/last.json.tmp" "$BG_DIR/last.json" || rc=1
   fi
   return "$rc"
