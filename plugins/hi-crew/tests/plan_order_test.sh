@@ -35,6 +35,8 @@ at 0
 echo '--- nobody has a goal with a plan'
 check 'nothing is asked and nothing shown' "$(plan check --timer)|$(sec)|$(ls "$T/asked" 2>/dev/null)" '||'
 goal bare ''; check 'nor for a goal with none' "$(sec)" ''
+goal f '#2'; at 0.05; plan check --timer >/dev/null; check 'the first plan is read within the hour' "$(jq -r '.goals[].goal' "$T/state/plan-order/last.json")" f
+bash "$L/register.sh" remove f; rm -rf "$T/state/plan-order"; rm -f "$T/asked"; at 0
 
 echo '--- what disagrees'
 goal g 'Bring it home. Done: #1. Beside it #6 since May. The order: #2 -> #3 (first half) -> #4 -> acme/app#5 -> #6, see https://github.com/acme/app/pull/40 and #41. Later: #7, utf-8, other#9.'
@@ -67,12 +69,18 @@ is 2 OPEN; is 3 OPEN; is 8 CLOSED; plan check >/dev/null; check 'all agrees: not
 
 goal s 'First #2 -> #5 and #4 -> #6 (with #9) -> https://forge.example/a/b/issues/12, XY-7. See https://example.com/x'; is 4 OPEN; is 5 OPEN '**After** #4.'; is 6 OPEN '**After** #4 and #9.'; is 9 OPEN
 under s x9 '{"key":"XY-9","url":"https://forge.example/a/b/issues/12"}'; under s x8 '{"refs":["what-8"]}'
-has 'a plan of which nothing can be read is no lost connection' "$(plan check s)" 'or placed: #2, #4, #5, #6, #9, https://forge.example/a/b/issues/12, what-8, xy-7'
+has 'a plan of which nothing can be read is no lost connection' "$(plan check s)" 'or placed: #2, #4, #5, #6, https://forge.example/a/b/issues/12, what-8, xy-7'
 under s x6 '{"refs":["acme/app#6"]}'; O=$(plan check s)
-hasnt 'those of one step have no order between them, and one in parentheses has no place' "$O" 'out of order'
+hasnt 'those of one step have no order between them, and one in parentheses is an aside' "$O" 'out of order'
 has 'another forge, and a key nobody knows, are said and not dropped' "$O" 'or placed: https://forge.example/a/b/issues/12, what-8, xy-7'
 hasnt 'an entry the plan names by its link is in the list' "$O" 'xy-9'
 bash "$L/register.sh" remove x9; bash "$L/register.sh" remove x8; bash "$L/register.sh" remove x6; bash "$L/goal.sh" drop s 'over' >/dev/null 2>&1 || bash "$L/register.sh" remove s
+goal a 'See [the list](https://github.com/acme/app/issues/3) -> #2 (after #1, split out #8). https://forge.example/a/b/issues/12'; is 8 OPEN; is 9 OPEN
+under a a8 '{"refs":["https://github.com/acme/app/pull/40","https://github.com/acme/app/issues/8"]}'; under a a9 '{"key":"acme/app#9","url":"https://forge.example/a/b/issues/1"}'; O=$(plan check a)
+has 'an aside is no part of the list, nor is a link that only begins the same; a pull request linked first hides no issue' "$O" 'open under it, not in the list: acme/app#8, acme/app#9
+'
+hasnt 'nor is a closed one in it blamed' "$O" 'closed,'; hasnt 'the target of a link is read' "$O" 'acme/app#3'
+for i in a8 a9 a; do bash "$L/register.sh" remove $i; done; is 8 CLOSED
 
 echo '--- silence is no agreement'
 at 3.1; has 'a check that stopped says so, though all agreed' "$(sec)" 'STOPPED, last on 2026-01-01'

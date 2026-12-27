@@ -18,7 +18,7 @@
 #   unread   what could not be read or placed: it is not taken for agreement
 # In a plan a ticket is a url, `owner/repo#12`, `repo#12`, `#12` (the one repo of the goal's tickets) or a key (`AB-3`).
 # Its place is its step in the first sentence with arrows that names it (`#12 -> #13 and #14 -> #15`: those of one step have
-# no order between them); in none, where it is first named. One named only in parentheses has no place.
+# no order between them); in none, where it is first named. What stands in parentheses is an aside and no part of the list.
 #
 # State: $STATE/plan-order/last.json {at, goals: [{goal, plan, closed, lacks, order, unread}]}; tried, looked (epoch). A check
 # that could read no ticket at all keeps the last one, and is tried again in an hour.
@@ -50,7 +50,7 @@ JQ_REFS='
             elif $r | contains("/") then ($r | ascii_downcase) else ($r | full($repos)) end) | if . then "\(.)#\($c.n)" else null end)}
         elif $c.k then ($c.k | capture("^(?<p>.*)-(?<n>[0-9]+)$")) as $k | ($k.p | full($repos)) as $f
           # A word with a number (`utf-8`, `gpt-5`) is a ticket by a repo or a project known here, or in capitals, as a tracker writes them.
-          | if $f then {t: $t, ref: "\($f)#\($k.n)"} elif ($k.p | ascii_downcase | IN($keys[])) or ($k.p | test("^[A-Z][A-Z0-9_]+$") and (IN("UTF", "SHA", "ISO", "RFC", "GPT", "CVE") | not)) then {t: $t, ref: ($c.k | ascii_downcase)} else empty end
+          | if $f then {t: $t, ref: "\($f)#\($k.n)"} elif ($k.p | ascii_downcase | IN($keys[])) or ($k.p | test("^[A-Z][A-Z0-9_]+$") and (IN("UTF", "SHA", "ISO", "RFC", "GPT", "CVE", "HTTP", "TLS", "ADR") | not)) then {t: $t, ref: ($c.k | ascii_downcase)} else empty end
         else empty end]
     | reduce .[] as $x ([]; if any(.[]; .t == $x.t or (.ref != null and .ref == $x.ref)) then . else . + [$x] end);'
 
@@ -83,21 +83,24 @@ read_tickets() {
 # those of one step, lost: what names no ticket for sure}.
 named() {
   jq -c --slurpfile reg "$W/reg" --argjson repos "$REPOS" --argjson keys "$KEYS" "$JQ_REFS"'
+    def pull: test("/(pulls?|merge_requests)/[0-9]");
     .id as $g | (.plan | if type == "string" then . else tojson end) as $plan
     # The ticket an entry is: its url or key, or, linked with none, its first ref.
     | ([$reg[] | select(.parent == $g and .kind == "pointer" and .source == null)
-        | [([.url, .key] + (if .key then [] else (.refs // [])[:1] end))[] | strings | select(. != "" and (test("/(pulls?|merge_requests)/[0-9]") | not))] as $said
+        | [([.url, .key] + (if .key then [] else [(.refs // [])[] | strings | select(pull | not)][:1] end))[] | strings | select(. != "" and (pull | not))] as $said
         | select($said != []) | {url, said: $said[0], ticket: ([$said[] | refs($repos; [])[].ref | values][0])}]) as $mine
     | ([$mine[].ticket | values] | unique) as $own
     | ([$own[] | select(contains("#")) | split("#")[0]] | unique) as $o
-    | ($plan | refs($repos; $o)) as $all
-    # Its place: sentence by sentence, without what stands in parentheses; the steps between arrows, or the tickets one by one.
-    | (reduce ($plan | until(test("\\([^()]*\\)") | not; gsub("\\([^()]*\\)"; "")) | splits("\n|\\.(?=\\s|$)")) as $line ({n: 0, step: {}, named: {}};
+    # What stands in parentheses is an aside, but for the target of a markdown link.
+    | ($plan | gsub("\\]\\((?<u>[^()\\s]+)\\)"; "] \(.u) ") | until(test("\\([^()]*\\)") | not; gsub("\\([^()]*\\)"; ""))) as $text
+    | ($text | refs($repos; $o)) as $all
+    # Its place: sentence by sentence; the steps between arrows, or the tickets one by one.
+    | (reduce ($text | splits("\n|\\.(?=\\s|$)")) as $line ({n: 0, step: {}, named: {}};
         [$line | splits("->|\u2192")] as $steps
         | if ($steps | length) > 1 then reduce $steps[] as $x (.; .n += 1 | .n as $n
               | reduce ($x | refs($repos; $o)[].ref | values) as $r (.; .step[$r] //= $n))
           else reduce ($line | refs($repos; $o)[].ref | values) as $r (.; .n += 1 | .named[$r] //= .n) end)) as $at
-    | {goal: $g, plan: $plan, own: ($own - [$mine[] | select(.url as $u | ($u // "") != "" and ($plan | contains($u))) | .ticket]),
+    | {goal: $g, plan: $plan, own: ($own - [$mine[] | select(.url != null and (.url | IN($all[].t))) | .ticket]),
        lost: ([$all[] | select(.ref == null) | .t] + [$mine[] | select(.ticket == null) | .said] | unique),
        list: [$all[].ref | values], at: ($at.named + $at.step)}' "$W/do"
 }
@@ -136,7 +139,7 @@ TEXTS='def few: if length > 8 then (.[:8] | join(", ")) + " and \(length - 8) mo
 
 # plans_moved: a goal at work has a plan the last check did not read as it is now.
 plans_moved() {
-  bash "$HERE/goal.sh" list | jq -se --slurpfile l "$P/last.json" "$LIVE"'live as $live | any($live | keys[]; . as $g | any($l[0].goals[]; .goal == $g and .plan == $live[$g]) | not)' >/dev/null 2>&1
+  bash "$HERE/goal.sh" list | jq -se --slurpfile l <(cat "$P/last.json" 2>/dev/null) "$LIVE"'live as $live | any($live | keys[]; . as $g | any($l[0].goals // [] | .[]; .goal == $g and .plan == $live[$g]) | not)' >/dev/null 2>&1
 }
 
 cmd_check() {
@@ -160,7 +163,7 @@ cmd_check() {
   [ -z "$only" ] || [ -s "$W/do" ] || die "no goal $only with a plan"
   named >"$W/named" && jq -r '.own[], .list[]' "$W/named" >"$W/all" && read_tickets <"$W/all" || return 1
   if [ -n "$ASKED" ] && [ ! -s "$W/tickets" ]; then
-    [ -z "$timer" ] || echo $(($(now) - every + 3600)) >"$P/tried"
+    [ -z "$timer" ] || rm -f "$P/tried"
     echo 'plan-order: no ticket could be read; the last check stands' >&2; return 1
   fi
   judged <"$W/named" >"$W/out" || return 1

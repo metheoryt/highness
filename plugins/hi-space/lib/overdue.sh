@@ -250,7 +250,9 @@ od_unswept() {
         bash "$HERE/umbrella.sh" project "$d" 2>/dev/null </dev/null | cut -f1
       done)
   printf '%s\n' "$ends" | jq -r .d | sort | uniq -c | while read -r c d; do
-    if [ -d "$d" ]; then d=$( . "$HERE/threads-read.sh"; r=$(_repo "$d"); cd "${r:-$d}" 2>/dev/null && pwd -P); fi
+    # Its folder is gone: no sweep goes through it (sweep.sh).
+    [ -d "$d" ] || { echo "$c"; continue; }
+    d=$( . "$HERE/threads-read.sh"; r=$(_repo "$d"); cd "${r:-$d}" 2>/dev/null && pwd -P)
     printf '%s\n' "$in" | D=${d:-?} awk '$0 == ENVIRON["D"] || (/\/$/ && index(ENVIRON["D"], $0) == 1) { ok = 1 } END { exit !ok }' || echo "$c"
   done | awk '{ n += $1 } END { print n + 0 }'
 }

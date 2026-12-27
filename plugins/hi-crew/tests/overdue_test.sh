@@ -118,7 +118,8 @@ has 'what the search could not tell of, beside what is on the list' "$(line)" ';
 has 'loose ends no sweep covers' "$(line)" '; 1 loose ends lie where no sweep goes'
 jq -c --arg d "$T/root" '.crew.jobs.mondays.dir = $d' "$HIGHNESS_CONFIG" >"$T/u" && mv "$T/u" "$HIGHNESS_CONFIG"; hasnt 'covered: not said' "$(line)" 'where no sweep goes'
 jq -c --arg d "$T" '.crew.jobs.mondays.dir = $d' "$HIGHNESS_CONFIG" >"$T/u" && mv "$T/u" "$HIGHNESS_CONFIG"; has 'a folder above is no umbrella' "$(line)" 'where no sweep goes'
-: >"$T/repos.txt"; hasnt 'an umbrella covers any checkout under it, as its sweep does' "$(line)" 'where no sweep goes'; rm "$T/repos.txt"
+: >"$T/repos.txt"; hasnt 'an umbrella covers any checkout under it, as its sweep does' "$(line)" 'where no sweep goes'
+loose p9 "$(jq -nc --arg c "$T/gone" '{clone: $c}')"; has 'but not one whose folder is gone' "$(line)" '; 1 loose ends lie where no sweep goes'; bash "$R" remove p9; rm "$T/repos.txt"
 has 'another that never ran hides it not' "$(line)" 'loose ends has STOPPED'; has 'and is said too' "$(line)" 'has NOT RUN yet'
 
 echo '--- a register that does not read'
