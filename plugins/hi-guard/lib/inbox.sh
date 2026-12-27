@@ -24,6 +24,7 @@
 #   crew.sh inbox show [--for-person] <id>   the whole item, and what answers it
 #   crew.sh inbox answer | did | done | undone   answer.sh
 #   crew.sh inbox thread <id>|<KEY>      the whole exchange (message.sh, which has what every item is: a message)
+#   crew.sh inbox overdue                raises what is due now, as the watch does once an hour
 #   crew.sh inbox move <id> talk|sign    the other folder, on the person's word
 #   crew.sh inbox seen <id>              the person has read a report's item, or has what stands still in hand
 #   crew.sh inbox settled <id> '<how>'   a question or a step that needs no answer any more: the person
@@ -39,13 +40,14 @@
 #                                  or what stands still (s-…: pass.sh; _watch for one of no ticket)
 #   $DIR/actions/<KEY>/<id>.json   a step is its action (action.sh), what the person reads in `.item`
 #   $DIR/inbox/.findings/<id>.json only where a finding (findings.sh) belongs and its folder
+#   $DIR/inbox/.entries/<id>.json  entries of the register past their due (overdue.sh), as they were when raised
 #   $DIR/inbox/.week/<id>.json     the same of the weekly sheet (weekly.sh), one a place of work: its lines are in the log
 # Nothing says "open": that is computed at every read (inbox_open). A question or a step is closed by an
 # answer in answers.sh to a text that names its id, a step also by its run; the ticket's close settles
 # both. A report waits, whatever became of its ticket, until `seen`. A finding is what findings.sh says. The sheet
 # leaves with its last line answered, or when the next one comes.
 #
-# Three kinds are to come, each with its own ticket (an overdue entry, a chat, setup): a kind says what
+# Two kinds are to come, each with its own ticket (a chat, setup): a kind says what
 # it must have in INBOX_LACKS and what closes it in inbox_open.
 
 inbox_on() { [ "$(bash "$CONFIG" get --user '.crew.inbox' 2>/dev/null)" = true ]; }
@@ -147,6 +149,7 @@ inbox_open() {
   for f in "$DIR"/actions/*/*.json; do [ ! -f "$f" ] || steps+=("$f"); done
   for f in "$DIR"/inbox/.findings/*.json "$DIR"/inbox/.week/*.json; do [ ! -f "$f" ] || found+=("$f"); done
   [ ${#found[@]} -eq 0 ] || inbox_read . "${found[@]}"
+  od_open
   out=$([ ${#items[@]} -eq 0 ] || inbox_read 'select(.closed == null)' "${items[@]}"
     [ ${#steps[@]} -eq 0 ] || inbox_read 'select(.status == "prepared" and .item != null and .item.closed == null)
       | {id, kind: "step", ticket: .key, at: .prepared_at, asked_at} + .item' "${steps[@]}")
@@ -163,9 +166,9 @@ EOT
     | select(($i.kind | IN("report", "stand")) or (any($a[]; .key == $i.ticket and (.ask == ($i.ask // $i.id) or (.ask_body | item_of) == $i.id)) | not))'
 }
 
-# inbox_full: stdin's items, a finding with its words from findings.sh; one that no longer holds is left out.
+# inbox_full: stdin's items, a finding with its words from findings.sh, an entry as it is now (od_full); one that no longer holds is left out.
 inbox_full() {
-  local in all; in=$(cat)
+  local in all; in=$(od_full)
   case "$in" in *'"kind":"finding"'*) ;; *) [ -z "$in" ] || printf '%s\n' "$in"; return 0 ;; esac
   all=$(bash "$HERE/findings.sh" list --open) || { warn 'inbox: the findings could not be read: shown without their words'; all=none; }
   printf '%s\n' "$in" | jq -c --slurpfile f <(printf '%s' "${all#none}") --arg none "$all" '. as $i
@@ -197,6 +200,7 @@ INBOX_TEXT="$JQ_SAID"'
     | if . == null or $words == [] then $l else "no rule: \(.a) vs \(.b)" | say end;
   def line($l; $v): if ($v // "") == "" then empty else "\($l | say): \($v)" end;
   said_item | .title, "", (.text // empty), (line("Left for you"; .left) | "\n" + .),
+  (if .advice then "", line("Recommended"; .advice) else empty end),
   (.points // [] | to_entries[] | .key as $n | .value | "", "\($n + 1). \(.question)",
     (.options[] | "   - \(.name)", "     \("loses" | say): \(.loses)", "     \("leans on" | say): \(.leans_on | trade_off)"),
     "   \("Recommended" | say): \(.recommended)", "   \("Unsure" | say): \(.doubt)", "   \("A wrong choice would show" | say): \(.shows)"),
@@ -321,14 +325,14 @@ cmd_inbox() {
   local root='' count='' mine='' silent='' sub=${1:-}
   need_jq
   case "$sub" in
-    report|show|answer|did|undone|done|move|seen|settled|sweep|thread) shift; inbox_need inbox; "inbox_cmd_$sub" "$@"; return ;;
+    report|show|answer|did|undone|done|move|seen|settled|sweep|thread|overdue) shift; inbox_need inbox; "inbox_cmd_$sub" "$@"; return ;;
   esac
   while [ $# -gt 0 ]; do
     case "$1" in
       --count) count=1; shift ;;
       --for-person) mine=1; shift ;;
       --root) root=${2:-}; [ -d "$root" ] || die "inbox: not a directory: '$root'"; shift 2 ;;
-      *) die "usage: inbox [--count] [--for-person] [--root <dir>] | show [--for-person] <id> | answer <id> [--head <sha> | --again | --add] <reply-file> | thread [--for-person] <id>|<KEY> | did <KEY> <file.json> | undone <id> '<how>' [--not-done] | done [--since <when>] [--all] | move <id> talk|sign | seen <id> | settled <id> '<how>' | report <KEY> <file.json>" ;;
+      *) die "usage: inbox [--count] [--for-person] [--root <dir>] | show [--for-person] <id> | answer <id> [--head <sha> | --again | --add] <reply-file> | thread [--for-person] <id>|<KEY> | did <KEY> <file.json> | undone <id> '<how>' [--not-done] | done [--since <when>] [--all] | move <id> talk|sign | seen <id> | settled <id> '<how>' | overdue | report <KEY> <file.json>" ;;
     esac
   done
   if [ -n "$count" ]; then inbox_on || return 0; else inbox_need inbox; fi
@@ -345,19 +349,21 @@ cmd_inbox() {
       | select(length > 0) | "📥 \(join(" "))"'
     return
   fi
+  od_load || :
   [ -z "$silent" ] || printf '%s: nothing starts, resumes or is noticed until it looks again (/hi-crew:setup checks it)\n' "$silent" | said_lines
   inbox_open | jq -c --arg r "$root" 'select(.root == $r or (.root // "") == "")' | inbox_full | jq -rs --argjson words "$WORDS" "$JQ_SAID"'
     def part($n; $f): [.[] | select((.folder | if IN("talk", "stand", "week") then . else "sign" end) == $f)] | sort_by(.at)
       | if length == 0 then empty else "\($n | say) (\(length))", (.[] | said_item | "  \(.id)  \(.at[:16] | sub("T"; " "))  \(.kind | say)\(if .ticket then "  " + .ticket else "" end)  \(.title | gsub("[[:cntrl:]]+"; " "))"
           + (if (.root // "") == "" then "  \("(of no known place of work)" | say)" else "" end)) end;
     if length == 0 then "nothing waits" | say else part("to sign"; "sign"), part("to talk over"; "talk"), part("stands still"; "stand"), part("once a week"; "week") end'
+  printf '\n%s\n' "$(overdue_line)"
 }
 
 # inbox_file <what> <id>: the file that holds that item.
 inbox_file() {
   local f
   case "$2" in ''|*[!A-Za-z0-9_-]*) die "$1: bad item id: '$2'" ;; esac
-  for f in "$DIR"/inbox/*/"$2.json" "$DIR"/inbox/.findings/"$2.json" "$DIR"/inbox/.week/"$2.json" "$DIR"/actions/*/"$2.json"; do
+  for f in "$DIR"/inbox/*/"$2.json" "$DIR"/inbox/.findings/"$2.json" "$DIR"/inbox/.week/"$2.json" "$DIR"/inbox/.entries/"$2.json" "$DIR"/actions/*/"$2.json"; do
     [ ! -f "$f" ] || { printf '%s\n' "$f"; return 0; }
   done
   die "$1: no item $2 (crew.sh inbox)"
@@ -389,6 +395,8 @@ inbox_cmd_show() {
     question) printf 'answer: crew.sh inbox answer %s <reply-file>\n' "$id" ;;
     step) printf 'answer: crew.sh action-show %s %s, then on a yes crew.sh inbox answer %s --head <the HEAD shown> <reply-file>; on a no the same without --head\n' "$k" "$id" "$id" ;;
     report) printf 'once the person has read it: crew.sh inbox seen %s; when they have words for it: crew.sh inbox answer %s <reply-file>\n' "$id" "$id" ;;
+    entry) printf 'answer: crew.sh inbox answer %s <reply-file>, {"answer": "done", "drop" or "keep", "reply": "<their words>"}%s\n' "$id" \
+      "$([ "$(fact "$it" several)" != true ] || printf '; "keep": ["<an id>"] beside it names those that stay')" ;;
     finding) printf 'answer: crew.sh inbox answer %s <reply-file>, {"answer": "yes" or "no", "reply": "<their words>"}\n' "$id" ;;
   esac; } | said_lines
 }

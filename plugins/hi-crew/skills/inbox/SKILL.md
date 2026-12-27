@@ -50,7 +50,14 @@ does (they keep it in their own config) and stop.
    - **the weekly sheet** (kind `sheet`, folder `once a week`): show its lines in their order, with their numbers, what each changes and what a yes covers besides (`with it`). Each has its own yes or no:
      `bash "$C" weekly answer <line> yes|no '<their words>'`; more on one: `weekly show <line>`. A yes prints what is to be done:
      do it, or make it a ticket, then `weekly done <line> '<what was changed, where>'`.
+   - **begun work past its due** (kind `entry`): look first, reading only, whether it is over or still wanted: the branch, the
+     pull request, the session it names. Then `{"answer": "done"|"drop"|"keep", "reply": "<their words>"}` and `inbox answer`:
+     over, given up, or still wanted (it comes back later). With several in one item, those that stay go by id in `"keep": []` beside
+     `"drop"`. Nothing in a clone changes by it. Wanted as a ticket: file it, on their word, then answer `done`.
    - **a finding**: `{"answer": "yes"|"no", "reply": "<their words>"}` and `inbox answer`.
+
+   The last line of the listing says how much begun work is open and held back and when it was last searched for. Pass on only
+   what is wrong in it: a search or a sweep that STOPPED or has NOT RUN, something not read.
 
 6. Say in one line what the command printed. `answered already` (exit 3): another session was first; show what was
    answered, and when. Ask which they mean, when their words leave it open: to change it, `bash "$C" inbox answer <id> --again

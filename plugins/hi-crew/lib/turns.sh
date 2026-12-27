@@ -273,6 +273,8 @@ keep() {
     ($open | map(.title // "" | words)) as $have | ($goals | map(.id)) as $live
     | [.loose_ends[] | select(type == "object" and (.title | type) == "string")
        | {title: (.title | one | mask | .[:200]), goal: (.goal as $g | if any($live[]; . == $g) then $g else "inbox" end), refs: (.refs | shortlist)}
+         + (if (.ends | type) == "string" and (.ends | one) != "" then {ends: (.ends | one | mask | .[:200])} else {} end)
+         + (if (.promised | type) == "string" and (.promised | . as $p | try (. + "T00:00:00Z" | fromdateiso8601 | todate[:10] == $p) catch false) then {promised} else {} end)
        | .words = (.title | words) | select(.words != "") | select(.words as $w | any($have[]; . == $w) | not)]
     | unique_by(.words) | .[] | [.words, .goal, (. | del(.words, .goal) | tojson)] | join("\t")' "$W/reply" >"$W/ends" || return 1
   while IFS="$TAB" read -r title goal rec; do
@@ -282,9 +284,9 @@ keep() {
     [ -z "$(reg log read --entry "$id" --kind decision | sed -n 1p)" ] || continue
     refs=$(printf '%s' "$rec" | jq -c .refs | open_refs "$2")
     rec=$(printf '%s' "$rec" | jq -c --arg s "$1" --arg cwd "$2" --arg clone "$clone" --argjson refs "${refs:-[]}" '
-      .refs = $refs | {kind: "pointer", title, session: $s, cwd: $cwd, source: "turns"}
+      .refs = $refs | with_entries(select(.key == "ends" or .key == "promised")) + {kind: "pointer", title, session: $s, cwd: $cwd, source: "turns"}
       + (if $clone != "" then {clone: $clone} else {} end)
-      + (if (.refs | length) > 0 then {refs} else {} end)') || return 1
+      + (if ($refs | length) > 0 then {refs: $refs} else {} end)') || return 1
     # The goal may have finished since it was shown.
     printf '%s' "$rec" | jq -c --arg g "$goal" '.parent = $g' | reg add "$id" - 2>/dev/null \
       || printf '%s' "$rec" | jq -c '.parent = "inbox"' | reg add "$id" - || return 1
@@ -319,7 +321,7 @@ read_session() {
     || { echo 'could not read the register' >"$W/err"; return 1; }
   { printf 'GOALS:\n'; cat "$W/goals"; printf '\nOPEN:\n'; cat "$W/open"
     printf '\nDECISIONS:\n'; jq -c '{n, at, text}' "$W/decisions"; printf '\nFINDINGS:\n'; cat "$W/known"
-    printf '\nSESSION: %s in %s\n\nACTIVITY:\n' "$s" "$cwd"
+    printf '\nSESSION: %s in %s, %s\n\nACTIVITY:\n' "$s" "$cwd" "$(jq -rn '[inputs | .at | strings | select(. != "") | .[:10]] | "written from \(min // "?") to \(max // "?")"' "$W/rows")"
     jq -r 'if .i then "[USER #\(.i)] \(.d[0])" else .d[] end' "$W/rows"; } >"$W/in"
   ask; rc=$?
   if [ "$rc" = 1 ]; then
