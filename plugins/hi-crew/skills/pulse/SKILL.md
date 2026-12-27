@@ -139,20 +139,10 @@ this skill" printed above, two levels up.
    otherwise. None of these starts
    a worker or makes an event, so these
    lines are the only place they show. `bash "$C" account` names the config dir whose budget it reads.
-   When the hold is the budget, `bash "${CLAUDE_PLUGIN_ROOT}/lib/budget.sh" room` lists Orca's
-   other Claude accounts that are under their line now (email, id, config dir, the check); each
-   other account gets a `no room on …` line on stderr with its state, a dead one (payment past
-   due, disabled, logged out) named as such and never offered. Offer
-   a switch to one of them; never switch on your own: which plan pays is the person's call. On
-   their yes: `/hi-crew:account` selects it and moves the live sessions onto it, each in its own
-   pane with its chat. Orca fails a moved worker's Dispatch when its Claude exits (Orca 1.4.271):
-   after the move, `bash "$C" resume <KEY>` for each worker it moved gives it a new Dispatch in
-   that same pane and session. When the account is of another organization, no worker moves: each is
-   replaced by a new one and needs no `resume`, and the person is asked about every other session. Never run `$O account select` here yourself: unless
-   Orca's account-switch setting is "Never restart", Orca then restarts every session in a new
-   pane and each worker loses its Dispatch; `/hi-crew:account` checks it first. Then
-   `bash "${CLAUDE_PLUGIN_ROOT}/lib/hold.sh" repoint <its config dir>`: the workers the budget
-   paused now wait on the new account, which lets them continue.
+   When the hold is the budget, `bash "${CLAUDE_PLUGIN_ROOT}/lib/budget.sh" accounts` says where each account
+   stands and until when. The watch itself places workers on an account that has room, so offer no switch; when
+   one has room and the ticket still waits, it is of another organization, and only the person can allow it for that
+   repository (`crew.accounts`, docs/working.md, Several accounts).
    **The setup** (beside the sections, about 6 s): `bash "${CLAUDE_PLUGIN_ROOT}/lib/setup-check.sh"
    rows`, what is wrong with the setup of this machine, this person and this repo, read-only. Rows are
    `class<TAB>section<TAB>name<TAB>state<TAB>detail`; nothing printed is nothing to do. Show them as

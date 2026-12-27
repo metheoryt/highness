@@ -129,6 +129,8 @@
 #   crew.sh resume <KEY> --replace    a worker that still runs, idle: it is stopped, its chat left
 #                                     where it is, and a new one starts in its workspace, on its
 #                                     branch and PR (lib/replace.sh, with worker-at)
+#   crew.sh resume <KEY> --move       the watch's own: the same stop, then its chat goes on on the account
+#                                     picked for it, or a new worker does (lib/place.sh, with elsewhere)
 #   crew.sh resume-lost               the watch's own (lib/lost.sh), started by each look that sees a
 #                                     failed worker: resumes each ticket whose worker was lost by
 #                                     accident, once per loss, 5 minutes after it was first seen,
@@ -764,7 +766,14 @@ oc_why() {
 worker_start() {
   local OC_DIR=$1 rc run='' a prev=''; shift
   for a in "$@"; do [ "$prev" != --run ] || run=$a; prev=$a; done
+  PLACED_PANE=''
+  if place_off; then
+    # A pause left there by its last worker would stop this one at its first call.
+    [ ! -f "$HI_WORKER_ACCOUNT/highness-hold" ] || bash "$HERE/hold.sh" mark "$HI_WORKER_ACCOUNT" >/dev/null 2>&1 </dev/null || :
+    place_start "$@"; case $? in 0) set -- "${PLACED[@]}" ;; 1) return 1 ;; esac
+  fi
   orca_bound "$run" orchestration worker-start "$@"; rc=$?
+  [ -z "$PLACED_PANE" ] || { [ $rc -eq 0 ] && oc_ok; } || ! start_refused || place_close
   [ $rc -eq 0 ] && oc_ok || return 1
   [ "$(printf '%s' "$OC_OUT" | jq -r '.result.state // ""' 2>/dev/null)" = ready ] || return 5
 }
@@ -860,7 +869,7 @@ worker_flags() {
         claude*) ;;
         *) WHY="effort '$effort' needs a model for $agent: set crew.model"; return 1 ;;
       esac
-      for f in "${dir:+$dir/.claude/settings.local.json}" "${dir:+$dir/.claude/settings.json}" "${HI_ACCOUNT:-$(as_account)}/settings.json"; do
+      for f in "${dir:+$dir/.claude/settings.local.json}" "${dir:+$dir/.claude/settings.json}" "${HI_WORKER_ACCOUNT:-${HI_ACCOUNT:-$(as_account)}}/settings.json"; do
         [ -n "$f" ] && [ -f "$f" ] || continue
         model=$(jq -r '.model | strings' "$f" 2>/dev/null) || model=''
         [ -z "$model" ] || break
@@ -4099,7 +4108,12 @@ look_account() {
 }
 
 # cmd_budget_pass: the look's budget pass, in a process of its own.
-cmd_budget_pass() { need_jq; bash "$HERE/hold.sh" pass "${HI_ACCOUNT:-$(as_account)}"; }
+cmd_budget_pass() {
+  need_jq
+  local d dirs=()
+  while IFS= read -r d; do [ -z "$d" ] || dirs+=("$d"); done <<<"${HI_ACCOUNT:-$(as_account)}$NL$(place_dirs)"
+  bash "$HERE/hold.sh" pass "${dirs[@]}"
+}
 
 # cmd_jobs_tick: the look's tick of the jobs, in a process of its own; a job it started is stamped for the ⚙️.
 cmd_jobs_tick() {
@@ -4197,7 +4211,7 @@ turn_lost() {
 # pass through, and a later sleep is a new error. --delivery immediate refuses a worker that is
 # working, held or settled by then, where the default would queue the text.
 slept_continue() {
-  local t=$1 key run ws real d show pane tr id lost m gone handle='' out code c
+  local t=$1 key run ws real d show pane tr id lost m gone handle='' out code c early=''
   local n="cut off by the computer's sleep" sub="continue after the computer's sleep"
   local say="the computer went to sleep and cut your last turn off mid-response; your session and your task are intact. Continue where you stopped: check what the interrupted step already did, then finish it."
   key=$(printf '%s' "$t" | jq -r .key); run=$(printf '%s' "$t" | jq -r '.run // empty')
@@ -4210,7 +4224,7 @@ slept_continue() {
   id=${lost%% *}
   case "$lost" in *' limit '*)
     # A minute more, for the reset to be true on Claude's side too.
-    [ "$(date +%s)" -ge $((${lost##* } + 60)) ] || return 0
+    [ "$(date +%s)" -ge $((${lost##* } + 60)) ] || early=1
     n="stopped by the plan's limit, which has reset" sub='continue, the limit has reset'
     say="the plan's usage limit stopped your last turn, and it has reset. Your session and your task are intact. Check what the interrupted step already did and whether background tasks you had running still are, then go on with your task." ;;
   esac
@@ -4243,6 +4257,12 @@ slept_continue() {
     | all($m[]; .dispatch != $d or (.id as $i | $answered | index($i)) != null or settled($gone)
         or (.type != "question" and .type != "decision_gate"
             and (.type != "escalation" or ((.payload // "{}" | fromjson? // {}) | (.stopReason // "") != ""))))' >/dev/null 2>&1 || return 0
+  # Its limit has not reset: one that autostart started goes on on another account when one has room (place.sh).
+  # Detached: it stops the worker and starts it again.
+  if [ -n "$early" ]; then
+    [ "$(printf '%s' "$t" | jq -r '.autostart // false')" != true ] || watch_detach bash "$HERE/crew.sh" elsewhere "$key" || :
+    return 0
+  fi
   # A restart leaves the Run on a dead terminal until a session or the watch's own pane holds it again: the
   # next look speaks from that one, and the notice is not used up now, nor when Orca does not say who holds it.
   # One that stood at a limit may have been through a restart with no notice; when Orca does not say (a chat
@@ -4916,10 +4936,12 @@ as_profiles() { # <account list json>
 #   3. else crew.budget.config_dir from the person's own file;
 #   4. else the profile home (or CLAUDE_CONFIG_DIR) whose highness-usage.json is the freshest;
 #   5. else CLAUDE_CONFIG_DIR, or ~/.claude.
+# Before them all HI_WORKER_ACCOUNT: the account the pass picked for a worker (place.sh).
 # With an empty account list Orca still launches on a profile home, never on ~/.claude; that
 # dir's usage cache is frozen, and every pass would hold (highness#59).
 as_account() {
   local list profiles h p s d best='' bt=0 t
+  [ -z "${HI_WORKER_ACCOUNT:-}" ] || { printf '%s\n' "${HI_WORKER_ACCOUNT%/}"; return; }
   list=$(timed "${HI_WATCH_LIMIT:-60}" "$(orca_cmd)" account list --agent claude --json 2>/dev/null </dev/null) || list=''
   h=$(printf '%s' "$list" | jq -r '(.result.claude // .result // {}) as $c
     | ($c.accounts // [])[] | select(.id == $c.activeAccountId) | .home // empty' 2>/dev/null | sed -n 1p) || h=''
@@ -4984,7 +5006,7 @@ cmd_trust() {
   dir=$(repo_dir "$repo") || dir=''
   [ -n "$dir" ] || { warn "trust: no directory for repo '$repo' — folder trust not checked"; exit 3; }
   if [ -z "$dset" ]; then
-    d=${HI_ACCOUNT:-$(as_account)}
+    d=${HI_WORKER_ACCOUNT:-${HI_ACCOUNT:-$(as_account)}}
     # Claude Code with no CLAUDE_CONFIG_DIR keeps its config in ~/.claude.json, not in ~/.claude.
     [ -n "${CLAUDE_CONFIG_DIR:-}" ] || [ "${d%/}" != "$HOME/.claude" ] || d=''
   fi
@@ -5002,7 +5024,7 @@ cmd_loads() {
   local dir d
   [ $# -eq 1 ] || die 'usage: loads <repo>'
   dir=$(repo_dir "$1") || { echo "cannot tell whether a worker in $1 loads hi-crew: no directory for that repo"; exit 3; }
-  d=${HI_ACCOUNT:-$(as_account)}
+  d=${HI_WORKER_ACCOUNT:-${HI_ACCOUNT:-$(as_account)}}
   bash "$HERE/setup.sh" loads hi-crew "$dir" "$d" >/dev/null 2>&1
   case $? in
     0) exit 0 ;;
@@ -5136,6 +5158,8 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
   esac
   rm -f "$branch_err"
   [ -n "$5" ] || rm -f "$AS_DIR/failed/$key"
+  # Its pane is opened here, in a workspace that must be there first, so it needs a branch name (place.sh).
+  [ -n "$named" ] || ! place_off || named=$key
   # Folder trust (highness#197): a worker in an untrusted repo sits on the dialog until Orca
   # fails its Dispatch. No person is here to say yes, so the ticket waits, its one try kept, and
   # `held` asks for the yes (highness#553).
@@ -5444,13 +5468,16 @@ cmd_take() {
 }
 
 take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
-  local what again='' cause=again
+  local what again='' cause=again pane=''
   [ ! -f "$AS_DIR/tried/$1" ] || again=" (rm $AS_DIR/tried/$1 to let autostart try it again)" cause=start
   # Kept in the facts, so that a close, now or by hand later, leaves the ticket as it was (idle_ticket).
   # The start is over with it: the watch must not try this take again.
   (cmd_record "$1" "$(jq -cn --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{take_failed: $t, starting: null}')") >/dev/null
+  # Orca leaves open a pane it did not open itself (place.sh).
+  [ -z "$2" ] || [ -z "$(start_raw "$1" | jq -r '.account // empty')" ] || pane=$(worker_show "$2" | jq -r '.result.terminal // empty' 2>/dev/null)
   [ -z "$2" ] || orca_call orchestration worker-stop --dispatch "$2"
   if [ -n "$2" ] && oc_ok; then
+    [ -z "$pane" ] || "$(orca_cmd)" terminal close --terminal "$pane" --json >/dev/null 2>&1 </dev/null || :
     cmd_close "$1" 2>/dev/null
     what="could not take the ticket ($6): its worker was stopped and its facts closed; the ticket was left as it was, the workspace $5 is kept$again"
   else
@@ -5465,7 +5492,7 @@ take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
 
 cmd_autostart() {
   need_jq
-  local dry='' root label max run handle rh busy nbusy free cands c key skip why errf linked goal n=0 passed='' rc waits='' place=''
+  local dry='' root label max run handle rh busy nbusy free gate to dir cands c key skip why errf linked goal n=0 passed='' rc waits='' place=''
   AS_NOTED=''
   [ "${1:-}" = --dry-run ] && dry=1
   AS_DRY=$dry
@@ -5513,9 +5540,15 @@ cmd_autostart() {
     fi
     [ -n "$dry" ] || return 0
   fi
-  why=$(as_usage "$nbusy"); rc=$?
+  why=$(as_usage "$nbusy"); rc=$?; gate=$rc
+  # The accounts with room, of all Orca knows (place.sh). None: the selected one alone decides.
+  # Only Claude workers have one.
+  worker_config "$root"; [ "$AGENT" = claude ] && place_args >/dev/null && place_rooms || HI_ROOMS=''
   if [ $rc -eq 0 ]; then
     [ -z "$dry" ] || as_log usage - "$why"
+  elif [ -n "$HI_ROOMS" ]; then
+    [ $rc -ne 3 ] || place=1
+    as_log usage - "$why; there is room on $(printf '%s\n' "$HI_ROOMS" | cut -f2 | paste -sd, -)"
   elif [ $rc -eq 3 ]; then
     free=1; place=1; as_log usage - "$why: one start"
   else
@@ -5586,10 +5619,22 @@ cmd_autostart() {
     if [ -n "$why" ]; then as_unloaded "$key" "$why" over-budget; continue; fi
     # Hung for 30 minutes since it began: another pass is at work, and the slots counted above are old.
     [ -n "$dry" ] || runner_holds || return 0
-    [ -z "$place" ] || [ -n "$dry" ] || as_place "$nbusy" || return 0
+    # Its account: one of the selected account's organization, or one the person's list for its repository allows.
+    to=''
+    if [ -n "$HI_ROOMS" ]; then
+      dir=$(printf '%s' "$c" | jq -r '.repo // empty'); [ -n "$dir" ] || dir=$(as_get repo) || dir=$root
+      case "$dir" in (id:*|name:*|path:*|/*) ;; (*) dir="path:$root/$dir" ;; esac
+      dir=$(repo_dir "$dir") || dir=''
+      if to=$(place_pick "$(selected_org)" "$dir"); then as_log note "$key" "goes to the account $(place_name "$to")"
+      elif [ "$gate" -eq 1 ] || [ "$gate$place" = 3 ]; then
+        as_unloaded "$key" 'no account of its organization has room, and crew.accounts allows no other that has' no-room; continue
+      fi
+    fi
+    [ -z "$place" ] || [ -n "$to$dry" ] || as_place "$nbusy" || return 0
     # A real start is in autostart/starts already; a dry run's would-start is counted here.
-    as_start "$c" "$root" "$run" "$handle" "$dry" "$goal" && { n=$((n + 1)); [ -z "$dry" ] || passed="$passed$NL$goal"; } \
-      || { [ -z "$place" ] || [ -n "$dry" ] || as_place back; }
+    if HI_WORKER_ACCOUNT=$to as_start "$c" "$root" "$run" "$handle" "$dry" "$goal"; then
+      n=$((n + 1)); [ -n "$to" ] || place=''; [ -z "$dry" ] || passed="$passed$NL$goal"
+    elif [ -n "$place" ] && [ -z "$to$dry" ]; then as_place back; fi
   done <<EOF
 $cands
 EOF
@@ -5768,7 +5813,7 @@ resume_merged() {
   [ "$state" != merged ] || printf 'Its pull request %s is merged: open no second one. Only what your brief asks after a merge is left:\ncheck what of it was already done, do the rest, then report (worker_done).\n\n' "$pr"
 }
 resume_in_pane() {
-  local key=$1 facts=$2 d=$3 handle=$4 asked=$5 ws run pane sid sids row s pid h dir cd acct line tr model title sf out rc i where
+  local key=$1 facts=$2 d=$3 handle=$4 asked=$5 ws run pane sid sids row s pid h dir cd acct line tr model title sf out rc i where off=''
   shift 5
   ws=$(printf '%s' "$facts" | jq -r "$WS_PATH")
   run=$(printf '%s' "$facts" | jq -r '.run // empty')
@@ -5810,6 +5855,7 @@ EOF
     tr=$(transcript_of "$ws" "$sid") || return 1
     model=$(printf '%s' "$facts" | jq -r '.model // empty')
     line=$(relaunch_line "$tr" "$sid" "$model" "$(printf '%s' "$facts" | jq -r '.effort // empty')")
+    if place_off; then off=1 line="$(place_prefix "$HI_WORKER_ACCOUNT")$line"; fi
     acct=$(as_account 2>/dev/null) || acct=''
     [ "${acct%/}" = "$HOME/.claude" ] && acct=''
     carry_trust "$ws"
@@ -5819,7 +5865,7 @@ EOF
       # No pane of its own left: a new terminal in its workspace, on the account workers run on.
       # Not for Claude Code's default ~/.claude: set to it, CLAUDE_CONFIG_DIR makes Claude read
       # ~/.claude/.claude.json instead of ~/.claude.json, a second global config (highness-91).
-      [ -n "$acct" ] && line="CLAUDE_CONFIG_DIR=$(q "$acct") $line"
+      [ -n "$acct" ] && [ -z "$off" ] && line="CLAUDE_CONFIG_DIR=$(q "$acct") $line"
       pane=$("$(orca_cmd)" terminal create --worktree "path:$ws" --keep-open --title "$key (resumed)" \
         --command "$line" --json 2>/dev/null </dev/null \
         | jq -r 'select(.ok == true) | .result.terminal.handle // .result.handle // empty' 2>/dev/null) || pane=''
@@ -5933,10 +5979,11 @@ EOF
 # where a session still runs.
 # With --replace: the worker that still runs is stopped first and its chat never reopened (replace.sh).
 cmd_resume() {
-  local lost='' from='' replace='' chats RP_PANE=''
+  local lost='' from='' replace='' move='' chats RP_PANE=''
   if [ $# -eq 5 ] && [ "$2" = --lost ] && [ "$4" = --from ]; then lost=$3 from=$5
   elif [ $# -eq 2 ] && [ "$2" = --replace ]; then replace=1
-  else [ $# -eq 1 ] || die 'usage: resume <KEY> [--replace]'; fi
+  elif [ $# -eq 2 ] && [ "$2" = --move ]; then replace=1 move=1
+  else [ $# -eq 1 ] || die 'usage: resume <KEY> [--replace|--move]'; fi
   need_jq
   local key=$1 facts ws run spec root pr state='' d agent model handle title branch sf out rc m asked noted WFLAGS WFIELD WHY
   # A start or a resume that was cut off may have a worker nobody recorded: that one goes on.
@@ -5957,6 +6004,7 @@ cmd_resume() {
   facts=$(cmd_get "$key") || die "resume: no open facts for $key"
   ws=$(printf '%s' "$facts" | jq -r "$WS_PATH")
   run=$(printf '%s' "$facts" | jq -r '.run // empty')
+  place_back "$facts"
   [ -n "$ws" ] && [ -d "$ws" ] || die "resume: $key's workspace is gone (${ws:-none recorded}); start it afresh with /hi-crew:start"
   # Its .git gone, inside another checkout: a worker there would work on that one.
   [ -e "$ws/.git" ] || ! git -C "$ws" rev-parse --git-dir >/dev/null 2>&1 || die "resume: $key: its workspace $ws is broken: its .git is gone, so git there works on the checkout around it; \`git worktree repair $(q "$ws")\` in the main checkout brings it back, or, once git has no record of it: look at what is in the folder, delete it, close the ticket (crew.sh close $key) and start it afresh with /hi-crew:start; nothing started"
@@ -6033,7 +6081,8 @@ cmd_resume() {
   start_reserve resume "$key" '{}' '' "$(printf '%s' "$facts" | jq -r '.dispatch // "none"')"
   if [ -n "$replace" ]; then
     # Before the stop: from here on no resume, whoever runs it, reopens that chat.
-    m=$(printf '%s' "$facts" | jq -c --arg d "$d" '{orgs: ((.orgs // {}) + ([$d, .dispatch, (.resumed // [])[]] | map(select(. != null and . != "") | {(.): ""}) | add))}')
+    # A move keeps it: which chat may be reopened on that account, its organization says (chats_open).
+    [ -n "$move" ] && m='{}' || m=$(printf '%s' "$facts" | jq -c --arg d "$d" '{orgs: ((.orgs // {}) + ([$d, .dispatch, (.resumed // [])[]] | map(select(. != null and . != "") | {(.): ""}) | add))}')
     start_put "$key" "$START_ID" "$m" || die "resume: nothing stopped: $key's facts could not be written"
     facts=$(printf '%s' "$facts" | jq -c --argjson m "$m" '. + $m')
     carry_trust "$ws"
@@ -6062,7 +6111,7 @@ cmd_resume() {
   # up by: the lost one, then the facts' latest and the ones earlier resumes replaced.
   # Only those whose chat stays in its organization (replace.sh).
   chats=''
-  if [ -z "$replace" ]; then
+  if [ -z "$replace" ] || [ -n "$move" ]; then
     set -- $d $(printf '%s' "$facts" | jq -r '(.dispatch // empty), ((.resumed // []) | reverse | .[])')
     # No Dispatch to look a chat up by, or an agent whose account is not Claude's: nothing to keep apart.
     if [ -z "$*" ]; then chats=-
@@ -6376,6 +6425,7 @@ cmd_dispatch() {
 . "$HERE/lost.sh"
 . "$HERE/closeout.sh"
 . "$HERE/replace.sh"
+. "$HERE/place.sh"
 . "$HERE/restored.sh"
 . "$HERE/pass.sh"
 . "$HERE/promise.sh"
@@ -6402,6 +6452,7 @@ case "$sub" in
   resume-lost) cmd_resume_lost ;;
   close-out) cmd_close_out ;;
   worker-at) cmd_worker_at "$@" ;;
+  elsewhere) cmd_elsewhere "$@" ;;
   restored) cmd_restored "$@"; exit 0 ;;
   unheld) need_jq; runs_unheld ;;
   start) cmd_start "$@" ;;

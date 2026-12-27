@@ -115,7 +115,7 @@ lost_waits() {
 
 # lost_ticket <facts json>: one ticket whose recorded Dispatch Orca calls failed, or running and orphaned.
 lost_ticket() {
-  local t=$1 key d run c now seen o at rh err rc use why LOST_ASK
+  local t=$1 key d run c now seen o at rh err rc use to why LOST_ASK
   key=$(fact "$t" key); d=$(fact "$t" dispatch); run=$(fact "$t" run)
   case "$d" in *[!A-Za-z0-9_-]*) return 0 ;; esac
   o=''
@@ -158,11 +158,14 @@ lost_ticket() {
   fi
   rh=$(as_coordinator "$run") || return 0
   # The lost one still holds a slot. With no figure it comes back when nobody goes on in its place (exit 3).
-  as_usage 1 >/dev/null 2>&1; use=$?
+  # One autostart started: on an account with room it may run on, its own organization first (place.sh); with none,
+  # the selected one decides.
+  to=''; [ "$(fact "$t" autostart)" = true ] && place_args >/dev/null && place_rooms && to=$(place_pick "$(place_org "$t")" "$(printf '%s' "$t" | jq -r "$WS_PATH")" own) || to=''
+  use=0; [ -n "$to" ] || { as_usage 1 >/dev/null 2>&1; use=$?; }
   case $use in 0) ;; 3) as_place 1 || return 0 ;; *) return 0 ;; esac
   mkdir "$c/claimed" 2>/dev/null || return 0
   lost_plugin
-  err=$(bash "$HERE/crew.sh" resume "$key" --lost "$d" --from "${rh#*"$TAB"}" 2>&1 >/dev/null </dev/null); rc=$?
+  err=$(HI_WORKER_ACCOUNT=$to bash "$HERE/crew.sh" resume "$key" --lost "$d" --from "${rh#*"$TAB"}" 2>&1 >/dev/null </dev/null); rc=$?
   case $use$rc in 30|35) ;; 3*) as_place back ;; esac
   # Exit 5 is Orca's answer as it typed the brief; measured, it often sees the turn start seconds later.
   [ $rc -ne 5 ] || ! lost_taken || rc=0
