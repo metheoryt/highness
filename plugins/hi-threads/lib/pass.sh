@@ -346,7 +346,7 @@ pass_mail() {
     || left=''
   key=$(fact "$1" key); note="$DIR/watch/$key.mail"
   pr=$(printf '%s' "$1" | jq -r ".pr // ($WS_PATH)")
-  printf '%s' "$2" | jq -c --arg d "$(fact "$1" dispatch)" --arg left "$left" '.[] | select($d != "" and .dispatch == $d and (.id // "") != "") | (.payload // "{}" | fromjson? // {}) as $p
+  printf '%s' "$2" | jq -c --arg d "$(fact "$1" dispatch)" --arg left "$left" 'sort_by(.created_at // "") | .[] | select($d != "" and .dispatch == $d and (.id // "") != "") | (.payload // "{}" | fromjson? // {}) as $p
       | "\(.subject // ""). \(.body // "")" as $all
       | if .type == "worker_done" and $p.outcome == "failed" then {id, cause: "failed \($d)", what: "its worker reported a failure: \($all)"}
         elif .type == "worker_done" and $left != "" then {id, cause: "unclosed \($d)", what: "its worker reported with no pull request, and nothing closes the ticket out by itself: \($all)"}
@@ -357,7 +357,10 @@ pass_mail() {
       id=$(fact "$m" id)
       ! grep -xF -- "$id" "$note" >/dev/null 2>&1 || continue
       EV_CAUSE=$(fact "$m" cause) event "$key" "$(fact "$1" run)" "$pr" "$(fact "$m" what)" '' "mail $id" </dev/null \
-        && printf '%s\n' "$id" >>"$note"
+        && printf '%s\n' "$id" >>"$note" || continue
+      # A good report ends the item of a failure it told of before.
+      id="$DIR/inbox/$key/s-$(event_id "$key${NL}failed $(fact "$1" dispatch)").json"
+      [ "$(fact "$m" cause)" != news ] || ! jq -e '.closed == null' "$id" >/dev/null 2>&1 || inbox_close "$id" 'its worker reported well since'
     done
 }
 
@@ -417,6 +420,8 @@ pass_gone() {
     issue) pass_issue_done "$key"; return ;;
   esac
   [ "$rc" -eq 0 ] || return 0   # its ticket closed
+  # Kept so before highness#699.
+  case "$cause $(fact "$1" title)" in 'failed '*': its worker reported with no pull request'*) cause=unclosed ;; esac
   case "$cause" in
     dialog) [ "$(on_prompt "$t" | cut -f1)" != "$which" ] ;;
     tool) [ "$(hook_state "$t" | cut -f1,7)" != "working$TAB$which" ] ;;

@@ -200,7 +200,9 @@ inbox_full() {
 # JQ_SAID: `said_item`, an item whose words a script wrote with those words in the person's language (words.sh). A
 # worker's own words are theirs, and stay.
 JQ_SAID="$JQ_SAY"'
-  def said_item: if $words == [] then . else "\(.ticket // ""): " as $k
+  # Before highness#699 a good report with no pull request was kept as `failed`.
+  def said_item: (if (.cause // "" | startswith("failed ")) and (.title // "" | contains("its worker reported with no pull request")) then .cause |= "unclosed" + .[6:] else . end)
+    | if $words == [] then . else "\(.ticket // ""): " as $k
     | if (.kind | IN("stand", "unread", "finding", "sheet")) or .by != null
       # The title of a stall is cut when it is kept (pass_stand), and a pair fits a text whole: it stands in .text.
       then (.kind == "stand" and (.title | length) >= 300) as $long | (if $long and (.where // "") != ""
@@ -240,7 +242,7 @@ JQ_OPENS='
       elif $c | IN("start", "again", "begun", "promise") then "An agent was to start on \($on), and it did not, or nobody knows if it did: the ticket may stand until you look, or have a session of yours look." | say
       elif $c == "dialog" then "The agent on \($on) waits at a question on its own screen, which only a person can answer: it goes no further until then." | say
       elif $c == "help" then "The agent on \($on) asks for help: it may go no further until you give it, or have a session of yours give it." | say
-      elif $c == "unclosed" or ($c == "failed" and (.title // "" | contains("its worker reported with no pull request"))) then "The agent on \($on) has reported and has no pull request, so nothing closes its ticket: it stays open until you, or a session of yours, read the report and close it." | say
+      elif $c == "unclosed" then "The agent on \($on) has reported and has no pull request, so nothing closes its ticket: it stays open until you, or a session of yours, read the report and close it." | say
       elif $c == "lost" then "The agent on \($on) was cut off before the end, and it was not started again: nobody works on the ticket until you look, or have a session of yours look." | say
       elif $c == "failed" then "The work of the agent on \($on) went wrong: it may have stopped unfinished, or still run with nobody following it, until you look, or have a session of yours look." | say
       elif $c | IN("tool", "idle", "slept") then "The agent on \($on) has gone quiet and may be stuck: if it is, the ticket goes no further until you look, or have a session of yours look." | say

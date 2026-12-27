@@ -568,7 +568,9 @@ cmd_answer() {
   [ "$(printf '%s' "$l" | jq -r .into)" = null ] || die "$1 is part of $(printf '%s' "$l" | jq -r .into): answer that one"
   st=$(printf '%s' "$l" | jq -r .status)
   # A second look: a no first and their words after it, or other words, are not the same answer.
-  case "$st:$2:${3:+said}" in declined:no:said) [ "$(printf '%s' "$l" | jq -r .type)" != again ] || st=open ;; esac
+  case "$st:$2:${3:+said}:$(printf '%s' "$l" | jq -r .type)" in declined:no:said:again)
+    [ "$(reg log read --kind decision | jq -rs --arg i "$1" '[.[] | select(.crew == "weekly-answer" and .line == $i)] | last | .reply // ""')" = "$3" ] || st=open ;;
+  esac
   case "$st:$2" in accepted:yes|done:yes|declined:no) echo 'answered so already'; return 0 ;; done:no) die "$1 was carried out already: $(printf '%s' "$l" | jq -r .made.did)" ;; esac
   # A kind of decision has its answer where its record is kept: that is what holds it back after a no.
   if [ "$(printf '%s' "$l" | jq -r .type)" = rung ]; then

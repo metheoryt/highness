@@ -127,6 +127,7 @@ run >/dev/null; has 'after both: extend, leave or remove' "$(sheet)" 'The new ga
 has 'and what a yes does to it' "$(sheet)" 'Here a yes leaves it as it is'; has 'which the last call cannot leave out' "$(sheet)" 'It is due this week'; rm "$FAKE/weigh"
 k=$(logged weekly-line | jq -r 'select(.type == "again") | .line' | tail -1); bash "$WK" answer "$k" no >/dev/null
 has 'a no with words is not lost, after a bare no too: they are to be a ticket' "$(bash "$WK" answer "$k" no 'Remove it.')" 'make that a ticket now'
+check 'the same words again are the same answer' "$(bash "$WK" answer "$k" no 'Remove it.')" 'answered so already'
 check 'and the words are kept' "$(logged weekly-answer | jq -r '.reply // empty' | tail -1)" 'Remove it.'
 HI_NOW=$((HI_NOW + 28 * 86400)); run >/dev/null; has 'the look itself, four weeks after its first pass' "$(sheet)" 'The weekly look: used'
 
