@@ -3773,7 +3773,7 @@ sections_raw() {
   if [ -z "$root" ]; then
     printf '%s' "$line" | jq -Rsc '{section: "sections", error: "the sections read at the root of this session are left out: \(split("\n")[0] | sub("^crew: "; ""))", rest: true}'
   elif [ ! -d "$root" ]; then
-    jq -nc --arg r "$root" '{section: "sections", error: "the root pinned for this session, \($r), is not there any more, so its sections are left out: crew.sh root <dir> pins another"}'
+    jq -nc --arg r "$root" '{section: "sections", error: "the root pinned for this session, \($r), is not there any more, so its sections are left out: crew.sh root <dir> pins another", rest: true}'
     root=$(derive_root); named=''
   fi
   # The person's open work threads from the hi-threads journal, when that plugin keeps one here.
@@ -5101,30 +5101,50 @@ cmd_trust() {
   exit $rc
 }
 
-# plugin_on: do the Claude Code settings on stdin turn hi-crew on?
-plugin_on() { jq -e '[.enabledPlugins? // {} | to_entries[] | select(.key | startswith("hi-crew@")) | .value] | any(. == true)' >/dev/null 2>&1; }
+# loads_new <repo dir> <config dir> <ids>: does one of <ids>, which load hi-crew in this checkout, load it in a new
+# workspace too? There the trunk's settings.json stands in for the checkout's; the person's own file for the clone,
+# which each workspace gets, wins over both. Exit 1: none, and why. A trunk not known (no origin/HEAD) changes nothing.
+loads_new() {
+  local id t=0
+  git -C "$1" rev-parse -q --verify 'origin/HEAD^{commit}' >/dev/null 2>&1 || return 0
+  while IFS="$TAB" read -r id _; do
+    case "$(plugin_says "$id" 2>/dev/null <"$1/.claude/settings.local.json")" in true) return 0 ;; esac
+    case "$(git -C "$1" show origin/HEAD:.claude/settings.json 2>/dev/null | plugin_says "$id")" in
+      true) return 0 ;;
+      false) t=1; continue ;;
+    esac
+    # The trunk says nothing of it: on by the account, unless only this checkout's file turns it on. A plugin of the
+    # skills folder needs no line to load.
+    [ "$(plugin_says "$id" 2>/dev/null <"$1/.claude/settings.json")" = true ] || return 0
+    case "$id:$(plugin_says "$id" 2>/dev/null <"$2/settings.json")" in *:true|*@skills-dir:) return 0 ;; esac
+  done <<EOF
+$3
+EOF
+  if [ "$t" = 1 ]; then echo "the repo's own .claude/settings.json turns it off on the trunk (that line is the repo's to change, no setup of yours does)"
+  else echo "only $1/.claude/settings.json turns it on, and the trunk's does not (/hi-crew:setup enables it at user scope)"; fi
+  return 1
+}
+# plugin_says <id>: true or false, what the Claude Code settings on stdin say of that plugin; nothing when they do not.
+plugin_says() { jq -r --arg i "$1" '.enabledPlugins?[$i]? | select(. != null)' 2>/dev/null; }
 # plugin_off: do the Claude Code settings on stdin turn hi-crew off?
 plugin_off() { jq -e '[.enabledPlugins? // {} | to_entries[] | select(.key | startswith("hi-crew@")) | .value] | length > 0 and all(. == false)' >/dev/null 2>&1; }
 
 # loads: see the header. What a profile loads is setup.sh's to work out.
 cmd_loads() {
   need_jq
-  local dir d f trunk AGENT='' MODEL EFFORT
+  local dir d f trunk ids why AGENT='' MODEL EFFORT
   case "$#:${2:-}" in 1:) ;; 3:--agent) AGENT=$3 ;; *) die 'usage: loads <repo> [--agent <agent>]' ;; esac
   [ -n "$AGENT" ] || worker_config "$(cmd_root)" 2>/dev/null
   case "${AGENT:-}" in claude*|'') ;; *) exit 0 ;; esac
   dir=$(repo_dir "$1") || { echo "cannot tell whether a worker in $1 loads hi-crew: no directory for that repo"; exit 3; }
   d=${HI_WORKER_ACCOUNT:-${HI_ACCOUNT:-$(as_account)}}
   trunk=$(git -C "$dir" show origin/HEAD:.claude/settings.json 2>/dev/null) || trunk=''
-  bash "$HERE/setup.sh" loads hi-crew "$dir" "$d" >/dev/null 2>&1
+  ids=$(bash "$HERE/setup.sh" loads hi-crew "$dir" "$d" 2>/dev/null)
   case $? in
     0)
-      # A new workspace starts from the trunk, which this checkout may be behind. Not the trunk's to say where the
-      # person's own file for this clone turns it on (each workspace gets it), or the checkout loads it with that very line.
-      { [ -f "$dir/.claude/settings.local.json" ] && plugin_on <"$dir/.claude/settings.local.json"; } \
-        || { [ -f "$dir/.claude/settings.json" ] && plugin_off <"$dir/.claude/settings.json"; } \
-        || ! printf '%s' "$trunk" | plugin_off \
-        || { echo "hi-crew is not loaded in a new workspace of $dir: the repo's own .claude/settings.json turns it off on the trunk, so its hooks, the budget pause among them, do not run in a worker there (that line is the repo's to change, no setup of yours does)"; exit 1; }
+      # A new workspace starts from the trunk, which this checkout may differ from.
+      why=$(loads_new "$dir" "$d" "$ids") \
+        || { echo "hi-crew is not loaded in a new workspace of $dir: $why, so its hooks, the budget pause among them, do not run in a worker there"; exit 1; }
       exit 0 ;;
     1)
       f="$dir/.claude/settings.local.json"
@@ -5619,7 +5639,7 @@ take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
 
 cmd_autostart() {
   need_jq
-  local dry='' root label max run handle rh busy nbusy free gate to dir cands c key skip why errf linked goal n=0 passed='' rc waits='' place=''
+  local dry='' root label max run handle rh busy nbusy free gate to dir cands c key skip why errf linked goal n=0 passed='' rc waits='' place='' picks=''
   AS_NOTED='' AS_LOADS=''
   [ "${1:-}" = --dry-run ] && dry=1
   AS_DRY=$dry
@@ -5754,7 +5774,11 @@ cmd_autostart() {
       dir=$(printf '%s' "$c" | jq -r '.repo // empty'); [ -n "$dir" ] || dir=$(as_get repo) || dir=$root
       case "$dir" in (id:*|name:*|path:*|/*) ;; (*) dir="path:$root/$dir" ;; esac
       dir=$(repo_dir "$dir") || dir=''
-      if to=$(place_pick "$(selected_org)" "$dir"); then as_log note "$key" "goes to the account $(place_name "$to")"
+      # Once per repo and pass: it asks each account for its plugin list.
+      if ! to=$(printf '%s\n' "$picks" | awk -F'\t' -v d="$dir" 'NF > 1 && $1 == d { print $2; f = 1 } END { exit !f }'); then
+        to=$(place_pick "$(selected_org)" "$dir") || to=''; picks="$picks$NL$dir$TAB$to"
+      fi
+      if [ -n "$to" ]; then as_log note "$key" "goes to the account $(place_name "$to")"
       elif [ "$gate" -eq 1 ] || [ "$gate$place" = 3 ]; then
         as_unloaded "$key" 'no account of its organization has room, and crew.accounts allows no other that has' no-room; continue
       fi

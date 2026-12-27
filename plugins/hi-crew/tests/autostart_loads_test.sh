@@ -149,6 +149,10 @@ git -C "$T/root" update-ref refs/remotes/origin/off "$(git -C "$T/root" -c user.
 git -C "$T/root" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/off
 out=$(bash "$C" loads "$T/root"); check 'loads: turned off on the trunk: exit 1' "$?" 1
 has 'loads: says it is the trunk' "$out" 'turns it off on the trunk'
+# Loaded another way, which that line does not turn off: a new workspace loads it too.
+echo '[{"id":"hi-crew@skills-dir","scope":"user"}]' >"$FAKE_ENTRIES"; echo '{"enabledPlugins":{"hi-crew@skills-dir":true}}' >"$T/acct/settings.json"
+check 'loads: the trunk turns off another install of it' "$(bash "$C" loads "$T/root"; echo $?)" 0
+echo '[{"id":"hi-crew@highness","scope":"user"}]' >"$FAKE_ENTRIES"; echo '{"enabledPlugins":{"hi-crew@highness":true}}' >"$T/acct/settings.json"
 # The person's own file for the clone goes to each workspace, and wins over the trunk.
 echo '{"enabledPlugins":{"hi-crew@highness":true}}' >"$T/root/.claude/settings.local.json"
 check 'loads: off on the trunk, on in their own file' "$(bash "$C" loads "$T/root"; echo $?)" 0
@@ -163,6 +167,11 @@ b=$(echo '{}' | git -C "$T/root" hash-object -w --stdin)
 d=$(printf '100644 blob %s\tsettings.json\n' "$b" | git -C "$T/root" mktree); d=$(printf '040000 tree %s\t.claude\n' "$d" | git -C "$T/root" mktree)
 git -C "$T/root" update-ref refs/remotes/origin/off "$(git -C "$T/root" -c user.name=t -c user.email=t@example.com commit-tree -m on "$d")"
 has 'loads: off in a checkout behind its trunk: bring it up' "$(bash "$C" loads "$T/root")" 'the trunk no longer does'
+# On in this checkout alone, by a line the trunk does not have: a new workspace does not get it.
+echo '{"enabledPlugins":{"hi-crew@highness":true}}' >"$T/root/.claude/settings.json"
+check 'loads: on by the checkout, and by the account too' "$(bash "$C" loads "$T/root" 2>&1; echo $?)" 0
+echo '{}' >"$T/acct/settings.json"
+has 'loads: on by the checkout alone' "$(bash "$C" loads "$T/root"; echo $?)" "only $T/root/.claude/settings.json turns it on"
 rm -f "$T/root/.claude/settings.json"
 if [ -n "$was" ]; then git -C "$T/root" symbolic-ref refs/remotes/origin/HEAD "$was"; else git -C "$T/root" symbolic-ref -d refs/remotes/origin/HEAD; fi
 git -C "$T/root" update-ref -d refs/remotes/origin/off
