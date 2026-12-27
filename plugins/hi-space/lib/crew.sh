@@ -4139,10 +4139,11 @@ cmd_watch() {
   step finding_tell </dev/null || :
   # The plans of the goals against their tickets (lib/plan-order.sh), once a day, detached: it asks the tracker.
   watch_detach bash "$HERE/plan-order.sh" check --timer || :
+  # Also with crew.inbox off: an answer whose worker was lost while Orca could not be read is marked in both.
+  step answers_again </dev/null || :
   # What waits for the person as files (lib/inbox.sh): off by default, and then it costs one config read.
   if inbox_on; then
     step inbox_cmd_sweep </dev/null || :
-    step answers_again </dev/null || :
     step msg_overdue </dev/null || :
     step pass_sweep </dev/null || :
     step overdue_pass </dev/null || :
@@ -6176,7 +6177,7 @@ cmd_resume() {
   elif [ $# -eq 2 ] && [ "$2" = --move ]; then replace=1 move=1
   else [ $# -eq 1 ] || die 'usage: resume <KEY> [--replace|--move]'; fi
   need_jq
-  local key=$1 facts ws run spec root pr state='' d agent model handle title branch sf out rc m asked noted WFLAGS WFIELD WHY
+  local key=$1 facts ws run spec root pr state='' d agent model handle title branch sf out rc m asked waits unread noted WFLAGS WFIELD WHY
   # A start or a resume that was cut off may have a worker nobody recorded: that one goes on.
   start_settle "$key"
   case "$ST" in
@@ -6285,8 +6286,13 @@ cmd_resume() {
   # are delivered when the new dispatch is recorded.
   # The inbox goes through a file: as an argument it can pass the kernel's limit on one.
   m=$(mktemp "${TMPDIR:-/tmp}/hi-crew-inbox.XXXXXX") || die 'resume: no temp file'
-  inbox >"$m" 2>/dev/null && [ -s "$m" ] || echo '[]' >"$m"
-  asked=$(cmd_stranded 2>/dev/null | jq -rs --arg k "$key" --slurpfile mm "$m" "$JQ_ANSWER"'
+  unread=''
+  inbox >"$m" 2>/dev/null && [ -s "$m" ] || { unread=1; echo '[]' >"$m"; }
+  # 1 is another ticket's damaged entry, past which this one's still counts; 2: Orca was not read. Nor is
+  # anything listed of a worker Orca does not answer about.
+  waits=$(cmd_stranded 2>/dev/null) || [ $? -eq 1 ] || unread=1
+  [ -z "$d" ] || worker_show "$d" 5 >/dev/null || unread=1
+  asked=$(printf '%s' "$waits" | jq -rs --arg k "$key" --slurpfile mm "$m" "$JQ_ANSWER"'
     $mm[0] as $m | ([$m[] | select(.item_ticket and .type == "question") | .id]) as $items
     | map(select(.key == $k and .what != "undelivered" and (.kept | not))) | unique_by(.ask)[]
     | (if .what == "unsent" then .body
@@ -6296,8 +6302,14 @@ cmd_resume() {
       + (if $ans != "" then "  The person answered (it never reached that worker; act on it):\n\n"
                           + ($ans | split("\n") | map("  > " + .) | join("\n")) + "\n"
          elif (.ask as $a | $items | index($a)) then "  It still waits for the person, as \(.ask): do not ask it again, the answer comes to you.\n"
-         else "  No answer came before it stopped. Ask again if it still stands.\n" end)') || :   # past another ticket's damaged entry, this one's still counts
+         else "  No answer came before it stopped. Ask again if it still stands.\n" end)') || :
   rm -f "$m"
+  if [ -n "$unread" ]; then
+    warn "resume: $key: Orca could not be read, so what its earlier worker asked may be missing from the note to the next one; the note says so"
+    asked="${asked:+$asked$NL$NL}- What was asked may be missing here: Orca could not be read when this was written. Look for questions with no
+  answer in the ticket's and the pull request's comments$(! inbox_on || printf ', in `bash %s inbox thread %s`' "$(q "$HERE/crew.sh")" "$key"), and in your chat if you have the earlier one. Ask again
+  what still stands and does not wait for the person already."
+  fi
   # Its own pane and session first: the worker keeps its chat. The Dispatches to look its session
   # up by: the lost one, then the facts' latest and the ones earlier resumes replaced.
   # Only those whose chat stays in its organization (replace.sh).

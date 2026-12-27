@@ -63,7 +63,7 @@ case "$sub" in
     esac ;;
   "orchestration worker-start") echo 'running running' >"$o/ctx_new"
     echo '{"ok":true,"result":{"dispatchId":"ctx_new","taskId":"task_new","runId":"run_a","state":"ready"}}' ;;
-  "orchestration inbox") cat "$o/inbox.json" ;;
+  "orchestration inbox") [ ! -e "$o/down" ] || exit 1; cat "$o/inbox.json" ;;
   "account list") echo '{"ok":true,"result":{"claude":{"systemDefaultOrganizationUuid":"org-1"}}}' ;;
   *) echo '{"ok":false}'; exit 1 ;;
 esac
@@ -157,6 +157,14 @@ has 'unheard: the resumed worker gets it, told it is a repeat' "$(tail -n +2 "$T
 fresh "$LIVE"; relay "$T/r" >/dev/null; echo "$DEAD" >"$T/o/ctx_old"
 say '{"id":"s1","run_id":"run_a","type":"status","created_at":"2999-01-01T00:00:00Z","payload":"{\"dispatchId\":\"ctx_old\"}"}'
 bash "$C" resume K-1 >/dev/null 2>&1; check 'heard: not sent again' "$(sent)" 1
+
+# --- the same while Orca's inbox cannot be read, crew.inbox off: the watch sends it later (highness#701)
+fresh "$LIVE"; relay "$T/r" >/dev/null; echo "$DEAD" >"$T/o/ctx_old"; : >"$T/o/down"
+err=$(bash "$C" resume K-1 2>&1 >/dev/null); check 'unread: not sent at the resume' "$(sent)" 1
+has 'unread: said, not passed over' "$err" 'cannot be read from Orca now; the watch looks again'
+rm "$T/o/down"; bash "$C" watch >/dev/null 2>&1; bash "$C" watch >/dev/null 2>&1
+check 'unread: the watch sends it once Orca is read, once' "$(sent)" 2
+has 'unread: as a repeat' "$(tail -n +2 "$T/o/sent")" 'send ctx_new q1 Sent again:'
 
 # --- an action's outcome travels the same way
 fresh "$DEAD"; echo 'echo step done' >"$T/step.sh"; a=$(bash "$C" action K-1 "$T/step.sh")
