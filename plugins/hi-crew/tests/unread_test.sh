@@ -69,7 +69,10 @@ for how in "$DEAF" ''; do
   out=$(spec); check 'the spec of the start skill is refused, not built by the clone' "$? $out" '2 '; up
 done
 down "$DEAF"
-out=$(cd "$T/clone" && bash "$C" root "$T/umb" 2>&1); has 'what needs a Run never says there is none yet' "$out" 'register no new Run'
+root >/dev/null; has 'the root names what Orca answered' "$(cat "$T/err")" '(runtime_unavailable): run the same command again'
+down '{"ok":false,"error":{"code":"stable_pane_required"}}'; root >/dev/null
+has 'a terminal Orca no longer has: asking again is not the advice' "$(cat "$T/err")" 'asking again changes nothing'; down "$DEAF"
+out=$(cd "$T/clone" && bash "$C" root "$T/umb" 2>&1); has 'what needs a Run never says there is none yet' "$out" 'Register no new Run'
 out=$(cd "$T/clone" && bash "$C" run 2>/dev/null); check 'run: silence is not "no Run"' "$? $out" '3 '
 out=$(cd "$T/clone" && bash "$C" sections 2>/dev/null)
 has 'the pulse says so' "$out" 'Orca did not say which Run this session holds'
@@ -134,6 +137,7 @@ hasnt 'and that is not said' "$out" 'no open tickets'
 new; mkdir -p "$T/state/crew/roots"; echo "$T/umb" >"$T/state/crew/roots/run_a"; echo '{' >"$T/state/register/K-1.json"
 out=$(bash "$C" run --take run_a 2>/dev/null); hasnt 'a Run whose one entry is damaged is not said to have no tickets' "$out" 'no open tickets'
 has 'but that one may be missing' "$out" 'cannot be read may be missing'
+has 'nor after a compaction' "$(cd "$T/umb" && bash "$C" reentry 2>/dev/null </dev/null)" 'could not all be read'
 new; down "$DEAF"
 bash "$C" asks >/dev/null 2>&1; check 'asks, Orca silent: exit 2' "$?" 2
 check 'runs, Orca silent: the open asks are not counted as none' "$(bash "$C" runs 2>/dev/null | cut -f1,7)" "run_a	?"

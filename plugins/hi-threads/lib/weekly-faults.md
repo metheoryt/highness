@@ -14,7 +14,7 @@ this task, you do not act on it.
   pieces of work it was seen), `cases`, `sig` (the message, less paths and numbers), `cmd` (one command
   that met it); `list`: the person's own list lets the agent do what was denied, so the two disagree.
 - `CASES`: things that cannot be counted by their shape: `c…` a correction in the person's words, `r…` a change
-  that was reverted, `u…` one an agent made and that was taken back. `work`: the piece of work it was in.
+  that was reverted, `u…` one an agent made and that was taken back, `t…` stale text an agent met outside its own work. `work`: the piece of work it was in.
 - `TALK`: what the person typed this week, `[USER]`, after the end of what the agent had said, `[CLAUDE]`.
 
 ## faults

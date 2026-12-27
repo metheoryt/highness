@@ -45,7 +45,7 @@ hook() { # [--worker]: the hook as a session in $W on account $A sees it
 markers() { ls "$T/state/held" 2>/dev/null | grep -c . ; }
 
 # --- mark: the flag follows the verdict
-live 60 10
+live 90 10
 bash "$H" mark "$A" >/dev/null; check 'over the line: mark exits 1' "$?" 1
 [ -f "$A/highness-hold" ] && ok 'over the line: the flag is written' || no 'over the line: no flag'
 has 'the flag says why' "$(cat "$A/highness-hold" 2>/dev/null)" 'hold'
@@ -59,7 +59,7 @@ rm -f "$A/highness-hold"
 # --- hook: silent with no flag, stops a worker with one
 check 'no flag: the hook says nothing' "$(hook --worker)" ''
 check 'no flag: no marker' "$(markers)" 0
-live 60 10; bash "$H" mark "$A" >/dev/null
+live 90 10; bash "$H" mark "$A" >/dev/null
 out=$(hook --worker)
 check 'a worker over the line: continue false' "$(printf '%s' "$out" | jq -r '.continue')" false
 check 'and the call is denied' "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision')" deny
@@ -104,7 +104,7 @@ has 'with the hook again, should it start anew' "$l" 'hook --worker'
 check 'the marker is gone' "$(markers)" 0
 rm -f "$T/wt.log"
 
-live 60 10; bash "$H" mark "$A" >/dev/null; hook --worker >/dev/null; live 20 10
+live 90 10; bash "$H" mark "$A" >/dev/null; hook --worker >/dev/null; live 20 10
 WT_RC=3 bash "$H" pass "$A" >/dev/null
 check 'a session mid-turn: the marker is kept for the next pass' "$(markers)" 1
 bash "$H" pass "$A" >/dev/null
@@ -113,14 +113,14 @@ rm -f "$T/wt.log"
 
 jq -n --arg w "$W" '{key: "K-1", workspace: $w, dispatch: "d-1", run: "run_1", autostart: true}' >"$T/state/crew/K-1.json"
 echo 'term-9' >"$T/state/crew/handles/run_1"
-live 60 10; bash "$H" mark "$A" >/dev/null; hook >/dev/null; live 20 10
+live 90 10; bash "$H" mark "$A" >/dev/null; hook >/dev/null; live 20 10
 bash "$H" pass "$A" >/dev/null
 l=$(cat "$T/orca.log" 2>/dev/null)
 has 'a hi-crew worker: sent to its dispatch' "$l" 'orchestration send --to dispatch:d-1 --from term-9'
 check 'and its marker is gone' "$(markers)" 0
 check 'a running worker: the coordinator is not woken' "$(grep -c -- '--to run:' "$T/orca.log")" 0
 # A new round Orca did not see start (highness#613): the coordinator is told, once, and it is not typed again.
-unseen_pass() { : >"$T/orca.log"; live 60 10; bash "$H" mark "$A" >/dev/null; hook >/dev/null; live 20 10
+unseen_pass() { : >"$T/orca.log"; live 90 10; bash "$H" mark "$A" >/dev/null; hook >/dev/null; live 20 10
   printf '{"ok":true,"result":{"dispatchId":"d-2","state":"%s"}}' "$1" >"$T/receipt"; bash "$H" pass "$A" >/dev/null; rm "$T/receipt"
   printf '%s %s %s' "$(grep -c -- '--to dispatch:d-1' "$T/orca.log")" "$(grep -c -- '--to run:run_1 --from term-9' "$T/orca.log")" "$(markers)"; }
 check 'a resume not seen to start: the coordinator is told' "$(unseen_pass outcome_unknown)" '1 1 0'
@@ -132,7 +132,7 @@ check 'a resume seen to start: no one else is told' "$(unseen_pass ready)" '1 0 
 # --- pass with no dirs: the accounts the workers named, and nothing else
 rm -rf "$T/state/accounts" "$T/state/held"; rm -f "$A/highness-hold"
 B2="$T/acct2"; mkdir -p "$B2"
-live 60 10
+live 90 10
 bash "$H" pass >/dev/null
 [ -f "$A/highness-hold" ] && no 'no worker yet: an account was marked' || ok 'no worker yet: no account is asked'
 hook --worker >/dev/null
@@ -142,7 +142,7 @@ bash "$H" pass >/dev/null
 
 # --- repoint: the sessions moved to another account (highness#106); their markers follow it
 rm -rf "$T/state/held" "$T/state/accounts" "$T/state/crew"/*.json; rm -f "$T/wt.log" "$A/highness-hold" "$B2/highness-hold"
-live 60 10; bash "$H" mark "$A" >/dev/null; hook --worker >/dev/null
+live 90 10; bash "$H" mark "$A" >/dev/null; hook --worker >/dev/null
 check 'a session stopped on the old account' "$(markers)" 1
 # The new account under its line, read from its own cache; the old one still over.
 jq -n --argjson now "$HI_NOW" '{five_hour: {used_percentage: 10, resets_at: ($now + 18000)},
@@ -151,14 +151,14 @@ check 'repoint resumes it on the new account' "$(HI_BUDGET_RESPONSE=fail bash "$
 has 'with the new account as its config dir' "$(cat "$T/wt.log" 2>/dev/null)" "--config-dir $B2"
 check 'the marker is gone' "$(markers)" 0
 rm -f "$T/wt.log"
-live 60 10; bash "$H" mark "$A" >/dev/null; hook --worker >/dev/null
+live 90 10; bash "$H" mark "$A" >/dev/null; hook --worker >/dev/null
 echo '{}' >"$B2/highness-usage.json"
 HI_BUDGET_RESPONSE=fail bash "$H" repoint "$B2" >/dev/null
 [ -f "$T/wt.log" ] && no 'the new account cannot be read: typed into anyway' || ok 'the new account cannot be read: it waits'
 check 'its marker now names the new account' "$(bash "$H" held | cut -f3)" "$B2"
 # Another organization (highness#544): that session did not move, and a resume there would reopen its chat.
 rm -f "$T/state/held"/*.json "$T/wt.log" "$B2/highness-hold"; echo org-2 >"$T/org2"
-live 60 10; bash "$H" mark "$A" >/dev/null; hook --worker >/dev/null
+live 90 10; bash "$H" mark "$A" >/dev/null; hook --worker >/dev/null
 HI_BUDGET_RESPONSE=fail bash "$H" repoint "$B2" >/dev/null
 check 'another organization: its marker keeps the old account' "$(bash "$H" held | cut -f3)" "$A"
 [ -f "$T/wt.log" ] && no 'another organization: typed into' || ok 'another organization: not typed into'
@@ -170,7 +170,7 @@ bash "$H" repoint "$T/nope" >/dev/null 2>&1; check 'repoint without a dir: usage
 # --- whose flag (highness#255): a new Orca profile home can get a copy of another dir's flag, with
 # a fresh mtime. It holds no one there, and goes.
 rm -rf "$T/state/held" "$T/state/accounts"; rm -f "$T/wt.log" "$A/highness-hold" "$B2/highness-hold"
-live 60 10; bash "$H" mark "$A" >/dev/null
+live 90 10; bash "$H" mark "$A" >/dev/null
 check 'the flag names its dir on line 2' "$(sed -n 2p "$A/highness-hold")" "config_dir	$A"
 cp "$A/highness-hold" "$B2/highness-hold"
 hookb() { printf '{"session_id":"sess-2","cwd":"%s"}' "$W" | CLAUDE_CONFIG_DIR=$B2 CLAUDE_PROJECT_DIR=$W bash "$H" hook --worker; }
@@ -190,11 +190,11 @@ done
 printf 'usage unknown on %s; hold\n' "$B2-old" >"$B2/highness-hold"
 check 'a dir whose name only starts the same is another dir' "$(hookb)" ''
 # The same dir under another spelling (a symlink on the way) is the same account.
-ln -s "$T" "$T-link"; live 60 10; bash "$H" mark "$T-link/acct2" >/dev/null
+ln -s "$T" "$T-link"; live 90 10; bash "$H" mark "$T-link/acct2" >/dev/null
 check 'the same dir by another path: holds' "$(hookb | jq -r .continue)" false
 rm -f "$T-link" "$B2/highness-hold"
 # A foreign flag does not keep a stopped session waiting.
-rm -rf "$T/state/held"; live 60 10; bash "$H" mark "$B2" >/dev/null; hookb >/dev/null
+rm -rf "$T/state/held"; live 90 10; bash "$H" mark "$B2" >/dev/null; hookb >/dev/null
 cp "$A/highness-hold" "$B2/highness-hold"
 check 'resume: a foreign flag does not hold it back' "$(bash "$H" resume)" "resumed	$W"
 
