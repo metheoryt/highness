@@ -13,7 +13,6 @@ limit() { # <uuid> <resetsAt, or null> [<sidechain>] [<timestamp>] [<model>]
     message: {model: $m, role: "assistant", content: [{type: "text", text: "You'"'"'ve hit your 5-hour limit · resets 10:30pm"}]}}' >>"$TR"
 }
 
-export FAKE_HOLDER=term_coord
 start; limit l1 $LATER; after; watch; quiet 'the limit has not reset: it waits'
 start; limit l1 $PAST; after; watch; watch
 check 'the limit has reset: told once, the coordinator too' "$(told)|$(events)" \
@@ -25,6 +24,8 @@ limit l3 $PAST; watch; check '...and is told once more' "$(told)" 2
 # An error that names no reset: a 5-hour window is over 5 hours after it at the latest.
 start; limit l1 null; watch; check 'no reset named, an old error: told' "$(told)" 1
 start; limit l1 null false "$(jq -nr --argjson n "$NOW" '$n | todate')"; watch; quiet 'no reset named, a fresh error: it waits'
+
+start; limit l1 $PAST; FAKE_HOLDER='' watch; check 'Orca does not say who holds the Run (a chat): told all the same' "$(told)" 1
 
 # --- never anyone else
 start; limit l1 $PAST; echo '{"type":"user","isSidechain":false,"uuid":"u1","message":{"role":"user","content":"go on"}}' >>"$TR"; watch; quiet 'one that went on by itself'
@@ -39,6 +40,7 @@ watch; quiet 'one the budget pause holds: it goes on with that'; rm -f "$HIGHNES
 start; limit l1 $LATER
 jq -cn '{type: "user", isSidechain: false, uuid: "n1", origin: {kind: "task-notification"}, message: {role: "user",
   content: "<task-notification>\n<task-id>b1</task-id>\n<status>stopped</status>\n<summary>Background shell command didn'"'"'t finish before the previous session ended</summary>\n</task-notification>"}}' >>"$TR"
+export FAKE_HOLDER=term_coord
 watch; quiet 'its tasks died in a restart meanwhile: it still waits for the reset'
 sed "s/$LATER/$PAST/" "$TR" >"$TR.n" && mv "$TR.n" "$TR"
 FAKE_HOLDER=term_old FAKE_GONE=term_old watch; quiet '...then for a session to hold the Run the restart left on a dead terminal'

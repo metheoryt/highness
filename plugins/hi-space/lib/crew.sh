@@ -4048,8 +4048,8 @@ on_prompt() { # <facts json>
 # sleep mid-response" error, "<uuid> restart" when it ended by itself, or on that error, and all that came after it is Claude
 # Code's notice that its background tasks died with the previous process, on which it starts no turn (measured
 # on 2.1.358: one notice for commands and monitors, one for each subagent, no new one at a second restart);
-# "<uuid> limit <epoch>" when it ended on the plan's own limit, a restart's notice after it or not, with the time that
-# limit resets: the error's own, else 5 hours after it; else nothing. A turn the restart cut off has the notice too, and Orca itself tells that worker to go on. The last
+# "<uuid> limit <epoch>" when it ended on the plan's own limit, with the time that limit resets: the error's own,
+# else 5 hours after it; "… restart" at its end when a restart's notice followed; else nothing. A turn the restart cut off has the notice too, and Orca itself tells that worker to go on. The last
 # user or assistant entry of the main conversation decides: bookkeeping entries follow while the session sits
 # idle, and a session that went on has a later one. The text must be the whole message, or the whole summary,
 # and the entry Claude Code's own, so a worker that quotes it does not count. From the transcript, not the
@@ -4068,10 +4068,10 @@ turn_lost() {
       def reset: .quotaLimits.resetsAt? | numbers | floor;
       (map(notice | not) | rindex(true)) as $i | (if $i == null then {} else .[$i] end) as $before | last // {}
     | if slept then "\(.uuid) sleep"
-      elif limited or (notice and ($before | limited)) then .uuid as $u | $before
-        | "\($u) limit \([reset, (.timestamp | sub("[.][0-9]+"; "") | fromdateiso8601 + 18000)] | first)"
+      elif limited or (notice and ($before | limited)) then .uuid as $u | notice as $again | $before
+        | "\($u) limit \([reset, (.timestamp | sub("[.][0-9]+"; "") | fromdateiso8601 + 18000)] | first)\(if $again then " restart" else "" end)"
       elif notice and ($before | (.type == "assistant" and .message.stop_reason == "end_turn") or slept) then "\(.uuid) restart"
-      else empty end' 2>/dev/null | grep -E '^[A-Za-z0-9-]+ (sleep|restart|limit [0-9]+)$'
+      else empty end' 2>/dev/null | grep -E '^[A-Za-z0-9-]+ (sleep|restart|limit [0-9]+( restart)?)$'
 }
 
 # slept_continue <facts json>: tell the worker of these facts to continue when the computer's sleep
@@ -4096,7 +4096,8 @@ slept_continue() {
   id=${lost%% *}
   case "$lost" in *' limit '*)
     # A minute more, for the reset to be true on Claude's side too.
-    [ "$(date +%s)" -ge $((${lost##* } + 60)) ] || return 0
+    m=${lost#* limit }
+    [ "$(date +%s)" -ge $((${m%% *} + 60)) ] || return 0
     n="stopped by the plan's limit, which has reset" sub='continue, the limit has reset'
     say="the plan's usage limit stopped your last turn, and it has reset. Your session and your task are intact. Check what the interrupted step already did and whether background tasks you had running still are, then go on with your task." ;;
   esac
@@ -4131,8 +4132,7 @@ slept_continue() {
             and (.type != "escalation" or ((.payload // "{}" | fromjson? // {}) | (.stopReason // "") != ""))))' >/dev/null 2>&1 || return 0
   # A restart leaves the Run on a dead terminal until a session or the watch's own pane holds it again: the
   # next look speaks from that one, and the notice is not used up now, nor when Orca does not say who holds it.
-  # One that stood at a limit for hours may have been restarted meanwhile.
-  case "$lost" in *' restart'|*' limit '*)
+  case "$lost" in *' restart')
     # As everyone sees the Run: to a session in a new terminal Orca says it is its own, on the dead one.
     m=$(unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID; run_holder "$run" </dev/null)
     case "${m%%"$TAB"*}" in terminal|pass) handle=$(printf '%s' "$m" | cut -f2) ;; esac
@@ -4920,20 +4920,25 @@ cmd_usage() {
 # Prints one line saying how the usage stands; exit 1 when it holds the pass (lib/budget.sh).
 # Exit 3: no figure can be read, which stops nothing by itself (highness#604), and nobody goes on there: none of
 # the $1 busy slots is taken, or no worker of that account has made a tool call for half an hour (hold.sh vacant: they
-# wait for a person, or run on another account). So one worker may start.
+# wait for a person, or run on another account). So one worker may start, once as_place says so.
 as_usage() { # <busy slots>
-  local acc out how=''
+  local acc out how=look
   acc=${HI_ACCOUNT:-$(as_account)}
   out=$(bash "$HERE/budget.sh" check "$acc") && { printf '%s\n' "$out"; return 0; }
   case "$out" in
     'usage unknown on '*', one worker goes on')
-      [ "$1" -ne 0 ] || how=now
-      [ -z "${AS_DRY:-}" ] || [ -n "$how" ] || how=look
-      if { [ -n "${AS_DRY:-}" ] && [ "$how" = now ]; } || bash "$HERE/hold.sh" vacant "$acc" "$how"; then
+      [ -z "${AS_DRY:-}" ] || how=dry
+      if [ "$1" -eq 0 ] || bash "$HERE/hold.sh" vacant "$acc" "$how"; then
         printf '%s, and none is at work\n' "$out"; return 3
       fi ;;
   esac
   printf '%s\n' "$out"; return 1
+}
+# as_place <busy slots>: right before that one start: its place is taken, unless another start just took it.
+as_place() {
+  local how=''
+  [ "$1" -ne 0 ] || how=now
+  bash "$HERE/hold.sh" vacant "${HI_ACCOUNT:-$(as_account)}" "$how"
 }
 
 # as_failed <key> <why>: a start no person saw fail: in the log, and an event to the coordinator of the
@@ -5337,7 +5342,7 @@ take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
 
 cmd_autostart() {
   need_jq
-  local dry='' root label max run handle rh busy nbusy free cands c key skip why errf linked goal n=0 passed='' rc waits=''
+  local dry='' root label max run handle rh busy nbusy free cands c key skip why errf linked goal n=0 passed='' rc waits='' place=''
   AS_NOTED=''
   [ "${1:-}" = --dry-run ] && dry=1
   AS_DRY=$dry
@@ -5389,7 +5394,7 @@ cmd_autostart() {
   if [ $rc -eq 0 ]; then
     [ -z "$dry" ] || as_log usage - "$why"
   elif [ $rc -eq 3 ]; then
-    free=1; as_log usage - "$why: one start"
+    free=1; place=1; as_log usage - "$why: one start"
   else
     as_log skip - "$why; nothing started"
     [ -n "$dry" ] || return 0
@@ -5458,6 +5463,8 @@ cmd_autostart() {
     if [ -n "$why" ]; then as_unloaded "$key" "$why" over-budget; continue; fi
     # Hung for 30 minutes since it began: another pass is at work, and the slots counted above are old.
     [ -n "$dry" ] || runner_holds || return 0
+    [ -z "$place" ] || [ -n "$dry" ] || as_place "$nbusy" || return 0
+    place=''
     # A real start is in autostart/starts already; a dry run's would-start is counted here.
     as_start "$c" "$root" "$run" "$handle" "$dry" "$goal" && { n=$((n + 1)); [ -z "$dry" ] || passed="$passed$NL$goal"; }
   done <<EOF

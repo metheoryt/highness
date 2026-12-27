@@ -98,8 +98,9 @@ counted). A manual `/hi-crew:start` never holds.
 
 When no figure can be read, one autostarted worker per account goes on: the first to make a tool call.
 The others pause at their next tool call until a figure can be read. Once that worker has made no call for
-half an hour (it ended, or waits for you), a paused worker takes its place or a new one starts; with no worker
-busy at all, a new one starts at once. `crew.budget.on_unknown` in your own config changes that: `"hold"`
+half an hour (it ended, or waits for you), a paused worker takes its place; when none is paused, a new one
+starts, and when the paused ones cannot go on either, a new one starts after an hour. With no worker busy at
+all, a new one starts at once. `crew.budget.on_unknown` in your own config changes that: `"hold"`
 pauses every worker, `"go"` none. Jobs of the queue (`jobs.sh`) wait for a figure unless it is `"go"`.
 
 `budget.sh accounts` says where every account of yours stands, one line each: how many points agents may

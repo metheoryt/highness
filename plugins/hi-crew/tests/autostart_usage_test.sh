@@ -35,6 +35,8 @@ check 'usage unknown, one at work: no other starts' "$(starts)" 1
 has '...and it says why' "$out" 'hold, one worker goes on; nothing started'
 touch -t 200001010000 "$U"
 HI_BUDGET_RESPONSE=fail bash "$C" autostart --dry-run >/dev/null 2>&1
+CANDS=/dev/null HI_BUDGET_RESPONSE=fail bash "$C" autostart >/dev/null
+check 'usage unknown, no ticket to start: the place is left to who needs it' "$(find "$U" -mmin +30)" "$U"
 HI_BUDGET_RESPONSE=fail bash "$C" autostart >/dev/null
 check 'usage unknown, the busy one silent for half an hour (it waits for a person): another starts' "$(starts)" 2
 reset; cfg '{}'; unknown_holds

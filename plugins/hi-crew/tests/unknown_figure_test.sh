@@ -47,6 +47,11 @@ check '...and the log names it in a column of its own' "$(awk -F'\t' '$2 == "res
 check '...and the first stops, should it come back' "$(call w1)" stops
 rm -rf "$T/state/held" "$(slot)"; call w2 >/dev/null; call w1 >/dev/null; rm "$(slot)"
 WT_RC=3 bash "$H" resume >/dev/null; check 'a resume that failed keeps no place' "$(held)|$(ls "$T/state/unknown")" 'w1|'
+bash "$H" mark "$A" >/dev/null; echo "$T/w2" >"$(slot)"; touch -t 200001010000 "$(slot)"; WT_RC=3 bash "$H" resume >/dev/null
+bash "$H" vacant "$A" look; check '...nor makes the place look taken anew' "$?|$(cat "$(slot)")" "0|$T/w2"
+printf 'x\n' >"$(slot)"; jq -nr --argjson n "$(date +%s)" '$n - 2700 | strflocaltime("%Y%m%d%H%M")' | { read -r at; touch -t "$at" "$(slot)"; }
+bash "$H" vacant "$A" look; check 'silent for 45 minutes, one paused: the paused one gets the place first' "$?" 1
+rm -rf "$T/state/held"; bash "$H" vacant "$A" look; check '...none paused: a new worker may start' "$?" 0
 
 # --- what the person set wins, and a known figure is no unknown one
 rm -rf "$T/state/held"; set_unknown hold; bash "$H" mark "$A" >/dev/null

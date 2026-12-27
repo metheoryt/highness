@@ -158,7 +158,8 @@ lost_ticket() {
   fi
   rh=$(as_coordinator "$run") || return 0
   # The lost one still holds a slot. With no figure it comes back when nobody goes on in its place (exit 3).
-  as_usage 1 >/dev/null 2>&1; case $? in 0|3) ;; *) return 0 ;; esac
+  as_usage 1 >/dev/null 2>&1; rc=$?
+  case $rc in 0) ;; 3) as_place 1 || return 0 ;; *) return 0 ;; esac
   mkdir "$c/claimed" 2>/dev/null || return 0
   lost_plugin
   err=$(bash "$HERE/crew.sh" resume "$key" --lost "$d" --from "${rh#*"$TAB"}" 2>&1 >/dev/null </dev/null); rc=$?

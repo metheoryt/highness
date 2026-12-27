@@ -14,7 +14,7 @@
 #                                  then its budget is checked and they resume (cmd_repoint). Not those
 #                                  of another organization: they did not move (account.sh same-org)
 #   hold.sh drop <workspace>       the session stopped there is gone for good: forget it
-#   hold.sh vacant <config dir> [now|look]  exit 0 when the place of the one that goes on with an unknown
+#   hold.sh vacant <config dir> [now|look|dry]  exit 0 when the place of the one that goes on with an unknown
 #                                  figure (claim_one) is free, and keep it for a worker about to start
 #
 # Who is a worker. `--worker` says so: wt.sh dispatch --pretool puts `hold.sh hook --worker` in
@@ -118,20 +118,19 @@ claim_one() {
   [ "$was" = "$2" ] || rm -f "$f"
   if [ "$was" = "$2" ]; then touch "$f"; else (set -C; printf '%s\n' "$2" >"$f") 2>/dev/null; fi
 }
-# unclaim <dir> [<workspace>]: the place is free again; with a workspace, only when it is that one's.
-unclaim() {
-  local f was=''
-  f=$(claim_file "$1")
-  { IFS= read -r was; } <"$f" 2>/dev/null
-  [ -n "${2:-}" ] && [ "$was" != "$2" ] || rm -f "$f"
-}
-# vacant <dir> [now|look]: exit 0 when nobody has gone on for MAXAGE minutes, so a worker may be started there; the
-# place is then kept, with no name, for the first to ask. now: whoever had it is known to be gone; look: only says.
+unclaim() { rm -f "$(claim_file "$1")"; }
+# vacant <dir> [now|look|dry]: exit 0 when nobody has gone on there for MAXAGE minutes, so a worker may be started; the
+# place is then kept, with no name, for the first to ask. A paused worker gets it first: with one, twice as long. now:
+# whoever had it is known to be gone. look, dry: only says; the time runs from the first look, dry writes nothing.
 vacant() {
-  local f
+  local f age=$MAXAGE
   f=$(claim_file "$1"); mkdir -p "$STATE/unknown" 2>/dev/null || return 1
-  [ "${2:-}" = now ] || [ -n "$(find "$f" -mmin +"$MAXAGE" 2>/dev/null)" ] || return 1
-  [ "${2:-}" = look ] || : >"$f"
+  ! cmd_held | cut -f3 | grep -xF -e "$1" >/dev/null || age=$((MAXAGE * 2))
+  if [ "${2:-}" != now ]; then
+    [ -e "$f" ] || { [ "${2:-}" = dry ] || : >"$f"; return 1; }
+    [ -n "$(find "$f" -mmin +"$age" 2>/dev/null)" ] || return 1
+  fi
+  case "${2:-}" in look|dry) ;; *) : >"$f" ;; esac
 }
 
 cmd_mark() {
@@ -274,17 +273,22 @@ cmd_resume() {
 # resume_one <marker>: its lock held. The marker goes only while it is of the pause that was read: the
 # session may have been stopped again since. `repoint` may have moved it to another account meanwhile.
 resume_one() {
-  local m=$1 j d via rc w
+  local m=$1 j d via rc w f
   j=$(cat "$m"); d=$(printf '%s' "$j" | jq -r '.config_dir // empty' 2>/dev/null) || return 0
   [ -n "$d" ] || { rm -f "$m"; return 0; }
   w=$(printf '%s' "$j" | jq -r '.workspace // empty')
   via=$(printf '%s' "$j" | jq -r '.via // "wt"')
   [ "$via" != job ] || return 0  # the queue's job clears it; the queue restarts the job
-  if held "$d"; then one_goes "$d" && claim_one "$d" "$w" || return 0; fi
+  # One that cannot be resumed leaves the place as it was, its age too: it must not keep others from it.
+  f=$(claim_file "$d"); rm -f "$f.was"
+  if held "$d"; then
+    [ ! -f "$f" ] || cp -p "$f" "$f.was"
+    one_goes "$d" && claim_one "$d" "$w" || { rm -f "$f.was"; return 0; }
+  fi
   rc=0
   if [ "$via" = crew ]; then resume_crew "$j" || rc=$?; else resume_wt "$j" || rc=$?; fi
   [ "$(jq -c 'del(.config_dir)' "$m" 2>/dev/null)" = "$(printf '%s' "$j" | jq -c 'del(.config_dir)')" ] || { log "resumed-before	$(printf '%s' "$j" | jq -r .workspace)	stopped again since, or gone"; return 0; }
-  case "$rc" in 0|3) ;; *) unclaim "$d" "$w" ;; esac
+  case "$rc" in 0|3) rm -f "$f.was" ;; *) if [ -f "$f.was" ]; then mv "$f.was" "$f"; else rm -f "$f"; fi ;; esac
   case "$rc" in
     0) rm -f "$m"; log "resumed	$(printf '%s' "$j" | jq -r .workspace)"; printf 'resumed\t%s\n' "$(printf '%s' "$j" | jq -r .workspace)" ;;
     3) rm -f "$m"; log "resume-unseen	$(printf '%s' "$j" | jq -r .workspace)" ;;
@@ -361,5 +365,5 @@ case "$sub" in
   repoint) cmd_repoint "$@" ;;
   drop) cmd_drop "$@" ;;
   vacant) vacant "$(dir_of "${1:-}")" "${2:-}" ;;
-  *) printf 'usage: hold.sh pass|mark|hook|resume|held|repoint <config dir>|drop <workspace>|vacant <config dir> [now|look]\n' >&2; exit 2 ;;
+  *) printf 'usage: hold.sh pass|mark|hook|resume|held|repoint <config dir>|drop <workspace>|vacant <config dir> [now|look|dry]\n' >&2; exit 2 ;;
 esac
