@@ -182,7 +182,7 @@ its own branch.
 - **The wait** is at most 30 seconds, and only when a refresh is due. One that takes longer finishes in
   the background. Sessions opened together share one refresh.
 - **What stayed old is told to the agent** in one line: which clones could not be refreshed and since
-  when. With no network it tries again after 3 minutes.
+  when. With no network it tries again after 3 minutes, and then waits 10 seconds at most.
 - **Local work is never touched.** Only a clone on its trunk, with no changes git tracks and no commits
   of its own, moves. Any other gets no fetch either, and the agent hears its name once a session. An
   untracked file stays and does not hold the clone back. The clone's own git hooks (`post-merge`) do not run.

@@ -22,7 +22,7 @@
 # a fetch cut off half way would begin again next time, and leave its part on the disk. A clone whose
 # trunk something else fetched in the last 10 minutes (a team's own start-up step, a timer) is not
 # fetched again. A host that does not answer is not asked for its other clones, and is tried again
-# after 3 minutes.
+# after 3 minutes; the caller then waits 10 seconds, so a network that hangs does not hold each message for 30.
 #
 # `clones.refresh: false`, in the team's file or the person's own, turns it off.
 # State: $state/clones/<cksum of the place>/: `result` (line 1: when the next refresh is due, when this
@@ -72,6 +72,7 @@ cl_refresh() { # [<session id>]
   cl_place || return 0
   RUNNING=''
   if cl_due; then
+    [ "$WAIT" -le 10 ] || ! grep "^old$TAB[0-9]*${TAB}network$TAB" "$D/result" >/dev/null 2>&1 || WAIT=10
     # A process group of its own and no pipe of ours: it outlives the caller and holds nothing of it.
     set -m; bash "$HERE/clones.sh" pass "$PLACE" </dev/null >/dev/null 2>&1 & child=$!; set +m
     t0=$(now)
@@ -107,11 +108,12 @@ cl_ago() { # <epoch>
 
 # cl_tell [<session id>]: the line on what stayed old, unless that session has heard the same.
 cl_tell() {
-  local st last why p old='' left='' key told='' umb='' text=''
+  local st last why p oldest='' old='' left='' key told='' umb='' text=''
   case "${1:-}" in ''|*[!A-Za-z0-9_-]*) ;; *) told="$D/told/$1" ;; esac
   [ ! -f "$PLACE/repos.txt" ] || umb=1
   if [ -f "$D/result" ]; then
     while IFS="$TAB" read -r st last why p; do
+      [ "$st" = left ] || [ "${oldest:-$last}" -lt "$last" ] || oldest=$last
       case "$st" in
         old) old="$old, $(cl_name "$p") ($(cl_ago "$last"))" ;;
         # One repository alone is where the person works: what holds it there is no news.
@@ -119,7 +121,7 @@ cl_tell() {
       esac
     done < <(sed 1d "$D/result")
   fi
-  [ -z "$RUNNING" ] || text=' They are still being refreshed in the background: until that ends their files may be behind the trunk.'
+  [ -z "$RUNNING" ] || text=" They are still being refreshed in the background: until that ends their files may be behind the trunk (the oldest: $(cl_ago "$oldest"))."
   [ -n "$RUNNING" ] || [ -z "$old" ] || text=" Could not be refreshed, their files may be behind the trunk: ${old#, }. Say how old the code is when an answer rests on it."
   [ -z "$left" ] || text="$text Left as they are, for local work or no known trunk: ${left#, }."
   if [ -z "$text" ]; then
