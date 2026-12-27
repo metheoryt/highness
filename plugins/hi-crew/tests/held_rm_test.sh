@@ -41,7 +41,8 @@ check "a worker's held rm: denied at once" \
 has 'it names a fresh folder in the scratch dir' "$(said "$out")" 'd=$(mktemp -d "/tmp/claude-1/s/9/scratchpad/x.XXXXXX")'
 has 'and the form for a removal that is needed' "$(said "$out")" '"${d:?}"/name'
 has 'a brief that came pasted: the same' "$(hook "$O" "$HELD")" '"deny"'
-for c in 'cd /tmp/x && rm -rf *' "sh -c 'rm -f /w/a'" '/bin/rm -rf $S' $'echo a\nrm $S/*.o' 'ls | xargs rm' 'ls | xargs -0 rm -f' 'for x in a b; do rm -rf $x/*; done' 'x=1; \rm $S/*'; do
+for c in 'cd /tmp/x && rm -rf *' "sh -c 'rm -f /w/a'" '/bin/rm -rf $S' $'echo a\nrm $S/*.o' 'ls $S | xargs rm' 'ls $S | xargs -0 rm -f' 'for x in a b; do rm -rf $x/*; done' 'x=1; \rm $S/*' 'if rm -rf $S/*; then :; fi' \
+  '! rm $S/*' 'X=1 rm $S/*' 'timeout 60 rm -rf $S/*' 'ls $S | xargs -n 1 rm' 'find $S -name a -exec rm {} +'; do
   has "held: $c" "$(hook "$W" "$c")" '"deny"'
 done
 has 'no scratch dir in the payload: the temp dir' "$(said "$(SCR='' hook "$W" "$HELD")")" 'mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX"'
@@ -58,9 +59,16 @@ has 'and prints its path, for the next call' "$(said "$out")" 'x.XXXXXX"); echo 
 
 # Everything else keeps the dialog: no word from the hook.
 check "a person's own session, in that workspace too: the dialog stays" "$(hook "$N" "$HELD")" ''
+chat "$T/fork.jsonl" 'You are working inside Orca, a multi-agent IDE.'
+jq -nc '{type: "user", message: {content: [{type: "tool_result", content: "This session is a fork of the conversation above, opened in its own tab for one side topic: quoted"}]}}' >>"$T/fork.jsonl"
+has 'a worker that only read of a fork: still a worker' "$(hook "$T/fork.jsonl" "$HELD")" '"deny"'
+# threads.sh's own opening line, as it types it
+jq -nc --arg t "$(grep -o 'This session is a fork of the conversation above, opened in its own tab for one side topic: ' "$HERE/../lib/threads.sh" | sed -n 1p)x" '{type: "user", message: {content: $t}}' >>"$T/fork.jsonl"
+check "a tab the person forked from a worker's session: the dialog stays" "$(hook "$T/fork.jsonl" "$HELD")" ''
 check 'another mode: the dialog stays' "$(MODE=default hook "$W" "$HELD")" ''
 check 'another tool: the dialog stays' "$(TOOL=Write hook "$W" "$HELD")" ''
-for c in 'gh pr ready 5' 'docker run --rm img' 'npm run confirm' 'echo $rm_x' 'cat a.rm' 'git rm x' 'docker volume rm v' 'gh pr ready 5 --body "about rm"'; do
+for c in 'gh pr ready 5' 'docker run --rm img' 'npm run confirm' 'echo $rm_x' 'cat a.rm' 'git rm x' 'docker volume rm v' 'gh pr ready 5 --body "about rm"' \
+  'gh pr ready 5 --body "rm the old cache"' 'rm -rf /srv/protected'; do
   check "no rm in it: the dialog stays: $c" "$(hook "$W" "$c")" ''
 done
 check 'not JSON: silent' "$(echo '{broken' | bash "$H" hook 2>&1; echo "$?")" 0

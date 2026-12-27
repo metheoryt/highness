@@ -13,8 +13,10 @@
 # a removal that goes through never gets here, and the only answer given is a deny. It answers when
 #   - the session runs in bypassPermissions: in any other mode a dialog is about more than its check;
 #   - it is a worker's session: its first turn is Orca's brief (`worker` in typed.jq), so a ticket
-#     closed since makes no difference, and a person's own session in that workspace keeps its dialog;
-#   - the command runs rm: any other dialog is not about it. The payload does not say why it is asked,
+#     closed since makes no difference, and a person's own session in that workspace, a fork of the
+#     worker's included, keeps its dialog;
+#   - the command runs rm and holds something the check cannot follow (OPAQUE_RE): any other dialog is
+#     not about that, a removal in a protected folder included. The payload does not say why it is asked,
 #     so for a command that also holds what another hook asks a person about (hi-guard's guard.checks),
 #     the text says to run that part alone; then it is asked.
 # Otherwise, and on any error of its own, it prints nothing and the dialog comes as before.
@@ -26,13 +28,21 @@
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# rm as a command: at the start of one (a separator, a quote, `/bin/`, a backslash before it) or after
-# a word that runs its arguments. Not `git rm`, `docker volume rm` or `--rm`.
-RM_RE='(^|[;&|(){}`"\x27\n/\\]|(^|[^A-Za-z0-9_.-])(xargs( +-[^ ]+)*|do|then|else|exec|command|env|time|nohup))[ \t]*rm([ \t\n;&|)"\x27]|$)'
+# rm as a command: at the start of one (a separator, a quote, find's -exec), past keywords, assignments,
+# wrappers and their options (`if ! X=1 timeout 60 rm`), as rm, \rm or /bin/rm. Not `git rm`, `docker
+# volume rm` or `--rm`.
+RM_RE='(^|[;&|(){}`"\x27\n]|-exec(dir)?[ \t])[ \t]*((if|then|elif|else|while|until|do|!|exec|command|env|time|nohup|nice|timeout|setsid|sudo|xargs|[A-Za-z_][A-Za-z0-9_]*=[^ \t\n;&|]*|-[^ \t\n;&|]*|[0-9][0-9.]*[smhd]?)[ \t]+)*(\\|[^ \t\n;&|"\x27=]*/)?rm([ \t\n;&|)"\x27]|$)'
+# What the check cannot follow: an expansion, a wildcard, or code in a string (`sh -c`). An rm with none
+# of it is held for its target, or by another hook: that question stays the person's.
+OPAQUE_RE='[$*?`]|[ \t]-[a-z]*c[ \t]'
 
-# is_worker <transcript>: its first turn is Orca's brief to a worker.
+# is_worker <transcript>: its first turn is Orca's brief to a worker, and it is not a fork of one: the
+# person opened that tab (/hi-threads:fork), and threads.sh typed the opening line into it.
+FORK='This session is a fork of the conversation above, opened in its own tab for one side topic: '
 is_worker() {
   [ -f "$1" ] || return 1
+  ! grep -F "$FORK" "$1" | jq -nRe -L "$HERE" --arg f "$FORK" 'include "typed";
+    any(inputs | fromjson? | objects | select(.type == "user"); .message.content | body | trim | startswith($f))' >/dev/null 2>&1 || return 1
   sed -n 1,80p "$1" | jq -nRe -L "$HERE" 'include "typed"; [inputs | fromjson? | objects | select(.type == "user" and .isMeta != true)
     | .message.content | body | clean | select(. != "")][0] // "" | worker' >/dev/null 2>&1
 }
@@ -41,13 +51,13 @@ hook() {
   local in dir
   command -v jq >/dev/null 2>&1 || return 0
   in=$(cat 2>/dev/null) || return 0
-  printf '%s' "$in" | jq -e --arg re "$RM_RE" '.tool_name == "Bash" and .permission_mode == "bypassPermissions"
-    and (.tool_input.command | strings | test($re))' >/dev/null 2>&1 || return 0
+  printf '%s' "$in" | jq -e --arg re "$RM_RE" --arg op "$OPAQUE_RE" '.tool_name == "Bash" and .permission_mode == "bypassPermissions"
+    and (.tool_input.command | strings | test($re) and test($op))' >/dev/null 2>&1 || return 0
   is_worker "$(printf '%s' "$in" | jq -r '.transcript_path // empty | strings' 2>/dev/null)" || return 0
   dir=$(printf '%s' "$in" | jq -r '.scratchpad_dir // empty | strings' 2>/dev/null)
-  # The path goes into a command the agent copies: only a plain one.
+  # The path goes into a command the agent copies: only a plain one (it is quoted there, so a space is).
   case "$dir" in /*) ;; *) dir='' ;; esac
-  case "$dir" in *[!A-Za-z0-9_./@+-]*) dir='' ;; esac
+  case "$dir" in *[!A-Za-z0-9_./@+\ -]*) dir='' ;; esac
   [ -n "$dir" ] || dir='${TMPDIR:-/tmp}'
   jq -cn --arg d "$dir" '{hookSpecificOutput: {hookEventName: "PermissionRequest", decision: {behavior: "deny", message: (
     "hi-crew: Claude Code held this command: it cannot tell what its rm would remove, and nobody is at this session to approve it. None of the command ran. "
