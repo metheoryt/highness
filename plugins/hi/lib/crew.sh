@@ -766,6 +766,8 @@ worker_start() {
   for a in "$@"; do [ "$prev" != --run ] || run=$a; prev=$a; done
   PLACED_PANE=''
   if place_off; then
+    # A pause left there by its last worker would stop this one at its first call.
+    [ ! -f "$HI_WORKER_ACCOUNT/highness-hold" ] || bash "$HERE/hold.sh" mark "$HI_WORKER_ACCOUNT" >/dev/null 2>&1 </dev/null || :
     place_start "$@"; case $? in 0) set -- "${PLACED[@]}" ;; 1) return 1 ;; esac
   fi
   orca_bound "$run" orchestration worker-start "$@"; rc=$?
@@ -865,7 +867,7 @@ worker_flags() {
         claude*) ;;
         *) WHY="effort '$effort' needs a model for $agent: set crew.model"; return 1 ;;
       esac
-      for f in "${dir:+$dir/.claude/settings.local.json}" "${dir:+$dir/.claude/settings.json}" "${HI_ACCOUNT:-$(as_account)}/settings.json"; do
+      for f in "${dir:+$dir/.claude/settings.local.json}" "${dir:+$dir/.claude/settings.json}" "${HI_WORKER_ACCOUNT:-${HI_ACCOUNT:-$(as_account)}}/settings.json"; do
         [ -n "$f" ] && [ -f "$f" ] || continue
         model=$(jq -r '.model | strings' "$f" 2>/dev/null) || model=''
         [ -z "$model" ] || break
@@ -5000,7 +5002,7 @@ cmd_trust() {
   dir=$(repo_dir "$repo") || dir=''
   [ -n "$dir" ] || { warn "trust: no directory for repo '$repo' — folder trust not checked"; exit 3; }
   if [ -z "$dset" ]; then
-    d=${HI_ACCOUNT:-$(as_account)}
+    d=${HI_WORKER_ACCOUNT:-${HI_ACCOUNT:-$(as_account)}}
     # Claude Code with no CLAUDE_CONFIG_DIR keeps its config in ~/.claude.json, not in ~/.claude.
     [ -n "${CLAUDE_CONFIG_DIR:-}" ] || [ "${d%/}" != "$HOME/.claude" ] || d=''
   fi
@@ -5018,7 +5020,7 @@ cmd_loads() {
   local dir d
   [ $# -eq 1 ] || die 'usage: loads <repo>'
   dir=$(repo_dir "$1") || { echo "cannot tell whether a worker in $1 loads hi-crew: no directory for that repo"; exit 3; }
-  d=${HI_ACCOUNT:-$(as_account)}
+  d=${HI_WORKER_ACCOUNT:-${HI_ACCOUNT:-$(as_account)}}
   bash "$HERE/setup.sh" loads hi-crew "$dir" "$d" >/dev/null 2>&1
   case $? in
     0) exit 0 ;;
@@ -5462,13 +5464,16 @@ cmd_take() {
 }
 
 take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
-  local what again='' cause=again
+  local what again='' cause=again pane=''
   [ ! -f "$AS_DIR/tried/$1" ] || again=" (rm $AS_DIR/tried/$1 to let autostart try it again)" cause=start
   # Kept in the facts, so that a close, now or by hand later, leaves the ticket as it was (idle_ticket).
   # The start is over with it: the watch must not try this take again.
   (cmd_record "$1" "$(jq -cn --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{take_failed: $t, starting: null}')") >/dev/null
+  # Orca leaves open a pane it did not open itself (place.sh).
+  [ -z "$2" ] || [ -z "$(start_raw "$1" | jq -r '.account // empty')" ] || pane=$(worker_show "$2" | jq -r '.result.terminal // empty' 2>/dev/null)
   [ -z "$2" ] || orca_call orchestration worker-stop --dispatch "$2"
   if [ -n "$2" ] && oc_ok; then
+    [ -z "$pane" ] || "$(orca_cmd)" terminal close --terminal "$pane" --json >/dev/null 2>&1 </dev/null || :
     cmd_close "$1" 2>/dev/null
     what="could not take the ticket ($6): its worker was stopped and its facts closed; the ticket was left as it was, the workspace $5 is kept$again"
   else
@@ -5533,7 +5538,8 @@ cmd_autostart() {
   fi
   why=$(as_usage "$nbusy"); rc=$?; gate=$rc
   # The accounts with room, of all Orca knows (place.sh). None: the selected one alone decides.
-  place_args >/dev/null && place_rooms || HI_ROOMS=''
+  # Only Claude workers have one.
+  worker_config "$root"; [ "$AGENT" = claude ] && place_args >/dev/null && place_rooms || HI_ROOMS=''
   if [ $rc -eq 0 ]; then
     [ -z "$dry" ] || as_log usage - "$why"
   elif [ -n "$HI_ROOMS" ]; then
@@ -5614,7 +5620,7 @@ cmd_autostart() {
     if [ -n "$HI_ROOMS" ]; then
       dir=$(printf '%s' "$c" | jq -r '.repo // empty'); [ -n "$dir" ] || dir=$(as_get repo) || dir=$root
       case "$dir" in (id:*|name:*|path:*|/*) ;; (*) dir="path:$root/$dir" ;; esac
-      dir=$(repo_dir "$dir") || dir=$root
+      dir=$(repo_dir "$dir") || dir=''
       if to=$(place_pick "$(selected_org)" "$dir"); then as_log note "$key" "goes to the account $(place_name "$to")"
       elif [ "$gate" -eq 1 ] || [ "$gate$place" = 3 ]; then
         as_unloaded "$key" 'no account of its organization has room, and crew.accounts allows no other that has' no-room; continue

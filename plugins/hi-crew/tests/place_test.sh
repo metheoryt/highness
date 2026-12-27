@@ -9,6 +9,9 @@ P="$HERE/../lib/place.sh"
 echo '{"agentPermissionDefault": "full-access", "agentPermissionOverrides": {}, "agentDefaultArgs": {"claude": ""}}' >"$HI_ORCA_SETTINGS"
 printf '#!/bin/sh\n[ "$1 $2" = "plugin list" ] && echo '"'"'[{"id":"hi-crew@highness","scope":"user","enabled":true}]'"'"'\n' >"$HI_CLAUDE"; chmod +x "$HI_CLAUDE"
 
+# The same, with hi-crew on the selected account alone.
+printf '#!/bin/sh\ncase "$CLAUDE_CONFIG_DIR" in (*/new) exec "%s" "$@" ;; esac; echo "[]"\n' "$HI_CLAUDE" >"$TOP/bin/claude-new"; chmod +x "$TOP/bin/claude-new"
+
 used() { # <old|new> <5h %> [<days until its week resets>]
   jq -n --argjson n "$(date +%s)" --argjson p "$2" --argjson d "${3:-6}" '{updated_at: $n, five_hour: {used_percentage: $p, resets_at: ($n + 14400)},
     seven_day: {used_percentage: 10, resets_at: ($n + $d * 86400)}}' >"$T/$1/highness-usage.json"; }
@@ -16,7 +19,9 @@ allow() { jq -n --arg c "cat '$T/prstate'" --argjson a "$1" '{crew: {pr_state: $
 world() { # <old organization> <new one>: AB-1's worker, one autostart started, stands on the old account, which is spent
   allow '[]'; fresh "${3:-"{\"autostart\": true}"}"; accounts "$1" "$2"; git -C "$WS" remote set-url origin https://forge/acme/app.git
   used old 95; used new 10; bash "$C" record AB-1 "{\"orgs\": {\"ctx_old\": \"$1\"}, \"account\": \"$T/old\", \"repo\": \"path:$WS\"}"
-  mkdir -p "$T/state/held"; jq -n --arg w "$WS" --arg d "$T/old" '{workspace: $w, session: "sid1", config_dir: $d, key: "AB-1", via: "crew"}' >"$T/state/held/1.json"; }
+  answered; mkdir -p "$T/state/held"; jq -n --arg w "$WS" --arg d "$T/old" '{workspace: $w, session: "sid1", config_dir: $d, key: "AB-1", via: "crew"}' >"$T/state/held/1.json"; }
+answered() { cp "$T/inbox.json" "$T/asked.json"; jq -c '.result.messages = []' "$T/asked.json" >"$T/inbox.json"; }
+hasnt() { case "$2" in *"$3"*) no "$1: [$3] in [$2]" ;; *) ok "$1" ;; esac; }
 pass() { bash "$C" budget-pass >/dev/null 2>&1; }
 held() { ls "$T/state/held" | grep -c json; }
 rooms() { bash "$HERE/../lib/budget.sh" rooms | cut -f2 | paste -sd' ' -; }
@@ -51,6 +56,11 @@ bash "$C" elsewhere AB-1 "$T/old"; check '...asked for by name as well' "$? $(st
 world org-a org-a; used new 95; pass; check 'no account has room: it waits' "$(stops) $(starts) $(held)" '0 0 1'
 world org-a org-a; HI_ORCA_SETTINGS=/none pass; check "Orca's settings cannot be read: nothing is stopped" "$(stops) $(starts) $(held)" '0 0 1'
 
+world org-a org-a; cp "$T/asked.json" "$T/inbox.json"; pass; check 'its question is still open: nothing is stopped' "$(stops) $(starts) $(held)" '0 0 1'
+world org-a org-a; echo 'succeeded settled term_w' >"$T/d/ctx_old"; pass; check 'it has reported: nothing is stopped' "$(stops) $(starts)" '0 0'
+world org-a org-a; FAKE_BOUND=none pass; check 'no live terminal holds its Run: nothing is stopped' "$(stops) $(starts) $(held)" '0 0 1'
+world org-a org-a; bash "$C" record AB-1 "{\"resumed_at\": \"$(jq -nr 'now - 600 | todate')\"}"; pass; check 'moved ten minutes ago: not to and fro' "$(stops) $(starts) $(held)" '0 0 1'
+
 echo '== onto an account that is not the selected one'
 back() { # <old organization> <new one>: the worker stands on the selected account, new, which is spent
   world "$1" "$2"; rm -rf "${T:?}/proc/41" "$T/old/sessions/41.json"; session 41 sid1 term_w "$T/new"
@@ -69,6 +79,8 @@ limited() { jq -cn '{type: "assistant", isSidechain: false, uuid: "l1", timestam
   quotaLimits: {resetsAt: 4000000000}, message: {model: "<synthetic>", role: "assistant", content: [{type: "text", text: "limit"}]}}' >>"$T"/old/projects/*/sid1.jsonl; rm -rf "$T/state/held"; }
 look() { jq -c '.result.messages = []' "$T/inbox.json" >"$T/j" && mv "$T/j" "$T/inbox.json"; bash "$C" watch >/dev/null 2>&1; }
 world org-a org-a; limited; look; check 'before the reset: it goes on where there is room' "$(stops) $(starts)" '1 1'
+back org-a org-a; accounts org-a org-a; jq '.result.claude.activeAccountId = "a"' "$T/accounts.json" >"$T/j" && mv "$T/j" "$T/accounts.json"
+limited; look; check 'the person selected the free account meanwhile: it goes there' "$(stops) $(starts)" '1 1'
 world org-a org-a '{"autostart": false}'; limited; look; check 'one a person started waits for the reset' "$(stops) $(starts)" '0 0'
 
 echo '== lost by accident, the selected account spent'
@@ -78,26 +90,36 @@ lost '{"autostart": true}'; check 'one of autostart comes back on the account wi
 lost '{"autostart": false}'; check 'one a person started waits for the selected account' "$(starts) $(fact '.account // ""')" '0 '
 
 echo '== a ticket not started yet'
-start_one() { # the pass with one ready ticket, AB-2, of the repository in $WS
+start_one() { # <new organization> <list> <flag> [gone: the ticket's repository is not there]: the pass with one ready ticket, AB-2, of the repository in $WS
   world org-a "$1"; bash "$C" close AB-1 >/dev/null 2>&1; rm -rf "$T/state/held"; mkdir -p "$T/root/.claude"; git -C "$T/root" init -q
   echo '{"crew": {"process": "Team process."}}' >"$T/root/.claude/highness.json"; used old 10; used new 95
-  jq --arg r "$T/root" --arg c "echo '{\"key\":\"AB-2\",\"title\":\"Second\",\"repo\":\"path:$WS\"}'" --argjson a "$2" \
-    '.crew.autostart = {enabled: true, root: $r, candidates: $c} | .repos."acme/app".crew.accounts = $a' "$HIGHNESS_CONFIG" >"$TOP/j" && mv "$TOP/j" "$HIGHNESS_CONFIG"
+  jq --arg r "$T/root" --arg c "echo '{\"key\":\"AB-2\",\"title\":\"Second\",\"repo\":\"path:$WS\"}'" --argjson a "$2" --arg t "${TAKE:-}" \
+    '.crew.autostart = ({enabled: true, root: $r, candidates: $c} + (if $t != "" then {take: $t} else {} end)) | .repos."acme/app".crew.accounts = $a' "$HIGHNESS_CONFIG" >"$TOP/j" && mv "$TOP/j" "$HIGHNESS_CONFIG"
   bash "$C" trust "path:$WS" --grant >/dev/null 2>&1; mkdir -p "$S/handles"; echo term_coord >"$S/handles/run_a"
+  if [ -n "${4:-}" ]; then git -C "$T/root" remote add origin https://forge/acme/app.git 2>/dev/null; sed -i.was "s|path:$WS|path:$T/nowhere|" "$HIGHNESS_CONFIG"; fi
   out=$(bash "$C" autostart $3 2>&1); }
 start_one org-a '[]' --dry-run; has 'the selected account is spent, another of its organization is not: it starts there' "$out" 'goes to the account a@x'
 start_one org-a '[]' ''
 has '...for real: its pane opened on that account, in a workspace of its own' "$(grep 'terminal create' "$T/log" | tail -1)" "--worktree path:$T/ws2 --keep-open --title ws2 --command CLAUDE_CONFIG_DIR='$T/old' claude --dangerously-skip-permissions"
 check '...its Dispatch there, the account in its facts' "$(grep -c -- '--terminal term_c' "$T/starts") $(bash "$C" get --last AB-2 | jq -r '.account')" "1 $T/old"
+TAKE='exit 4' start_one org-a '[]' ''; check 'another machine took it first: its pane is closed too' "$(starts) $(grep -c 'terminal close --terminal term_c1' "$T/log")" '1 1'
+HI_CLAUDE="$TOP/bin/claude-new" HI_ACCOUNT="$TOP/world/new" start_one org-a '[]' ''; check 'an account without hi-crew: nothing starts there, though the selected one has it' "$(starts)" 0
+start_one org-a '[]' --dry-run; jq '.crew.agent = "codex"' "$HIGHNESS_CONFIG" >"$TOP/j" && mv "$TOP/j" "$HIGHNESS_CONFIG"
+hasnt 'a worker of another agent is placed on no Claude account' "$(bash "$C" autostart --dry-run 2>&1)" 'goes to the account'
 start_one org-b '[]' --dry-run; has 'another organization, no list: not started, and why' "$out" 'crew.accounts allows no other that has'
+start_one org-b '["a@x"]' --dry-run gone; has 'its repository cannot be found: no list is read in its stead' "$out" 'crew.accounts allows no other that has'
 start_one org-b '["a@x"]' --dry-run; has '...and with it on the list, there' "$out" 'goes to the account a@x'
 
 echo '== afterwards'
 back org-a org-b; allow '["a@x"]'; pass; used old 95; used new 95; pass
 check 'over its line there, it is paused there' "$(sed -n 2p "$T/old/highness-hold")" "$(printf 'config_dir\t%s' "$T/old")"
 out=$(HI_CREW_SH="$C" bash "$HERE/../lib/account.sh" move --dry-run 2>&1)
-hasnt() { case "$2" in *"$3"*) no "$1: [$3] in [$2]" ;; *) ok "$1" ;; esac; }
 hasnt 'a move of the sessions to the selected account leaves it there' "$out" term_c1
+back org-a org-a; pass; used old 95; used new 10; jq -n --arg w "$WS" --arg d "$T/old" '{workspace: $w, session: "sid1", config_dir: $d, key: "AB-1", via: "crew"}' >"$T/state/held/1.json"
+bash "$HERE/../lib/hold.sh" mark "$T/old" >/dev/null 2>&1; bash "$HERE/../lib/hold.sh" repoint "$T/new" >/dev/null 2>&1; check '...and so does its pause' "$(jq -r .config_dir "$T/state/held/1.json")" "$T/old"
+back org-a org-a; FAKE_KILL=ask pass; check 'cut off while Orca starts it: its account is known all the same' "$(fact .account)" "$T/old"
+back org-a org-a; pass; used old 10; rm "$T"/old/sessions/5*; session 51 sid1 term_c1 "$T/new"; echo 'failed process_exited term_c1' >"$T/d/ctx_new1"; again
+check 'moved by hand since: resumed where it is' "$rc $(fact '.account // ""')" '0 '
 back org-a org-a; pass; used old 10; rm -rf "$T"/proc/*; echo 'failed process_exited term_c1' >"$T/d/ctx_new1"; again
 has 'resumed later, in its own pane too, it goes back to the account it was placed on' "$(grep 'terminal send' "$T/log")" "CLAUDE_CONFIG_DIR='$T/old' claude --resume sid1"
 

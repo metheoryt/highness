@@ -39,7 +39,8 @@ place_pick() {
   place_rooms
   [ -n "$HI_ROOMS" ] || return 1
   # The person's own file alone: a list a repo commits would let it choose who reads its chats.
-  allowed=$(cd "$2" 2>/dev/null && bash "$CONFIG" list --personal '.crew.accounts' 2>/dev/null) || allowed=''
+  # A repository that cannot be found has no list.
+  allowed=$([ -n "$2" ] && cd "$2" 2>/dev/null && bash "$CONFIG" list --personal '.crew.accounts' 2>/dev/null) || allowed=''
   for round in ${3:+own} any; do
     while IFS="$TAB" read -r dir name org rest; do
       [ -n "$dir" ] && [ -d "$dir" ] || continue
@@ -140,12 +141,21 @@ place_fact() {
   else printf '%s' "$2"; fi
 }
 
+# place_live <facts>: the config dir its session runs on now, whatever is recorded: the person may have moved it, or
+# selected another account since. Exit 1: no session of it is seen.
+place_live() {
+  local row
+  row=$(worker_pane "$(printf '%s' "$1" | jq -r "$WS_PATH")" "$(printf '%s' "$1" | jq -r '.dispatch // empty')") || return 1
+  row=${row##*"$TAB"}; [ "$row" != - ] && [ -d "$row" ] && printf '%s\n' "$row"
+}
+
 # place_back <facts>: HI_WORKER_ACCOUNT for a resume nobody chose an account for: the one it was placed on, while that has
 # room; else another it may run on; else that one all the same.
 place_back() {
   local was to
   [ -z "${HI_WORKER_ACCOUNT:-}" ] || return 0
   was=$(printf '%s' "$1" | jq -r '.account // empty'); [ -n "$was" ] && [ -d "$was" ] || return 0
+  if to=$(place_live "$1"); then HI_WORKER_ACCOUNT=$to; export HI_WORKER_ACCOUNT; return 0; fi
   place_rooms
   if printf '%s\n' "$HI_ROOMS" | cut -f1 | grep -xF -e "$was" >/dev/null; then to=$was
   else to=$(place_pick "$(place_org "$1")" "$(printf '%s' "$1" | jq -r "$WS_PATH")" own) || to=$was; fi
@@ -160,13 +170,22 @@ place_dirs() { cmd_list --last | jq -r '.account // empty' 2>/dev/null | sort -u
 cmd_elsewhere() {
   need_jq
   [ $# -ge 1 ] || die 'usage: elsewhere <KEY> [<config dir>]'
-  local key=$1 at=${2:-} f ws d to err rc
+  local key=$1 at=${2:-} f ws d to err rc run m now=${HI_NOW:-$(date +%s)}
   f=$(cmd_get --last "$key" 2>/dev/null </dev/null) || return 1
   # Never a worker a person started, nor one of another agent.
   printf '%s' "$f" | jq -e '.autostart == true and (.agent // "claude") == "claude"' >/dev/null || return 1
   ws=$(printf '%s' "$f" | jq -r "$WS_PATH"); d=$(worker_dispatch "$f") && [ -d "$ws" ] || return 1
+  # One that reported, or that Orca calls lost, is not waiting for room.
+  dispatch_live "$d" || return 1
+  [ -n "$at" ] || at=$(place_live "$f") || at=''
   [ -n "$at" ] || at=$(printf '%s' "$f" | jq -r '.account // empty')
   [ -n "$at" ] || at=$(as_account)
+  # Two accounts near their line would pass it to and fro: once an hour at most.
+  printf '%s' "$f" | jq -e --argjson n "$now" '(.resumed_at // "" | fromdateiso8601? // 0) < $n - 3600' >/dev/null || return 1
+  # Nor one whose question is still open: its answer goes to the worker that asked. Unreadable is open.
+  m=$(inbox "$(printf '%s' "$f" | jq -c '[.run]')") && [ -n "$m" ] && m=$(ask_open "$f" "$d" "$m") && [ -z "$m" ] || return 1
+  # A new Dispatch needs the live terminal that holds its Run: without one it would be stopped and not started.
+  run=$(printf '%s' "$f" | jq -r '.run // empty'); [ -n "$run" ] && as_coordinator "$run" >/dev/null || return 1
   # Asked before anything is stopped: a new worker, if it comes to that, could not be started without them.
   place_args >/dev/null || return 1
   place_rooms

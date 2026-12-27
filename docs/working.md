@@ -148,7 +148,8 @@ selected in Orca. Your own sessions, and workers you started by hand, stay where
 the plan waits there for the reset.
 
 An autostarted worker whose account is over the line, or that Claude stopped at 100% of the plan, pauses, and the
-watch's next look moves it to a free account. One that was lost comes back the same way:
+watch's next look moves it to a free account, once an hour at most, and not while a question it asked is open.
+One that was lost comes back the same way:
 
 - **The same organization:** in the same workspace, with its whole chat. Such an account goes before one of another
   organization, even one that resets sooner.

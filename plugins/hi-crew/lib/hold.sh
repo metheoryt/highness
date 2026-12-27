@@ -321,6 +321,8 @@ cmd_repoint() {
   for m in "$HELD"/*.json; do
     [ -f "$m" ] || continue
     tmp="$m.tmp.$$"
+    # One the watch placed on its account (place.sh) was not moved with the others.
+    [ "$(jq -r .via "$m" 2>/dev/null)" != crew ] || [ "$(bash "$HERE/crew.sh" get "$(jq -r .key "$m")" 2>/dev/null </dev/null | jq -r '.account // ""')" != "$(jq -r .config_dir "$m")" ] || continue
     # A resume there would reopen the chat under another organization (highness#544).
     bash "$HERE/account.sh" same-org "$(jq -r '.config_dir // empty' "$m" 2>/dev/null)" "$d" 2>/dev/null </dev/null || continue
     jq --arg d "$d" '.config_dir = $d' "$m" >"$tmp" 2>/dev/null && mv "$tmp" "$m" || rm -f "$tmp"
