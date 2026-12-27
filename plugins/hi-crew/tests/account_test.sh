@@ -229,7 +229,16 @@ assert_eq 'dry-run types nothing' '' "$(grep 'terminal send' "$LOG")"
 
 echo '== move'
 : >"$LOG"
-out=$(bash "$ACC" move --only s-one --wait 0 2>"$SANDBOX/err"); rc=$?
+# A crew.sh whose ticket K-1 has its worker in /w, placed on the account it leaves (highness#604).
+cat >"$SHIM/crew-placed" <<EOF
+case "\$1" in
+  list) echo '{"key":"K-1","account":"$A","workspace":"r::/w"}'; echo '{"key":"K-2","account":"$A","workspace":"r::/other"}' ;;
+  record) printf '%s\\n' "\$*" >>"$SANDBOX/recorded" ;;
+  *) exit 1 ;;
+esac
+EOF
+out=$(HI_CREW_SH="$SHIM/crew-placed" bash "$ACC" move --only s-one --wait 0 2>"$SANDBOX/err"); rc=$?
+assert_eq 'the account the watch placed it on is forgotten' 'record K-1 {"account": ""}' "$(cat "$SANDBOX/recorded" 2>/dev/null)"
 assert_status 'moved: exit 0' 0 "$rc"
 assert_contains 'a moved row with the lost connectors' "$out" "moved	term_1	s-one	b@x; lost connectors: Meetings, Google Docs"
 assert_contains '/exit typed first' "$(grep 'terminal send' "$LOG" | head -1)" '--text /exit'
