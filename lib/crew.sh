@@ -5120,8 +5120,8 @@ loads_new() {
   done <<EOF
 $3
 EOF
-  if [ "$t" = 1 ]; then echo "the repo's own .claude/settings.json turns it off on the trunk (that line is the repo's to change, no setup of yours does)"
-  else echo "only $1/.claude/settings.json turns it on, and the trunk's does not (/hi-crew:setup enables it at user scope)"; fi
+  if [ "$t" = 1 ]; then echo "hi-crew is not loaded in a new workspace of $1: the repo's own .claude/settings.json turns it off on the trunk (that line is the repo's to change, no setup of yours does), so its hooks, the budget pause among them, do not run in a worker there"
+  else echo "hi-crew is not loaded in a new workspace of $1: only $1/.claude/settings.json turns it on, and the trunk's does not (/hi-crew:setup enables it at user scope), so its hooks, the budget pause among them, do not run in a worker there"; fi
   return 1
 }
 # plugin_says <id>: true or false, what the Claude Code settings on stdin say of that plugin; nothing when they do not.
@@ -5134,7 +5134,7 @@ plugin_off() { jq -e '[.enabledPlugins? // {} | to_entries[] | select(.key | sta
 # loads: see the header. What a profile loads is setup.sh's to work out.
 cmd_loads() {
   need_jq
-  local dir d f trunk ids why AGENT='' MODEL EFFORT
+  local dir d f trunk ids AGENT='' MODEL EFFORT
   case "$#:${2:-}" in 1:) ;; 3:--agent) AGENT=$3 ;; *) die 'usage: loads <repo> [--agent <agent>]' ;; esac
   [ -n "$AGENT" ] || worker_config "$(cmd_root)" 2>/dev/null
   case "${AGENT:-}" in claude*|'') ;; *) exit 0 ;; esac
@@ -5147,8 +5147,7 @@ cmd_loads() {
   case $? in
     0)
       # A new workspace starts from the trunk, which this checkout may differ from.
-      why=$(loads_new "$dir" "$d" "$ids") \
-        || { echo "hi-crew is not loaded in a new workspace of $dir: $why, so its hooks, the budget pause among them, do not run in a worker there"; exit 1; }
+      loads_new "$dir" "$d" "$ids" || exit 1
       exit 0 ;;
     1)
       f="$dir/.claude/settings.local.json"
