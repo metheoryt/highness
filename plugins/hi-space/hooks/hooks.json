@@ -1,5 +1,8 @@
 {
   "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/lib/clones.sh\" hook 2>/dev/null || true", "timeout": 45 } ] }
+    ],
     "SessionStart": [
       {
         "matcher": "startup",
