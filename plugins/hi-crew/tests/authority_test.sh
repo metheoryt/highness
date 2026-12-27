@@ -185,6 +185,14 @@ e=$(cd "$U" && bash "$A" list)
 check 'unnamed umbrella: its list widens nothing' "$(printf '%s' "$e" | jq -r '.rungs[] | select(.id == "merge") | .degree')" person
 has 'unnamed umbrella: the list says what to add' "$(printf '%s' "$e" | jq -r .unnamed)" '"umbrellas": ["'
 check 'unnamed umbrella: merge prints the degree only' "$(cd "$U/kid" && bash "$A" merge 2>&1)" person
+# Said no to it: neither the entry nor a way to merge is offered again (docs/configuration.md).
+keep=$(cat "$HIGHNESS_CONFIG" 2>/dev/null); team=$(cat "$U/.claude/highness.json")
+printf '{"crew":{"merge":"on_green"}}' >"$U/.claude/highness.json"
+jq -n --arg u "$U" '{umbrellas_declined: [$u]}' >"$HIGHNESS_CONFIG"
+check 'declined umbrella: nothing asks about it' "$(cd "$U" && bash "$A" list | jq -c '[.unnamed, .unmerged]')" '[null,null]'
+check 'declined umbrella: its on_green still grants nothing' "$(cd "$U" && bash "$A" merge 2>/dev/null)" person
+printf '%s' "$team" >"$U/.claude/highness.json"
+if [ -n "$keep" ]; then printf '%s\n' "$keep" >"$HIGHNESS_CONFIG"; else rm -f "$HIGHNESS_CONFIG"; fi
 has 'unnamed umbrella: the check says what to add' "$(cd "$U" && bash "$A" check 2>&1)" '"umbrellas": ["'
 out=$(cd "$U" && bash "$A" check --section)
 check 'unnamed umbrella: one pulse row, on the person' "$(printf '%s\n' "$out" | jq -r 'select(.next // "" | contains("\"umbrellas\": [")) | .section + "|" + .group')" 'authority|you'

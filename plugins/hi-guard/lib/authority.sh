@@ -165,6 +165,8 @@ effective() {
     || ! printf '%s' "$base" | jq -e 'any(.[]; type == "object" and .id == "merge") | not' >/dev/null 2>&1 || cmerge=on_green
   if [ -n "$cmerge" ] && ! bash "$CONFIG" has --personal '.crew.merge' >/dev/null 2>&1; then
     if [ -n "$how" ] && [ "$gfile" = "$team" ]; then lost="${lost:+$lost and }crew.merge on_green"
+    # An umbrella the person said no to: nothing asks about it again.
+    elif [ "$gfile" = "$team" ] && bash "$CONFIG" declined 2>/dev/null; then :
     else unmerged="crew.merge on_green in $gfile grants nothing: a repo's own file may only set never; if you want its workers to merge their own pull requests, set \"crew\": {\"merge\": \"on_green\"} under repos[\"<owner>/<repo>\"] (or at the top level, for every repo) in $user; \"never\" there ends this line"
     fi
   fi

@@ -478,10 +478,11 @@
 #                                     default model is named (SEL: the repo it starts in), since Orca
 #                                     takes no effort without one. A model or an effort no start would
 #                                     take: exit 2, saying why (worker_flags)
-#   crew.sh loads <repo>              before worker-start: does the account the worker will run on
+#   crew.sh loads <repo> [--agent A]  before worker-start: does the account the worker will run on
 #                                     (`crew.sh account`) load hi-crew in that repo? Without it
 #                                     none of its hooks run there, so the budget pause (hold.sh)
-#                                     does nothing (highness#347). Exit 0 yes, silent; 1 no and 3
+#                                     does nothing (highness#347). An agent (default crew.agent)
+#                                     that is not Claude Code has none to load. Exit 0 yes, silent; 1 no and 3
 #                                     cannot tell, each with one line saying so. Autostart then
 #                                     starts nothing there; a manual start only shows the line
 #   crew.sh held                     "autostart held <N> h: <reason>" while every pass has stopped
@@ -3549,11 +3550,14 @@ cmd_pr() {
 }
 
 # What lib/forge.sh tells of a PR, as a PR state: {state, draft, head}, so a watch on it tells a merge,
-# a close and a push, never CI or comments. Exit 1 when it cannot be read, 3 when nothing could ever
-# read it (a host no one configured, or not a PR url).
+# a close and a push, never CI or comments. Exit 1 when it cannot be read (a tool that is missing here too), 3
+# when nothing could ever read it (a host no one configured, or not a PR url).
 forge_state() { # <root> <pr url> <named>
   local v
-  v=$(forge_view "$1" "$2" "${3:-}" 2>/dev/null </dev/null) || { [ $? -ne 3 ] || return 3; return 1; }
+  v=$(forge_view "$1" "$2" "${3:-}" 2>/dev/null </dev/null) || {
+    [ $? -eq 3 ] && ! printf '%s\n' "$2" | grep -E '^https?://[^/]+/.+/pulls?/[0-9]+' >/dev/null && return 3
+    return 1
+  }
   case "$(printf '%s' "$v" | jq -r .state 2>/dev/null)" in
     open|merged|closed) printf '%s' "$v" | jq -c '{state, draft, head}' ;;
     unknown) return 3 ;;
@@ -3607,7 +3611,7 @@ EOF
 # state. Prints its url; exit 1 when there is none or nothing here can tell, 2 when the forge did not answer. A clone with more than
 # one remote may be a fork's, whose PR is in the upstream repo: gh knows which that is.
 find_pr() { # <facts json>
-  local ws branch url none=1
+  local ws branch url none=1 own r rest=''
   ws=$(printf '%s' "$1" | jq -r "$WS_PATH")
   [ -n "$ws" ] && [ -e "$ws/.git" ] || return 1   # without it git answers for a checkout around it
   branch=$(git -C "$ws" branch --show-current 2>/dev/null) || branch=''
@@ -3624,6 +3628,19 @@ find_pr() { # <facts json>
   [ -z "$url" ] || printf '%s' "$url" | jq -e '.state != "unknown" or (.reason // "" | startswith("unknown forge "))' >/dev/null 2>&1 || none=2
   printf '%s' "$url" | jq -er '.url // empty' 2>/dev/null && return 0
   [ "$(git -C "$ws" remote 2>/dev/null | grep -c .)" -gt 1 ] || return $none
+  # A parent on a forge gh does not read is asked itself, for the pull request that comes from this very fork: another
+  # person's branch may have the same name.
+  own=$(cd "$ws" && bash "$HERE/forge.sh" repo 2>/dev/null </dev/null | jq -r '.repo // empty' 2>/dev/null) || own=''
+  while IFS= read -r r; do
+    [ "$r" != origin ] || continue
+    [ -n "$own" ] && (cd "$ws" && HI_FORGE_REMOTE=$r bash "$HERE/forge.sh" repo 2>/dev/null </dev/null) | jq -e '.kind == "forgejo"' >/dev/null 2>&1 \
+      || { rest=1; continue; }
+    url=$(cd "$ws" && HI_FORGE_REMOTE=$r HI_FORGE_FROM=$own bash "$HERE/forge.sh" pr view --head "$branch" 2>/dev/null </dev/null) || { none=2; continue; }
+    printf '%s' "$url" | jq -er '.url // empty' 2>/dev/null && return 0
+  done <<EOF
+$(git -C "$ws" remote)
+EOF
+  [ -n "$rest" ] || return $none
   # Its silence is no "none" either, but where it says that no remote is of a host it knows: it never answers there.
   if ! url=$(cd "$ws" && gh pr list --head "$branch" --state all --limit 20 --json number,url 2>&1); then
     case "$url" in *'point to a known GitHub host'*) return $none ;; esac
@@ -3756,7 +3773,12 @@ sections_raw() {
   # Not known while Orca is silent: said, and what is read at the root is left out, never read at the cwd.
   if root=$(cmd_root 2>&1); then root=${root##*"$NL"}; else line=$root root=''; fi
   named=$(root_pinned)
-  [ -n "$root" ] || printf '%s' "$line" | jq -Rsc '{section: "sections", error: "the sections read at the root of this session are left out: \(split("\n")[0] | sub("^crew: "; ""))", rest: true}'
+  if [ -z "$root" ]; then
+    printf '%s' "$line" | jq -Rsc '{section: "sections", error: "the sections read at the root of this session are left out: \(split("\n")[0] | sub("^crew: "; ""))", rest: true}'
+  elif [ ! -d "$root" ]; then
+    jq -nc --arg r "$root" '{section: "sections", error: "the root pinned for this session, \($r), is not there any more, so its sections are left out: crew.sh root <dir> pins another", rest: true}'
+    root=$(derive_root); named=''
+  fi
   # The person's open work threads from the hi-threads journal, when that plugin keeps one here.
   bash "$HERE/threads-read.sh" pulse 2>/dev/null | jq -c '{section: "threads"} + .' 2>/dev/null
   # `agenda.sections` is the old name a team config may still use; `pulse.sections` wins when set.
@@ -3930,7 +3952,8 @@ watch_ticket() {
   # The PRs the ticket waits on (`waits_on`, a list of PR urls): each one that merges or closes is
   # told once, to the worker as a round, else the coordinator. Before the ticket's own PR, which
   # a ticket waiting on another may not have yet.
-  printf '%s' "$t" | jq -r '.waits_on // [] | if type == "array" then .[] else . end | strings | select(. != "")' \
+  # Not while a worker is being started: no one would tell it later, as each is told once.
+  printf '%s' "$t" | jq -r 'select((.starting | type) != "object") | .waits_on // [] | if type == "array" then .[] else . end | strings | select(. != "")' \
     | while IFS= read -r wp; do
       grep -qxF "$wp" "$w/$key.waits" 2>/dev/null && continue
       ws=$(wait_state "$t" "$wp" </dev/null) || continue
@@ -4878,11 +4901,13 @@ as_note_budget() {
 }
 
 # held: "autostart held <N> h: <reason>" once a hold has lasted over an hour, and at once
-# "autostart skips <keys>: <why>", a line per reason in as_unloaded's file; nothing otherwise.
+# "autostart skips <keys>: <why>", a line per reason in as_unloaded's file; nothing otherwise. A whole pass writes
+# that file anew, and one that stops short (full slots, a hold) leaves it standing: an hour with no pass at all (no
+# watch), and what it says may be long over.
 # The pulse shows it: neither makes an event, nor starts anything to look at.
 cmd_held() {
   local since='' reason='' now
-  [ ! -f "$AS_DIR/unloaded" ] || awk -F'\t' '
+  [ -z "$(find "$AS_DIR/unloaded" -mmin -60 2>/dev/null)" ] || awk -F'\t' '
     !($2 in k) { o[++n] = $2; k[$2] = $1; next }
     { k[$2] = k[$2] ", " $1 }
     END { for (i = 1; i <= n; i++) print "autostart skips " k[o[i]] ": " o[i] }' "$AS_DIR/unloaded"
@@ -5076,17 +5101,70 @@ cmd_trust() {
   exit $rc
 }
 
+# loads_new <repo dir> <config dir> <ids>: does one of <ids>, which load hi-crew in this checkout, load it in a new
+# workspace too? There the trunk's settings.json stands in for the checkout's; the person's own file for the clone,
+# which each workspace gets, wins over both. Exit 1: none, and why. A trunk not known changes nothing. HI_LOADS_BASE: the ref autostart branches from.
+loads_new() {
+  local id t=0
+  git -C "$1" rev-parse -q --verify "${HI_LOADS_BASE:-origin/HEAD}^{commit}" >/dev/null 2>&1 || return 0
+  while IFS="$TAB" read -r id _; do
+    case "$(plugin_says "$id" 2>/dev/null <"$1/.claude/settings.local.json")" in true) return 0 ;; esac
+    case "$(git -C "$1" show "${HI_LOADS_BASE:-origin/HEAD}:.claude/settings.json" 2>/dev/null | plugin_says "$id")" in
+      true) return 0 ;;
+      false) t=1; continue ;;
+    esac
+    # The trunk says nothing of it: on by the account, unless only this checkout's file turns it on. A plugin of the
+    # skills folder needs no line to load.
+    [ "$(plugin_says "$id" 2>/dev/null <"$1/.claude/settings.json")" = true ] || return 0
+    case "$id:$(plugin_says "$id" 2>/dev/null <"$2/settings.json")" in *:true|*@skills-dir:) return 0 ;; esac
+  done <<EOF
+$3
+EOF
+  if [ "$t" = 1 ]; then echo "hi-crew is not loaded in a new workspace of $1: the repo's own .claude/settings.json turns it off on the trunk (that line is the repo's to change, no setup of yours does), so its hooks, the budget pause among them, do not run in a worker there"
+  else echo "hi-crew is not loaded in a new workspace of $1: only $1/.claude/settings.json turns it on, and the trunk's does not (/hi-crew:setup enables it at user scope), so its hooks, the budget pause among them, do not run in a worker there"; fi
+  return 1
+}
+# plugin_says <id>: true or false, what the Claude Code settings on stdin say of that plugin; nothing when they do not.
+plugin_says() { jq -r --arg i "$1" '.enabledPlugins?[$i]? | select(. != null)' 2>/dev/null; }
+# plugin_on: do the Claude Code settings on stdin turn hi-crew on?
+plugin_on() { jq -e '[.enabledPlugins? // {} | to_entries[] | select(.key | startswith("hi-crew@")) | .value] | any(. == true)' >/dev/null 2>&1; }
+# plugin_off: do the Claude Code settings on stdin turn hi-crew off?
+plugin_off() { jq -e '[.enabledPlugins? // {} | to_entries[] | select(.key | startswith("hi-crew@")) | .value] | length > 0 and all(. == false)' >/dev/null 2>&1; }
+
 # loads: see the header. What a profile loads is setup.sh's to work out.
 cmd_loads() {
   need_jq
-  local dir d
-  [ $# -eq 1 ] || die 'usage: loads <repo>'
+  local dir d f trunk ids AGENT='' MODEL EFFORT
+  case "$#:${2:-}" in 1:) ;; 3:--agent) AGENT=$3 ;; *) die 'usage: loads <repo> [--agent <agent>]' ;; esac
+  [ -n "$AGENT" ] || worker_config "$(cmd_root)" 2>/dev/null
+  case "${AGENT:-}" in claude*|'') ;; *) exit 0 ;; esac
   dir=$(repo_dir "$1") || { echo "cannot tell whether a worker in $1 loads hi-crew: no directory for that repo"; exit 3; }
   d=${HI_WORKER_ACCOUNT:-${HI_ACCOUNT:-$(as_account)}}
-  bash "$HERE/setup.sh" loads hi-crew "$dir" "$d" >/dev/null 2>&1
+  # A workspace is judged at its main checkout: setup.sh asks there.
+  if [ -f "$dir/.git" ]; then dir=$(cd "$dir" && main_checkout) || dir=$(repo_dir "$1"); fi
+  trunk=$(git -C "$dir" show "${HI_LOADS_BASE:-origin/HEAD}:.claude/settings.json" 2>/dev/null) || trunk=''
+  ids=$(bash "$HERE/setup.sh" loads hi-crew "$dir" "$d" 2>/dev/null)
   case $? in
-    0) exit 0 ;;
-    1) echo "hi-crew is not loaded in $dir under $d, so its hooks, the budget pause among them, do not run in a worker there (/hi-crew:setup enables it at user scope)"; exit 1 ;;
+    0)
+      # A new workspace starts from the trunk, which this checkout may differ from.
+      loads_new "$dir" "$d" "$ids" || exit 1
+      exit 0 ;;
+    1)
+      f="$dir/.claude/settings.local.json"
+      if [ -f "$f" ] && plugin_off <"$f"; then
+        echo "hi-crew is not loaded in $dir: $f turns it off, so its hooks, the budget pause among them, do not run in a worker there (that file is the person's own for this clone: only on their yes, take the line out)"; exit 1
+      fi
+      f="$dir/.claude/settings.json"
+      if [ -f "$f" ] && plugin_off <"$f"; then
+        if [ -n "$trunk" ] && ! printf '%s' "$trunk" | plugin_off; then
+          echo "hi-crew is not loaded in $dir: $f turns it off, and the trunk no longer does (bring that checkout up to its trunk)"; exit 1
+        fi
+        echo "hi-crew is not loaded in $dir: $f turns it off, so its hooks, the budget pause among them, do not run in a worker there (that line is the repo's to change, no setup of yours does)"; exit 1
+      fi
+      if printf '%s' "$trunk" | plugin_on && ! { [ -f "$f" ] && plugin_on <"$f"; }; then
+        echo "hi-crew is not loaded in $dir: that checkout is behind its trunk, whose .claude/settings.json turns it on (bring that checkout up to its trunk)"; exit 1
+      fi
+      echo "hi-crew is not loaded in $dir under $d, so its hooks, the budget pause among them, do not run in a worker there (/hi-crew:setup enables it at user scope)"; exit 1 ;;
     *) echo "cannot tell whether a worker in $dir loads hi-crew: claude plugin list failed under $d$(command -v "${HI_CLAUDE:-claude}" >/dev/null 2>&1 || echo ' (no claude on this PATH)')"; exit 3 ;;
   esac
 }
@@ -5236,7 +5314,14 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
   # not started, its one try kept. Cannot tell counts as no, like a usage nobody can read.
   worker_config "$root"
   case "$AGENT" in
-    claude*|'') why=$(timed "$AS_LIMIT" bash "$HERE/crew.sh" loads "$repo" 2>/dev/null </dev/null); rc=$?
+    # Once per repo, account and pass: it asks claude for its plugin list.
+    claude*|'')
+      if rc=$(printf '%s\n' "$AS_LOADS" | awk -F'\t' -v r="$repo ${HI_WORKER_ACCOUNT:-}" '$1 == r { print $2; f = 1 } END { exit !f }'); then
+        why=$(printf '%s\n' "$AS_LOADS" | awk -F'\t' -v r="$repo ${HI_WORKER_ACCOUNT:-}" '$1 == r { print $3 }')
+      else
+        why=$(timed "$AS_LIMIT" bash "$HERE/crew.sh" loads "$repo" --agent claude 2>/dev/null </dev/null); rc=$?
+        AS_LOADS="$AS_LOADS$NL$repo ${HI_WORKER_ACCOUNT:-}	$rc	$why"
+      fi
       [ $rc -eq 0 ] || { as_unloaded "$key" "${why:-whether a worker in $repo loads hi-crew was not told within $AS_LIMIT s}" unloaded "$([ $rc -ne 1 ] || echo person)"; return 1; } ;;
   esac
   # A small ticket's own model and effort (highness#552). Not known: this ticket waits, its try kept.
@@ -5256,6 +5341,8 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
     "$label" "${url:+ ($url)}" >"$bf"
   err=$( (cd "$root" && bash "$HERE/crew.sh" spec --key "$key" --title "$title" --brief-file "$bf" --root "$root" --repo "$repo") 2>&1 >"$sf") \
     || { rm -f "$bf" "$sf"; as_failed "$key" "could not build the spec${err:+: $(printf '%s\n' "$err" | sed 's/^crew: //' | sed -n 1p)}; not retried (rm $AS_DIR/tried/$key to retry)"; return 1; }
+  # What it says of a spec it built: rights the repo's file could not grant, so the worker has the default ones.
+  printf '%s\n' "$err" | sed -n 's/^crew: //; /grants nothing/p' | while IFS= read -r why; do as_log note "$key" "$why"; done
   # The start a person's /hi-crew:start makes too (start.sh), with the ticket's lock: whoever holds the
   # key, or whatever dies here, there is one worker. Not over a setup that runs on: at most 120 s.
   serr=$(mktemp "${TMPDIR:-/tmp}/hi-crew-start.XXXXXX") || { as_failed "$key" "no temp file; not retried (rm $AS_DIR/tried/$key to retry)"; return 1; }
@@ -5558,10 +5645,11 @@ take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
 
 cmd_autostart() {
   need_jq
-  local dry='' root label max run handle rh busy nbusy free gate to dir cands c key skip why errf linked goal n=0 passed='' rc waits='' place=''
-  AS_NOTED=''
+  local dry='' root label max run handle rh busy nbusy free gate to dir cands c key skip why errf linked goal n=0 passed='' rc waits='' place='' picks=''
+  AS_NOTED='' AS_LOADS=''
   [ "${1:-}" = --dry-run ] && dry=1
   AS_DRY=$dry
+  HI_LOADS_BASE=$(as_get base) || HI_LOADS_BASE=origin/main; export HI_LOADS_BASE   # what as_start branches from
   # The usage check writes the workers' config too: the kept windows, and the headless turn it
   # runs when the endpoint gives no figures (highness#575).
   [ -z "$dry" ] || export HI_BUDGET_REFRESH=0 HI_BUDGET_KEEP=0
@@ -5580,6 +5668,8 @@ cmd_autostart() {
   if [ -z "$dry" ]; then
     mkdir -p "$AS_DIR"
     runner_lock "$AS_DIR/lock" || { echo "crew: another pass of autostart is at work (pid $(cat "$AS_DIR/lock/pid" 2>/dev/null)); nothing done" >&2; return 0; }
+    # What the last whole pass said of the tickets it held back stands until one looks again (cmd_held).
+    [ ! -f "$AS_DIR/unloaded" ] || touch "$AS_DIR/unloaded"
   fi
   max=$(as_num "$(as_get max_active)" 3)
   busy=$(timed "$AS_LIMIT" as_busy </dev/null); rc=$?
@@ -5691,9 +5781,13 @@ cmd_autostart() {
       dir=$(printf '%s' "$c" | jq -r '.repo // empty'); [ -n "$dir" ] || dir=$(as_get repo) || dir=$root
       case "$dir" in (id:*|name:*|path:*|/*) ;; (*) dir="path:$root/$dir" ;; esac
       dir=$(repo_dir "$dir") || dir=''
-      if to=$(place_pick "$(selected_org)" "$dir"); then as_log note "$key" "goes to the account $(place_name "$to")"
+      # Once per repo and pass: it asks each account for its plugin list.
+      if ! to=$(printf '%s\n' "$picks" | awk -F'\t' -v d="$dir" 'NF > 1 && $1 == d { print $2; f = 1 } END { exit !f }'); then
+        to=$(place_pick "$(selected_org)" "$dir") || to=''; picks="$picks$NL$dir$TAB$to"
+      fi
+      if [ -n "$to" ]; then as_log note "$key" "goes to the account $(place_name "$to")"
       elif [ "$gate" -eq 1 ] || [ "$gate$place" = 3 ]; then
-        as_unloaded "$key" 'no account of its organization has room, and crew.accounts allows no other that has' no-room; continue
+        as_unloaded "$key" 'no account of its organization has both room and hi-crew, and crew.accounts allows no other that has' no-room; continue
       fi
     fi
     [ -z "$place" ] || [ -n "$to$dry" ] || as_place "$nbusy" || return 0
@@ -6281,7 +6375,7 @@ cmd_resume() {
 cmd_adopt() {
   need_jq
   local key='' pr='' title='' ws='' repo='' brief_file='' root='' bgs=() view state o r n run='' handle='' named
-  local branch head row rows sel cur bf sf setup_err wout out rc spec_args model='' effort='' kept AGENT MODEL EFFORT WFLAGS WFIELD WHY SLABEL SMODEL SEFFORT
+  local branch head own row rows sel cur bf sf setup_err wout out rc spec_args model='' effort='' kept AGENT MODEL EFFORT WFLAGS WFIELD WHY SLABEL SMODEL SEFFORT
   [ $# -gt 0 ] && case "$1" in -*) ;; *) key=$1; shift ;; esac
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -6325,6 +6419,7 @@ cmd_adopt() {
   [ "$state" = open ] || die "adopt: $pr is $state, not open: nothing to hand over"
   printf '%s' "$view" | jq -e '.fork != true' >/dev/null \
     || die "adopt: $pr comes from a fork: its branch is pushed elsewhere, which a worker here cannot (not covered)"
+  own=$(printf '%s' "$view" | jq -r '.fork == null')
   branch=$(printf '%s' "$view" | jq -r '.branch // empty')
   head=$(printf '%s' "$view" | jq -r '.head // empty')
   [ -n "$branch" ] && [ -n "$head" ] || die "adopt: the answer about $pr names no branch or no head commit"
@@ -6357,6 +6452,7 @@ cmd_adopt() {
       row=$(printf '%s' "$rows" | jq -c 'sort_by(.isMainWorktree | not) | .[0] // empty')
       [ -n "$repo" ] || { [ -n "$row" ] && repo="id:$(printf '%s' "$row" | jq -r .repoId)"; } \
         || die "adopt: no Orca project for $o and no workspace on $branch: add the clone (orca repo add --path <clone>) or pass --repo"
+      [ "$own" != true ] || [ -z "$row" ] || adopt_own "$(printf '%s' "$row" | jq -r .path)" "$branch" "$head" "$pr" || exit 2
       [ -z "$row" ] || git -C "$(printf '%s' "$row" | jq -r .path)" fetch -q origin "$branch" 2>/dev/null \
         || printf 'crew: adopt: could not fetch %s; creating from what the clone has\n' "$branch" >&2
       setup_err=$(mktemp "${TMPDIR:-/tmp}/hi-crew-ws.XXXXXX") || die 'adopt: no temp file'
@@ -6381,6 +6477,7 @@ cmd_adopt() {
   [ -d "$ws" ] || die "adopt: the workspace is not a directory: '$ws'"
   ws=$(cd "$ws" && pwd -P)
   cur=$(git -C "$ws" branch --show-current 2>/dev/null) || cur=''
+  [ "$own" != true ] || adopt_own "$ws" "$branch" "$head" "$pr" || exit 2
   [ "$cur" = "$branch" ] || die "adopt: $ws is on '${cur:-no branch}', not the PR's branch $branch"
   [ -n "$repo" ] || repo="path:$ws"
   # The spec: the brief (the team's per-ticket notes) and a setup still running, then the handover.
@@ -6399,6 +6496,17 @@ cmd_adopt() {
        agent: $a, model: $m, effort: $e, handover: true}
         + (if $un == "" then {} else {unattended: true} end)')") || { rm -f "$sf"; die 'adopt: could not record the facts; nothing started'; }
   start_worker adopt "$key" "$key: $title (handover)" "$ws" "$root" "$run" "$handle" "$AGENT" "$sf" ${WFLAGS[@]+"${WFLAGS[@]}"}
+}
+
+# adopt_own <checkout> <branch> <PR head> <pr>: the forge's answer does not say whether the PR comes from a fork. It
+# does when the repo has no such branch at that commit, and a worker would push to another one of that name.
+adopt_own() {
+  local out
+  out=$(GIT_TERMINAL_PROMPT=0 timed 60 git -C "$1" ls-remote origin "refs/heads/$2" 2>/dev/null </dev/null) \
+    || { warn "adopt: whether $4 comes from a fork is not known: its forge does not say, and origin did not answer"; return 0; }
+  [ "$(printf '%s\n' "$out" | cut -f1)" != "$3" ] || return 0
+  printf 'crew: adopt: %s may come from a fork: its forge does not say, and the branch %s of the repo itself is not at its head %s. If it was pushed to just now, run it again; a team'"'"'s own forge.commands.pr_view can answer `fork`\n' "$4" "$2" "$3" >&2
+  return 2
 }
 
 # The unarchived worktrees of Orca's list that belong to a repo, as a JSON array. On GitHub by Orca's

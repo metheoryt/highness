@@ -105,6 +105,10 @@ start_one() { # <new organization> <list> <flag> [gone: the ticket's repository 
   if [ -n "${4:-}" ]; then git -C "$T/root" remote add origin https://forge/acme/app.git 2>/dev/null; sed -i.was "s|path:$WS|path:$T/nowhere|" "$HIGHNESS_CONFIG"; fi
   out=$(bash "$C" autostart $3 2>&1); }
 start_one org-a '[]' --dry-run; has 'the selected account is spent, another of its organization is not: it starts there' "$out" 'goes to the account a@x'
+printf '#!/bin/sh\necho x >>"%s"\nexec "%s" "$@"\n' "$TOP/listed" "$HI_CLAUDE" >"$TOP/bin/claude-counted"; chmod +x "$TOP/bin/claude-counted"
+jq '.crew.autostart |= (.max_active = 9 | .candidates |= . + "; " + (. | gsub("AB-2"; "AB-3")))' "$HIGHNESS_CONFIG" >"$TOP/j" && mv "$TOP/j" "$HIGHNESS_CONFIG"
+one=$(HI_CLAUDE="$TOP/bin/claude-counted" bash "$C" autostart --dry-run 2>&1 | grep -c 'goes to the account a@x')
+check 'two tickets of one repository: both there, each account asked for its plugins as for one' "$one $(grep -c x "$TOP/listed")" '2 2'
 start_one org-a '[]' ''
 has '...for real: its pane opened on that account, in a workspace of its own' "$(grep 'terminal create' "$T/log" | tail -1)" "--worktree path:$T/ws2 --keep-open --title ws2 --command CLAUDE_CONFIG_DIR='$T/old' claude --dangerously-skip-permissions"
 check '...its Dispatch there, the account in its facts' "$(grep -c -- '--terminal term_c' "$T/starts") $(bash "$C" get --last AB-2 | jq -r '.account')" "1 $T/old"
@@ -113,6 +117,7 @@ HI_CLAUDE="$TOP/bin/claude-new" HI_ACCOUNT="$TOP/world/new" start_one org-a '[]'
 start_one org-a '[]' --dry-run; jq '.crew.agent = "codex"' "$HIGHNESS_CONFIG" >"$TOP/j" && mv "$TOP/j" "$HIGHNESS_CONFIG"
 hasnt 'a worker of another agent is placed on no Claude account' "$(bash "$C" autostart --dry-run 2>&1)" 'goes to the account'
 start_one org-b '[]' --dry-run; has 'another organization, no list: not started, and why' "$out" 'crew.accounts allows no other that has'
+start_one org-a '[]' --dry-run gone; has 'its repository cannot be found: another account of its organization still does' "$out" 'goes to the account a@x'
 start_one org-b '["a@x"]' --dry-run gone; has 'its repository cannot be found: no list is read in its stead' "$out" 'crew.accounts allows no other that has'
 start_one org-b '["a@x"]' --dry-run; has '...and with it on the list, there' "$out" 'goes to the account a@x'
 
