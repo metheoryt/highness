@@ -41,10 +41,10 @@ cl_place() {
   local dir url
   PLACE=$(. "$HERE/threads-read.sh"; th_project "$PWD") && [ -n "$PLACE" ] || return 1
   # A repos.txt in a folder that is no checkout makes no umbrella: the repository is its own place.
-  # Unless the file does list clones, `<dir> <url>`: one it leaves out may be one that must not move.
+  # Unless the file does list clones, `<dir> [<url>]`: one it leaves out may be one that must not move.
   if [ ! -d "$PLACE/.git" ]; then
     while read -r dir url _ || [ -n "$dir" ]; do
-      case "$dir" in ''|'#'*) ;; *) case "$url" in *[:/]*) return 1 ;; esac ;; esac
+      case "$dir" in ''|'#'*) ;; *) case "$url" in *[:/]*) return 1 ;; esac; [ ! -e "$PLACE/$dir/.git" ] || return 1 ;; esac
     done <"$PLACE/repos.txt"
     PLACE=$(. "$HERE/threads-read.sh"; _repo "$PWD")
   fi 2>/dev/null
@@ -140,8 +140,10 @@ cl_tell() {
   if [ -n "$told" ]; then
     # An age that has doubled since is news: a session lives for days.
     # So is another refresh that outlasts the wait, unless it is one more try at a dead network.
-    [ -z "$RUNNING" ] || grep "^old$TAB[0-9]*${TAB}network$TAB" "$D/result" >/dev/null 2>&1 ||
-      RUNNING="1 $(cat "$D/lock/at" 2>/dev/null)"
+    if [ -n "$RUNNING" ]; then
+      RUNNING=$(cat "$D/lock/at" 2>/dev/null)
+      ! grep "^old$TAB[0-9]*${TAB}network$TAB" "$D/result" >/dev/null 2>&1 || RUNNING=''
+    fi
     key="$RUNNING|$(awk -F'\t' -v t="$(now)" 'NR > 1 { n = 0
       if ($2 > 0) for (h = (t - $2) / 3600; h >= 1; h /= 2) n++
       if ($1 == "old") printf "%s %s %s;", $3, $4, n }' "$D/result" 2>/dev/null)"
@@ -157,12 +159,17 @@ cl_tell() {
 }
 
 cl_lock() {
+  local was
   mkdir -p "$D" 2>/dev/null || return 1
   if ! mkdir "$D/lock" 2>/dev/null; then
+    was=$(cat "$D/lock/pid" 2>/dev/null)
     # One an hour old is no pass: its pid is another process's by now.
     ! cl_running || [ "$RAN" -gt 3600 ] || return 1
-    # Of two that find it dead, one moves it away.
-    mv "$D/lock" "$D/dead.$$" 2>/dev/null && rm -rf "$D/dead.$$" && mkdir "$D/lock" 2>/dev/null || return 1
+    # Of two that find it dead, one moves it away. The other may move the lock the first has taken
+    # since: that one goes back.
+    mv "$D/lock" "$D/dead.$$" 2>/dev/null || return 1
+    [ "$(cat "$D/dead.$$/pid" 2>/dev/null)" = "$was" ] || { mv "$D/dead.$$" "$D/lock" 2>/dev/null; return 1; }
+    rm -rf "$D/dead.$$"; mkdir "$D/lock" 2>/dev/null || return 1
   fi
   now >"$D/lock/at" && printf '%s\n' "$$" >"$D/lock/pid"
 }
@@ -230,7 +237,8 @@ cl_one() { # <work dir> <clone>: prints its row
   cl_work() { # why: what in the clone holds it where it is
     local st
     if [ "$(g symbolic-ref -q --short HEAD 2>/dev/null)" != "$trunk" ]; then why='not on its trunk'
-    elif [ -e "$CLONE/.git/MERGE_HEAD" ] || [ -e "$CLONE/.git/CHERRY_PICK_HEAD" ] || [ -e "$CLONE/.git/REVERT_HEAD" ]; then why='a merge under way'
+    elif [ -e "$CLONE/.git/MERGE_HEAD" ] || [ -e "$CLONE/.git/CHERRY_PICK_HEAD" ] || [ -e "$CLONE/.git/REVERT_HEAD" ] ||
+      [ -d "$CLONE/.git/rebase-apply" ] || [ -d "$CLONE/.git/rebase-merge" ]; then why='a merge or rebase under way'
     # Submodules keep the commit they are at, so they read as changed after a fast-forward.
     elif ! st=$(g status --porcelain --untracked-files=no --ignore-submodules=all 2>/dev/null); then why='git cannot read it'
     elif [ -n "$st" ]; then why='uncommitted changes'

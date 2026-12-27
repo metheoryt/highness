@@ -86,6 +86,7 @@ git -C "$UMB/beta" commit -qam mine; kept "a commit of its own" 'commits its rem
 git -C "$UMB/beta" reset -q --hard origin/main
 git -C "$UMB/beta" checkout -q -b side; kept "another branch" 'not on its trunk'
 git -C "$UMB/beta" checkout -q main
+mkdir "$UMB/beta/.git/rebase-apply"; kept "a git am that stopped" 'a merge or rebase under way'; rmdir "$UMB/beta/.git/rebase-apply"
 later; echo note >"$UMB/beta/untracked"; push beta v5
 assert_eq "an untracked file: nothing to tell" '' "$(say "$UMB")"
 assert_eq "an untracked file does not hold the clone back" "v5 note" "$(cat "$UMB/beta/f") $(cat "$UMB/beta/untracked")"
@@ -154,6 +155,9 @@ assert_contains "a clone with no origin does not hide how old the others are" "$
 git -C "$UMB" checkout -q repos.txt; rm -rf "$UMB/bare"
 # After a dead network the wait is 10 seconds, whatever longer one is set: the message is through while it still hangs.
 later; : >"$SANDBOX/down"; say "$UMB" >/dev/null; later; : >"$SANDBOX/hang"; rm "$SANDBOX/down"
+begun; HI_CLONES_WAIT=1 say "$UMB" try >/dev/null; rm "$SANDBOX/hang"; : >"$SANDBOX/down"; wait $a; quiet
+assert_eq "a dead network: the end of one more try is no news to a session" '' "$(say "$UMB" try)"
+later; : >"$SANDBOX/hang"; rm "$SANDBOX/down"
 HI_CLONES_WAIT=600 say "$UMB" again >"$SANDBOX/o" & a=$!
 n=0; while kill -0 $a 2>/dev/null && [ $((n += 1)) -lt 600 ]; do sleep 0.1; done
 kill -0 $a 2>/dev/null && r=held || r=through
@@ -200,6 +204,8 @@ git -C "$SANDBOX/lone" checkout -q f; echo 'x y' >"$SANDBOX/repos.txt"; later; p
 assert_eq "a repos.txt above it in a folder that is no checkout: fresh all the same" v12 "$(cat "$SANDBOX/lone/f")"
 echo 'elsewhere/alpha git@forge.test:alpha.git' >"$SANDBOX/repos.txt"; later; b=$(snap "$SANDBOX/lone"); say "$SANDBOX/lone" >/dev/null
 assert_eq "…but one that a list of clones there leaves out stays" "$b" "$(snap "$SANDBOX/lone")"
+echo umb >"$SANDBOX/repos.txt"; later; say "$SANDBOX/lone" >/dev/null
+assert_eq "…a list with no addresses too" "$b" "$(snap "$SANDBOX/lone")"
 rm "$SANDBOX/repos.txt"
 
 # --- turned off, and what is not a place ---
