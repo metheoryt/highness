@@ -75,11 +75,11 @@ FAKE_HOLDER='' watch; quiet 'nor while Orca does not say who holds it'
 check 'and nothing is used up' "$(ls "$W/S-1.slept" 2>/dev/null)" ''
 FAKE_HOLDER=term_new watch; FAKE_HOLDER=term_new watch
 check 'once another holds it: told once, from that one' "$(told)|$(grep -c -- '--from term_new --type status --delivery immediate' "$SENT")" '1|1'
-H="$HIGHNESS_STATE/crew/handles/run_s1"; mv "$H" "$T/handle"
+H="$HIGHNESS_STATE/crew/handles/run_s1"; mv "$H" "$H-other"   # the one of another Run, which mail is sent from
 start; err e1; FAKE_HOLDER='' watch; FAKE_HOLDER='' watch
 check 'a coordinator with no terminal: told once that it could not be' "$(told)|$(events)" \
-  "$(printf "0|S-1\tcut off by the computer's sleep, and the watch could not tell it to continue (no coordinator terminal): tell it yourself\t")"
-mv "$T/handle" "$H"
+  "$(printf "0|S-1\tcut off by the computer's sleep, and the watch could not tell it to continue (no coordinator terminal): tell it yourself\tcoordinator")"
+mv "$H-other" "$H"
 
 # --- a look cut off after its claim: it may have typed, so the coordinator looks; an older copy's claim was told
 start; err e1; mkdir -p "$W/S-1.slept/e1"; : >"$W/S-1.slept/e1/claimed"; watch; watch

@@ -24,6 +24,10 @@ start; lost n1; watch; quiet 'a turn the restart cut off: Orca itself tells that
 start; ended; lost n1; FAKE_HOLDER=term_old FAKE_GONE=term_old watch; quiet 'the Run on a terminal the restart closed: not yet'
 FAKE_HOLDER='' watch; quiet 'nor while Orca does not say who holds it'
 FAKE_HOLDER=term_new watch; check 'and once another holds it, told from that one' "$(told)|$(grep -c -- '--from term_new --type status --delivery immediate' "$SENT")" '1|1'
+H="$HIGHNESS_STATE/crew/handles/run_s1"; mv "$H" "$H-other"; start; ended; lost n1; FAKE_HOLDER='' watch; FAKE_HOLDER='' watch
+check 'a coordinator with no terminal (a chat): told once that nobody told the worker' "$(told)|$(events)" \
+  "$(printf "0|S-1\tits background tasks died in a restart, and the watch could not tell it to continue (no coordinator terminal): tell it yourself\tcoordinator")"
+mv "$H-other" "$H"
 start; ended; lost n1 '' human; watch; quiet 'the notice pasted by someone'
 start; jq -cn --arg t "<task-notification><status>stopped</status><summary>$ONE</summary></task-notification>" '{type:"assistant",isSidechain:false,uuid:"q1",message:{model:"claude-opus-5-5",content:[{type:"text",text:$t}]}}' >>"$TR"; watch; quiet 'a worker quoting the notice'
 start; ended; lost n1 "Background command \"grep $DIED\" was stopped"; watch; quiet 'a task named after the notice'

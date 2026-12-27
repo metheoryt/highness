@@ -27,9 +27,9 @@ start; limit l1 null; watch; check 'no reset named, an old error: told' "$(told)
 start; limit l1 null false "$(jq -nr --argjson n "$NOW" '$n | todate')"; watch; quiet 'no reset named, a fresh error: it waits'
 
 start; limit l1 $PAST; FAKE_HOLDER='' watch; quiet 'Orca does not say who holds the Run: the next look asks again'
-H="$HIGHNESS_STATE/crew/handles/run_s1"; mv "$H" "$T/handle"; FAKE_HOLDER='' watch
+H="$HIGHNESS_STATE/crew/handles/run_s1"; mv "$H" "$H-other"; FAKE_HOLDER='' watch
 check 'a coordinator with no terminal (a chat): it hears that nobody was told' "$(told)|$(events | grep -c '(no coordinator terminal)')" '0|1'
-mv "$T/handle" "$H"
+mv "$H-other" "$H"
 start; limit l1 $PAST; FAKE_HOLDER=term_old FAKE_GONE=term_old watch; quiet 'the Run on a terminal a restart closed: not yet'
 FAKE_HOLDER=term_new watch; check '...and once another holds it, told from that one' "$(told)|$(grep -c -- '--from term_new' "$SENT")" '1|1'
 
