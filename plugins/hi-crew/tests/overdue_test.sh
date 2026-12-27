@@ -68,6 +68,8 @@ i=$(item p1); say drop; box answer "$i" "$T/say" >/dev/null; check 'given up: it
 has 'twice is told' "$(box answer "$i" "$T/say")" 'it was answered already'
 i=$(item p2); say keep; box answer "$i" "$T/say" >/dev/null; check 'still wanted: it stays, off the list' "$(left p2) $(up)" 'there p3'
 day 8.9; hasnt 'and rests' "$(up)" p2; day 9.1; has 'then comes again' "$(up)" p2
+say keep; at 9.2; box answer "$(item p2)" "$T/say" >/dev/null; bash "$R" add p2 '{"promised":"2026-01-13"}'
+day 11; hasnt 'it rests again' "$(up)" p2; day 12.1; has 'a promised day ends the rest' "$(up)" p2
 say maybe; has 'any other answer is refused' "$(box answer "$(item p2)" "$T/say")" 'this takes'; check 'and nothing done' "$(left p2)" there
 bash "$R" finish p3 '{"state":"done"}'; hasnt 'one that left another way is gone at once' "$(list)" 'loose p3'
 
@@ -103,8 +105,13 @@ echo '{"crew":{"inbox":true,"jobs":{"mondays":{"run":"x","recommended":"sweep"}}
 has 'nor did the sweep' "$(line)" 'has NOT RUN yet'
 mkdir -p "$T/state/begun"; echo '{"at":"2026-01-01T00:00:00Z","unread":[{"repo":"/x/app","why":"gone"}]}' >"$T/state/begun/last.json"
 bash "$R" add mondays '{"kind":"recurring-job","parent":"inbox","due":"1w"}'
+has 'its entry alone, as a first run that failed leaves it, is no run' "$(line)" 'has NOT RUN yet'
+bash "$R" log append '{"kind":"report","entry":"mondays","exit":3,"at":"2026-01-01T00:00:00Z"}'; has 'nor is that failure' "$(line)" 'has NOT RUN yet'
+bash "$R" log append '{"kind":"report","entry":"mondays","exit":0,"at":"2026-01-01T00:00:00Z"}'
 at 1; has 'when each ran' "$(line)" 'the clones searched on 2026-01-01'; has 'the sweep too' "$(line)" 'the loose ends gone through on 2026-01-01'; has 'what was not read' "$(line)" 'not read in full: app'
 at 4; has 'a search that stopped' "$(line)" 'the search of the clones has STOPPED'; at 15; has 'a sweep that stopped' "$(line)" 'the sweep of the loose ends has STOPPED'
+jq -c '.crew.jobs.other = {run: "x", recommended: "sweep"}' "$HIGHNESS_CONFIG" >"$T/u" && mv "$T/u" "$HIGHNESS_CONFIG"
+has 'another that never ran hides it not' "$(line)" 'loose ends has STOPPED'; has 'and is said too' "$(line)" 'has NOT RUN yet'
 
 echo '--- a register that does not read'
 clean; loose p1 "$ME"; day 2; echo broken >"$T/state/log.jsonl"

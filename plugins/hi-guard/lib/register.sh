@@ -212,6 +212,8 @@ cmd_list() {
   local last t; last=$(last_reports) || die "list: could not read $LOG"; t=$(now_epoch) || exit 2
   for f in "$REG"/*.json; do
     [ -f "$f" ] || continue
+    # jq says nothing of an empty file, and whoever lists would take its entry for one that left.
+    [ -s "$f" ] || { [ ! -e "$f" ] || printf 'register: list: %s is empty\n' "$f" >&2; continue; }
     jq -c --arg k "$kind" --arg p "$parent" --argjson m "$last" --argjson now "$t" "$FOLD$DUES"'
       fold | select(($k == "" or .kind == $k) and ($p == "" or .parent == $p)) | . + dues($m; $now)' "$f"
   done

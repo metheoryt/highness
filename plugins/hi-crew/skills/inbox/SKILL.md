@@ -56,7 +56,7 @@ does (they keep it in their own config) and stop.
    - **a finding**: `{"answer": "yes"|"no", "reply": "<their words>"}` and `inbox answer`.
 
    The last line of the listing says how much begun work is open and held back and when it was last searched for. Pass on only
-   what is wrong in it: a search that STOPPED, something not read.
+   what is wrong in it: a search or a sweep that STOPPED or has NOT RUN, something not read.
 
 6. Say in one line what the command printed. `answered already` (exit 3): another session was first; show what was
    answered, and when. Ask which they mean, when their words leave it open: to change it, `bash "$C" inbox answer <id> --again

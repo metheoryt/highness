@@ -140,5 +140,6 @@ assert_eq "a clone that is gone is unread, and its entries stay" "its folder is 
 mv "$R.away" "$R"
 echo broken >"$ST/register/bad.json"; out=$(begun 9); rc=$?
 assert_eq "the register cannot be read: it stops, and says so" "1 begun: the register cannot be read, so nothing was looked at" "$rc ${out#wt: }"
+: >"$ST/register/bad.json"; out=$(begun 9); assert_eq "nor with an empty entry in it" "1 begun: the register cannot be read, so nothing was looked at" "$? ${out#wt: }"
 rm "$ST/register/bad.json"
 assert_summary

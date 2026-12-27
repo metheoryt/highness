@@ -21,7 +21,7 @@
 #                                            list beside it: the entries that stay
 #
 #   $DIR/inbox/.entries/<id>.json   the item, its `entries` as they were when it was raised. What is shown is read anew
-#   $DIR/overdue/<entry>.json       {rounds, next}: how often it was left or kept, and when it may come again (epoch)
+#   $DIR/overdue/<entry>.json       {rounds, since, next}: how often it was left or kept, when last, and when it may come again (epoch)
 #   $DIR/overdue/raised             the items raised in the last day, TSV: when (epoch), id, place of work
 #   $DIR/overdue/at                 when the watch last looked (epoch); it looks once in HI_OVERDUE_EVERY seconds (an hour)
 OD_FEW=3 OD_WEEK=604800
@@ -30,11 +30,9 @@ od_now() { if [ -n "${HIGHNESS_NOW:-}" ]; then jq -nr 'env.HIGHNESS_NOW | fromda
 
 # od_load: one reading of the register and the decisions, for all that a command asks below. Exit 1: they cannot be read.
 OD_ALL='' OD_LOG='' OD_READ=''
-# One damaged entry too: `list` names it on stderr, or skips it when it is empty, and goes on, and it would be taken for one
-# that left.
+# One damaged entry too: `list` names it on stderr and goes on, and it would be taken for one that left.
 od_load() {
-  local err f rc=0; OD_READ=''
-  for f in "${DIR%/crew}"/register/*.json; do [ ! -f "$f" ] || [ -s "$f" ] || { warn "the register: $f is empty"; return 1; }; done
+  local err rc=0; OD_READ=''
   err=$(mktemp "${TMPDIR:-/tmp}/hi-overdue.XXXXXX") || return 1
   OD_ALL=$(reg list 2>"$err") && [ ! -s "$err" ] && OD_LOG=$(reg log read --kind decision 2>"$err") || rc=1
   [ ! -s "$err" ] || cat "$err" >&2
@@ -133,15 +131,16 @@ od_unraised() {
 od_rest() {
   local f="$DIR/overdue/$1.json" was
   was=$(jq -c 'objects' "$f" 2>/dev/null); [ -n "$was" ] || was='{}'
-  printf '%s' "$was" | jq -c --argjson now "$(od_now)" --argjson w "$OD_WEEK" '(.rounds // 0) as $n | {rounds: ($n + 1), next: ($now + $w * ([8, pow(2; $n)] | min))}' | inbox_write "$f"
+  printf '%s' "$was" | jq -c --argjson now "$(od_now)" --argjson w "$OD_WEEK" '(.rounds // 0) as $n | {rounds: ($n + 1), since: $now, next: ($now + $w * ([8, pow(2; $n)] | min))}' | inbox_write "$f"
 }
 
-# od_awake: of the rows on stdin, those that do not rest.
+# od_awake: of the rows on stdin, those that do not rest. A promised date that comes after the rest began ends it.
 od_awake() {
   local f rests
   # A file that does not read hides no entry.
-  rests=$(for f in "$DIR"/overdue/*.json; do [ ! -f "$f" ] || jq -c --arg e "${f##*/}" '{($e | rtrimstr(".json")): (.next // 0)}' "$f" 2>/dev/null; done)
-  jq -c --argjson now "$(od_now)" --slurpfile r <(printf '%s\n' "$rests") '($r | add // {}) as $r | select(($r[.entry] // 0) <= $now)'
+  rests=$(for f in "$DIR"/overdue/*.json; do [ ! -f "$f" ] || jq -c --arg e "${f##*/}" '{($e | rtrimstr(".json")): {next: (.next // 0), since: (.since // 0)}}' "$f" 2>/dev/null; done)
+  jq -c --argjson now "$(od_now)" --slurpfile r <(printf '%s\n' "$rests") '($r | add // {}) as $r | ($r[.entry] // {next: 0, since: 0}) as $z
+    | select($z.next <= $now or (.promised != "" and ((.promised + "T00:00:00Z" | fromdateiso8601) as $by | $by > $z.since and $by <= $now)))'
 }
 
 # overdue_pass: the watch's part.
@@ -238,22 +237,23 @@ answer_entry() {
 # overdue_line: under the listing, of the whole machine: how much is open, how much is held back, when the searches last ran
 # and what they could not read, so that a list that is not whole, or a search that stopped, is seen. In the words of WORDS.
 overdue_line() {
-  local rest last jobs on=''
+  local rest last jobs ran on='' j
   if { [ -z "$OD_READ" ] && ! od_load; } || ! rest=$(od_unraised); then echo 'begun work: the register could not be read' | said_lines; return 0; fi
   [ "$(bash "$CONFIG" get --user '.begun.enabled' 2>/dev/null)" != true ] || on=1
   jobs=$(bash "$CONFIG" get --user .crew.jobs 2>/dev/null | jq -c '[to_entries[]? | select((.value | type) == "object" and .value.recommended == "sweep") | .key]' 2>/dev/null); [ -n "$jobs" ] || jobs='[]'
+  # A job's entry is there after a failed run too: only one that ended well went through them.
+  ran=$(printf '%s' "$jobs" | jq -r '.[]' | while IFS= read -r j; do reg log read --entry "$j" --kind report </dev/null | jq -c 'select((.exit // 0) == 0) | .entry' | sort -u; done | jq -sc .); [ -n "$ran" ] || ran='[]'
   last=$(jq -c 'objects' "${DIR%/crew}/begun/last.json" 2>/dev/null); [ -n "$last" ] || last='{}'
-  printf '%s\n' "$OD_ALL" | jq -rs --argjson l "$last" --argjson now "$(od_now)" --arg on "$on" --argjson jobs "$jobs" --argjson held "$(printf '%s\n' "$rest" | grep -c .)" --argjson words "${WORDS:-[]}" "$JQ_SAY"'
+  printf '%s\n' "$OD_ALL" | jq -rs --argjson l "$last" --argjson now "$(od_now)" --arg on "$on" --argjson jobs "$jobs" --argjson ran "$ran" --argjson held "$(printf '%s\n' "$rest" | grep -c .)" --argjson words "${WORDS:-[]}" "$JQ_SAY"'
     [(map(select(.kind == "pointer")) | "begun work: \(length) open"), "\($held) overdue and held back",
      (if $on == "" then "the clones are not searched, that is off" elif $l.at == null then "the clones were not searched yet"
       elif $now - ($l.at | fromdateiso8601) >= 259200 then "the search of the clones has STOPPED, last on \($l.at[:10])"
       else "the clones searched on \($l.at[:10])" end),
      (if $on == "" then empty else ($l.unread // []) | map(.repo | split("/") | last) | unique | select(length > 0) | "not read in full: \(join(", "))" end),
-     (map(select(.kind == "recurring-job" and (.id as $i | $jobs | index([$i])))) as $s
+     (map(select(.kind == "recurring-job" and (.id as $i | $ran | index([$i])))) as $s
       | if $jobs == [] then (if any(.[]; .source == "turns") then "no job goes through the loose ends" else empty end)
-        elif ($jobs - ($s | map(.id))) != [] then "a sweep of the loose ends has NOT RUN yet"
-        else ($s | map(.reported_at // "") | min | if . == "" then "?" else .[:10] end) as $d
-          | if any($s[]; (.missed // 1) > 0) then "the sweep of the loose ends has STOPPED, last on \($d)" else "the loose ends gone through on \($d)" end end)]
+        else (if ($jobs - ($s | map(.id))) != [] then "a sweep of the loose ends has NOT RUN yet" else empty end), if $s == [] then empty else ($s | map(.reported_at // "") | min | if . == "" then "?" else .[:10] end) as $d
+          | if any($s[]; (.missed // 1) > 0) then "the sweep of the loose ends has STOPPED, last on \($d)" else "the loose ends gone through on \($d)" end end end)]
     | map(say) | join("; ")'
 }
 
