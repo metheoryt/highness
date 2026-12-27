@@ -96,10 +96,11 @@ The default was 50 before (highness#604); to keep that, set both keys to 50.
 The figures come live from the plan's usage endpoint (no tokens spent, every machine on the account
 counted). A manual `/hi-crew:start` never holds.
 
-When no figure can be read, one autostarted worker per account goes on and the others wait until one can;
-with none at work, one starts. The one is whoever asked first, until it has been silent for half an hour.
-`crew.budget.on_unknown` changes that: `"hold"` stops them all, `"go"` none. The queue's jobs wait in any
-case but `"go"`.
+When no figure can be read, one autostarted worker per account goes on: the first to make a tool call.
+The others pause at their next tool call until a figure can be read. Once that worker has made no call for
+half an hour (it ended, or waits for you), a paused worker takes its place or a new one starts; with no worker
+busy at all, a new one starts at once. `crew.budget.on_unknown` in your own config changes that: `"hold"`
+pauses every worker, `"go"` none. Jobs of the queue (`jobs.sh`) wait for a figure unless it is `"go"`.
 
 `budget.sh accounts` says where every account of yours stands, one line each: how many points agents may
 still spend of each window (a point is 1% of it), or why they stand and until when.
@@ -211,9 +212,10 @@ Known gaps:
   sessions.
 
 **A worker the plan's own limit stopped.** A worker that reaches 100% in the middle of a turn is stopped by Claude
-Code, not by the pause. Once that limit has reset, the next watch pass tells it to continue, once, and tells its
-coordinator. It holds for every ticket worker, autostarted or not, but not for your own sessions, and it leaves alone
-the same ones as after a sleep (below).
+Code, not by the pause. Once that limit has reset, the next pass of the watch (every ten minutes) tells it to
+continue, once, and tells its coordinator. This goes for every ticket worker, autostarted or not. It does not touch
+your own sessions, nor a worker with an open question to you or a dialog on its screen, nor the others left alone
+after a sleep (below).
 
 ## After the computer sleeps
 

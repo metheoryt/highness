@@ -156,8 +156,9 @@ lost_ticket() {
     lost_tell "it was resumed at $(fact "$t" resumed_at) and lost again soon after, so the watch did not resume it: see why it stops, then crew.sh resume $key"
     return 0
   fi
-  as_usage >/dev/null 2>&1 || return 0
   rh=$(as_coordinator "$run") || return 0
+  # The lost one still holds a slot. With no figure it comes back when nobody goes on in its place (exit 3).
+  as_usage 1 >/dev/null 2>&1; case $? in 0|3) ;; *) return 0 ;; esac
   mkdir "$c/claimed" 2>/dev/null || return 0
   lost_plugin
   err=$(bash "$HERE/crew.sh" resume "$key" --lost "$d" --from "${rh#*"$TAB"}" 2>&1 >/dev/null </dev/null); rc=$?

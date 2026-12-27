@@ -4129,12 +4129,13 @@ slept_continue() {
             and (.type != "escalation" or ((.payload // "{}" | fromjson? // {}) | (.stopReason // "") != ""))))' >/dev/null 2>&1 || return 0
   # A restart leaves the Run on a dead terminal until a session or the watch's own pane holds it again: the
   # next look speaks from that one, and the notice is not used up now, nor when Orca does not say who holds it.
-  if [ "${lost#* }" = restart ]; then
+  # One that stood at a limit for hours may have been restarted meanwhile.
+  case "$lost" in *' restart'|*' limit '*)
     # As everyone sees the Run: to a session in a new terminal Orca says it is its own, on the dead one.
     m=$(unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID; run_holder "$run" </dev/null)
     case "${m%%"$TAB"*}" in terminal|pass) handle=$(printf '%s' "$m" | cut -f2) ;; esac
-    case "$handle" in term_*) ;; *) return 0 ;; esac
-  fi
+    case "$handle" in term_*) ;; *) return 0 ;; esac ;;
+  esac
   mkdir -p "$DIR/watch/$key.slept" && mkdir "$c" 2>/dev/null && : >"$c/claimed" || return 0
   [ -n "$handle" ] || handle=$(cat "$DIR/handles/$run" 2>/dev/null) || handle=''
   code='no coordinator terminal'
@@ -4915,17 +4916,20 @@ cmd_usage() {
 }
 
 # Prints one line saying how the usage stands; exit 1 when it holds the pass (lib/budget.sh).
-# Exit 3: no figure can be read, which stops nothing by itself (highness#604), and none of the $1 busy slots is
-# taken, so one worker may start; the place hold.sh keeps for the one that goes on is freed for it.
+# Exit 3: no figure can be read, which stops nothing by itself (highness#604), and nobody goes on there: none of
+# the $1 busy slots is taken, or no worker of that account has made a tool call for half an hour (hold.sh vacant: they
+# wait for a person, or run on another account). So one worker may start.
 as_usage() { # <busy slots>
-  local acc out
+  local acc out how=''
   acc=${HI_ACCOUNT:-$(as_account)}
   out=$(bash "$HERE/budget.sh" check "$acc") && { printf '%s\n' "$out"; return 0; }
   case "$out" in
-    'usage unknown on '*', one worker goes on') if [ "$1" -eq 0 ]; then
-      [ -n "${AS_DRY:-}" ] || bash "$HERE/hold.sh" unclaim "$acc"
-      printf '%s, and none is at work\n' "$out"; return 3
-    fi ;;
+    'usage unknown on '*', one worker goes on')
+      [ "$1" -ne 0 ] || how=now
+      [ -z "${AS_DRY:-}" ] || [ -n "$how" ] || how=look
+      if { [ -n "${AS_DRY:-}" ] && [ "$how" = now ]; } || bash "$HERE/hold.sh" vacant "$acc" "$how"; then
+        printf '%s, and none is at work\n' "$out"; return 3
+      fi ;;
   esac
   printf '%s\n' "$out"; return 1
 }
@@ -5387,8 +5391,8 @@ cmd_autostart() {
   else
     as_log skip - "$why; nothing started"
     [ -n "$dry" ] || return 0
-    case "$why" in 'usage unknown'*) as_log note - 'a real pass would first run one turn to read the usage' ;; esac
   fi
+  [ -z "$dry" ] || case "$why" in 'usage unknown'*) as_log note - 'a real pass would first run one turn to read the usage' ;; esac
   # A wrong crew.model or crew.effort fails every start: the pass holds before any ticket spends its one try.
   worker_config "$root"
   if ! worker_flags '' "$AGENT" "$MODEL" "$EFFORT"; then

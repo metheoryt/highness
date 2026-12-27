@@ -29,10 +29,14 @@ HI_BUDGET_RESPONSE=fail bash "$C" autostart --dry-run >/dev/null 2>&1
 check 'usage unknown: a dry run takes no place' "$(starts) $(cat "$U")" '0 /gone'
 HI_BUDGET_RESPONSE=fail bash "$C" autostart >/dev/null
 check 'usage unknown, none at work: one starts, not two' "$(starts)" 1
-check '...and the place an ended worker held is free for it' "$(ls "$T/state/unknown")" ''
+check '...and the place an ended worker held is kept for it' "$(cat "$U")" ''
 out=$(HI_BUDGET_RESPONSE=fail bash "$C" autostart)
 check 'usage unknown, one at work: no other starts' "$(starts)" 1
 has '...and it says why' "$out" 'hold, one worker goes on; nothing started'
+touch -t 200001010000 "$U"
+HI_BUDGET_RESPONSE=fail bash "$C" autostart --dry-run >/dev/null 2>&1
+HI_BUDGET_RESPONSE=fail bash "$C" autostart >/dev/null
+check 'usage unknown, the busy one silent for half an hour (it waits for a person): another starts' "$(starts)" 2
 reset; cfg '{}'; unknown_holds
 HI_BUDGET_RESPONSE=fail bash "$C" autostart >/dev/null
 check 'usage unknown with on_unknown hold: holds' "$(starts)" 0

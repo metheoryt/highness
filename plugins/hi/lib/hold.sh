@@ -14,8 +14,8 @@
 #                                  then its budget is checked and they resume (cmd_repoint). Not those
 #                                  of another organization: they did not move (account.sh same-org)
 #   hold.sh drop <workspace>       the session stopped there is gone for good: forget it
-#   hold.sh unclaim <config dir>   no worker is at work on that account: the place of the one that goes on
-#                                  with an unknown figure is free (claim_one)
+#   hold.sh vacant <config dir> [now|look]  exit 0 when the place of the one that goes on with an unknown
+#                                  figure (claim_one) is free, and keep it for a worker about to start
 #
 # Who is a worker. `--worker` says so: wt.sh dispatch --pretool puts `hold.sh hook --worker` in
 # the session's own --settings, so it reaches the autostarted session and nothing else — not a
@@ -125,6 +125,14 @@ unclaim() {
   { IFS= read -r was; } <"$f" 2>/dev/null
   [ -n "${2:-}" ] && [ "$was" != "$2" ] || rm -f "$f"
 }
+# vacant <dir> [now|look]: exit 0 when nobody has gone on for MAXAGE minutes, so a worker may be started there; the
+# place is then kept, with no name, for the first to ask. now: whoever had it is known to be gone; look: only says.
+vacant() {
+  local f
+  f=$(claim_file "$1"); mkdir -p "$STATE/unknown" 2>/dev/null || return 1
+  [ "${2:-}" = now ] || [ -n "$(find "$f" -mmin +"$MAXAGE" 2>/dev/null)" ] || return 1
+  [ "${2:-}" = look ] || : >"$f"
+}
 
 cmd_mark() {
   local d r tmp
@@ -132,6 +140,7 @@ cmd_mark() {
   if r=$(mark_check "$d"); then
     drop_foreign "$d"
     if [ -f "$d/highness-hold" ]; then rm -f "$d/highness-hold"; log "clear	$d	$r"; fi
+    unclaim "$d"
     printf '%s\n' "$r"; return 0
   fi
   [ -d "$d" ] || { printf '%s\n' "$r"; return 1; }
@@ -139,6 +148,8 @@ cmd_mark() {
   tmp="$d/highness-hold.tmp.$$"
   [ -f "$d/highness-hold" ] || log "hold	$d	$r"
   printf '%s\nconfig_dir\t%s\n' "$(printf '%s\n' "$r" | tail -1)" "$d" >"$tmp" && mv "$tmp" "$d/highness-hold" || rm -f "$tmp"
+  # From here the half hour runs in which nobody asks for the place (vacant).
+  if one_goes "$d"; then [ -e "$(claim_file "$d")" ] || vacant "$d" now; else unclaim "$d"; fi
   printf '%s\n' "$r"; return 1
 }
 
@@ -275,7 +286,7 @@ resume_one() {
   [ "$(jq -c 'del(.config_dir)' "$m" 2>/dev/null)" = "$(printf '%s' "$j" | jq -c 'del(.config_dir)')" ] || { log "resumed-before	$(printf '%s' "$j" | jq -r .workspace)	stopped again since, or gone"; return 0; }
   case "$rc" in 0|3) ;; *) unclaim "$d" "$w" ;; esac
   case "$rc" in
-    0) rm -f "$m"; log "resumed$(printf '%s' "$j" | jq -r .workspace)"; printf 'resumed\t%s\n' "$(printf '%s' "$j" | jq -r .workspace)" ;;
+    0) rm -f "$m"; log "resumed	$(printf '%s' "$j" | jq -r .workspace)"; printf 'resumed\t%s\n' "$(printf '%s' "$j" | jq -r .workspace)" ;;
     3) rm -f "$m"; log "resume-unseen	$(printf '%s' "$j" | jq -r .workspace)" ;;
     2) rm -f "$m"; log "gone	$(printf '%s' "$j" | jq -r .workspace)" ;;
     *) log "resume-failed	$(printf '%s' "$j" | jq -r .workspace)	kept for the next pass" ;;
@@ -349,6 +360,6 @@ case "$sub" in
   held) cmd_held ;;
   repoint) cmd_repoint "$@" ;;
   drop) cmd_drop "$@" ;;
-  unclaim) unclaim "$(dir_of "${1:-}")" ;;
-  *) printf 'usage: hold.sh pass|mark|hook|resume|held|repoint <config dir>|drop <workspace>|unclaim <config dir>\n' >&2; exit 2 ;;
+  vacant) vacant "$(dir_of "${1:-}")" "${2:-}" ;;
+  *) printf 'usage: hold.sh pass|mark|hook|resume|held|repoint <config dir>|drop <workspace>|vacant <config dir> [now|look]\n' >&2; exit 2 ;;
 esac

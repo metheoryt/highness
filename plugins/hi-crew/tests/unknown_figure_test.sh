@@ -31,6 +31,10 @@ figures() { # <config dir> <5h %> <5h seconds left> <7d %> <7d seconds left>
 
 # --- one goes on
 bash "$H" mark "$A" >/dev/null; check 'an unknown figure still says hold to who asks' "$?" 1
+bash "$H" vacant "$A"; check 'nobody asked yet: the half hour has just begun' "$?" 1
+touch -t 200001010000 "$(slot)"; bash "$H" mark "$A" >/dev/null; bash "$H" vacant "$A" look
+check '...and is over though the flag is written anew' "$?" 0
+bash "$H" vacant "$A"; bash "$H" vacant "$A"; check '...for one new worker, not two' "$?" 1
 check 'the first worker goes on' "$(call w1)" goes
 check 'the second one stops' "$(call w2)" stops
 check 'the first goes on at its next call too' "$(call w1)" goes
@@ -39,6 +43,7 @@ rm -rf "$T/state/held"; call w1 >/dev/null; call w2 >/dev/null
 bash "$H" resume >/dev/null; check 'the paused one waits while the first works' "$(held)" w2
 touch -t 200001010000 "$(slot)"
 bash "$H" resume >/dev/null; check 'the first silent for half an hour: the paused one goes on in its place' "$(held)|$(grep -c "$T/w2" "$T/wt.log")" '|1'
+check '...and the log names it in a column of its own' "$(awk -F'\t' '$2 == "resumed" { print $3 }' "$T/state/hold.log")" "$T/w2"
 check '...and the first stops, should it come back' "$(call w1)" stops
 rm -rf "$T/state/held" "$(slot)"; call w2 >/dev/null; call w1 >/dev/null; rm "$(slot)"
 WT_RC=3 bash "$H" resume >/dev/null; check 'a resume that failed keeps no place' "$(held)|$(ls "$T/state/unknown")" 'w1|'
@@ -50,7 +55,7 @@ rm -rf "$T/state/held"; set_unknown go; bash "$H" mark "$A" >/dev/null
 check 'on_unknown go: every worker goes on' "$(call w1) $(call w2)" 'goes goes'
 echo '{}' >"$HIGHNESS_CONFIG"; bash "$H" mark "$A" >/dev/null; call w1 >/dev/null
 figures "$A" 95 18000 10 604800; bash "$H" mark "$A" >/dev/null
-check 'a figure over the line: the first stops too' "$(call w1)" stops
+check 'a figure over the line: the first stops too' "$(call w1)|$(ls "$T/state/unknown")" 'stops|'
 rm -rf "$T/state/held"; rm "$A/highness-usage.json"
 
 # --- a check that never ends is an unknown figure as well
