@@ -57,10 +57,37 @@ lacks 'a recommendation that is no option' '.points[0].recommended = "C"' '"C" i
 lacks 'no doubt' 'del(.points[0].doubt)' '- point 1: doubt'
 echo '{"left":"run it"}' >"$T/bad.json"
 has 'a report that leaves something and does not say what it is about' "$(box report K-1 "$T/bad.json")" '- text:'
-has 'a step with no word for the person' "$(bash "$C" action K-1 "$T/step.sh" 2>&1)" '{title, text, undoable, depends_on}'
+has 'nor does a report say what it changes' "$(jq -c 'del(.opens) + {left: "Run it."}' "$T/it.json" >"$T/bad.json"; box report K-1 "$T/bad.json")" 'what it changes for them'
+has 'nor a step what a yes does' "$(jq -c 'del(.opens)' "$T/it.json" >"$T/bad.json"; bash "$C" action K-1 "$T/step.sh" "$T/bad.json" 2>&1)" 'what their yes does'
+has 'a step with no word for the person' "$(bash "$C" action K-1 "$T/step.sh" 2>&1)" '{title, opens, text, undoable, depends_on}'
 check 'nothing kept, no one asked' "$(count) $(asked)" ' 0'
 
+echo '--- the first sentence: what it is, and what the answer changes'
+o='- opens: one plain sentence'
+lacks 'none' 'del(.opens)' "$o"
+lacks 'what to do about it' 'del(.opens)' 'run the same command again'
+lacks 'a bare number' '.opens = "highness-583, #12: 7?"' 'no more than a name'
+lacks 'the title again' '.title = "Which store should the parser use" | .opens = .title' 'or the title'
+lacks 'a whole text' '.opens = "What it is.\nWhat it changes for you."' 'more than one sentence'
+jq '.title = "解析器的存储" | .opens = "解析器需要一个地方存放读取的数据，你的回答决定使用哪一种存储。"' "$T/q.json" >"$T/zh.json"
+has 'one in a language with no spaces is taken' "$(bash "$C" ask K-1 "$T/zh.json" 2>&1)" 'asked q-'
+fresh; jq 'del(.opens)' "$T/q.json" >"$T/old.json"; bash "$C" ask K-1 "$T/old.json" >/dev/null 2>&1; r=$?
+jq '. + {opens: "The parser needs a place for its data; your answer picks it."}' "$T/old.json" >"$T/new.json"
+check 'a worker whose brief does not know of it: refused, puts it in, asked' "$r $(bash "$C" ask K-1 "$T/new.json" >/dev/null 2>&1; echo $?) $(count)" '2 0 📥 1 sign'
+id=$(id_of question); check 'shown first, under the title' "$(box show "$id" | sed -n '1p;3p')" "Which store
+The parser needs a place for its data; your answer picks it."
+has 'and in what the coordinator is sent' "$(jq -r '.[0].body' "$T/messages")" 'your answer picks it.'
+fresh; bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; k="$T/state/crew/inbox/K-1"; f=$(ls "$k"/q-*.json)
+jq -c 'del(.opens)' "$f" >"$T/k"; cp "$T/k" "$f"
+has 'one kept before the rule still shows' "$(box show "$(id_of question)")" 'The parser needs a store.'
+jq '.points[0].doubt = "Another one."' "$T/old.json" >"$T/other.json"
+has 'one with other points is a new one: refused' "$(bash "$C" ask K-1 "$T/other.json" 2>&1)" "$o"
+jq '.depends_on = ["o/r#8"]' "$T/old.json" >"$T/other.json"; has 'nor one that rests on another thing' "$(bash "$C" ask K-1 "$T/other.json" 2>&1)" "$o"
+jq '.points[0].rung = ""' "$T/old.json" >"$T/other.json"; has 'an empty kind of decision is none' "$(bash "$C" ask K-1 "$T/other.json" 2>&1)" 'asked q-'
+has 'and asked again it is not refused for it' "$(bash "$C" ask K-1 "$T/old.json" 2>&1)" 'asked q-'
+
 echo '--- the folder'
+fresh
 jq '.takes = "talk"' "$T/q.json" >"$T/q2.json"; jq '.undoable = false' "$T/q.json" >"$T/q3.json"
 bash "$C" ask K-1 "$T/q2.json" >/dev/null; bash "$C" ask K-1 "$T/q3.json" >/dev/null
 check 'a talk, and a minute that cannot be undone: to talk over' "$(count)" '📥 2 talk'

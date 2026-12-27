@@ -20,20 +20,23 @@ does (they keep it in their own config) and stop.
 ## One item
 
 1. `bash "$C" inbox --for-person`: the items of this place of work, `to sign`, `to talk over` and `stands still`, these words
-   in the user's `session.language` when they set one. Show them short, and let the
-   user pick; with only one, go on with it. A first line that says the watch is silent comes first: nothing moves until it
+   in the user's `session.language` when they set one, and under each its first sentence: what it is, and what their answer changes (an
+   older item has none). Show them short, each by what it is and never by a bare
+   ticket number or id, and let the user pick; with only one, go on with it. A first line that says the watch is silent comes first: nothing moves until it
    looks again; offer `/hi-crew:setup`.
 2. `bash "$C" inbox show --for-person <id>`: the whole item and the command that answers it. `picked` in a reply file is the
    option's name as it stands there.
 3. **Object first.** Before you show it, read the ticket with its comments, and what the item rests on. Then show
-   the item and, when you disagree with its recommendation, say so first, in a sentence or two with the reason. When you
+   the item, its first sentence first (under the title: what it is, and what their answer changes; an older item has none, so say
+   that yourself), and, when you disagree with its recommendation, say so first, in a sentence or two with the reason. When you
    agree, say nothing about it. An item whose ground is gone (the ticket closed, the thing done) is said as that.
 4. Take the user's word, and only theirs: never answer an item yourself, never fill in a point they left open.
 5. Write the reply file and run the command `show` named:
 
-   - **a question**: `{"body": "<their decisions, said to be theirs>", "points": [{"took": "option"|"own"|"reframed",
-     "picked": "<the option's name>"|null, "reply": "<their words, unchanged>"}]}`, one point per point of the item, in its
-     order. One yes to the whole list is `{"body": …, "reply": "<their words>"}` with no `points`: it takes every
+   - **a question**: `{"body": "<their decisions, said to be theirs>", "points": [{"question": "<that point's question, copied>",
+     "took": "option"|"own"|"reframed", "picked": "<the option's name>"|null, "reply": "<their words, unchanged>"}]}`, one
+     point per point of the item, in its order: a point that names another question than the item's there is refused.
+     One yes to the whole list is `{"body": …, "reply": "<their words>"}` with no `points`: it takes every
      recommendation and is kept as a yes to all, so never copy it into each point. `bash "$C" inbox answer <id> <reply-file>`.
    - **a step**: `bash "$C" action-show <KEY> <id>`, and show its script, its `HEAD now`, the commits since and its check
      line as printed. On a yes: `{"body": "<their words>", "reply": "<their whole message, unchanged>"}` and
@@ -47,7 +50,7 @@ does (they keep it in their own config) and stop.
      names, `bash "$C" get <KEY>`, the log, the worker's tab, the pull request. Then say in a few lines what you found and
      what you would do, and do it on their word. It goes away with its cause at a later look; once they have it in hand,
      `bash "$C" inbox seen <id>`.
-   - **the weekly sheet** (kind `sheet`, folder `once a week`): show its lines in their order, with their numbers, what each changes and what a yes covers besides (`with it`). Each has its own yes or no:
+   - **the weekly sheet** (kind `sheet`, folder `once a week`): say first what it is (its first line), then show its lines in their order, with their numbers: what is proposed, what it changes, what happened, the risk, and what a yes covers besides (`with it`). Each has its own yes or no:
      `bash "$C" weekly answer <line> yes|no '<their words>'`; more on one: `weekly show <line>`. A yes prints what is to be done:
      do it, or make it a ticket, then `weekly done <line> '<what was changed, where>'`.
    - **begun work past its due** (kind `entry`): look first, reading only, whether it is over or still wanted: the branch, the

@@ -13,6 +13,7 @@ has 'under its own heading' "$(box)" 'stands still (1)'
 check 'counted apart from what is to sign' "$(count)" '📥 1 stuck'
 ID=$(box | awk '$1 ~ /^s-/ { print $1; exit }')
 has 'shown whole: where to look' "$(box show "$ID")" 'where: https://t/F-1'
+has 'opened with what happened, on what' "$(box show "$ID" | sed -n 3p)" 'An agent was to start on F-1 (Fails)'
 has 'and what the session does first' "$(box show "$ID")" 'look into it first'
 has 'it is no question' "$(echo '{"reply":"x"}' >"$T/r"; bash "$C" inbox answer "$ID" "$T/r" 2>&1)" 'no question'
 has 'nor to be moved' "$(box move "$ID" talk)" 'stands still'
@@ -52,6 +53,13 @@ alone; look; R=$(prun); tkt V-1 "$R" open; v() { echo "{\"state\":\"open\",\"app
 v '["b"]' '[]'; v '[]' '["a"]'; has 'a review asked again: an item' "$(stands)" 'V-1: review re-requested from a'
 has 'and an approval that was lost: another' "$(stands)" 'V-1: approval by b no longer counts'
 v '["b"]' '[]'; hasnt 'reviewed and approved again: both gone' "$(stands)" 'review re-requested from a'; hasnt 'and' "$(stands)" 'no longer counts'
+
+# --- a step they said yes to that did not simply succeed (act_tell)
+alone; look; R=$(prun); tkt A-1 "$R" open; mkdir -p "$S/actions/A-1"
+jq -nc --arg w "$T/ws/A-1" --arg r "$R" '{id: "a1", key: "A-1", status: "interrupted", workspace: $w, answer: {run: $r}}' >"$S/actions/A-1/a1.json"
+(set +u; . "$C" >/dev/null 2>&1; act_tell A-1 a1) >/dev/null 2>&1; look
+has 'opened as the outcome of their step' "$(box show "$(id_of A-1)" | sed -n 3p)" 'A step on A-1 (Title A-1) that waited for your yes'
+bash "$C" stand-sweep; has 'and it stays until they have seen it' "$(stands)" 'A-1: action a1 was cut off'
 
 [ "$fail" = 0 ] && echo 'pass_items: all passed'
 exit $fail

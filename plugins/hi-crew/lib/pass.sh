@@ -299,9 +299,12 @@ pass_copy() {
 # while it is open: its words are the newest, its time the first. Exit 1: it could not be kept.
 pass_stand() {
   local id f at
-  id="s-$(event_id "$1$NL${2:-${7:-}}")"; f="$DIR/inbox/$1/$id.json"
+  # A worker that failed and then reported well is one item: `unclosed` takes the place of its `failed`, and the other way round.
+  case "$2" in 'unclosed '*) id="failed ${2#* }" ;; *) id=${2:-${7:-}} ;; esac
+  id="s-$(event_id "$1$NL$id")"; f="$DIR/inbox/$1/$id.json"
   at=$(jq -r 'select(.closed == null) | .at' "$f" 2>/dev/null); [ -n "$at" ] || at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  jq -nc --arg id "$id" --arg k "$1" --arg c "$2" --arg r "$3" --arg t "$4" --arg w "$5" --arg b "$6" --arg at "$at" '
+  jq -nc --arg id "$id" --arg k "$1" --arg c "$2" --arg r "$3" --arg t "$4" --arg w "$5" --arg b "$6" --arg at "$at" \
+    --argjson about "$(about=$(inbox_about "$(cmd_get --any --last "$1" 2>/dev/null </dev/null)"); [ "$about" != '{}' ] || about=$(inbox_about "$(jq -nc --arg t "${EV_ABOUT:-}" '{title: $t}')"); printf '%s' "$about")" '$about +
     {id: $id, kind: "stand", from: {role: "watch"}, for: {role: "person"}, ticket: $k, root: $r, at: $at, folder: "stand", cause: $c, where: $w, depends_on: [],
      title: ($t | gsub("[[:cntrl:]]+"; " ") | .[:300]), text: $b}' | inbox_write "$f"
 }
@@ -343,10 +346,10 @@ pass_mail() {
     || left=''
   key=$(fact "$1" key); note="$DIR/watch/$key.mail"
   pr=$(printf '%s' "$1" | jq -r ".pr // ($WS_PATH)")
-  printf '%s' "$2" | jq -c --arg d "$(fact "$1" dispatch)" --arg left "$left" '.[] | select($d != "" and .dispatch == $d and (.id // "") != "") | (.payload // "{}" | fromjson? // {}) as $p
+  printf '%s' "$2" | jq -c --arg d "$(fact "$1" dispatch)" --arg left "$left" 'sort_by(.created_at // "") | .[] | select($d != "" and .dispatch == $d and (.id // "") != "") | (.payload // "{}" | fromjson? // {}) as $p
       | "\(.subject // ""). \(.body // "")" as $all
       | if .type == "worker_done" and $p.outcome == "failed" then {id, cause: "failed \($d)", what: "its worker reported a failure: \($all)"}
-        elif .type == "worker_done" and $left != "" then {id, cause: "failed \($d)", what: "its worker reported with no pull request, and nothing closes the ticket out by itself: \($all)"}
+        elif .type == "worker_done" and $left != "" then {id, cause: "unclosed \($d)", what: "its worker reported with no pull request, and nothing closes the ticket out by itself: \($all)"}
         elif .type == "worker_done" then {id, cause: "news", what: "its worker reported: \(.subject // "")"}
         elif .type == "escalation" and ($p.stopReason // "") == "" then {id, cause: "help \($d) \(.created_at | '"$MAIL_AT"' // now | floor)", what: "its worker needs someone: \($all)"}
         else empty end' 2>/dev/null \
@@ -394,7 +397,7 @@ pass_gone() {
   local key cause which t rc d snap w="$DIR/watch"
   key=$(fact "$1" ticket); cause=$(fact "$1" cause); which=${cause#* }; cause=${cause%% *}; snap="$w/$key.json"
   case "$cause" in
-    '') return 1 ;;
+    ''|action) return 1 ;;   # told once: it waits until it is seen
     hold) ! pass_on || [ ! -f "$DIR/pass/${which%% *}.fails" ]; return ;;
     # What the person said (message.sh): a worker has it, whether or not its ticket was closed since.
     message) jq -es --arg i "$which" 'any(.[]; .id == $i and .status != "kept")' "$(ans_file "$key")" >/dev/null 2>&1; return ;;
@@ -414,6 +417,8 @@ pass_gone() {
     issue) pass_issue_done "$key"; return ;;
   esac
   [ "$rc" -eq 0 ] || return 0   # its ticket closed
+  # Kept so before highness#699.
+  case "$cause $(fact "$1" title)" in 'failed '*': its worker reported with no pull request'*) cause=unclosed ;; esac
   case "$cause" in
     dialog) [ "$(on_prompt "$t" | cut -f1)" != "$which" ] ;;
     tool) [ "$(hook_state "$t" | cut -f1,7)" != "working$TAB$which" ] ;;
@@ -432,6 +437,8 @@ pass_gone() {
         'any(.[]; .type == "worker_done" and .dispatch == $d and (.created_at | '"$MAIL_AT"' // 0) > $at)' >/dev/null 2>&1 ;;
     approval) jq -e '(.state | IN("merged", "closed")) or .approvals == []' "$snap" >/dev/null 2>&1 ;;
     lost|failed) [ "$d" != "$which" ] ;;
+    # Its pull request was found since: the ticket goes on from that.
+    unclosed) [ "$d" != "$which" ] || { [ -n "$(fact "$t" pr)" ] && jq -e '.state | IN("open", "merged")' "$snap" >/dev/null 2>&1; } ;;
     unseen) [ "$d" != "$which" ] || worker_show "$d" | jq -e '.result | .stage == "input_accepted" or .state == "succeeded"' >/dev/null 2>&1 ;;
     begun) [ "$(printf '%s' "$t" | jq -r '.starting.id? // ""')" != "$which" ] ;;
     slept) d=$(printf '%s' "$t" | jq -r "$WS_PATH"); rc=$(session_of "$d" "$(fact "$t" dispatch)") && rc=$(transcript_of "$d" "$rc") && [ "$(turn_lost "$rc" | cut -d' ' -f1)" != "$which" ] ;;

@@ -22,6 +22,20 @@ mail 2026-01-01T12:00:00Z w2 worker_done; bash "$C" stand-sweep; check 'its repo
 # A report with no pull request: the close-out goes on from it, or it is an item.
 r() { alone; [ -z "$2" ] || on "$2"; hold; R=$(prun); tkt H-2 "$R" open; bash "$C" record H-2 "{\"pr\":\"\",\"unattended\":$1}"; msg w3 worker_done "$R" ctx_H-2 'already done'; bash "$C" watch; }
 r null ''; has 'started before the setting: an item' "$(stands)" 'H-2: its worker reported with no pull request'
+check 'which does not say that the work went wrong' "$(cat "$S"/inbox/H-2/s-*.json | jq -r '.cause | split(" ")[0]' | sort -u)" unclosed
+(msg w4 worker_done "$R" ctx_H-2 'could not'; jq -c 'if .id == "w4" then .payload = ({dispatchId: "ctx_H-2", outcome: "failed"} | tojson) else . end' "$T/mail" >"$T/m2"; cp "$T/m2" "$T/mail"); bash "$C" watch
+check 'a failure after it takes its place: one item' "$(ls "$S"/inbox/H-2/s-*.json | wc -l | tr -d ' ') $(cat "$S"/inbox/H-2/s-*.json | jq -r '.cause | split(" ")[0]')" '1 failed'
+msg w5 worker_done "$R" ctx_H-2 'done after all'; bash "$C" watch
+check 'and a good report the place of that' "$(ls "$S"/inbox/H-2/s-*.json | wc -l | tr -d ' ') $(cat "$S"/inbox/H-2/s-*.json | jq -r '.cause | split(" ")[0]')" '1 unclosed'
+bash "$C" record H-2 '{"pr":"https://github.com/team/proj/pull/5"}'; echo '{"state":"closed"}' >"$S/watch/H-2.json"; bash "$C" stand-sweep
+has 'a pull request closed unmerged does not end it' "$(stands)" 'H-2: its worker reported with no pull request'
+echo '{"state":"open"}' >"$S/watch/H-2.json"; bash "$C" stand-sweep; check 'an open one found since does' "$(stands)" ''
+old() { f=$(ls "$S"/inbox/H-2/s-*.json); jq -c '.cause |= "failed" + .[8:]' "$f" >"$T/m2"; cp "$T/m2" "$f"; }
+r null ''; old; bash "$C" record H-2 '{"pr":"https://github.com/team/proj/pull/5"}'; echo '{"state":"open"}' >"$S/watch/H-2.json"; bash "$C" stand-sweep; check 'nor does it keep one of an older version' "$(stands)" ''
+# Both reports in one look, the newest first.
+fails() { MSG_AT=$1 msg w6 worker_done "$R" ctx_H-2 'could not'; jq -c 'if .id == "w6" then .payload = ({dispatchId: "ctx_H-2", outcome: "failed"} | tojson) else . end' "$T/mail" >"$T/m2"; cp "$T/m2" "$T/mail"; }
+alone; hold; R=$(prun); tkt H-2 "$R" open; bash "$C" record H-2 '{"pr":""}'; MSG_AT=2026-01-01T12:00:00Z msg w7 worker_done "$R" ctx_H-2 'done'; fails 2026-01-01T11:00:00Z; bash "$C" watch
+has 'two in one look: the newest is what they see' "$(stands)" 'reported with no pull request'
 r true 'del(.crew.close_out)'; has 'no close-out: an item' "$(stands)" 'H-2: its worker reported with no pull request'
 r true ''; hasnt 'closed out by the watch: none' "$(stands)" 'reported with no pull request, and nothing'
 

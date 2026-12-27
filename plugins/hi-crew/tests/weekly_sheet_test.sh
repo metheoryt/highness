@@ -65,7 +65,7 @@ reset; ideas a; ease cost
 weigh '(.[] | select(.type == "ease")) as $e | map(select(.type == "idea")) as $i | {lines: [{is: $i[2].n, worth: "It saves you an evening."}, {is: $e.n, with: [$i[0].n, $i[2].n, "l99"], worth: "You ask once."}, {is: $i[2].n, worth: "again"}, {is: "l98", worth: "no such line"}, {is: $i[3].n, worth: " "}], left: [{is: $i[1].n, why: "a trifle"}, {is: $e.n, why: "kept all the same"}]}'
 run >/dev/null; i=$(first idea); e=$(first ease)
 check 'the order is the one given, each line once' "$(sheet | awk '/^  w-/ { printf "%s ", $2 }')" 'idea ease '
-check 'under each what it changes for them' "$(sheet | sed -n 3p)" '      It saves you an evening.'
+check 'under each what it changes for them' "$(sheet | sed -n 5p)" '      It saves you an evening.'
 has 'and what one yes would do besides' "$(sheet)" '      with it: a idea'; has 'in the pulse too' "$(bash "$WK" section "$T/um")" 'With it: a idea'
 check 'left out, said by another, not judged' "$(logged weekly-sheet | jq -c '[(.left | length), (.into | length), .left[]]') $(bash "$WK" readout "$T/um" | grep -o 'waiting to be weighed.*')" '[1,1,"a trifle"] waiting to be weighed 2'
 m=$(logged weekly-sheet | jq -r '.into | keys[0]'); bash "$WK" answer "$m" yes >/dev/null 2>&1; check 'one said by another has no answer of its own' $? 2
@@ -85,6 +85,23 @@ reset; run >/dev/null; has 'an empty one says so' "$(sheet)" 'Nothing worth your
 reset; ease cost; out=$(run --dry-run); has 'a dry run shows the sheet' "$out" 'worth it: l1'
 check 'and keeps nothing of it' "$(bash "$R" log read | wc -l | tr -d ' ') $(sheet)" '0 nothing waits'
 
+echo '--- read alone'
+reset; failed a "$WS/one" 'the gate says no 1'; failed b "$WS/two" 'the gate says no 2'; fault @gate | jq '.repo = null' | faults; ideas a
+jq -nc --arg f "$M" '{drops: []}' >"$FAKE/rules"
+weigh '(.[] | select(.type == "fault")) as $f | (map(select(.type == "idea"))) as $i | {lines: [{is: $f.n, worth: "No stops.", proposed: "Name the wrapper.", happened: "Twice this week.", risk: "None seen."}, {is: $i[0].n, worth: "Less to read."}], left: []}'
+run >/dev/null; S=$(sheet); k=$(logged weekly-sheet | jq -r '.lines[0]')
+has 'the sheet opens with what it is and what a word on it changes' "$(printf '%s\n' "$S" | sed -n 1p)" 'This is the weekly look at how your agents work'
+check 'a line: what is proposed, what it changes, what happened, what it risks' "$(printf '%s\n' "$S" | sed -n 4,7p)" "  $k  Name the wrapper.
+      No stops.
+      What happened: Twice this week.
+      The risk: None seen."
+has 'one the last call said less of is shown with what was kept' "$S" 'idea  a idea '
+has 'the last call is given the cases of a fault' "$(cat "$FAKE/sheet.in")" 'in 2 of 2 pieces of work'
+has 'and of what it was told of' "$(cat "$FAKE/sheet.in")" '"cases":"x"'
+has 'the pulse has them too' "$(bash "$WK" section "$T/um")" 'What happened: Twice this week. The risk: None seen. Yes or no'
+hasnt 'no other call is given them' "$(HI_NOW=$((HI_NOW + 7 * 86400)); run >/dev/null; cat "$FAKE/faults.in" "$FAKE/rules.in" "$FAKE/ideas.in")" 'Twice this week'
+rm "$FAKE/weigh"
+
 echo '--- the inbox and the pulse'
 reset; ease cost; run >/dev/null; l=$(first ease)
 check 'with the inbox off there is no file' "$(ls "$T/state/crew/inbox/.week" 2>/dev/null)" ''
@@ -95,6 +112,8 @@ check 'the count names it apart' "$(box --count --root "$T/um")" '📥 week'
 check 'in its own place alone' "$(box --count --root "$T/other")" ''
 has 'its folder' "$(box --root "$T/um")" 'once a week (1)'
 s=$(ls "$T/state/crew/inbox/.week" | sed 's/\.json//')
+check 'opened with what it is, in the language of the person' "$(jq -c '.session.language = "Russian"' "$HIGHNESS_CONFIG" >"$T/u"; HIGHNESS_CONFIG=$T/u box show --for-person "$s" | sed -n 1p | cut -c1-120 | grep -c 'Это еженедельный разбор')" 1
+has 'and so it is in the list shown to them' "$(box --for-person --root "$T/um")" '      This is the weekly look at how your agents work'
 has 'shown with its lines' "$(box show "$s")" 'cost was asked again'
 echo '{"reply": "yes"}' >"$T/y"; has 'answered line by line' "$(box answer "$s" "$T/y")" 'each line has its own yes or no'
 bash "$C" weekly answer "$l" no >/dev/null; check 'the last answer takes it out' "$(box --count --root "$T/um")" ''
@@ -105,7 +124,11 @@ reset; run >/dev/null; check 'nothing is due' "$(of again)" 0
 for i in 1 2; do echo '{"kind": "report", "crew": "gate-hit"}' | HIGHNESS_NOW=$(at 0) bash "$R" log append -; [ "$i" = 2 ] || { HI_NOW=$((HI_NOW + 86400)); run >/dev/null; check 'after one use of two: not yet' "$(of again)" 0; }; done
 weigh '{lines: [], left: map({is: .n, why: "no"})}'
 run >/dev/null; has 'after both: extend, leave or remove' "$(sheet)" 'The new gate: used 2 times'
-has 'which the last call cannot leave out' "$(sheet)" 'It is due this week'; rm "$FAKE/weigh"
+has 'and what a yes does to it' "$(sheet)" 'Here a yes leaves it as it is'; has 'which the last call cannot leave out' "$(sheet)" 'It is due this week'; rm "$FAKE/weigh"
+k=$(logged weekly-line | jq -r 'select(.type == "again") | .line' | tail -1); bash "$WK" answer "$k" no >/dev/null
+has 'a no with words is not lost, after a bare no too: they are to be a ticket' "$(bash "$WK" answer "$k" no 'Remove it.')" 'make that a ticket now'
+check 'the same words again are the same answer' "$(bash "$WK" answer "$k" no 'Remove it.')" 'answered so already'
+check 'and the words are kept' "$(logged weekly-answer | jq -r '.reply // empty' | tail -1)" 'Remove it.'
 HI_NOW=$((HI_NOW + 28 * 86400)); run >/dev/null; has 'the look itself, four weeks after its first pass' "$(sheet)" 'The weekly look: used'
 
 echo '--- a kind of decision to move'
