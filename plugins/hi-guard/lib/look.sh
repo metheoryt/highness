@@ -27,7 +27,7 @@
 #    since (the head of an earlier look: only what came after it was shown), lines, model, prompt (a
 #    checksum of the prompts), second (why the second pass gave nothing), items: [{id, pass, kind, where, text}]}
 #   {kind: report, crew: look-answer, look: <id>, key, pr, answers: {<item>: {did, why}}}
-#   {kind: report, crew: look-trial, ...as look, known}
+#   {kind: report, crew: look-trial, ...as look, ticket (its checksum), known}
 # None names an entry: a report on one would count for the ticket's dues.
 
 # Lines of code, added and deleted, from which a change is looked at. Chosen on this repo (2026-12-24):
@@ -399,8 +399,8 @@ cmd_look_trial() {
     || die 'look-trial: no copy of the change could be made'
   out=$(look_ask "$w/tree") || out=''
   [ -n "$out" ] || out='{"none": "it ended with no result"}'
-  printf '%s' "$out" | jq -c --arg id "$(look_id)" --arg h "$c" --arg p "$(look_sum)" --arg k "${4:-}" --argjson n "$(sed -n 1p "$w/stat")" '
-    {kind: "report", crew: "look-trial", look: $id, head: $h, lines: $n, prompt: $p, known: (if $k == "" then null else $k end)}
+  printf '%s' "$out" | jq -c --arg id "$(look_id)" --arg h "$c" --arg p "$(look_sum)" --arg k "${4:-}" --arg t "$(cksum <"$3" | cut -d' ' -f1)" --argjson n "$(sed -n 1p "$w/stat")" '
+    {kind: "report", crew: "look-trial", look: $id, head: $h, lines: $n, prompt: $p, ticket: $t, known: (if $k == "" then null else $k end)}
     + (if .none then {status: "failed", why: .none} else {status: "looked"} + . end)' | tee "$w/rec" | look_log || exit 2
   jq . "$w/rec"
 }

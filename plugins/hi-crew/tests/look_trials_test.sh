@@ -69,6 +69,24 @@ check 'false alarms on a clean change: a fall too' "$(score '[.found, .flagged, 
 rm -rf "$T/state"; echo "$quiet" >"$T/alarms"; trials >/dev/null; echo "$less" >"$T/judged"; HI_NOW=$(($(date +%s) + 29 * 86400)) trials >/dev/null
 check 'two fewer is what runs of one reader differ by: no fall' "$(score '[.found, .fell]') $(offers length)" '[1,false] 0'; echo "$both" >"$T/judged"
 
+later=$(($(date +%s) + 29 * 86400))
+
+# A slow slide: 6, 4 and 2 of 6, each within the noise of the one before.
+rm -rf "$T/state"; jq '.cases[0].known += ["4", "5", "6"]' "$W/set/cases.json" >"$W/set/six.json"
+six() { (cd "$W" && HI_NOW=$later bash "$C" look-trials "$W/set/six.json" >/dev/null 2>&1); }
+named() { jq -nc --arg c "${bad:0:12}" --argjson n "$1" '{found: [range(1; $n + 1) | {change: $c, known: ., by: "d1"}]}' >"$T/judged"; }
+for n in 6 4 2; do named $n; six; done
+check 'a slow slide is held against the best score: a fall' "$(score '[.found, .fell]') $(offers length)" '[2,true] 1'
+named 6; six; named 5; six; check '…and once told, it is not told again' "$(score .fell) $(offers length)" 'false 1'
+
+# An edited ticket.
+rm -rf "$T/state"; trials >/dev/null; fresh; echo 'In another way.' >>"$W/set/1.md"; trials >/dev/null
+check 'a ticket edited: its change is tried again, the other is not' "$(grep -c one "$T/called")" 1
+
+# Instructions put back: the last score had others, so they are tried.
+(cd "$W" && bash "$T/lib/crew.sh" look-trials "$W/set/cases.json" >/dev/null 2>&1)
+has 'instructions put back: due again' "$(trials)" 'its instructions changed'; echo "$both" >"$T/judged"
+
 # A fall that does not repeat. The first run stops at the scoring of the second.
 rm -rf "$T/state"; echo "$quiet" >"$T/alarms"; trials >/dev/null; later=$(($(date +%s) + 29 * 86400))
 echo '{"found": []}' >"$T/judged"
@@ -82,6 +100,18 @@ chmod +x "$T/bin/claude"; HI_NOW=$later trials >/dev/null; rc=$?; mv "$T/bin/cla
 check 'the second scoring failed: said, the fall not settled, no line' "$rc $(score '[.settled, .fell]') $(offers length)" '1 [false,true] 0'
 echo "$both" >"$T/judged"; fresh; HI_NOW=$later trials >/dev/null
 check 'run again: only the scoring is, and no fall: no line' "$(cat "$T/called") $(score '[.settled, .fell]') $(offers length)" 'score [true,false] 0'
+
+rm -rf "$T/state"; trials >/dev/null; echo '{"found": []}' >"$T/judged"
+mv "$T/bin/claude" "$T/bin/claude.real"; cat >"$T/bin/claude" <<'SH'
+#!/bin/sh
+case "$*" in *--session-id*|*--resume*) ;; *) echo x >>"$FAKE_T/times"; [ "$(wc -l <"$FAKE_T/times")" -lt 2 ] || exit 1 ;; esac
+exec "$FAKE_T/bin/claude.real" "$@"
+SH
+chmod +x "$T/bin/claude"; HI_NOW=$later trials >/dev/null; mv "$T/bin/claude.real" "$T/bin/claude"
+echo claude-other >"$T/model"; jq -nc '{kind: "report", crew: "look", look: "l4", key: "k", status: "looked", model: "claude-other", prompt: "1", items: []}' | bash "$R" log append -
+trials >/dev/null; check 'a fall on another model does not repeat this one: it gets its own second run' "$(bash "$R" log read --kind report | jq -c 'select(.crew == "look-score") | [.model, .settled]' | tr -d '\n')" \
+  '["claude-opus-5-6",true]["claude-opus-5-6",false]["claude-other",false]["claude-other",true]'
+echo claude-opus-5-6 >"$T/model"; echo "$both" >"$T/judged"
 
 # --- what fails is not a miss
 rm -rf "$T/state"; : >"$T/broken-two"; out=$(trials); rc=$?; rm -f "$T/broken-two"

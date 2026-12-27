@@ -4,9 +4,9 @@
 # Edit lib/look-trials.sh, then run tests/sync-lib.sh.
 #
 #   crew.sh look-trials <cases.json>   when it is due, every change of the set gets its look-trial, all at once,
-#                                      and one more model call says which known defects were named. Due: no
-#                                      score of this set with the prompts as they are now and the model the
-#                                      last look ran on, or the last such one is LOOK_AGAIN days old. Not
+#                                      and one more model call says which known defects were named. Due: the
+#                                      last score of this set had other prompts than now or another model than
+#                                      the last look, or is LOOK_AGAIN days old, or there is none. Not
 #                                      due: says so, calls no model. A job of the queue (jobs.sh)
 #   crew.sh look-trials show           every score, oldest first, each with what workers did with the remarks
 #                                      of the real looks on the same model and prompts
@@ -14,8 +14,8 @@
 # The set lies in the repo whose changes it names: {"cases": [{"commit", "ticket": <a file beside it>, "known":
 # [<defect>, ...]}]}. One with no known defect is a clean one: each defect named there is a false alarm.
 #
-# One run of a few changes is noisy, so a score that fell by LOOK_FELL or more is not settled: the set runs once
-# more, and only a second fall against the same earlier score is offered to the weekly sheet.
+# One run of a few changes is noisy, so a score that fell by LOOK_FELL or more, or to no defect named, is not settled: the set runs once
+# more, and only a second fall, of the same model and prompts, is offered to the weekly sheet.
 #
 # Record: {kind: report, crew: look-score, score: <id>, set, model, prompt, known, found, clean, flagged (clean
 # changes with a defect named), alarms (defects named on them), settled, fell, against: <id>, runs: [{head,
@@ -26,21 +26,24 @@
 LOOK_FELL=3
 LOOK_AGAIN=28
 
-# lt_state <set> <prompt> <heads json>: {why (null: not due), confirm, model, prev, done: {<head>: its trial}}
+# lt_state <set> <prompt> <{<head>: <its ticket's checksum>}>: {why (null: not due), confirm, model, prev, done: {<head>:
+# its trial}}. prev, what a score is held against, is the best one since the last fall that was told: held against the
+# last one alone, a slow slide would never be a fall.
 lt_state() {
   reg log read --kind report | jq -cs --arg set "$1" --arg p "$2" --argjson heads "$3" --argjson now "${HI_NOW:-$(date +%s)}" --argjson days "$LOOK_AGAIN" '
     ([.[] | select((.crew == "look" or .crew == "look-trial") and .status == "looked" and .model != "unknown") | .model] | last) as $m
     | [.[] | select(.crew == "look-score" and .set == $set)] as $s | ($s | last) as $last
-    | [$s[] | select(.settled)] as $ok | [$ok[] | select(.prompt == $p)] as $same
-    | ($last != null and $last.settled == false and $last.prompt == $p) as $confirm
-    | {model: $m, confirm: (if $confirm then $last.score else null end), prev: ($ok | last),
-       why: (if $confirm then "to see whether its fall repeats" elif $ok == [] then "this set has no score yet"
-         elif $same == [] then "its instructions changed"
-         elif $m != null and all($same[]; .model != $m) then "the model behind it is now \($m)"
-         elif any($same[]; ($m == null or .model == $m) and .at > ($now - $days * 86400 | todate)) then null
+    | [$s[] | select(.settled)] as $ok | ($ok | last) as $new
+    | ($last != null and $last.settled == false and $last.prompt == $p and $last.model == $m) as $confirm
+    | {model: $m, confirm: (if $confirm then $last.score else null end),
+       prev: ($ok[(($ok | map(.fell) | rindex(true)) // 0):] | if . == [] then null else max_by(.found - .alarms) end),
+       why: (if $confirm then "to see whether its fall repeats" elif $new == null then "this set has no score yet"
+         elif $new.prompt != $p then "its instructions changed"
+         elif $m != null and $new.model != $m then "the model behind it is now \($m)"
+         elif $new.at > ($now - $days * 86400 | todate) then null
          else "the last score is \($days) days old" end),
        done: (.[((map(.score == $last.score and .crew == "look-score") | rindex(true)) // -1) + 1:]
-         | map(select(.crew == "look-trial" and .status == "looked" and .second == null and .prompt == $p and .model == $m and (.head | IN($heads[])))
+         | map(select(.crew == "look-trial" and .status == "looked" and .second == null and .prompt == $p and .model == $m and .ticket != null and .ticket == $heads[.head])
            | {(.head): .}) | add // {})}'
 }
 
@@ -72,8 +75,11 @@ cmd_look_trials() {
     and (.known | type) == "array" and all(.known[]; type == "string"))) | .[]' "$1" >"$w/cases" 2>/dev/null \
     || die "look-trials: $1 wants {\"cases\": [{\"commit\": <all 40 digits>, \"ticket\": <a file beside it>, \"known\": [<defect>]}]}"
   bad=$(jq -r .ticket "$w/cases" | while IFS= read -r t; do [ -s "$dir/$t" ] || echo "$t"; done); [ -z "$bad" ] || die "look-trials: no such ticket: $bad"
-  set=$( (cat "$1"; jq -r .ticket "$w/cases" | while IFS= read -r t; do cat "$dir/$t"; done) | cksum | cut -d' ' -f1)
-  prompt=$(look_sum); heads=$(jq -cs 'map(.commit)' "$w/cases")
+  # The scorer's own prompt is a part of the measure: with another one the scores are not compared either.
+  set=$( (cat "$HERE/look-score.md" "$1"; jq -r .ticket "$w/cases" | while IFS= read -r t; do cat "$dir/$t"; done) | cksum | cut -d' ' -f1)
+  prompt=$(look_sum); heads=$(while IFS= read -r c; do
+    jq -nc --argjson c "$c" --arg t "$(lt_sum "$dir/$(printf '%s' "$c" | jq -r .ticket)")" '{($c.commit): $t}'
+  done <"$w/cases" | jq -cs add)
 
   while :; do
     st=$(lt_state "$set" "$prompt" "$heads") || die 'look-trials: the log could not be read'
@@ -90,7 +96,7 @@ cmd_look_trials() {
     wait
     # The trials may have run on another model than the last look: what they say of it is read again.
     st=$(lt_state "$set" "$prompt" "$heads") || die 'look-trials: the log could not be read'
-    bad=$(printf '%s' "$st" | jq -r --argjson h "$heads" '.done as $d | $h[] | select($d[.] == null)')
+    bad=$(printf '%s' "$st" | jq -r --argjson h "$heads" '.done as $d | $h | keys_unsorted[] | select($d[.] == null)')
     if [ -n "$bad" ]; then
       printf '%s\n' "$bad" | while IFS= read -r k; do
         printf 'crew: look-trials: %s was not tried: %s\n' "${k:0:12}" "$([ -f "$w/$k.out" ] || echo 'its trial ran on another model than the rest'; jq -r '.why // .second // empty' "$w/$k.out" 2>/dev/null || tail -1 "$w/$k.out" 2>/dev/null)"
@@ -109,7 +115,7 @@ cmd_look_trials() {
       | {kind: "report", crew: "look-score", score: $id, set: $set, model: $s.model, prompt: $p, known: ($r | map(.known) | add), found: ($r | map(.found | length) | add),
          clean: ([$r[] | select(.known == 0)] | length), flagged: ([$r[] | select(.known == 0 and .defects > 0)] | length),
          alarms: ([$r[] | select(.known == 0) | .defects] | add // 0), against: $s.prev.score, runs: $r}
-      | .fell = ($s.prev != null and (.found <= $s.prev.found - $by or .alarms >= $s.prev.alarms + $by))
+      | .fell = ($s.prev != null and ((.found == 0 and $s.prev.found > 0) or .found <= $s.prev.found - $by or .alarms >= $s.prev.alarms + $by))
       | .settled = (.fell == false or $s.confirm != null)' "$w/cases") || die 'look-trials: the score could not be counted'
     if [ "$(printf '%s' "$score" | jq '.fell and .settled')" = true ]; then
       # Offered before it is logged: a line that could not be kept is tried again, and its key brings it once.
@@ -127,6 +133,8 @@ cmd_look_trials() {
   done
 }
 
+# lt_sum <file>
+lt_sum() { cksum <"$1" | cut -d' ' -f1; }
 # Under the queue: is there room before the budget line (a trial runs no hook that would stop it).
 lt_room() { [ -z "${HI_JOB:-}" ] || bash "$HERE/budget.sh" check ${CLAUDE_CONFIG_DIR:+"$CLAUDE_CONFIG_DIR"} >/dev/null 2>&1; }
 
