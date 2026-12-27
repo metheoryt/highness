@@ -47,6 +47,16 @@
 
 ans_file() { printf '%s/answers/%s.jsonl\n' "$DIR" "$1"; }
 
+# ans_holder <pid>: it lives and is a crew.sh, or ps does not say what it is. One that was killed leaves its lock,
+# and its id may be another program's since (highness#730).
+ans_holder() {
+  local args
+  kill -0 "$1" 2>/dev/null || return 1
+  args=$(ps -ww -p "$1" -o args= 2>/dev/null)
+  case "$args" in ''|*crew.sh*) return 0 ;; esac
+  return 1
+}
+
 # One process at a time per ticket. The lock names its process, so a dead holder's is taken over.
 # Held until the shell that took it exits (call it in the subshell that should hold it); taking it
 # again under the same shell is free.
@@ -58,7 +68,7 @@ ans_lock() { # <KEY>
   mkdir -p "$DIR/answers" || return 1
   until mkdir "$l" 2>/dev/null; do
     p=$(cat "$l/pid" 2>/dev/null) || p=''
-    if [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then rm -rf "$l"; continue; fi
+    if [ -n "$p" ] && ! ans_holder "$p"; then rm -rf "$l"; continue; fi
     if [ -z "$p" ] && [ -n "$(find "$l" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rm -rf "$l"; continue; fi
     n=$((n + 1))
     [ "$n" -le "${HI_ANSWER_WAIT_TENTHS:-600}" ] || { warn "$1: another session is sending its answers (${p:+pid $p, }$l)"; return 1; }

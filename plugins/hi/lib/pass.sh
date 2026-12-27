@@ -466,12 +466,12 @@ pass_no_pr() {
   b=$(git -C "$ws" branch --show-current 2>/dev/null); [ -n "$b" ] || b=$(fact "$1" branch)
   [ -n "$b" ] || { WHY='its branch is not known, so whether it had a pull request cannot be asked'; return 1; }
   if out=$(find_pr "$1") && [ -n "$out" ]; then
-    (cmd_record "$key" "$(jq -cn --arg p "$out" '{pr: $p}')"); WHY=''; return 1
+    (RECORD_OF=$(fact "$1" created_at); cmd_record "$key" "$(jq -cn --arg p "$out" '{pr: $p}')"); WHY=''; return 1
   fi
   WHY="its forge did not say whether $b has a pull request"
   out=$(cd "$ws" && bash "$HERE/forge.sh" pr view --head "$b" 2>/dev/null </dev/null) || return 1
   if printf '%s' "$out" | jq -e '(.url // "") != ""' >/dev/null 2>&1; then
-    (cmd_record "$key" "$(printf '%s' "$out" | jq -c '{pr: .url}')"); WHY=''; return 1
+    (RECORD_OF=$(fact "$1" created_at); cmd_record "$key" "$(printf '%s' "$out" | jq -c '{pr: .url}')"); WHY=''; return 1
   fi
   printf '%s' "$out" | jq -e '.state == "none"' >/dev/null 2>&1 || return 1
   # With a fork and its parent, one of them alone was asked.

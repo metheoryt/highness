@@ -73,7 +73,9 @@ only, since it runs a command and starts agents:
   and the label `in-progress` (or the one `tracker.statuses` maps to `active`), which is what
   another machine's autostart goes by; `crew.sh close` takes the label off. The worker still does the
   rest of your team's take step there. In a repo without that label, or where you may not set it, only
-  the comment is posted: it tells people, but does not hold another machine back. `take` sets your own command instead (`{{KEY}}`,
+  the comment is posted: it tells people, but does not hold another machine back. Two machines that take a
+  ticket at the same moment read it back after their comments: the first comment has the ticket, and the other
+  stops its worker and says so there (with your own command, below, nothing is read back). `take` sets your own command instead (`{{KEY}}`,
   `{{WORKSPACE}}`, `{{DISPATCH}}`, `{{ROOT}}`, `{{MARKER}}` (the comment's text), `{{TRACKER}}`);
   `false` turns the take off. A ticket no longer ready by then, or a take that fails, stops the
   worker and leaves the ticket as it was; the pulse says so (with no tracker, a GitHub issue that

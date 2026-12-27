@@ -40,6 +40,7 @@ WS3=$(cd "$W/ws3" && pwd -P)
 cat >"$W/bin3/gh" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$PWD $*" >>"$GH_LOG"
+[ ! -e "$GH_LOG.meanwhile" ] || { mv "$GH_LOG.meanwhile" "$GH_LOG.ran"; sh "$GH_LOG.ran" >/dev/null 2>&1; }
 [ "$1 $2" = "pr list" ] || exit 1
 case " $* " in
   *' -R '*' --head fork-1 '*) echo '[]' ;;
@@ -60,6 +61,24 @@ check 'watch: the found PR gets its first look' "$(jq -r .state "$W/state/crew/w
 check 'watch: a first look at a found PR is no event' "$(bash "$C" events | cut -f2 | grep -c '^W-3$')" 0
 PATH="$W/bin3:$PATH" bash "$C" watch
 check 'watch: a recorded PR is not looked up again' "$(grep -c 'pr list' "$GH_LOG")" 1
+# --- the ticket is closed while the forge is asked (highness#730): it stays closed, its facts whole
+R5="{\"run\":\"run_w1\",\"root\":\"$WR\",\"workspace\":\"$WS3\",\"dispatch\":\"ctx_5\",\"title\":\"Five\"}"
+open5() { bash "$C" get --last W-5 >/dev/null 2>&1 && echo open || echo closed; }
+bash "$C" record W-5 "$R5"; echo "bash '$C' close W-5" >"$GH_LOG.meanwhile"
+PATH="$W/bin3:$PATH" bash "$C" watch 2>/dev/null
+check 'closed while the watch looks: stays closed' "$([ -e "$GH_LOG.ran" ] && echo ran) $(open5) $(bash "$C" get --any W-5 | jq -r .title)" 'ran closed Five'
+out=$(bash "$C" record W-5 '{"pr":"https://forge/pr/9"}' 2>&1); rc=$?
+check "a worker's late record of its PR: refused, stays closed" "$rc $(open5)" '2 closed'
+case "$out" in *'W-5 is closed'*) ok 'and says why' ;; *) no "and says why: $out" ;; esac
+# Closed and started again meanwhile: the PR found for the earlier start is not the new one's.
+rm -f "$GH_LOG.ran"; bash "$C" record W-5 "$R5"
+printf '%s\n' "bash '$C' close W-5" "bash '$C' record W-5 '{\"dispatch\":\"ctx_6\",\"created_at\":\"2099-01-01T00:00:00Z\"}'" >"$GH_LOG.meanwhile"
+PATH="$W/bin3:$PATH" bash "$C" watch 2>/dev/null
+check 'started again while the watch looks: its facts are its own' "$([ -e "$GH_LOG.ran" ] && echo ran) $(bash "$C" get --last W-5 | jq -r '"\(.dispatch) \(.pr // "-")"')" 'ran ctx_6 -'
+bash "$C" close W-5 2>/dev/null
+bash "$C" record W-9 '{"pr":"https://forge/pr/9"}'
+check 'a key never closed: a PR alone still opens it' "$(bash "$C" get --last W-9 | jq -r .pr)" https://forge/pr/9
+bash "$C" close W-9 2>/dev/null; bash "$C" events --ack
 git -C "$W/ws3" checkout -q -b no-pr-yet
 bash "$C" record W-4 "{\"run\":\"run_w1\",\"root\":\"$WR\",\"workspace\":\"$WS3\"}"
 PATH="$W/bin3:$PATH" bash "$C" watch

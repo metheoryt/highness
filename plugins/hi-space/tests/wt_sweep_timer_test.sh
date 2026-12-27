@@ -14,8 +14,12 @@ rm -r "$R/.claude"
 export HIGHNESS_CONFIG="$SANDBOX/user.json"; echo '{"workspaces":{"auto_remove":true}}' > "$HIGHNESS_CONFIG"
 date +%s > "$ST/workspaces/last"; tick 3600 >/dev/null; assert_eq "timer, swept within the hour: nothing" yes "$(there "$P")"
 out=$(tick); assert_eq "timer, the person's setting on: removed, from outside any repo" "removed no" "$(row "$out" "$P" | cut -f1) $(there "$P")"
-P=$(landed held); mkdir -p "$ST/workspaces/lock"; echo "$$" > "$ST/workspaces/lock/pid"
-tick >/dev/null; assert_eq "another sweep runs: nothing" yes "$(there "$P")"; rm -r "$ST/workspaces/lock"
+P=$(landed held); mkdir -p "$ST/workspaces/lock"; (exec -a "bash /x/wt.sh sweep" sleep 300) & H=$!; echo "$H" > "$ST/workspaces/lock/pid"
+tick >/dev/null; assert_eq "another sweep runs: nothing" yes "$(there "$P")"; kill "$H"
+# It was killed, and its id is another program's now (highness#730).
+(exec -a unrelated sleep 300) & H=$!; echo "$H" > "$ST/workspaces/lock/pid"
+tick >/dev/null; assert_eq "its id is another program's now: the sweep goes on" no "$(there "$P")"; kill "$H"; rm -rf "$ST/workspaces/lock"
+P=$(landed held2)
 
 # ── with Orca ────────────────────────────────────────────────────────────────
 orca_on; reset_log; export FX_RM_PATH="$P"

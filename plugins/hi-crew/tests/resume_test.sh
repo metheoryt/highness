@@ -73,6 +73,8 @@ case "$1 $2" in
       printf 'ORCA_TERMINAL_HANDLE=%s\0' "$FAKE_PANE" >"$FAKE_PROC/4242/environ"
       echo '{"pid":4242,"sessionId":"sid1"}' >"$FAKE_CFG/sessions/4242.json"
     fi
+    [ "${FAKE_LOST:-}" != none ] || exit 1   # done, its answer lost
+    [ -z "${FAKE_LOST:-}" ] || { printf '{"ok":false,"error":{"code":"%s"}}\n' "$FAKE_LOST"; exit 1; }
     echo '{"ok":true}' ;;
   "terminal wait") [ -z "${FAKE_HELD:-}" ] || ls "$FAKE_HELD" >"$FAKE_LOG.held"; echo '{"ok":true}' ;;
   "account list") echo '{"ok":true,"result":{"claude":{"systemDefaultOrganizationUuid":"org-1"}}}' ;;
@@ -90,6 +92,8 @@ case "$1 $2" in
       printf 'ORCA_TERMINAL_HANDLE=term_new\0' >"$FAKE_PROC/4343/environ"
       echo '{"pid":4343,"sessionId":"sid1"}' >"$FAKE_CFG/sessions/4343.json"
     fi
+    [ "${FAKE_LOST:-}" != none ] || exit 1
+    [ -z "${FAKE_LOST:-}" ] || { printf '{"ok":false,"error":{"code":"%s"}}\n' "$FAKE_LOST"; exit 1; }
     echo '{"ok":true,"result":{"terminal":{"handle":"term_new"}}}' ;;
   "orchestration worker-list") # newest first: a started ctx_new, then ctx_old
     new=''; [ -z "${FAKE_NEWEST:-}" ] || new=$(printf '{"dispatchId":"%s","liveness":"exited","workspace":"repo1::%s"},' "$FAKE_NEWEST" "$FAKE_WS")
@@ -426,6 +430,20 @@ inpane FAKE_PANE_GONE=closed FAKE_CREATE=1 HI_RESUME_START_WAIT=1
 [ "$rc" != 0 ] && ok 'new terminal, unconfirmed: exit non-zero' || no 'new terminal, unconfirmed: exit non-zero'
 has 'new terminal, unconfirmed: says look at the pane' "$out" "pane term_new"
 [ -s "$FAKE_LOG" ] && no 'new terminal, unconfirmed: started nothing' || ok 'new terminal, unconfirmed: started nothing'
+
+# highness#730: Orca did it and its answer was lost: never a second worker beside that session.
+for lost in none runtime_timeout; do
+  inpane FAKE_START=1 FAKE_PANE_GONE=closed FAKE_CREATE=1 FAKE_LOST=$lost
+  check "the terminal's answer lost ($lost): non-zero, no new worker" "$rc $([ -s "$FAKE_LOG" ] && echo started || echo none)" '2 none'
+  has "the terminal's answer lost ($lost): says where to look" "$out" "look at the workspace $T/ws"
+  FAKE_PANE=term_pane FAKE_PANE_GONE=closed FAKE_CREATE=1 bash "$C" resume AB-1 >/dev/null 2>&1; rc=$?
+  has "the terminal's answer lost ($lost): the next resume finds the session" "$rc $(cat "$FAKE_LOG" 2>/dev/null)" '--terminal term_new'
+  inpane FAKE_START=1 FAKE_LOST=$lost
+  check "the typed line's answer lost ($lost): the session is seen, exit 0" "$rc" 0
+  has "the typed line's answer lost ($lost): the Dispatch goes to it" "$(cat "$FAKE_LOG" 2>/dev/null)" '--terminal term_pane'
+done
+inpane FAKE_LOST=runtime_timeout HI_RESUME_START_WAIT=1
+check 'the typed line never arrived, and no clear no: no new worker' "$rc $([ -s "$FAKE_LOG" ] && echo started || echo none)" '2 none'
 
 # Its pane gone, but the session runs in another Orca pane (Orca's restart reopened it there, or
 # the unconfirmed start above came up late): the Dispatch goes there, nothing opened or typed.
