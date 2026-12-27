@@ -224,7 +224,7 @@ cat <<'JSON'
 JSON
 EOF
 GS=$(PATH="$W/bin:$PATH" bash -c 'eval "$(sed -n "/^gh_state()/,/^}/p" "$1")"; gh_state x "(agent)"' _ "$C")
-check 'gh_state: a leading @mention before the marker is own' "$GS" '{"state":"open","draft":false,"head":"abc","ci":"","people_at":"2026-01-04T00:00:00Z","people":3,"findings":0,"bot_comments":0,"finding_ids":[],"bot_comment_ids":[],"finding_ids":[],"bot_comment_ids":[],"approvals":[],"rerequested":[]}'
+check 'gh_state: a leading @mention before the marker is own' "$GS" '{"state":"open","draft":false,"head":"abc","ci":"","people_at":"2026-01-04T00:00:00Z","people":3,"findings":0,"bot_comments":0,"finding_ids":[],"bot_comment_ids":[],"approvals":[],"rerequested":[]}'
 # A bot summons cannot carry the marker (CodeRabbit ignores a command with other text on its
 # line): the gh login's comment that is only one is no one's; one with anything more, or another
 # login's, is a person's (highness#150).
@@ -294,7 +294,7 @@ GS=$(PATH="$W/bin:$PATH" bash -c 'eval "$(sed -n "/^gh_state()/,/^}/p" "$1")"; g
 check 'gh_state: no inline comments, no state' "$GS" ''
 # gh pr view reads comments and reviews through GraphQL: a bot's login has no [bot] and no type.
 # REST names the same accounts with the suffix and type Bot, so they are not people, with no
-# crew.bots entry; a person's comment beside them still counts.  A finding without an id: no list of ids.
+# crew.bots entry; a person's comment beside them still counts. A finding without an id: no list of ids.
 cat >"$W/bin/gh" <<'EOF'
 #!/bin/sh
 if [ "$1" = api ]; then
@@ -321,7 +321,7 @@ cat <<'JSON'
 JSON
 EOF
 GS=$(PATH="$W/bin:$PATH" bash -c 'eval "$(sed -n "/^gh_state()/,/^}/p" "$1")"; gh_state https://github.com/o/r/pull/5 "(agent)" "[]"' _ "$C")
-check 'gh_state: GraphQL bot logins are not people' "$GS" '{"state":"open","draft":false,"head":"abc","ci":"","people_at":"2026-02-02T00:00:00Z","people":2,"findings":1,"bot_comments":0,"finding_ids":[],"bot_comment_ids":[],"finding_ids":null,"bot_comment_ids":[],"approvals":[],"rerequested":[]}'
+check 'gh_state: GraphQL bot logins are not people' "$GS" '{"state":"open","draft":false,"head":"abc","ci":"","people_at":"2026-02-02T00:00:00Z","people":2,"findings":1,"bot_comments":0,"finding_ids":null,"bot_comment_ids":[],"approvals":[],"rerequested":[]}'
 GS=$(FAIL_TYPED=1 PATH="$W/bin:$PATH" bash -c 'eval "$(sed -n "/^gh_state()/,/^}/p" "$1")"; gh_state https://github.com/o/r/pull/5 "(agent)" "[]"' _ "$C")
 check 'gh_state: authors untyped, no state' "$GS" ''
 # A review bot that puts findings only in its review body: a body matching crew.finding_patterns is
