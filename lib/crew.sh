@@ -6130,7 +6130,9 @@ resume_in_pane() {
   ws=$(printf '%s' "$facts" | jq -r "$WS_PATH")
   run=$(printf '%s' "$facts" | jq -r '.run // empty')
   # The terminal an earlier resume opened, when it stopped there on a question: no second one beside it.
-  pane=$(lost_pane "$d") || { pane=$(printf '%s' "$facts" | jq -r '.reopened // empty'); [ -n "$pane" ] && pane_open "$pane" || pane=''; again=$pane; }
+  # One whose terminal was never named: where the session is seen running, the pane it had before does not count.
+  if printf '%s' "$facts" | jq -e '.reopening != null' >/dev/null; then pane=''
+  else pane=$(lost_pane "$d") || { pane=$(printf '%s' "$facts" | jq -r '.reopened // empty'); [ -n "$pane" ] && pane_open "$pane" || pane=''; again=$pane; }; fi
   where='in its own pane'
   [ -z "$pane" ] || no_question screen_waits "$key" "$pane"   # before anything is typed there, or started beside it
   sids=$(sessions_of "$ws" "$@") || return 1
@@ -6183,13 +6185,14 @@ EOF
       # ~/.claude/.claude.json instead of ~/.claude.json, a second global config (highness-91).
       [ -n "$acct" ] && [ -z "$off" ] && line="CLAUDE_CONFIG_DIR=$(q "$acct") $line"
       had=$(pane_list "$ws") || had='"unlisted"'
+      # Before it is asked: this resume may be cut off with the terminal there (highness#730).
+      start_put "$key" "$START_ID" "$(jq -nc --argjson h "$had" '{reopening: $h}')" || :
       orca_call terminal create --worktree "path:$ws" --keep-open --title "$key (resumed)" --command "$line" </dev/null
       pane=$(printf '%s' "$OC_OUT" | jq -r 'select(.ok == true) | .result.terminal.handle // .result.handle // empty' 2>/dev/null) || pane=''
       if [ -z "$pane" ]; then
-        ! start_refused || return 1
-        # The session may run there already: no second worker beside it, and no second terminal (highness#730).
+        ! start_refused || { start_put "$key" "$START_ID" '{"reopening": null}' || :; return 1; }
+        # The session may run there already: no second worker beside it, and no second terminal.
         m=$(oc_why) i=0
-        start_put "$key" "$START_ID" "$(jq -nc --argjson h "$had" '{reopening: $h}')" || :
         until pane=$(live_sessions | awk -F'\t' -v s="$sid" '$2 == s && $3 != "-" && !f++ { print $3 }') && [ -n "$pane" ]; do
           i=$((i + 1))
           [ "$i" -le "${HI_RESUME_START_WAIT:-90}" ] \

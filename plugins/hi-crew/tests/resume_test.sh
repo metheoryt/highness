@@ -86,6 +86,7 @@ case "$1 $2" in
     else echo '{"ok":true,"result":{"worktrees":[]}}'; fi ;;
   "terminal create") # a new pane, term_new, only with FAKE_CREATE; FAKE_START: the session runs there
     printf '%s\n' "$*" >>"$FAKE_LOG.create"
+    [ -z "${FAKE_SEE:-}" ] || bash "$FAKE_SEE" get AB-1 | jq -c '.reopening' >"$FAKE_LOG.see"
     [ -n "${FAKE_CREATE:-}" ] || { echo '{"ok":false,"error":{"code":"no_worktree"}}'; exit 1; }
     if [ -n "${FAKE_START:-}" ]; then
       mkdir -p "$FAKE_PROC/4343" "$FAKE_CFG/sessions"
@@ -543,6 +544,15 @@ has 'and it names that terminal too' "$(cat "$T/again.out")" 'was asked for a te
 tl term_mine
 check 'the next resume, none more: a terminal is opened' "$(lost_again FAKE_TL="$T/tl.now" FAKE_START=1)" '0 1 started -'
 check 'and that is over' "$(bash "$C" get AB-1 | jq -r '.reopening // "none"')" none
+# The session came up late in the new terminal, and the old pane is there again.
+inpane FAKE_PANE_GONE=closed FAKE_CREATE=1 FAKE_LOST=none FAKE_TL="$T/tl.now" FAKE_SEE="$C" HI_RESUME_START_WAIT=1
+check 'noted before Orca is asked, for a resume cut off right after' "$(cat "$FAKE_LOG.see")" '["term_mine"]'
+running 4343 sid1 term_late; tl term_mine term_late
+check 'seen running there: no second one' "$(lost_again FAKE_TL="$T/tl.now" FAKE_PANE_GONE= | cut -d' ' -f1,2,4)" '0 0 -'
+has 'the Dispatch goes to it' "$(cat "$FAKE_LOG" 2>/dev/null)" '--terminal term_late'
+rm -rf "$T/proc/4343" "$T/cfg/sessions/4343.json"; tl term_mine
+inpane FAKE_PANE_GONE=closed FAKE_TL="$T/tl.now"
+check 'a clear no: nothing stays noted' "$(bash "$C" get AB-1 | jq -r '.reopening // "none"')" none
 inpane FAKE_PANE_GONE=closed FAKE_CREATE=1 FAKE_LOST=none HI_RESUME_START_WAIT=1   # nor were the terminals listed before it
 lost_again FAKE_TL="$T/tl.now" >/dev/null
 has 'the terminals before it not known: said so' "$(cat "$T/again.out")" 'what was open there before is not known'
