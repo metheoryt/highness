@@ -41,6 +41,7 @@
 #   $DIR/actions/<KEY>/<id>.json   a step is its action (action.sh), what the person reads in `.item`
 #   $DIR/inbox/.findings/<id>.json only where a finding (findings.sh) belongs and its folder
 #   $DIR/inbox/.entries/<id>.json  entries of the register past their due (overdue.sh), as they were when raised
+#   $STATE/jobs/asks/<id>.json     regular work not done, or asked about: whether it is still needed (jobs-look.sh)
 #   $DIR/inbox/.week/<id>.json     the same of the weekly sheet (weekly.sh), one a place of work: its lines are in the log
 # Nothing says "open": that is computed at every read (inbox_open). A question or a step is closed by an
 # answer in answers.sh to a text that names its id, a step also by its run; the ticket's close settles
@@ -172,6 +173,8 @@ inbox_open() {
   for f in "$DIR"/inbox/.findings/*.json "$DIR"/inbox/.week/*.json; do [ ! -f "$f" ] || found+=("$f"); done
   [ ${#found[@]} -eq 0 ] || inbox_read . "${found[@]}"
   od_open
+  found=(); for f in "${DIR%/crew}"/jobs/asks/*.json; do [ ! -f "$f" ] || found+=("$f"); done
+  [ ${#found[@]} -eq 0 ] || inbox_read 'select(.closed == null)' "${found[@]}"
   out=$([ ${#items[@]} -eq 0 ] || inbox_read 'select(.closed == null)' "${items[@]}"
     [ ${#steps[@]} -eq 0 ] || inbox_read 'select(.status == "prepared" and .item != null and .item.closed == null)
       | {id, kind: "step", ticket: .key, at: .prepared_at, asked_at} + .item' "${steps[@]}")
@@ -206,7 +209,8 @@ JQ_SAID="$JQ_SAY"'
   # Before highness#699 a good report with no pull request was kept as `failed`.
   def said_item: (if (.cause // "" | startswith("failed ")) and (.title // "" | contains("its worker reported with no pull request")) then .cause |= "unclosed" + .[6:] else . end)
     | if $words == [] then . else "\(.ticket // ""): " as $k
-    | if (.kind | IN("stand", "unread", "finding", "sheet")) or .by != null
+    | if .kind == "job" then .title |= say | .text |= (split("\n") | map(say) | join("\n")) | (if .left then .left |= say else . end) | (if .advice then .advice |= say else . end)
+      elif (.kind | IN("stand", "unread", "finding", "sheet")) or .by != null
       # The title of a stall is cut when it is kept (pass_stand), and a pair fits a text whole: it stands in .text.
       then (.kind == "stand" and (.title | length) >= 300) as $long | (if $long and (.where // "") != ""
           then .where as $w | (.title | ltrimstr($k)) as $cut | (.text | ltrimstr("hi-crew watch: ") | split(" on \($w)")[0] | gsub("[[:cntrl:]]+"; " ")) as $all
@@ -233,6 +237,8 @@ JQ_OPENS='
           // "Something in how the work goes looks wrong, and its words could not be read just now: open it again a little later.") | say
       elif .kind == "report" and .by == "close-out" then "The work on \($on) is over, but the folder it was done in is still on this machine: it stays until somebody removes it." | say
       elif .kind == "report" and .by != null then "This is what the agent on \($on) said at the end of its work: read it for anything left for you, since the agent did not name it." | say
+      elif .kind == "job" and .cause == "late" then "Work you agreed to have done regularly has not been done for two of its periods, and nothing has brought it back: it stays undone until somebody looks." | say
+      elif .kind == "job" then "The day has come to look whether a piece of regular work is still worth it: your answer keeps it, narrows it or ends it, and until then it goes on." | say
       elif .kind == "question" and .points == null then "The agent on \($on) asks you this, and may not go on until you answer." | say
       elif .kind != "stand" then empty
       elif $c == "hold" then "The watch, the script that starts agents and resumes them, cannot do its work in one place: nothing starts there until this is put right." | say
@@ -426,7 +432,7 @@ cmd_inbox() {
 inbox_file() {
   local f
   case "$2" in ''|*[!A-Za-z0-9_-]*) die "$1: bad item id: '$2'" ;; esac
-  for f in "$DIR"/inbox/*/"$2.json" "$DIR"/inbox/.findings/"$2.json" "$DIR"/inbox/.week/"$2.json" "$DIR"/inbox/.entries/"$2.json" "$DIR"/actions/*/"$2.json"; do
+  for f in "$DIR"/inbox/*/"$2.json" "$DIR"/inbox/.findings/"$2.json" "$DIR"/inbox/.week/"$2.json" "$DIR"/inbox/.entries/"$2.json" "${DIR%/crew}"/jobs/asks/"$2.json" "$DIR"/actions/*/"$2.json"; do
     [ ! -f "$f" ] || { printf '%s\n' "$f"; return 0; }
   done
   die "$1: no item $2 (crew.sh inbox)"
@@ -458,6 +464,8 @@ inbox_cmd_show() {
     question) printf 'answer: crew.sh inbox answer %s <reply-file>\n' "$id" ;;
     step) printf 'answer: crew.sh action-show %s %s, then on a yes crew.sh inbox answer %s --head <the HEAD shown> <reply-file>; on a no the same without --head\n' "$k" "$id" "$id" ;;
     report) printf 'once the person has read it: crew.sh inbox seen %s; when they have words for it: crew.sh inbox answer %s <reply-file>\n' "$id" "$id" ;;
+    job) if [ "$(fact "$it" cause)" = late ]; then printf 'look into it first, then say what you would do. It goes away by itself once the result is there; once the person has it in hand: crew.sh inbox seen %s\n' "$id"
+      else printf 'answer: crew.sh inbox answer %s <reply-file>, {"answer": "keep", "narrow" or "drop", "reply": "<their words>"}\n' "$id"; fi ;;
     entry) printf 'answer: crew.sh inbox answer %s <reply-file>, {"answer": "done", "drop" or "keep", "reply": "<their words>"}%s\n' "$id" \
       "$([ "$(fact "$it" several)" != true ] || printf '; "keep": ["<an id>"] beside it names those that stay')" ;;
     finding) printf 'answer: crew.sh inbox answer %s <reply-file>, {"answer": "yes" or "no", "reply": "<their words>"}\n' "$id" ;;
@@ -469,7 +477,7 @@ inbox_cmd_move() {
   local it
   [ $# -eq 2 ] && { [ "$2" = talk ] || [ "$2" = sign ]; } || die 'usage: inbox move <id> talk|sign'
   it=$(inbox_item 'inbox move' "$1") || exit 2
-  [ "$(fact "$it" kind)" != stand ] || die "inbox move: $1 is what stands still, not something to sign or talk over (crew.sh inbox show $1)"
+  [ "$(fact "$it" folder)" != stand ] || die "inbox move: $1 is what stands still, not something to sign or talk over (crew.sh inbox show $1)"
   [ "$(fact "$it" kind)" != sheet ] || die "inbox move: $1 is the weekly sheet, which has a folder of its own"
   f=$(inbox_file 'inbox move' "$1") || exit 2
   case "$f" in
@@ -482,7 +490,7 @@ inbox_cmd_seen() {
   local it
   [ $# -eq 1 ] || die 'usage: inbox seen <id>'
   it=$(inbox_item 'inbox seen' "$1") || exit 2
-  case "$(fact "$it" kind)" in report|stand) ;; *) false ;; esac || die "inbox seen: $1 is a $(fact "$it" kind): it waits for an answer (crew.sh inbox show $1)"
+  case "$(fact "$it" kind) $(fact "$it" cause)" in 'report '*|'stand '*|'job late') ;; *) false ;; esac || die "inbox seen: $1 is a $(fact "$it" kind): it waits for an answer (crew.sh inbox show $1)"
   inbox_close "$(inbox_file 'inbox seen' "$1")" seen || die "inbox seen: could not close $1"
 }
 

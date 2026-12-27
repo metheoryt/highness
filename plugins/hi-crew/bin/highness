@@ -9,6 +9,7 @@
 #   highness wt <args…>          lib/wt.sh (its own usage and exit codes)
 #   highness tab-title <title>   name this session's Orca tab (lib/tab-title.sh set); exits 0 unless the title is empty
 #   highness sweep <args…>       lib/sweep.sh: a pass over a project's loose ends (the job's command)
+#   highness jobs <args…>        lib/jobs.sh: the regular work (what a repair ticket names)
 #   highness weekly <args…>      lib/weekly.sh: the weekly look at how the work goes (the job's command)
 #   highness root                the plugin root (lib/, reference/ live under it)
 #   highness version             the plugin version
@@ -16,7 +17,7 @@ set -u
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P) || exit 1
 
 usage() {
-  echo 'usage: highness worktree-setup | worktree-teardown | wt <args…> | tab-title <title> | sweep <args…> | weekly <args…> | root | version' >&2
+  echo 'usage: highness worktree-setup | worktree-teardown | wt <args…> | tab-title <title> | sweep <args…> | jobs <args…> | weekly <args…> | root | version' >&2
   exit 2
 }
 
@@ -27,6 +28,7 @@ case "$cmd" in
   wt)                exec bash "$ROOT/lib/wt.sh" "$@" ;;
   tab-title)         exec bash "$ROOT/lib/tab-title.sh" set "$@" ;;
   sweep)             exec bash "$ROOT/lib/sweep.sh" "$@" ;;
+  jobs)              exec bash "$ROOT/lib/jobs.sh" "$@" ;;
   weekly)            exec bash "$ROOT/lib/weekly.sh" "$@" ;;
   root)              printf '%s\n' "$ROOT" ;;
   version)

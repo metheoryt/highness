@@ -71,7 +71,8 @@ DUES='
   def period: try ((.[:-1] | tonumber) * {"h": 3600, "d": 86400, "w": 604800}[.[-1:]]) catch null;
   def failed: if (.exit | type) == "number" then .exit != 0 else .confirmed_by == "exit" end;
   def last_reports: {batches: [.[] | select(.kind == "report" and .crew == "batch") | .at | strings | epoch | values], at: (reduce (.[] | select(.kind == "report" and (.entry | type) == "string" and (failed | not))
-      | {e: .entry, t: (.at | if type == "string" then epoch else null end)} | select(.t != null)) as $r
+      # A result found by a check counts from when it appeared, not from when it was seen.
+      | {e: .entry, t: (.result_at // .at | if type == "string" then epoch else null end)} | select(.t != null)) as $r
     ({}; .[$r.e] = ([.[$r.e] // $r.t, $r.t] | max)))};
   # A promise with a date of its own (`promised`) is due on it, and by its period from then on.
   # $settled: when it was last reported or decided, null for never: a date already past when the entry was made still holds.
@@ -357,7 +358,8 @@ cmd_state() {
 
 # rises [--at ID]: what has risen (reference/register.md, Rise), one JSON line per entry, by id.
 # Three facts rise. A recurring job whose last run failed (`failed`; exit 75, put off, is none) is at
-# the person at once, wherever it sits, until a run succeeds. The others climb: a missed report
+# the person at once, wherever it sits, until a run succeeds, unless its entry names a `repair`, the ticket an
+# agent has it in (jobs-look.sh): then only a missed due brings it to them. The others climb: a missed report
 # (`missed`, the dues view) and a pointer still in the inbox,
 # undecided, past its due (`undecided`: whole dues past its state's since + due, the same
 # arithmetic). Each climbs one level up its parent chain per due missed, the larger of the two, and
@@ -380,7 +382,7 @@ cmd_rises() {
     # succeeded, its last real failure since then, and its last run put off (exit 75), each with its result and
     # the end of its output. A put-off run is kept apart: it must not hide the failure before it.
     runs=$(jq -cs "$DUES"'reduce (.[] | select(.kind == "report" and (.entry | type) == "string")
-      | (if failed then (if .exit == 75 then "off" else "bad" end) elif .exit == 0 then "ok" else empty end) as $w
+      | (if failed then (if .exit == 75 then "off" else "bad" end) elif .exit == 0 or .confirmed_by == "check" then "ok" else empty end) as $w
       | {w: $w, e: .entry, t: (.at | if type == "string" then epoch else null end),
          run: {r: (.result // "exit \(.exit)"), out: ((.stdout_tail | strings) // null), err: ((.stderr_tail | strings) // null)}} | select(.t != null)) as $r
       ({}; if (.[$r.e][$r.w].t // $r.t) > $r.t or ($r.w == "bad" and (.[$r.e].ok.t // $r.t) > $r.t) then .
@@ -418,7 +420,7 @@ cmd_rises() {
     | (if $found then 0 elif .kind == "pointer" and (has("key") | not) and (((.refs // []) | length) > 0 or has("session")) then 0 else ($d.missed // 0) end) as $mi
     | ($runs[0][.id] // {}) as $x
     | (.created_at | if type == "string" then epoch else null end) as $c
-    | (.kind == "recurring-job" and $x.bad != null and ($c == null or $x.bad.t >= $c)) as $failed
+    | (.kind == "recurring-job" and $x.bad != null and ($c == null or $x.bad.t >= $c) and (.repair // "") == "") as $failed
     | ([$mi, $u, (if $failed then 1 else 0 end)] | max) as $level
     | select($level >= 1)
     | (if $failed then "person" else climb(.id; $level) end) as $to

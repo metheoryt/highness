@@ -499,6 +499,8 @@
 #                                     event each (key channel-<name>, woken empty: no one heard yet)
 #   crew.sh weekly <command>          the weekly look (lib/weekly.sh): sheet, answer, done, show, readout, again,
 #                                     stale, offer, traces, run
+#   crew.sh jobs <command>            the regular work (lib/jobs.sh): list, check, failure, answer <name>
+#                                     keep|narrow|drop '<their words>'
 #   crew.sh findings <command>        the findings about how the work goes (lib/findings.sh): list,
 #                                     answer <id> yes|no ['<their words>'], done <id> '<what was changed>'
 #                                     [--decision-ends],
@@ -3720,6 +3722,8 @@ sections_raw() {
   bash "$HERE/findings.sh" section 2>/dev/null
   # Begun work found in the clones (lib/wt-begun.sh): one line, with what could not be read.
   bash "$HERE/wt.sh" begun --section 2>/dev/null </dev/null
+  # Regular work whose worth is asked about (lib/jobs-look.sh), for whoever has no inbox.
+  bash "$HERE/jobs.sh" section 2>/dev/null </dev/null
   # Where a goal's plan and its tickets disagree (lib/plan-order.sh), from the watch's daily check.
   bash "$HERE/plan-order.sh" section 2>/dev/null </dev/null
   [ -n "$root" ] || return 0
@@ -6449,6 +6453,8 @@ case "$sub" in
   plan-order) exec bash "$HERE/plan-order.sh" "$@" ;;
   # A yes or a no to the sheet is the person's own.
   weekly) case "${1:-}" in answer) not_worker 'weekly answer' ;; esac; exec bash "$HERE/weekly.sh" "$@" ;;
+  # Nor is "is it still needed?" for a worker to answer.
+  jobs) case "${1:-}" in answer) not_worker 'jobs answer' ;; esac; exec bash "$HERE/jobs.sh" "$@" ;;
   prompts) cmd_prompts ;;
   states) cmd_states ;;
   sections) cmd_sections "$@" ;;
