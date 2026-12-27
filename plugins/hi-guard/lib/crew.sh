@@ -382,7 +382,8 @@
 #                                     worker as a round, else the coordinator.
 #                                     A worker whose last turn ended on Claude Code's "Your computer
 #                                     went to sleep mid-response" error, or that ended its turn to
-#                                     wait for background tasks a restart then killed, is told to
+#                                     wait for background tasks a restart then killed, or that the
+#                                     plan's limit stopped, once that has reset, is told to
 #                                     continue, once per error or notice, and the coordinator hears
 #                                     it was, or that it could not be told (slept_continue: never one that waits on an ask, a
 #                                     dialog or the budget hold, or went on by itself).
@@ -4044,7 +4045,8 @@ on_prompt() { # <facts json>
 # sleep mid-response" error, "<uuid> restart" when it ended by itself, or on that error, and all that came after it is Claude
 # Code's notice that its background tasks died with the previous process, on which it starts no turn (measured
 # on 2.1.358: one notice for commands and monitors, one for each subagent, no new one at a second restart);
-# else nothing. A turn the restart cut off has the notice too, and Orca itself tells that worker to go on. The last
+# "<uuid> limit <epoch>" when it ended on the plan's own limit, a restart's notice after it or not, with the time that
+# limit resets: the error's own, else 5 hours after it; else nothing. A turn the restart cut off has the notice too, and Orca itself tells that worker to go on. The last
 # user or assistant entry of the main conversation decides: bookkeeping entries follow while the session sits
 # idle, and a session that went on has a later one. The text must be the whole message, or the whole summary,
 # and the entry Claude Code's own, so a worker that quotes it does not count. From the transcript, not the
@@ -4059,15 +4061,20 @@ turn_lost() {
       def notice: .type == "user" and .origin.kind? == "task-notification" and (.message.content | type) == "string"
         and (.message.content | startswith("<task-notification>") and contains("\n<status>stopped</status>\n")
           and ([capture("<summary>(?<s>[^\n]*)</summary>").s] | first // "" | test($n + "([.] Task ids: [^\n]*)?$")));
+      def limited: .isApiErrorMessage == true and .message.model == "<synthetic>" and .apiError == "usage_limit_reached";
+      def reset: .quotaLimits.resetsAt? | numbers | floor;
       (map(notice | not) | rindex(true)) as $i | (if $i == null then {} else .[$i] end) as $before | last // {}
     | if slept then "\(.uuid) sleep"
+      elif limited or (notice and ($before | limited)) then .uuid as $u | $before
+        | "\($u) limit \([reset, (.timestamp | sub("[.][0-9]+"; "") | fromdateiso8601 + 18000)] | first)"
       elif notice and ($before | (.type == "assistant" and .message.stop_reason == "end_turn") or slept) then "\(.uuid) restart"
-      else empty end' 2>/dev/null | grep -E '^[A-Za-z0-9-]+ (sleep|restart)$'
+      else empty end' 2>/dev/null | grep -E '^[A-Za-z0-9-]+ (sleep|restart|limit [0-9]+)$'
 }
 
 # slept_continue <facts json>: tell the worker of these facts to continue when the computer's sleep
 # cut its turn off (highness#348) or a restart killed the background tasks it ended its turn to wait for
-# (highness#674), once per error or notice, and tell the coordinator. It types into a worker
+# (highness#674), or once the plan's limit that stopped it has reset (highness#604: hold.sh brings back only those it
+# paused itself), once per error or notice, and tell the coordinator. It types into a worker
 # without a person's word, so whatever cannot be read counts against it: an Orca that does not
 # answer, an unreadable inbox. The claim is a directory named by that entry's uuid: mkdir lets one
 # pass through, and a later sleep is a new error. --delivery immediate refuses a worker that is
@@ -4084,6 +4091,12 @@ slept_continue() {
     and ((.result.state // "failed") | test("^(succeeded|failed|cancelled|canceled|abandoned|stopped)$") | not)' >/dev/null 2>&1 || return 0
   tr=$(session_of "$ws" "$d") && tr=$(transcript_of "$ws" "$tr") && lost=$(turn_lost "$tr") || return 0
   id=${lost%% *}
+  case "$lost" in *' limit '*)
+    # A minute more, for the reset to be true on Claude's side too.
+    [ "$(date +%s)" -ge $((${lost##* } + 60)) ] || return 0
+    n="stopped by the plan's limit, which has reset" sub='continue, the limit has reset'
+    say="the plan's usage limit stopped your last turn, and it has reset. Your session and your task are intact. Check what the interrupted step already did and whether background tasks you had running still are, then go on with your task." ;;
+  esac
   if [ "${lost#* }" = restart ]; then
     n='its background tasks died in a restart' sub='continue after the restart'
     say="the computer or Orca restarted, and the background tasks you had running (commands, monitors, subagents) died with it: no result will come. Your session and your task are intact. Check what your last step and those tasks already did, start again what you still need, and go on with your task."
@@ -4901,10 +4914,19 @@ cmd_usage() {
 }
 
 # Prints one line saying how the usage stands; exit 1 when it holds the pass (lib/budget.sh).
-as_usage() {
-  local acc
+# Exit 3: no figure can be read, which stops nothing by itself (highness#604), and none of the $1 busy slots is
+# taken, so one worker may start; the place hold.sh keeps for the one that goes on is freed for it.
+as_usage() { # <busy slots>
+  local acc out
   acc=${HI_ACCOUNT:-$(as_account)}
-  bash "$HERE/budget.sh" check "$acc"
+  out=$(bash "$HERE/budget.sh" check "$acc") && { printf '%s\n' "$out"; return 0; }
+  case "$out" in
+    'usage unknown on '*', one worker goes on') if [ "$1" -eq 0 ]; then
+      [ -n "${AS_DRY:-}" ] || bash "$HERE/hold.sh" unclaim "$acc"
+      printf '%s, and none is at work\n' "$out"; return 3
+    fi ;;
+  esac
+  printf '%s\n' "$out"; return 1
 }
 
 # as_failed <key> <why>: a start no person saw fail: in the log, and an event to the coordinator of the
@@ -5356,8 +5378,11 @@ cmd_autostart() {
     fi
     [ -n "$dry" ] || return 0
   fi
-  if why=$(as_usage); then
+  why=$(as_usage "$nbusy"); rc=$?
+  if [ $rc -eq 0 ]; then
     [ -z "$dry" ] || as_log usage - "$why"
+  elif [ $rc -eq 3 ]; then
+    free=1; as_log usage - "$why: one start"
   else
     as_log skip - "$why; nothing started"
     [ -n "$dry" ] || return 0

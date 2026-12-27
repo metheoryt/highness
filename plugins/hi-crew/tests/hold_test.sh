@@ -152,9 +152,9 @@ has 'with the new account as its config dir' "$(cat "$T/wt.log" 2>/dev/null)" "-
 check 'the marker is gone' "$(markers)" 0
 rm -f "$T/wt.log"
 live 90 10; bash "$H" mark "$A" >/dev/null; hook --worker >/dev/null
-echo '{}' >"$B2/highness-usage.json"
-HI_BUDGET_RESPONSE=fail bash "$H" repoint "$B2" >/dev/null
-[ -f "$T/wt.log" ] && no 'the new account cannot be read: typed into anyway' || ok 'the new account cannot be read: it waits'
+echo '{}' >"$B2/highness-usage.json"; echo '{"crew": {"budget": {"on_unknown": "hold"}}}' >"$HIGHNESS_CONFIG"
+HI_BUDGET_RESPONSE=fail bash "$H" repoint "$B2" >/dev/null; echo '{}' >"$HIGHNESS_CONFIG"
+[ -f "$T/wt.log" ] && no 'the new account holds: typed into anyway' || ok 'the new account holds: it waits'
 check 'its marker now names the new account' "$(bash "$H" held | cut -f3)" "$B2"
 # Another organization (highness#544): that session did not move, and a resume there would reopen its chat.
 rm -f "$T/state/held"/*.json "$T/wt.log" "$B2/highness-hold"; echo org-2 >"$T/org2"

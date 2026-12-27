@@ -81,9 +81,10 @@ Below, `$O` stands for that executable.
   session takes it meanwhile; a take that fails stops the worker.
   Before a start the watch asks `lib/budget.sh check` whether the account may
   spend: the person keeps a reserve of each plan window (`crew.budget.*`, 15% of a fresh window),
-  shrinking toward its reset, unless they opened the limits for a while (`budget.sh opened`). Over it, or with no figure, nothing starts, and an autostarted
+  shrinking toward its reset, unless they opened the limits for a while (`budget.sh opened`). Over it nothing starts, and an autostarted
   worker already running is paused at its next tool call until the account is back under the
-  line (`lib/hold.sh`; `bash lib/hold.sh held` lists the paused ones). A repo whose main checkout
+  line (`lib/hold.sh`; `bash lib/hold.sh held` lists the paused ones). When no figure can be read, one worker goes on, or
+  starts when none is at work, and the others wait. `budget.sh accounts` says where each account stands. A repo whose main checkout
   is not trusted (step 3 below) is never trusted by the watch: its tickets wait, their one try
   kept. So do the tickets of a repo where the workers' account does not load hi-crew
   (`bash "$C" loads <repo>`): without its hooks the budget could not pause a worker there. The
@@ -402,7 +403,7 @@ so nothing of a ticket's close applies to it.
   `the watch could not finish looking at it since <time>`: three looks in a row hung on that ticket, so its
   PR's news does not come. Tell the user, and see which does not answer: the forge, the tracker or Orca.
   `cut off by the computer's sleep: the watch told it to continue`, or `its background tasks died in a
-  restart: …` the same, is news only: tell the user in one line. `… could not tell it to continue (<why>)`: nobody told the worker; look at it, and
+  restart: …`, or `stopped by the plan's limit, which has reset: …` the same, is news only: tell the user in one line. `… could not tell it to continue (<why>)`: nobody told the worker; look at it, and
   when it is still idle on that error or notice, send it the round yourself
   (`$O orchestration send --to dispatch:<id>`): continuing after a sleep or a restart needs no one's decision.
 - **A mention in a channel** (body starts `hi-crew channel:`, subject `channel <name>: …`): people named
