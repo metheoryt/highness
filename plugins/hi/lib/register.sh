@@ -390,9 +390,12 @@ cmd_rises() {
            | map(select(. != null)) | if length == 0 then null else max end) as $s
          | if $s == null then 0 elif $now > $s + $p then (($now - $s - $p) / $p | floor) else 0 end
        else 0 end) as $u
+    # Begun work found in a clone (wt-begun.sh) rises nowhere: there may be many at once.
+    | (.source == "trace") as $found
+    | (if $found then 0 else $u end) as $u
     # No ticket `key`, but the refs or the session it came from (linked work, a loose end): no worker
     # holds it, so nobody owes its report.
-    | (if .kind == "pointer" and (has("key") | not) and (((.refs // []) | length) > 0 or has("session")) then 0 else ($d.missed // 0) end) as $mi
+    | (if $found then 0 elif .kind == "pointer" and (has("key") | not) and (((.refs // []) | length) > 0 or has("session")) then 0 else ($d.missed // 0) end) as $mi
     | ($runs[0][.id] // {}) as $x
     | (.created_at | if type == "string" then epoch else null end) as $c
     | (.kind == "recurring-job" and $x.bad != null and ($c == null or $x.bad.t >= $c)) as $failed

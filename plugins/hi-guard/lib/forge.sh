@@ -11,6 +11,9 @@
 #                                              itself has none)
 #   forge.sh [--root DIR] pr view --number <n> PR <n> of the origin's repo (always the backend's
 #                                              answer: a team's own pr_view command takes a url)
+#   forge.sh [--root DIR] pr mine              the open PRs of the person (whose login it is) in the origin's
+#                                              repo, an array of what pr view prints, each with `updated`;
+#                                              always the backend's answer
 #   forge.sh [--root DIR] repo                 what the origin is, asking no forge: {kind, host, repo}
 #                                              (kind github | forgejo | unknown, repo owner/name)
 #   forge.sh [--root DIR] sections             the pulse's built-in sections, always GitHub's
@@ -51,7 +54,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG="$HERE/config.sh"
 
 die() { printf 'forge: %s\n' "$2" >&2; exit "$1"; }
-usage() { die 3 'usage: forge.sh [--root DIR] status | pr view <url> | pr view --head <branch> | pr view --number <n> | repo | sections'; }
+usage() { die 3 'usage: forge.sh [--root DIR] status | pr view <url> | pr view --head <branch> | pr view --number <n> | pr mine | repo | sections'; }
 
 ROOT_BAD=''
 if [ "${1:-}" = --root ]; then
@@ -98,12 +101,13 @@ fi
 
 # ---- one PR, one forge ----
 
-NUM=''
+NUM='' MINE=''
 case "$VERB" in
   status|repo) [ $# -eq 0 ] || usage ;;
   pr)
-    [ "${1:-}" = view ] || usage
-    case "${2:-}" in
+    [ "$*" != mine ] || MINE=1
+    [ -n "$MINE" ] || [ "${1:-}" = view ] || usage
+    [ -n "$MINE" ] || case "${2:-}" in
       --number) [ $# -eq 3 ] || usage; NUM=$3; case "$NUM" in ''|*[!0-9]*) usage ;; esac ;;
       --head) [ $# -eq 3 ] && [ -n "$3" ] || usage; BRANCH=$3 ;;
       *) [ $# -eq 2 ] && [ -n "$2" ] || usage; PR=$2 ;;
@@ -192,6 +196,7 @@ fi
 case "$KIND" in
   github|forgejo) ;;
   '')
+    if [ -n "$MINE" ]; then die 4 "unknown forge $URL_HOST: its pull requests cannot be asked for"; fi
     if [ "$VERB" = status ]; then jq -cn --arg h "$URL_HOST" '{kind: "unknown", host: $h, reason: "unknown forge \($h)"}'
     else jq -cn --arg h "$URL_HOST" '{state: "unknown", reason: "unknown forge \($h)"}'; fi
     exit 0 ;;
@@ -202,5 +207,6 @@ esac
 . "$HERE/forge/$KIND.sh"
 case "$VERB" in
   status) f_status ;;
-  pr) if [ -n "$NUM" ]; then f_view "$SLUG" "$NUM"; else f_head "$SLUG" "$BRANCH"; fi ;;
+  pr) if [ -n "$MINE" ]; then f_mine "$SLUG"
+      elif [ -n "$NUM" ]; then f_view "$SLUG" "$NUM"; else f_head "$SLUG" "$BRANCH"; fi ;;
 esac
