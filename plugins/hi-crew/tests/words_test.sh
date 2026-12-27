@@ -132,6 +132,8 @@ hasnt 'a brief Orca did not see taken is not called the words of the person' "$(
 has 'one that may still run is not said to have stopped' "$(first 'failed c')" 'or still run'
 jq -c '.title = "K-1: its worker reported with no pull request, and nothing closes the ticket out by itself: done"' "$T/state/crew/inbox/K-1/s-1.json" >"$T/s"; cp "$T/state/crew/inbox/K-1/s-1.json" "$T/s0"; cp "$T/s" "$T/state/crew/inbox/K-1/s-1.json"
 hasnt 'nor is a good report that an older version kept as failed' "$(first 'failed c')" 'went wrong'; has 'in their language too' "$(box show --for-person s-1)" 'прислал отчёт, но пул-реквеста у него нет'; cp "$T/s0" "$T/state/crew/inbox/K-1/s-1.json"
+jq -c '.ticket = "_watch"' "$T/state/crew/inbox/K-1/s-1.json" >"$T/s"; cp "$T/state/crew/inbox/K-1/s-1.json" "$T/s0"; cp "$T/s" "$T/state/crew/inbox/K-1/s-1.json"
+has 'a promised start of a ticket named by a link is not said to be of no ticket' "$(first 'promise k')" 'that ticket, named above'; has 'in their language' "$(box show --for-person s-1)" 'Агент должен был начать работу над тикетом'; cp "$T/s0" "$T/state/crew/inbox/K-1/s-1.json"
 has 'the outcome of a step they were asked about' "$(first 'action a')" 'that waited for your yes'
 has 'the list has the first sentence under each' "$(box --for-person --root "$T/root" | grep -A1 ' s-1 ')" '      Шаг по K-1 (Разбор), который ждал'
 hasnt 'the list a script reads has not' "$(box --root "$T/root")" 'waited for your yes'

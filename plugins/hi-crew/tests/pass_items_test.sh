@@ -13,7 +13,7 @@ has 'under its own heading' "$(box)" 'stands still (1)'
 check 'counted apart from what is to sign' "$(count)" '📥 1 stuck'
 ID=$(box | awk '$1 ~ /^s-/ { print $1; exit }')
 has 'shown whole: where to look' "$(box show "$ID")" 'where: https://t/F-1'
-has 'opened with what happened, on what' "$(box show "$ID" | sed -n 3p)" 'An agent was to start on F-1'
+has 'opened with what happened, on what' "$(box show "$ID" | sed -n 3p)" 'An agent was to start on F-1 (Fails)'
 has 'and what the session does first' "$(box show "$ID")" 'look into it first'
 has 'it is no question' "$(echo '{"reply":"x"}' >"$T/r"; bash "$C" inbox answer "$ID" "$T/r" 2>&1)" 'no question'
 has 'nor to be moved' "$(box move "$ID" talk)" 'stands still'

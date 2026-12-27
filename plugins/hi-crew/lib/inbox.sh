@@ -233,6 +233,7 @@ JQ_OPENS='
       elif .kind == "question" and .points == null then "The agent on \($on) asks you this, and may not go on until you answer." | say
       elif .kind != "stand" then empty
       elif $c == "hold" then "The watch, the script that starts agents and resumes them, cannot do its work in one place: nothing starts there until this is put right." | say
+      elif $c == "promise" and .ticket == "_watch" then "An agent was promised to start on a ticket once another was done, and it will not: that ticket, named above, stands until this is put right or the promise is taken back." | say
       elif .ticket == "_watch" then "The watch, the script that looks after the agents, passes this on to you: it belongs to no ticket, so no agent has it in hand." | say
       elif $c == "message" then "What you said about \($on) may not have reached an agent: until one has it, nobody acts on it." | say
       elif $c == "unseen" then "What was sent to the agent on \($on) (its task, news or your words) may not have reached it: until somebody looks at its screen, nobody knows whether it works on it." | say
