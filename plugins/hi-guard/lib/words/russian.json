@@ -440,6 +440,8 @@
 ["no job goes through the loose ends", "незаконченное никто не разбирает"],
 ["the sweep of the loose ends has STOPPED, last on {1}", "разбор незаконченного ОСТАНОВИЛСЯ, последний был {1}"],
 ["the loose ends gone through on {1}", "незаконченное разобрано {1}"],
+["{1} loose ends lie where no sweep goes", "незаконченного там, где его никто не разбирает: {1}"],
+["{1} more it could not tell of", "ещё непонятного для поиска: {1}"],
 
 ["<1>; <2>", "<1>; <2>"]
 ]

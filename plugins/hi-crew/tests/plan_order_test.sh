@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# lib/plan-order.sh (highness#595): a goal's plan is the one home of the order of work, and a script shows where its
+# tickets disagree with it. It changes nothing, and what it could not read is never taken for agreement.
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/_sandbox.sh"
+fail=0
+ok() { echo "  ok   $1"; }
+no() { echo "  FAIL $1"; fail=1; }
+check() { if [ "$2" = "$3" ]; then ok "$1"; else no "$1: got [$2] want [$3]"; fi; }
+has() { case "$2" in *"$3"*) ok "$1" ;; *) no "$1: [$3] not in [$2]" ;; esac; }
+hasnt() { case "$2" in *"$3"*) no "$1: [$3] in [$2]" ;; *) ok "$1" ;; esac; }
+L="$HERE/../lib"; T="$SANDBOX"; export HIGHNESS_STATE="$T/state" HIGHNESS_CONFIG="$T/user.json"; echo '{}' >"$HIGHNESS_CONFIG"
+mkdir -p "$T/bin" "$T/gh"
+# gh: the issues of $T/gh/<owner>_<repo>_<n>; one that is not there is null in the answer, and gh then fails.
+cat >"$T/bin/gh" <<'S'
+#!/usr/bin/env bash
+echo "$*" >>"$T/asked"
+[ ! -e "$T/offline" ] || exit 1
+rc=0; out='{}'
+while read -r k o r n; do
+  f="$T/gh/${o}_${r}_$n"; [ -f "$f" ] && v=$(cat "$f") || { v=null; rc=1; }
+  out=$(jq -c --arg k "$k" --argjson v "$v" '.[$k] = {x: $v}' <<<"$out")
+done < <(printf '%s' "$*" | grep -oE 't[0-9]+: repository\(owner: "[^"]*", name: "[^"]*"\) \{ x: issueOrPullRequest\(number: [0-9]+' | sed -E 's/: repository\(owner: "/ /; s/", name: "/ /; s/"\) \{ x: issueOrPullRequest\(number: / /')
+jq -nc --argjson d "$out" '{data: $d}'; exit $rc
+S
+chmod +x "$T/bin/gh"; export T PATH="$T/bin:$PATH"
+is() { jq -nc --arg s "$2" --arg b "${3:-}" 'if $s == "PR" then {__typename: "PullRequest"} else {__typename: "Issue", state: $s, body: $b} end' >"$T/gh/acme_app_$1"; }
+at() { HIGHNESS_NOW=$(jq -nr --argjson d "$1" '1767225600 + $d * 86400 | floor | todate'); export HIGHNESS_NOW; }
+goal() { bash "$L/goal.sh" open "$1" "$(jq -nc --arg p "$2" '{title: "G", done_criterion: "x", due: "1d"} + (if $p == "" then {} else {plan: $p} end)')" >/dev/null; }
+under() { bash "$L/register.sh" add "$2" "$(jq -nc --arg g "$1" --argjson x "$3" '{kind: "pointer", parent: $g, title: "t"} + $x')"; }
+plan() { bash "$L/plan-order.sh" "$@" 2>&1; }
+sec() { bash "$L/plan-order.sh" section; }
+at 0
+
+echo '--- nobody has a goal with a plan'
+check 'nothing is asked and nothing shown' "$(plan check --timer)|$(sec)|$(ls "$T/asked" 2>/dev/null)" '||'
+goal bare ''; check 'nor for a goal with none' "$(sec)" ''
+
+echo '--- what disagrees'
+goal g 'Bring it home. Done: #1. Beside it #6 since May. The order: #2 -> #3 (first half) -> #4 -> acme/app#5 -> #6, see https://github.com/acme/app/pull/40 and #41. Later: #7, utf-8, other#9.'
+is 1 CLOSED; is 2 OPEN; is 3 OPEN 'Text
+- **After** #5 (which brings the list), before #2.
+After all of #7 it is easy.'; is 4 OPEN '**After** #1 and #2. See #6.'; is 5 OPEN; is 6 OPEN 'After #5.'; is 7 OPEN '**After** #6.'; is 8 OPEN; is 41 PR
+for i in 3 8; do under g "n$i" "{\"refs\":[\"acme/app#$i\"]}"; done; under g w10 '{"key":"app-10","url":"https://github.com/acme/app/issues/10"}'; is 10 CLOSED
+under g l1 '{"source":"turns","refs":["acme/app#11"]}'; is 11 OPEN
+has 'before the first check it says so' "$(sec)" 'No check of the plans'
+sums() { cat "$T"/state/register/* "$T/state/log.jsonl" 2>/dev/null | cksum; ls "$T/state/register"; }
+was=$(sums); O=$(plan check)
+has 'a closed ticket still in the list, and no pull request' "$O" 'closed, still in the list: acme/app#1
+'
+has 'an open one under the goal that it lacks; no closed one, and no loose end' "$O" 'open under it, not in the list: acme/app#8
+'
+has 'a ticket before one it comes after, by the arrows and not by where it is first named' "$O" 'out of order: acme/app#2 stands before acme/app#3, which it comes after, acme/app#3 stands before acme/app#5, which it comes after
+'
+has 'what it could not place is said' "$O" 'could not be read or placed: other#9'
+hasnt 'a word with a number is no ticket' "$O" utf-8
+check 'the plan, the entries and the log are as they were' "$(sums)" "$was"
+check 'one call for them all' "$(grep -c graphql "$T/asked")" 1
+S=$(sec); has 'the pulse has it, one line a goal' "$(printf '%s\n' "$S" | jq -r '"\(.id): \(.next)"')" 'plan-order-g: closed, still in the list: acme/app#1; open under it'
+check 'and only that' "$(printf '%s\n' "$S" | grep -c .)" 1
+
+echo '--- the plan corrected, the goal parked'
+bash "$L/register.sh" add g '{"plan":"#3 -> #2"}'
+check 'a plan corrected since is not blamed for what it was' "$(sec)" ''
+rm -f "$T/gh/acme_app_2"; O=$(plan check g); has 'a ticket that is not there is said, the others are read' "$O" 'or placed: acme/app#2'; has 'and only that goal is read' "$O" 'g:'
+is 2 OPEN; is 3 OPEN; is 8 CLOSED; plan check >/dev/null; check 'all agrees: nothing' "$(sec)" ''
+
+echo '--- silence is no agreement'
+at 3.1; has 'a check that stopped says so, though all agreed' "$(sec)" 'STOPPED, last on 2026-01-01'
+touch "$T/offline"; has 'nothing could be read: said' "$(plan check; echo "exit $?")" 'exit 1'; has 'and the last check stands' "$(sec)" 'last on 2026-01-01'
+: >"$T/asked"; plan check --timer >/dev/null; plan check --timer >/dev/null; check 'the watch asks once' "$(grep -c graphql "$T/asked")" 1
+rm "$T/offline"; at 3.2; plan check --timer; check 'and again in an hour, not a day' "$(sec)" ''
+: >"$T/asked"; at 3.9; plan check --timer; check 'then once a day' "$(cat "$T/asked")" ''; at 4.3; plan check --timer >/dev/null; check 'the day after it does' "$(grep -c graphql "$T/asked")" 1
+
+echo '--- a tracker with keys'
+mkdir -p "$T/repo"; mkdir "$T/lib2"; cp "$L"/* "$T/lib2/" 2>/dev/null
+printf '#!/usr/bin/env bash\n[ "$2" = "$T/repo" ] || exit 1\ncase "$4" in AB-1) echo %s ;; AB-2) echo %s ;; *) exit 3 ;; esac\n' "'{\"closed\":true}'" "'{\"closed\":false,\"role\":\"todo\",\"description\":\"After AB-4.\"}'" >"$T/lib2/tracker.sh"
+goal k 'AB-1, then AB-2 and AB-4'; under k AB-2 "{\"key\":\"AB-2\",\"root\":\"$T/repo\"}"
+O=$(bash "$T/lib2/plan-order.sh" check k); has 'read through the tracker of their repo' "$O" 'closed, still in the list: ab-1'; has 'one it does not know is said' "$O" 'or placed: ab-4'
+exit $fail

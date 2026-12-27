@@ -499,6 +499,8 @@
 #                                     on <kind>. The watch looks for a goal that missed two reports
 #                                     and a queue that stopped, and tells one finding a day to the
 #                                     live session of its goal's tickets, else autostart's
+#   crew.sh plan-order check [<goal>] where a goal's plan and its tickets disagree (lib/plan-order.sh), read now;
+#                                     the watch does it once a day for the pulse. It changes nothing
 #   crew.sh prompts                   the agents waiting on a person at a dialog: a permission
 #                                     dialog, an MCP server's input dialog or a question form, TSV:
 #                                     key, run, since, tool, kind, workspace, terminal. First the
@@ -3612,6 +3614,8 @@ sections_raw() {
   bash "$HERE/findings.sh" section 2>/dev/null
   # Begun work found in the clones (lib/wt-begun.sh): one line, with what could not be read.
   bash "$HERE/wt.sh" begun --section 2>/dev/null </dev/null
+  # Where a goal's plan and its tickets disagree (lib/plan-order.sh), from the watch's daily check.
+  bash "$HERE/plan-order.sh" section 2>/dev/null </dev/null
   # The weekly sheet (lib/weekly.sh): its lines until they are answered or the next one comes.
   bash "$HERE/weekly.sh" section "$root" 2>/dev/null
   # The built-in forge sections (lib/forge.sh): what the team's sections and the workers' PRs
@@ -3925,6 +3929,8 @@ cmd_watch() {
   watch_tickets
   # A finding about how the work goes (lib/findings.sh): at most one a day comes to the person.
   step finding_tell </dev/null || :
+  # The plans of the goals against their tickets (lib/plan-order.sh), once a day, detached: it asks the tracker.
+  watch_detach bash "$HERE/plan-order.sh" check --timer || :
   # What waits for the person as files (lib/inbox.sh): off by default, and then it costs one config read.
   if inbox_on; then
     step inbox_cmd_sweep </dev/null || :
@@ -6288,6 +6294,7 @@ case "$sub" in
   events) cmd_events "$@" ;;
   mention) cmd_mention "$@" ;;
   findings) exec bash "$HERE/findings.sh" "$@" ;;
+  plan-order) exec bash "$HERE/plan-order.sh" "$@" ;;
   # A yes or a no to the sheet is the person's own.
   weekly) case "${1:-}" in answer) not_worker 'weekly answer' ;; esac; exec bash "$HERE/weekly.sh" "$@" ;;
   prompts) cmd_prompts ;;
