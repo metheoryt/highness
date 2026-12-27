@@ -82,7 +82,7 @@ there() {
     reg add "$1" '{"repair": null}' >/dev/null 2>>"$J/$1.log" || :
     if [ -z "$(st "$1" .miss.closed)" ]; then
       printf '(agent) The job `%s` has its result again. If this ticket did it, close it; if not, find out why it failed before closing.\n' "$1" \
-        | tracker comment "$k" >/dev/null 2>>"$J/$1.log" || :
+        | TICKET=$t tracker comment "$k" >/dev/null 2>>"$J/$1.log" || :
     fi
   fi
   st_set "$1" 'del(.miss, .pending, .failed_at, .ran_at, .rc, .unread)'
@@ -91,10 +91,13 @@ there() {
 
 # --- the repair
 
-# tracker <verb> <args…>: tracker.sh where the job's failures go.
+# tracker <verb> <args…>: tracker.sh where the job's failures go. TICKET, the url of one that is there, says it better:
+# with no tracker set, tracker.sh files at a github.com origin and does not read there.
+TICKET=''
 tracker() {
   local d repo; local -a at=()
   d=$(tilde "${JDIR:-$HOME}"); repo=$(field '.repair.repo?')
+  case "$TICKET" in https://github.com/*/*/issues/*) repo=${TICKET#https://github.com/}; repo=${repo%/issues/*} ;; esac
   [ -z "$repo" ] || at=(--github "$repo")
   timed "$LIMIT" bash "${HI_TRACKER_SH:-$HERE/tracker.sh}" --root "$d" ${at[@]+"${at[@]}"} "$@"
 }
@@ -113,14 +116,23 @@ EOT
 
 # repair <name>: the failure's one ticket. What the run printed is not in it: the repo may be public, and the words are
 # a stranger's to the agent who reads it. An agent on this machine reads it with `highness jobs failure`.
+# An attempt that did not end well may have filed it all the same (a tick cut off, no answer, a gateway's error), so the
+# next one looks for it first, by its title, which carries the failure's time.
 repair() {
-  local n rc; n=$(now)
+  local n rc title tried found; n=$(now)
   [ -n "$(st "$1" .miss.at)" ] && [ -n "$(field '.repair | objects | "yes"')" ] || return 0
   if [ -n "$(st "$1" .miss.ticket)" ]; then repair_closed "$1"; return; fi
-  [ -z "$(st "$1" .miss.unsure)" ] && [ "$n" -ge $(($(num "$(st "$1" .miss.tried)") + LOOK_EVERY)) ] || return 0
-  # Noted first: a tick cut off here must not file it a second time.
-  st_set "$1" ".miss.tried = $n | .miss.unsure = true"
-  file_ticket "The regular job $1 has not brought its result" <<EOT; rc=$?
+  tried=$(num "$(st "$1" .miss.tried)"); [ "$n" -ge $((tried + LOOK_EVERY)) ] || return 0
+  title="The regular job $1 has not brought its result ($(jq -nr --argjson t "$(st "$1" .miss.at)" '$t | strftime("%Y-%m-%d %H:%M UTC")'))"
+  # Noted first: a tick cut off here must be known to the next.
+  st_set "$1" ".miss.tried = $n"
+  if [ "$tried" != 0 ]; then
+    found=$(tracker search "regular job $1 has not brought its result" 2>"$J/file.err") \
+      || { [ -n "$(st "$1" .miss.error)" ] || st_set "$1" '.miss.error = "whether it was filed could not be read"'; return 0; }
+    FILED=$(printf '%s\n' "$found" | jq -rs --arg t "$title" '[.[] | select(.title == $t)] | first // empty | "\(.key) \(.url)"' 2>/dev/null)
+    [ -z "$FILED" ] || { filed "$1"; return; }
+  fi
+  file_ticket "$title" <<EOT; rc=$?
 (agent) The regular job \`$1\` failed on $(day "$(st "$1" .miss.at)"): $(st "$1" .miss.why). It is filed once for this failure; $(
     if [ "$(printf '%s' "$JOB" | jq '.rerun == false')" = true ]; then echo 'no other run starts until this ticket is closed.'; else echo 'the job goes on running at its usual times meanwhile.'; fi)
 
@@ -133,18 +145,22 @@ Repair the cause, within the work as it was agreed: what the job does, how often
 **Done when** the result is there by its check, and the cause cannot come back unseen. Once this is closed the job runs again at its next chance.
 EOT
   case "$rc" in
-    0) st_set "$1" ".miss += $(jq -nc --arg f "$FILED" '($f | split("\n") | last | split(" ")) as $p | {key: $p[0], ticket: $p[1]}') | del(.miss.unsure, .miss.error)"
-      reg add "$1" "$(jq -nc --arg u "$(st "$1" .miss.ticket)" '{repair: $u}')" >/dev/null 2>>"$J/$1.log" || :
-      log "repair	$1	$(st "$1" .miss.ticket)" ;;
+    0) filed "$1" ;;
     124) st_set "$1" '.miss.error = "the tracker did not answer in time, so it may be filed all the same"' ;;
-    *) st_set "$1" ".miss.error = $(tail -n 1 "$J/file.err" | cut -c1-200 | jq -Rsc 'gsub("[[:cntrl:]]+$"; "") | if . == "" then "the tracker refused it" else . end') | del(.miss.unsure)" ;;
+    *) st_set "$1" ".miss.error = $(tail -n 1 "$J/file.err" | cut -c1-200 | jq -Rsc 'gsub("[[:cntrl:]]+$"; "") | if . == "" then "the tracker refused it" else . end')" ;;
   esac
+}
+# filed <name>: FILED is the failure's ticket.
+filed() {
+  st_set "$1" ".miss += $(jq -nc --arg f "$FILED" '($f | split("\n") | last | split(" ")) as $p | {key: $p[0], ticket: $p[1]}') | del(.miss.error)"
+  reg add "$1" "$(jq -nc --arg u "$(st "$1" .miss.ticket)" '{repair: $u}')" >/dev/null 2>>"$J/$1.log" || :
+  log "repair	$1	$(st "$1" .miss.ticket)"
 }
 # repair_closed <name>: once its ticket is closed the next run may come at once: it is what shows the repair worked.
 repair_closed() {
-  [ -n "$JRUN" ] && [ -z "$(st "$1" .miss.closed)" ] && [ "$(now)" -ge $(($(num "$(st "$1" .miss.asked)") + LOOK_EVERY)) ] || return 0
+  [ -z "$(st "$1" .miss.closed)" ] && [ "$(now)" -ge $(($(num "$(st "$1" .miss.asked)") + LOOK_EVERY)) ] || return 0
   st_set "$1" ".miss.asked = $(now)"
-  [ "$(tracker read "$(st "$1" .miss.key)" 2>/dev/null </dev/null | jq -r '.closed' 2>/dev/null)" = true ] || return 0
+  [ "$(TICKET=$(st "$1" .miss.ticket) tracker read "$(st "$1" .miss.key)" 2>/dev/null </dev/null | jq -r '.closed' 2>/dev/null)" = true ] || return 0
   st_set "$1" ".miss.closed = $(now) | del(.failed_at, .ran_at)"
 }
 # held <name>: a second run could do harm, and the first one's repair is not closed.
@@ -261,7 +277,9 @@ look_result() {
   if fresh; then [ -z "$miss$pend" ] || { [ "$RES" -gt "$last" ] || report_result "$1"; there "$1"; }; return 0; fi
   if [ -n "$pend" ]; then
     missed "$1" "$EMPTY"; report_none "$1" "$EMPTY"; st_set "$1" ".ran_at = $pend | del(.pending)"
-  elif [ -z "$JRUN" ] && [ -z "$miss" ] && awake && [ "$n" -ge $(($(base "$1") + JEVERY + JEVERY / 2)) ]; then
+  # With its ticket closed a timer has its time once more; still nothing is a new failure (missed).
+  elif [ -z "$JRUN" ] && { [ -z "$miss" ] || [ -n "$(st "$1" .miss.closed)" ]; } && awake \
+    && [ "$n" -ge $(($(max "$(base "$1")" "$(num "$(st "$1" .miss.closed)")") + JEVERY + JEVERY / 2)) ]; then
     missed "$1" "$TARDY"
   fi
 }

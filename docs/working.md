@@ -501,7 +501,8 @@ a source the job cannot make up: the merge on the remote, the newest backup.
   the hour, and the job is not run again for it before its next time.
 
 A run that ends well and leaves no result shows as `overdue`, like one that failed, stopped or never started, and is tried
-again at its next time. A job with no `check` is done when it exits 0. `highness jobs check <name>` tries a check and changes nothing.
+again at its next time. So a job that may have nothing to do must leave a trace at that source even then, a dated note or an
+empty commit: else a quiet night reads as a failure. A job with no `check` is done when it exits 0. `highness jobs check <name>` tries a check and changes nothing.
 
 **A failure goes to an agent first.** With `repair`, a failure becomes one ticket, however many runs fail until the result is
 there again. It goes to `repo` (else where the job's `dir`, the directory it runs in, keeps its tickets), with your `labels`

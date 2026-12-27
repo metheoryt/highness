@@ -20,15 +20,16 @@ command -v jq >/dev/null || { echo '  skip: no jq'; exit 0; }
 # The tracker: each call a line in $T/calls, a created ticket's body in $T/body. `refuse` there: it takes nothing.
 cat >"$T/tracker" <<'SH'
 case " $* " in
-  *" create "*) echo "$*" >>"$FAKE/calls"; [ ! -e "$FAKE/refuse" ] || { echo 'tracker: no such label' >&2; exit 5; }; cat >"$FAKE/body"; echo "r-$(grep -c ' create ' "$FAKE/calls") https://github.com/o/r/issues/$(grep -c ' create ' "$FAKE/calls")" ;;
-  *" read "*) if [ -e "$FAKE/closed" ]; then echo '{"closed":true}'; else echo '{"closed":false}'; fi ;;
+  *" create "*) echo "$*" >>"$FAKE/calls"; [ ! -e "$FAKE/refuse" ] || { [ ! -e "$FAKE/lost" ] || { s="$*"; printf "%s\n" "${s##* -- }"; } >"$FAKE/made"; echo 'tracker: no such label' >&2; exit 5; }; cat >"$FAKE/body"; echo "r-$(grep -c ' create ' "$FAKE/calls") https://github.com/o/r/issues/$(grep -c ' create ' "$FAKE/calls")" ;;
+  *" search "*) [ ! -e "$FAKE/made" ] || jq -Rc '{key: "r-9", url: "https://github.com/o/r/issues/9", title: .}' "$FAKE/made" ;;
+  *" read "*) echo "$*" >"$FAKE/read"; if [ -e "$FAKE/closed" ]; then echo '{"closed":true}'; else echo '{"closed":false}'; fi ;;
   *) echo "$*" >>"$FAKE/calls"; cat >"$FAKE/said" ;;
 esac
 SH
 B=2000000000 H=3600 D=86400   # 03:33 UTC
 at() { HI_NOW=$(jq -n --argjson b "$B" --argjson x "$1" '$b + $x | floor'); HIGHNESS_NOW=$(jq -nr --argjson t "$HI_NOW" '$t | todate'); export HI_NOW HIGHNESS_NOW; }
 live() { jq -nc --argjson p "$1" --argjson n "$HI_NOW" '($n + 18000 | todate | sub("Z$"; ".2+00:00")) as $r | {five_hour: {utilization: $p, resets_at: $r}, seven_day: {utilization: 10, resets_at: ($n + 500000 | todate | sub("Z$"; ".2+00:00"))}, extra_usage: {is_enabled: false}}' >"$T/live.json"; }
-fresh() { rm -rf "$T/state" "$T/acct/highness-hold" "$T"/{calls,body,said,refuse,closed,result,ran,count,stopped}; : >"$T/calls"; echo '{"crew":{"inbox":true,"jobs":{}}}' >"$HIGHNESS_CONFIG"; at 0; }
+fresh() { rm -rf "$T/state" "$T/acct/highness-hold" "$T"/{calls,body,said,refuse,lost,made,read,closed,result,ran,count,stopped}; : >"$T/calls"; echo '{"crew":{"inbox":true,"jobs":{}}}' >"$HIGHNESS_CONFIG"; at 0; }
 USE=10
 tick() { live "$USE"; bash "$JS" tick >/dev/null 2>&1; }
 day() { at "$1"; tick; }                                  # <seconds from B>

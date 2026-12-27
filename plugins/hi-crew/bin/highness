@@ -28,7 +28,7 @@ case "$cmd" in
   wt)                exec bash "$ROOT/lib/wt.sh" "$@" ;;
   tab-title)         exec bash "$ROOT/lib/tab-title.sh" set "$@" ;;
   sweep)             exec bash "$ROOT/lib/sweep.sh" "$@" ;;
-  jobs)              exec bash "$ROOT/lib/jobs.sh" "$@" ;;
+  jobs)              exec bash "$ROOT/lib/crew.sh" jobs "$@" ;;   # which keeps a worker from answering for the person
   weekly)            exec bash "$ROOT/lib/weekly.sh" "$@" ;;
   root)              printf '%s\n' "$ROOT" ;;
   version)
