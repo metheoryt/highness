@@ -5143,8 +5143,8 @@ cmd_loads() {
   case "${AGENT:-}" in claude*|'') ;; *) exit 0 ;; esac
   dir=$(repo_dir "$1") || { echo "cannot tell whether a worker in $1 loads hi-crew: no directory for that repo"; exit 3; }
   d=${HI_WORKER_ACCOUNT:-${HI_ACCOUNT:-$(as_account)}}
-  # The main checkout, for a workspace too: setup.sh asks there.
-  dir=$(cd "$dir" 2>/dev/null && main_checkout) || dir=$(repo_dir "$1")
+  # A workspace is judged at its main checkout: setup.sh asks there.
+  if [ -f "$dir/.git" ]; then dir=$(cd "$dir" && main_checkout) || dir=$(repo_dir "$1"); fi
   trunk=$(git -C "$dir" show "${HI_LOADS_BASE:-origin/HEAD}:.claude/settings.json" 2>/dev/null) || trunk=''
   ids=$(bash "$HERE/setup.sh" loads hi-crew "$dir" "$d" 2>/dev/null)
   case $? in

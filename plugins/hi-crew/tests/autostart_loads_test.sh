@@ -173,7 +173,7 @@ check 'loads: on by the checkout, and by the account too' "$(bash "$C" loads "$T
 echo '{}' >"$T/acct/settings.json"
 has 'loads: on by the checkout alone' "$(bash "$C" loads "$T/root"; echo $?)" "only $T/root/.claude/settings.json turns it on"
 git -C "$T/root" worktree add -q --detach "$T/tree" origin/off
-has 'loads: the same asked at a workspace of it' "$(bash "$C" loads "$T/tree"; echo $?)" "only $T/root/.claude/settings.json turns it on"
+has 'loads: the same asked at a workspace of it' "$(bash "$C" loads "$T/tree"; echo $?)" "only $RT/.claude/settings.json turns it on"
 git -C "$T/root" worktree remove --force "$T/tree"
 # The base autostart branches from, when that is another branch.
 b=$(echo '{"enabledPlugins":{"hi-crew@highness":true}}' | git -C "$T/root" hash-object -w --stdin)
