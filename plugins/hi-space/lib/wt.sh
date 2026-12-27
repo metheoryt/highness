@@ -655,7 +655,8 @@ _create_orca() {
     # List before any retry: the create may have landed before the runtime dropped, and a
     # blind retry makes a second tree. One that was there before is another's, whatever its name.
     # What is new is asked of git, for Orca may still be down.
-    new=$(git -C "$MAIN" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | _norm1 | grep -vxF -- "$had")
+    new=$(git -C "$MAIN" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | _norm1 | grep -vxF -- "$had" |
+          while IFS= read -r line; do [ ! -d "$line" ] || printf '%s\n' "$line"; done)
     line=$(_siblings | NEW=$new awk -F'\t' 'BEGIN { n = split(ENVIRON["NEW"], a, "\n"); for (i = 1; i <= n; i++) new[a[i]] = 1 } $1 in new' | awk -F'\t' -v s="/$slug" 'substr($1, length($1) - length(s) + 1) == s { if (!f++) print }')
     WT=$(_col "$line" 1); SEL=$(_col "$line" 3)
     if [ -z "$WT" ] || [ ! -d "$WT" ]; then
@@ -2187,7 +2188,7 @@ _do_remove() {
     _teardown "$p" || return 1
     # It may have run for minutes, and git does not refuse over an ignored file, a hidden change or a lost commit.
     [ -z "$UNFORCED" ] || ! _unsaved_now || { say "kept after its teardown: $SW_TEXT"; return 1; }
-    [ -z "$UNFORCED" ] || case "$(_terminal "$p" "$name" "$sel")" in busy|unknown) say 'kept after its teardown: an agent may be at work in it now'; return 1 ;; esac
+    [ -z "$UNFORCED" ] || case "$(_terminal "$p" "$name" "$sel")" in busy|unknown|open) say 'kept after its teardown: an agent may be at work in it now'; return 1 ;; esac
     out=$(git -C "$MAIN" worktree remove $force "$p" 2>&1) || say "git worktree remove: $out"
   fi
   # The filesystem decides, never `ok`: Orca has answered ok:false for a removal that

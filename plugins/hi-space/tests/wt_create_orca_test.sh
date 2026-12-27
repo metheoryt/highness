@@ -92,6 +92,7 @@ assert_contains "runtime_unavailable + existing tree: says so" "$(cat "$SANDBOX/
 assert_eq "runtime_unavailable + existing tree: landed on the ticket branch" task/dev/AB-606-ru "$(col "$out" 3)"
 
 # … and a tree of that name was there before (another branch of the ticket): it is not the new one, and stays
+git worktree add -q -b far "$SANDBOX/far" main; mv "$SANDBOX/far" "$SANDBOX/far-off"   # one not there right now is not new
 out=$(bash "$WT" find --ticket AB-606 | cut -f1); echo edit > "$out/untracked"; reset_log
 err=$(FX_RM_PATH="$O/AB-606-ru" bash "$WT" create --kind ticket --key AB-606 --name 'AB-606 · ru' --base main --branch task/dev/AB-606-second 2>&1 >/dev/null); rc=$?
 assert_eq "runtime_unavailable + an older tree of that name: nothing made, exit 1" "1 edit" "$rc $(cat "$O/AB-606-ru/untracked" 2>&1)"

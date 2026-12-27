@@ -30,6 +30,10 @@ goes "the same commit, on a branch now" "$P"
 
 P=$(landed again); (cd "$P" && echo idea > i.txt && git add i.txt && git commit -qm i && git switch -q -C work/again origin/main)
 keeps "a commit on a branch that was started over" "$P" left "is on no branch"; drop "$P"
+P=$(landed afar); (cd "$P" && echo idea > i.txt && git add i.txt && git commit -qm i && git switch -q -c other && git switch -q --detach origin/main && git branch -q -D other && git switch -q -C work/afar origin/main)
+keeps "a commit on a branch started over from elsewhere" "$P" left "is on no branch"; drop "$P"
+P=$(landed amended); (cd "$P" && git switch -q -c aside && echo i > i2.txt && git add i2.txt && git commit -qm i && git switch -q work/amended && git switch -q aside && echo j > i2.txt && git commit -q --amend -am j && git push -q origin HEAD:main && git switch -q work/amended && git branch -q -D aside)
+goes "a commit replaced by an amend that landed" "$P"
 P=$(landed side); (cd "$P" && git switch -q -c aside && echo idea > i.txt && git add i.txt && git commit -qm i && git switch -q work/side && git branch -q -D aside)
 keeps "a commit on a branch deleted since" "$P" left "is on no branch"; drop "$P"
 

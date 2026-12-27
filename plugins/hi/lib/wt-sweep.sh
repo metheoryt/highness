@@ -189,14 +189,18 @@ EOF
   # still has it; a branch deleted since, or started over by `switch -C`, held it no longer.
   # One replaced by an amend or a rebase does not count: its work went on in the next.
   while IFS=' ' read -r sha f; do
-    [ -z "$f" ] || ! sw_git "$MAIN" show-ref --verify --quiet "refs/heads/$f" || continue
+    # Left from a branch that is still there: lost only where that branch was started over at another commit.
+    [ -z "$f" ] || ! sw_git "$MAIN" show-ref --verify --quiet "refs/heads/$f" ||
+      grep "^$sha .*${SW_TAB}branch: Reset to " "$COMMON/logs/refs/heads/$f" >/dev/null 2>&1 || continue
     [ -n "$sha" ] && sw_git "$p" cat-file -e "$sha^{commit}" 2>/dev/null || continue
     _kept "$sha" "$(sw_git "$p" rev-parse HEAD 2>/dev/null)" || { sw_stay left "the commit ${sha%"${sha#????????}"} made in it is on no branch"; return; }
   done <<EOF
-$(awk '/\t(reset: moving|branch: Reset) to / { print $1; next }
+$(awk '/\t(commit \(amend\)|rebase)/ { went[$1] = 1 }
+       /\t(reset: moving|branch: Reset) to / { print $1; next }
        /\tcheckout: moving from [0-9a-f]+ to / { s = $0; sub(/^.*\tcheckout: moving from /, "", s); sub(/ .*$/, "", s);
          if (length(s) >= 40) { print $1; next } }
-       /\tcheckout: moving from / { s = $0; sub(/^.*\tcheckout: moving from /, "", s); sub(/ .*$/, "", s); print $1, s }' "$g/logs/HEAD" 2>/dev/null)
+       /\tcheckout: moving from / { s = $0; sub(/^.*\tcheckout: moving from /, "", s); sub(/ .*$/, "", s); tip[++n] = $1 " " s }
+       END { for (i = 1; i <= n; i++) { split(tip[i], w, " "); if (!(w[1] in went)) print tip[i] } }' "$g/logs/HEAD" 2>/dev/null)
 EOF
   mount 2>/dev/null | grep -F " on $p/" >/dev/null && { sw_stay mount 'something is mounted inside it'; return; }
   l=$(find "$p" \( ! -user "$(id -u)" -o -type d ! -perm -200 \) -print 2>/dev/null) || [ -n "${3:-}" ] || { sw_stay unknown 'not all of its files can be read'; return; }
