@@ -162,7 +162,8 @@ SW_STEP='function step(  s) {
 
 # _went_on <ws> <sha> <HEAD> <where HEAD went later>: exit 0 when a later commit that is kept holds <sha>, or a version of
 # it: what an amend made of it, or a commit of the same author, moment and subject (a rebase keeps
-# those three; so does an amend, so only one HEAD had not been on before counts: it is marked +).
+# those three; so does an amend, so only one HEAD had not been on before counts, marked +, and none for what
+# an amend made: it may be the original picked again).
 _went_on() {
   local p=$1 h=$3 as=$2 who c v
   who=$(sw_git "$p" log -1 --format='%ae %at %s' "$2" -- 2>/dev/null) || return 1
@@ -248,12 +249,12 @@ EOF
   done <<EOF
 $(awk "$SW_STEP"'
        { did = step(); to[NR] = $2; id[NR] = $2; if (!($2 in first)) first[$2] = NR }
-       /\tcommit \(amend\)/ { to[NR] = $1 ">" $2 }
+       /\tcommit \(amend\)/ { to[NR] = $1 ">" $2; made[$2] = 1 }
        /\t(reset: moving to|branch: Reset to|checkout: moving from) / { last[$1] = NR }
        did == "start" { from = $1; last[from] = NR; began = NR; onto = $2 }
        did == "finish" && / returning to refs\/heads\// { s = $0; sub(/^.*returning to refs\/heads\//, "", s); if (from != "") br[began] = s; from = "" }
        did == "abort" { if (from != "") for (i = began + 1; i < NR; i++) up[id[i]] = "@" $2 "," onto; from = "" }
-       function on(c, since,   i, l) { for (i = since + 1; i <= NR; i++) if (to[i] != to[i - 1]) l = l " " (first[id[i]] > since ? "+" : "") to[i]; return l }
+       function on(c, since,   i, l) { for (i = since + 1; i <= NR; i++) if (to[i] != to[i - 1]) l = l " " (first[id[i]] > since && !(c in made) ? "+" : "") to[i]; return l }
        END { for (c in up) print c, up[c]
              for (c in last) print c, (last[c] in br ? br[last[c]] : "-") on(c, last[c]) }' "$g/logs/HEAD" 2>/dev/null)
 EOF

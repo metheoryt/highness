@@ -66,6 +66,8 @@ goes "a commit on no branch, rebased over a conflict, and that landed" "$P"
 
 P=$(landed samehour); (cd "$P" && echo a > s.txt && git add s.txt && git commit -qm s && git push -q origin HEAD:main && git switch -q --detach && echo b > s.txt && git commit -q -a --amend --no-edit && git switch -q work/samehour && git switch -q --detach HEAD~1 && git switch -q work/samehour)
 keeps "an amend of a landed commit, on no branch" "$P" left "is on no branch"; drop "$P"
+P=$(landed again2); (cd "$P" && git switch -q --detach && echo a > r.txt && git add . && git commit -qm r && c=$(git rev-parse HEAD) && echo more > r2.txt && git add . && git commit -q --amend --no-edit && git switch -q work/again2 && git commit -q --allow-empty -m on && GIT_COMMITTER_DATE='2030-01-01T00:00:00Z' git cherry-pick "$c" && git push -q origin HEAD:main) >/dev/null 2>&1
+keeps "an amended commit, its original picked again and landed" "$P" left "is on no branch"; drop "$P"
 printf '#!/bin/sh\nsed "1s/pick/edit/" "$1" > "$1.n" && mv "$1.n" "$1"\n' > "$SANDBOX/ed"; chmod +x "$SANDBOX/ed"
 # given <key>: a rebase of the landed branch's new commit stops on a conflict; $2 runs, and it is given up
 given() {
