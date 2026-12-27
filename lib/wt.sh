@@ -2204,17 +2204,10 @@ _do_remove() {
   [ -n "$p" ] || { say 'refusing an empty path'; return 1; }
   if _broken "$p"; then _remove_broken "$p" "$b" "$h" "$kind" "$key" "$name" "$session"; return; fi
   if [ -n "$sel" ] && [ -n "$ORCA" ]; then
-    # Orca runs the repo's teardown only through an archive hook, and says nothing when it has none.
-    if [ -n "$GENTLE" ] && (cd "$p" && bash "$HERE/worktree-teardown.sh" --has) 2>/dev/null; then
-      # An orca.yaml in flow style is not read there, so "nothing runs" may be wrong.
-      case "$(cd "$MAIN" && bash "$HERE/repo-setup.sh" status 2>/dev/null </dev/null |
-        awk -F'\t' '$1 == "orca-yaml" && /flow style/ { f = 1 } $1 == "orca-archive" { t = $2 } END { print (f && (t == "UNWIRED" || t == "ABSENT")) ? "UNKNOWN" : t }')" in
-        WIRED|LEGACY|TWICE) ;;
-        UNWIRED|ABSENT) _teardown "$p" || return 1 ;;
-        # SHADOWED, CONFLICT: Orca runs another command, which may or may not run this one.
-        *) say 'kept: whether Orca runs the repo'"'"'s teardown cannot be told (the orca-archive row of /hi-space:repo-setup)'; return 1 ;;
-      esac
-    fi
+    # The sweep runs the repo's teardown itself first, whatever the archive hook is: highness's own ends in
+    # `|| true`, so Orca never hears that it failed, and Orca says nothing when there is no hook. The hook then
+    # runs too, for it may do more: a teardown must bear a second run.
+    [ -z "$GENTLE" ] || _teardown "$p" || return 1
     # --run-hooks: without it the repo's archive hook (test-DB teardown) is skipped.
     # In the sweep with an end: a hook that hangs would hold its lock.
     js=$([ -z "$GENTLE" ] || { timed "${HI_SWEEP_TEARDOWN:-900}" "$ORCA" worktree rm --worktree "$(_osel "$sel" "$p")" --run-hooks --json 2>/dev/null; exit; }
