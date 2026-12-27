@@ -38,9 +38,16 @@ now() { date +%s; }
 
 # cl_place: PLACE, and D its state dir. Exit 1 when there is nothing here to refresh.
 cl_place() {
+  local dir
   PLACE=$(. "$HERE/threads-read.sh"; th_project "$PWD") && [ -n "$PLACE" ] || return 1
   # A repos.txt in a folder that is no checkout makes no umbrella: the repository is its own place.
-  [ -d "$PLACE/.git" ] || PLACE=$(. "$HERE/threads-read.sh"; _repo "$PWD")
+  # Unless it lists clones that are there: another one beside them may be one that must not move.
+  if [ ! -d "$PLACE/.git" ]; then
+    while read -r dir _ || [ -n "$dir" ]; do
+      case "$dir" in ''|'#'*) ;; *) [ ! -e "$PLACE/$dir/.git" ] || return 1 ;; esac
+    done <"$PLACE/repos.txt"
+    PLACE=$(. "$HERE/threads-read.sh"; _repo "$PWD")
+  fi 2>/dev/null
   if [ ! -d "$PLACE/.git" ]; then return 1; fi
   # A planted repos.txt must not name what is moved.
   [ ! -f "$PLACE/repos.txt" ] || [ -O "$PLACE/repos.txt" ] || return 1
@@ -110,7 +117,7 @@ cl_ago() { # <epoch>
 
 # cl_tell [<session id>]: the line on what stayed old, unless that session has heard the same.
 cl_tell() {
-  local st last why p oldest='' old='' left='' key told='' umb='' text=''
+  local st last why p oldest='' old='' left='' key told='' umb='' text='' was='' wasleft='' leftkey=''
   case "${1:-}" in ''|*[!A-Za-z0-9_-]*) ;; *) told="$D/told/$1" ;; esac
   [ ! -f "$PLACE/repos.txt" ] || umb=1
   if [ -f "$D/result" ]; then
@@ -125,19 +132,23 @@ cl_tell() {
   fi
   [ -z "$RUNNING" ] || text=" They are still being refreshed in the background: until that ends their files may be behind the trunk (the oldest: $(cl_ago "$oldest"))."
   [ -n "$RUNNING" ] || [ -z "$old" ] || text=" Could not be refreshed, their files may be behind the trunk: ${old#, }. Say how old the code is when an answer rests on it."
-  [ -z "$left" ] || text="$text Left as they are, for local work or no known trunk: ${left#, }."
-  if [ -z "$text" ]; then
+  if [ -z "$text$left" ]; then
     [ -z "$told" ] || [ ! -f "$told" ] || rm -f "$told"
     return 0
   fi
   if [ -n "$told" ]; then
     # An age that has doubled since is news: a session lives for days.
     key="$RUNNING|$(awk -F'\t' -v t="$(now)" 'NR > 1 { n = 0
-      if ($1 == "old" && $2 > 0) for (h = (t - $2) / 3600; h >= 1; h /= 2) n++
-      print $1, $3, $4, n }' "$D/result" 2>/dev/null)"
-    [ "$(cat "$told" 2>/dev/null)" != "$key" ] || return 0
-    mkdir -p "$D/told" 2>/dev/null && printf '%s\n' "$key" >"$told" 2>/dev/null
+      if ($2 > 0) for (h = (t - $2) / 3600; h >= 1; h /= 2) n++
+      if ($1 == "old") printf "%s %s %s;", $3, $4, n }' "$D/result" 2>/dev/null)"
+    leftkey=$left
+    [ ! -f "$told" ] || { IFS= read -r was; IFS= read -r wasleft; } <"$told"
+    [ "$was" != "$key" ] || text=''
+    [ "$wasleft" != "$leftkey" ] || left=''
+    mkdir -p "$D/told" 2>/dev/null && printf '%s\n%s\n' "$key" "$leftkey" >"$told" 2>/dev/null
   fi
+  [ -z "$left" ] || text="$text Left as they are, for local work or no known trunk: ${left#, }."
+  [ -n "$text" ] || return 0
   printf 'highness: the clones in %s that agents read.%s\n' "$PLACE" "$text"
 }
 
@@ -219,7 +230,9 @@ cl_one() { # <work dir> <clone>: prints its row
     # Submodules keep the commit they are at, so they read as changed after a fast-forward.
     elif ! st=$(g status --porcelain --untracked-files=no --ignore-submodules=all 2>/dev/null); then why='git cannot read it'
     elif [ -n "$st" ]; then why='uncommitted changes'
-    elif ! g merge-base --is-ancestor HEAD "refs/remotes/origin/$trunk" 2>/dev/null; then why='commits its remote trunk lacks'; fi
+    # A fetch that prunes drops the ref of a trunk the remote renamed; the next one finds that out.
+    elif g rev-parse -q --verify "refs/remotes/origin/$trunk" >/dev/null 2>&1 &&
+      ! g merge-base --is-ancestor HEAD "refs/remotes/origin/$trunk" 2>/dev/null; then why='commits its remote trunk lacks'; fi
   }
   last=$(awk -F'\t' -v p="$CLONE" 'NR > 1 && $4 == p { print $2 }' "$w/before" 2>/dev/null)
 

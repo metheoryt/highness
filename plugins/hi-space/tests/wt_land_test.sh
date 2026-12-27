@@ -39,20 +39,29 @@ assert_eq       "moved: the other agent's commit is kept" yes \
   "$(git -C "$R" cat-file -e HEAD:moved 2>/dev/null && echo yes || echo no)"
 assert_eq       "moved: the work is on main" yes "$(git -C "$R" cat-file -e HEAD:w1 2>/dev/null && echo yes || echo no)"
 
-# --- another fetch of the clone holds its refs at that moment: tried again ----------------------
+# --- the refresh of the clones holds a lock each time land needs it: tried again ----------------
+# Every fetch of land fails once, and so does the fast-forward, while another agent's push gets in
+# before land's own: the push is refused, and land goes round again.
 P=$(mk AB-9); work "$P" w9; : > "$RUNS"; real=$(command -v git)
 cat > "$SHIM/git" <<EOF
 #!/usr/bin/env bash
-case " \$* " in *" fetch -q origin "*) n=\$(cat "$SANDBOX/fetches" 2>/dev/null); echo \$((n + 1)) > "$SANDBOX/fetches"
-  # The first and the third: once before the suite, once after it.
-  case "\$n" in ''|2) echo "error: cannot lock ref 'refs/remotes/origin/main'" >&2; exit 1 ;; esac ;; esac
+once() { [ -e "$SANDBOX/lock.\$1" ] && { rm "$SANDBOX/lock.\$1"; return 1; }; : > "$SANDBOX/lock.\$1"; }
+case " \$* " in
+  *" fetch -q origin "*) ! once fetch || { echo "error: cannot lock ref 'refs/remotes/origin/main'" >&2; exit 1; } ;;
+  *" merge -q --ff-only "*) if once merge; then
+    [ -e "$SANDBOX/pushed" ] || { : > "$SANDBOX/pushed"; cd "$OTHER" && "$real" pull -q --no-rebase origin main &&
+      echo n > got-in && "$real" add got-in && "$real" commit -q -m got-in && "$real" push -q origin main; }
+    echo "fatal: Unable to create index.lock" >&2; exit 1; fi ;;
+esac
 exec "$real" "\$@"
 EOF
 chmod +x "$SHIM/git"
 out=$(bash "$WT" land "$P" --test "$TEST_OK" 2>&1); rc=$?
 rm "$SHIM/git"; hash -r
-assert_status "refs locked by another fetch: landed all the same" 0 "$rc"
-assert_eq     "refs locked by another fetch: the suite ran once" 1 "$(runs)"
+assert_status   "locks held: landed all the same" 0 "$rc"
+assert_contains "locks held: the refused push is told for what it is" "$out" "was refused"
+assert_eq       "locks held: the suite ran once more for the other push alone" 2 "$(runs)"
+assert_eq       "locks held: the main checkout is at the trunk" "$(origin_main)" "$(git -C "$R" rev-parse HEAD)"
 
 # --- main checkout dirty: refused before anything runs ------------------------------------------
 P=$(mk AB-2); work "$P" w2; : > "$RUNS"; before=$(origin_main)

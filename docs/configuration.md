@@ -191,7 +191,7 @@ workspace refreshes the clones it was made from, never its own branch.
 - **With no network** your message goes on too. The next try comes with a message 3 minutes or more
   later, and holds it for 10 seconds at most.
 - **What stayed old is told to the agent,** not to you, in one line: which clones could not be refreshed, and
-  since when.
+  since when. A session hears it again once that age has doubled.
 - **Refreshed by something else already?** A clone whose trunk was fetched in the last 10 minutes, by a
   team's start-up step or a timer, is not fetched again. If your team has a hook of its own that
   refreshes on each message, drop it or turn this one off: both would run.
