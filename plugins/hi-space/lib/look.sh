@@ -27,7 +27,7 @@
 #    since (the head of an earlier look: only what came after it was shown), lines, model, prompt (a
 #    checksum of the prompts), second (why the second pass gave nothing), items: [{id, pass, kind, where, text}]}
 #   {kind: report, crew: look-answer, look: <id>, key, pr, answers: {<item>: {did, why}}}
-#   {kind: report, crew: look-trial, ...as look, known}
+#   {kind: report, crew: look-trial, ...as look, ticket (its checksum), known}
 # None names an entry: a report on one would count for the ticket's dues.
 
 # Lines of code, added and deleted, from which a change is looked at. Chosen on this repo (2026-12-24):
@@ -109,27 +109,38 @@ look_stat() {
     END { print n + 0; for (p in dup) if (!(p in own)) print "copy\t" p }'
 }
 
-# look_ask <tree> <first prompt's extra words>: the two passes, in one session, as JSON: {model, items,
-# second} or {none: why there was no look}. On Opus, whatever wrote the change: it is what the trial ran. The
-# plan pays or nobody does, as for a step's check (act_review).
-look_ask() (
-  tree=$1 m=opus
-  none() { jq -nc --arg w "$1" '{none: $w}'; exit 0; }
+# look_room <model>: whether the plan has room for it; prints why not. HI_LOOK_ROOM=1: the caller has asked, once for
+# many looks (look-trials): the endpoint refuses many questions at a time.
+look_room() (
+  [ -z "${HI_LOOK_ROOM:-}" ] || exit 0
+  no() { echo "$1"; exit 1; }
   . "$HERE/account-health.sh"
   ah_plan_only
   d=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
   account_health "$d"
   case "$AH_STATE" in
     ok) ;;
-    unknown) none "the Claude plan's usage figures could not be read ($AH_DETAIL)" ;;
-    *) none "the Claude account cannot run it now: $AH_STATE ($AH_DETAIL)" ;;
+    unknown) no "the Claude plan's usage figures could not be read ($AH_DETAIL)" ;;
+    *) no "the Claude account cannot run it now: $AH_STATE ($AH_DETAIL)" ;;
   esac
-  ah_limits "$d" "$m"
+  ah_limits "$d" "$1"
   case "$AH_LIMIT" in
     room|none) ;;
-    spent) none "the Claude plan's weekly window for $m is spent" ;;
-    *) none "the room left for $m in the Claude plan could not be read" ;;
+    spent) no "the Claude plan's weekly window for $1 is spent" ;;
+    *) no "the room left for $1 in the Claude plan could not be read" ;;
   esac
+)
+
+# look_ask <tree> <first prompt's extra words>: the two passes, in one session, as JSON: {model, items,
+# second} or {none: why there was no look}. On Opus, whatever wrote the change: it is what the trial ran. The
+# plan pays or nobody does, as for a step's check (act_review).
+look_ask() (
+  tree=$1 m=opus
+  none() { jq -nc --arg w "$1" '{none: $w}'; exit 0; }
+  why=$(look_room "$m") || none "$why"
+  . "$HERE/account-health.sh"
+  ah_plan_only
+  d=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
   id=$(uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null) || none 'no session id could be made'
   id=$(printf '%s' "$id" | tr '[:upper:]' '[:lower:]')
   # The second pass continues the first, so its transcript is kept until then, and no longer.
@@ -399,8 +410,8 @@ cmd_look_trial() {
     || die 'look-trial: no copy of the change could be made'
   out=$(look_ask "$w/tree") || out=''
   [ -n "$out" ] || out='{"none": "it ended with no result"}'
-  printf '%s' "$out" | jq -c --arg id "$(look_id)" --arg h "$c" --arg p "$(look_sum)" --arg k "${4:-}" --argjson n "$(sed -n 1p "$w/stat")" '
-    {kind: "report", crew: "look-trial", look: $id, head: $h, lines: $n, prompt: $p, known: (if $k == "" then null else $k end)}
+  printf '%s' "$out" | jq -c --arg id "$(look_id)" --arg h "$c" --arg p "$(look_sum)" --arg k "${4:-}" --arg t "$(cksum <"$3" | cut -d' ' -f1)" --argjson n "$(sed -n 1p "$w/stat")" '
+    {kind: "report", crew: "look-trial", look: $id, head: $h, lines: $n, prompt: $p, ticket: $t, known: (if $k == "" then null else $k end)}
     + (if .none then {status: "failed", why: .none} else {status: "looked"} + . end)' | tee "$w/rec" | look_log || exit 2
   jq . "$w/rec"
 }

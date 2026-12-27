@@ -10,13 +10,14 @@
 #   highness tab-title <title>   name this session's Orca tab (lib/tab-title.sh set); exits 0 unless the title is empty
 #   highness sweep <args…>       lib/sweep.sh: a pass over a project's loose ends (the job's command)
 #   highness weekly <args…>      lib/weekly.sh: the weekly look at how the work goes (the job's command)
+#   highness look-trials <args…> lib/crew.sh look-trials: the look before a merge, measured (the job's command)
 #   highness root                the plugin root (lib/, reference/ live under it)
 #   highness version             the plugin version
 set -u
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P) || exit 1
 
 usage() {
-  echo 'usage: highness worktree-setup | worktree-teardown | wt <args…> | tab-title <title> | sweep <args…> | weekly <args…> | root | version' >&2
+  echo 'usage: highness worktree-setup | worktree-teardown | wt <args…> | tab-title <title> | sweep <args…> | weekly <args…> | look-trials <args…> | root | version' >&2
   exit 2
 }
 
@@ -28,6 +29,7 @@ case "$cmd" in
   tab-title)         exec bash "$ROOT/lib/tab-title.sh" set "$@" ;;
   sweep)             exec bash "$ROOT/lib/sweep.sh" "$@" ;;
   weekly)            exec bash "$ROOT/lib/weekly.sh" "$@" ;;
+  look-trials)       exec bash "$ROOT/lib/crew.sh" look-trials "$@" ;;
   root)              printf '%s\n' "$ROOT" ;;
   version)
     v=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" 2>/dev/null | sed -n 1p)

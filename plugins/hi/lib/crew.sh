@@ -104,6 +104,9 @@
 #                                     as the pull request's section (lib/look.sh)
 #   crew.sh look-trial <repo> <commit> <ticket.md> [<known defect>]
 #                                     the same look at a past change, to measure it
+#   crew.sh look-trials <cases.json> | show
+#                                     that on a set of past changes, when due, and the score: a job of
+#                                     the queue (lib/look-trials.sh)
 #   crew.sh deliver <KEY>            send the answers relay kept and the ticket's worker has not got
 #                                     (lib/answers.sh); safe to repeat, records no choice. Exit 1:
 #                                     one still waits, stderr says why. relay ends with it, and
@@ -6505,6 +6508,7 @@ cmd_dispatch() {
 . "$HERE/overdue.sh"
 . "$HERE/message.sh"
 . "$HERE/look.sh"
+. "$HERE/look-trials.sh"
 . "$HERE/answers.sh"
 . "$HERE/answer.sh"
 . "$HERE/events.sh"
@@ -6534,6 +6538,7 @@ case "$sub" in
   look) cmd_look "$@" ;;
   look-answer) cmd_look_answer "$@" ;;
   look-trial) cmd_look_trial "$@" ;;
+  look-trials) cmd_look_trials "$@" ;;
   stranded) cmd_stranded ;;
   deliver) cmd_deliver "$@" ;;
   resume) cmd_resume "$@" ;;
