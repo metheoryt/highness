@@ -80,6 +80,8 @@ has 'and in what the coordinator is sent' "$(jq -r '.[0].body' "$T/messages")" '
 fresh; bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; k="$T/state/crew/inbox/K-1"; f=$(ls "$k"/q-*.json)
 jq -c 'del(.opens)' "$f" >"$T/k"; cp "$T/k" "$f"
 has 'one kept before the rule still shows' "$(box show "$(id_of question)")" 'The parser needs a store.'
+jq '.points[0].doubt = "Another one."' "$T/old.json" >"$T/other.json"
+has 'one with other points is a new one: refused' "$(bash "$C" ask K-1 "$T/other.json" 2>&1)" "$o"
 has 'and asked again it is not refused for it' "$(bash "$C" ask K-1 "$T/old.json" 2>&1)" 'asked q-'
 
 echo '--- the folder'

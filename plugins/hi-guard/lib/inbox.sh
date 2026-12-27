@@ -95,7 +95,8 @@ INBOX_LACKS="$BARE_NO_RULE"'
 inbox_kept() {
   local f
   for f in "$DIR/inbox/$1"/*.json; do
-    [ ! -f "$f" ] || ! jq -e --arg k "$2" --slurpfile n <(printf '%s' "$3") '.kind == $k and .closed == null and .opens == null and [.title, .text, .left] == ($n[0] | [.title, .text, .left])' "$f" >/dev/null 2>&1 || return 0
+    [ ! -f "$f" ] || ! jq -e --arg k "$2" --slurpfile n <(printf '%s' "$3") 'def same: [.title, .text, .left, .takes, .undoable, (.points // [] | map([.question, .options, .recommended, .doubt, .shows]))];
+      .kind == $k and .closed == null and .opens == null and same == ($n[0] | same)' "$f" >/dev/null 2>&1 || return 0
   done
   return 1
 }
@@ -193,7 +194,7 @@ inbox_full() {
     | if .kind != "finding" then . elif $none == "none" then . + {title: "a finding about the work"}
       else ([$f[] | select(.finding == $i.id)][0] // empty) as $w
         | . + {title: $w.what, text: "Proposed: \($w.fix)", undoable: true, depends_on: [$w.goal // empty], cause: $w.type, goal: ($w.goal // "")}
-          + ([$g[] | select(.id == $w.goal) | .title | strings][0] | if . == null then {} else {about: .} end) end'
+          + ([$g[] | select(.id == $w.goal)][0] // {} | (if .title then {about: .title} else {} end) + (if .kind == "direction" then {direction: true} else {} end)) end'
 }
 
 # JQ_SAID: `said_item`, an item whose words a script wrote with those words in the person's language (words.sh). A
@@ -221,8 +222,8 @@ JQ_OPENS='
     | if .opens then .opens elif .closed != null then empty
       elif .kind == "unread" then "A file that holds something for you is damaged: until it is repaired, nobody knows what it says or whether it waits for your answer." | say
       elif .kind == "finding" then ({missed: "The goal \($on) has gone without its regular reports, so nobody has checked lately where it stands: on your yes what is proposed below is done, on your no it stays as it is.",
-          stalled: "The tickets under the goal \($on) have not moved for days: on your yes what is proposed below is done, on your no it stays as it is.",
-          plan: "What was done or said last does not fit the plan of the goal \($on): on your yes what is proposed below is done, on your no it stays as it is.",
+          stalled: (if $id == "inbox" then "The tickets that belong to no goal have not moved for days: on your yes what is proposed below is done, on your no it stays as it is." elif .direction then "The tickets under the direction \($on), a line of work with no end date, have not moved for days: on your yes what is proposed below is done, on your no it stays as it is." else "The tickets under the goal \($on) have not moved for days: on your yes what is proposed below is done, on your no it stays as it is." end),
+          plan: (if .direction then "What was done or said last does not fit the plan of the direction \($on), a line of work with no end date: on your yes what is proposed below is done, on your no it stays as it is." else "What was done or said last does not fit the plan of the goal \($on): on your yes what is proposed below is done, on your no it stays as it is." end),
           decision: "What was done or said last goes against a decision you made before: on your yes what is proposed below is done, on your no it stays as it is."}[$c]
           // "Something in how the work goes looks wrong, and its words could not be read just now: open it again a little later.") | say
       elif .kind == "report" and .by == "close-out" then "The work on \($on) is over, but the folder it was done in is still on this machine: it stays until somebody removes it." | say
@@ -231,13 +232,16 @@ JQ_OPENS='
       elif .kind != "stand" then empty
       elif $c == "hold" then "The watch, the script that starts agents and resumes them, cannot do its work in one place: nothing starts there until this is put right." | say
       elif .ticket == "_watch" then "The watch, the script that looks after the agents, passes this on to you: it belongs to no ticket, so no agent has it in hand." | say
-      elif $c | IN("message", "unseen") then "What you said about \($on) may not have reached an agent: until one has it, nobody acts on it." | say
+      elif $c == "message" then "What you said about \($on) may not have reached an agent: until one has it, nobody acts on it." | say
+      elif $c == "unseen" then "What was sent to the agent on \($on) (its task, news or your words) may not have reached it: until somebody looks at its screen, nobody knows whether it works on it." | say
+      elif $c == "action" then "A step on \($on) that waited for your yes did not simply succeed: it failed, was not run or was cut off, as said below, and nothing runs it again by itself." | say
+      elif $c == "closeout" then "The work on \($on) is finished, but its ticket is not closed yet: what is named below holds it, and it closes by itself once that is settled." | say
       elif $c == "issue" then "The work on \($on) is over, but its issue is still open: to everyone who looks there it is unfinished." | say
       elif $c | IN("start", "again", "begun", "promise") then "An agent was to start on \($on), and it did not, or nobody knows if it did: the ticket may stand until you look, or have a session of yours look." | say
       elif $c == "dialog" then "The agent on \($on) waits at a question on its own screen, which only a person can answer: it goes no further until then." | say
       elif $c == "help" then "The agent on \($on) asks for help: it may go no further until you give it, or have a session of yours give it." | say
       elif $c == "lost" then "The agent on \($on) was cut off before the end, and it was not started again: nobody works on the ticket until you look, or have a session of yours look." | say
-      elif $c == "failed" then "The agent on \($on) stopped without the usual result: the ticket stays as it is until you look, or have a session of yours look." | say
+      elif $c == "failed" then "The work of the agent on \($on) went wrong: it may have stopped unfinished, or still run with nobody following it, until you look, or have a session of yours look." | say
       elif $c | IN("tool", "idle", "slept") then "The agent on \($on) has gone quiet and may be stuck: if it is, the ticket goes no further until you look, or have a session of yours look." | say
       elif $c | IN("people", "approval", "unapproved", "review", "closed", "ci", "bots") then "Something happened on the pull request of \($on) that may need somebody: the change may wait for that." | say
       else "The watch, the script that looks after the agents, found something about \($on) that it cannot settle by itself: it stays so until you look, or have a session of yours look." | say end;'
@@ -298,7 +302,7 @@ person_rule() {
   them word for word: that in $l too."
   ! pass_on || help="$help So does an escalation."
   printf '%s\n' "- Write what the person reads in $l: a question with its options, what each loses, your doubt; what a report leaves
-  them; a prepared step's title and text. Plain words: what it is about first, and no internals they did not ask
+  them; a prepared step's title and text; the first sentence of each (\`opens\`). Plain words: what it is about first, and no internals they did not ask
   about. Left as they are: names, commands, paths, code, quoted words, the keys of the file, \`minute\` and \`talk\`, and
   the form \`no rule: <what> vs <what>\` around words in $l.$help All else you write (tickets, pull requests, commits,
   other messages to agents) stays in the team's language. Their answer may come in any language."
@@ -401,10 +405,10 @@ cmd_inbox() {
     return
   fi
   [ -z "$silent" ] || printf '%s: nothing starts, resumes or is noticed until it looks again (/hi-crew:setup checks it)\n' "$silent" | said_lines
-  inbox_open | jq -c --arg r "$root" 'select(.root == $r or (.root // "") == "")' | inbox_full | jq -rs --argjson words "$WORDS" "$JQ_SAID"'
+  inbox_open | jq -c --arg r "$root" 'select(.root == $r or (.root // "") == "")' | inbox_full | jq -rs --argjson words "$WORDS" --arg mine "$mine" "$JQ_SAID$JQ_OPENS"'
     def part($n; $f): [.[] | select((.folder | if IN("talk", "stand", "week") then . else "sign" end) == $f)] | sort_by(.at)
       | if length == 0 then empty else "\($n | say) (\(length))", (.[] | said_item | "  \(.id)  \(.at[:16] | sub("T"; " "))  \(.kind | say)\(if .ticket then "  " + .ticket else "" end)  \(.title | gsub("[[:cntrl:]]+"; " "))"
-          + (if (.root // "") == "" then "  \("(of no known place of work)" | say)" else "" end)) end;
+          + (if (.root // "") == "" then "  \("(of no known place of work)" | say)" else "" end), (select($mine != "") | opens_of | "      \(gsub("[[:cntrl:]]+"; " "))")) end;
     if length == 0 then "nothing waits" | say else part("to sign"; "sign"), part("to talk over"; "talk"), part("stands still"; "stand"), part("once a week"; "week") end'
 }
 

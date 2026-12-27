@@ -54,5 +54,12 @@ v '["b"]' '[]'; v '[]' '["a"]'; has 'a review asked again: an item' "$(stands)" 
 has 'and an approval that was lost: another' "$(stands)" 'V-1: approval by b no longer counts'
 v '["b"]' '[]'; hasnt 'reviewed and approved again: both gone' "$(stands)" 'review re-requested from a'; hasnt 'and' "$(stands)" 'no longer counts'
 
+# --- a step they said yes to that did not simply succeed (act_tell)
+alone; look; R=$(prun); tkt A-1 "$R" open; mkdir -p "$S/actions/A-1"
+jq -nc --arg w "$T/ws/A-1" --arg r "$R" '{id: "a1", key: "A-1", status: "interrupted", workspace: $w, answer: {run: $r}}' >"$S/actions/A-1/a1.json"
+(set +u; . "$C" >/dev/null 2>&1; act_tell A-1 a1) >/dev/null 2>&1; look
+has 'opened as the outcome of their step' "$(box show "$(id_of A-1)" | sed -n 3p)" 'A step on A-1 (Title A-1) that waited for your yes'
+bash "$C" stand-sweep; has 'and it stays until they have seen it' "$(stands)" 'A-1: action a1 was cut off'
+
 [ "$fail" = 0 ] && echo 'pass_items: all passed'
 exit $fail

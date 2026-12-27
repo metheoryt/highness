@@ -596,12 +596,12 @@ cmd_done() {
 ON_IT='(.sheet.lines // []) as $o | [.lines[] | select(.status == "open" and .into == null)] | sort_by(.line as $l | $o | index([$l]))'
 NOTHING='Nothing worth your time this week'
 # What the sheet is and what a word on it changes, for one read with nothing else at hand (highness#699).
-OPENS='This is the weekly look at how your agents work, with what it proposes to change: on your yes a change is made, on your no it does not come back, and what you leave unanswered changes nothing.'
+OPENS='This is the weekly look at how your agents work, with what it proposes: on your yes to a line what it proposes is done, on your no the line does not come back, and what you leave unanswered changes nothing.'
 # A line reads alone: what is proposed, what that changes for the person, what happened, what it risks. One from an older sheet, or a part
 # the last call left out, is shown with what was kept of it.
 cmd_sheet() {
   see --arg none "$NOTHING" --arg opens "$OPENS" '. as $v | ('"$ON_IT"') as $o | if $o != [] then $opens, "", "since \($v.sheet.at[:10]):", ($o[] | "  \(.line)  \(.tells.proposed // "\(.type)  \(.text)")", (.worth // empty | "      \(.)"),
-      (.tells.happened // empty | "      What happened: \(.)"), (.tells.risk // empty | "      The risk: \(.)"), (.covers[] | "      with it: \(.)"))
+      (.tells.happened // empty | "      What happened: \(.)"), (.tells.risk // empty | "      The risk: \(.)"), (select(.type == "again") | "      Here a yes leaves it as it is; to change it or take it away, say so in your own words."), (.covers[] | "      with it: \(.)"))
     elif $v.sheet != null and $v.sheet.lines == [] then "\($v.sheet.at[:10]): \($none)" else "nothing waits" end' | jq -r .
 }
 

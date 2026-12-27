@@ -20,7 +20,8 @@ does (they keep it in their own config) and stop.
 ## One item
 
 1. `bash "$C" inbox --for-person`: the items of this place of work, `to sign`, `to talk over` and `stands still`, these words
-   in the user's `session.language` when they set one. Show them short, each by what it is and never by a bare
+   in the user's `session.language` when they set one, and under each its first sentence: what it is, and what their answer changes (an
+   older item has none). Show them short, each by what it is and never by a bare
    ticket number or id, and let the user pick; with only one, go on with it. A first line that says the watch is silent comes first: nothing moves until it
    looks again; offer `/hi-crew:setup`.
 2. `bash "$C" inbox show --for-person <id>`: the whole item and the command that answers it. `picked` in a reply file is the

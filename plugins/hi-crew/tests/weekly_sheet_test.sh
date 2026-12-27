@@ -123,7 +123,7 @@ reset; run >/dev/null; check 'nothing is due' "$(of again)" 0
 for i in 1 2; do echo '{"kind": "report", "crew": "gate-hit"}' | HIGHNESS_NOW=$(at 0) bash "$R" log append -; [ "$i" = 2 ] || { HI_NOW=$((HI_NOW + 86400)); run >/dev/null; check 'after one use of two: not yet' "$(of again)" 0; }; done
 weigh '{lines: [], left: map({is: .n, why: "no"})}'
 run >/dev/null; has 'after both: extend, leave or remove' "$(sheet)" 'The new gate: used 2 times'
-has 'which the last call cannot leave out' "$(sheet)" 'It is due this week'; rm "$FAKE/weigh"
+has 'and what a yes does to it' "$(sheet)" 'Here a yes leaves it as it is'; has 'which the last call cannot leave out' "$(sheet)" 'It is due this week'; rm "$FAKE/weigh"
 HI_NOW=$((HI_NOW + 28 * 86400)); run >/dev/null; has 'the look itself, four weeks after its first pass' "$(sheet)" 'The weekly look: used'
 
 echo '--- a kind of decision to move'

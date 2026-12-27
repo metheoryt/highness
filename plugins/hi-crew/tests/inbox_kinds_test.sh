@@ -95,8 +95,20 @@ bash "$C" watch >/dev/null 2>&1; bash "$C" watch >/dev/null 2>&1
 has "listed in the place of its goal's tickets, with no session open" "$(box --root "$T/root")" 'finding  the editor went first'
 check 'listed once; not in another place' "$(box --root "$T/root" | grep -c 'editor went') $(count "$T/other")" '1 '
 has 'a finding opens with what it is' "$(box show "$(id_of finding)" | sed -n 3p)" 'does not fit the plan of the goal build (Build): on your yes'
+I=$(cat "$T/state/crew/inbox/.findings"/*.json)
 echo '{"answer":"no","reply":"no"}' >"$T/no"; f=$(id_of finding); box answer "$f" "$T/no" >/dev/null; check 'answered: gone' "$(count)" ''
 has 'answered again: refused, with the first' "$(box answer "$f" "$T/no")" 'answered already'
+# Tickets that stand still under no goal, or under a direction, are not said to be a goal's.
+stood() {
+  rm -rf "$T/state"; export HIGHNESS_NOW=2026-03-01T12:00:00Z; local i f   # K-1 would be newer than the clock here
+  [ "$1" = inbox ] || G open "$1" '{"kind":"direction","title":"The way","bar":"x","due":"9w"}' >/dev/null
+  for i in 1 2 3; do bash "$HERE/../lib/register.sh" add "A-$i" "{\"kind\":\"pointer\",\"parent\":\"$1\",\"key\":\"A-$i\"}" >/dev/null; done
+  HIGHNESS_NOW=2026-03-09T12:00:00Z; bash "$C" findings check >/dev/null; f=$(bash "$C" findings list --open | jq -r .finding)
+  mkdir -p "$T/state/crew/inbox/.findings"; printf '%s' "$I" | jq -c --arg i "$f" '.id = $i' >"$T/state/crew/inbox/.findings/$f.json"
+  box show "$f" | sed -n 3p; unset HIGHNESS_NOW
+}
+has 'tickets of no goal' "$(stood inbox)" 'The tickets that belong to no goal have not moved'
+has 'tickets of a direction' "$(stood way)" 'The tickets under the direction way (The way), a line of work'
 
 echo '--- a file that cannot be read'
 fresh; bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; I="$T/state/crew"; q=$(id_of question); mkdir -p "$I/inbox/A-0" "$I/actions/A-0" "$I/inbox/.findings" "$I/answers" "$I/watch/due"

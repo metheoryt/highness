@@ -395,7 +395,7 @@ pass_gone() {
   local key cause which t rc d snap w="$DIR/watch"
   key=$(fact "$1" ticket); cause=$(fact "$1" cause); which=${cause#* }; cause=${cause%% *}; snap="$w/$key.json"
   case "$cause" in
-    '') return 1 ;;
+    ''|action) return 1 ;;   # told once: it waits until it is seen
     hold) ! pass_on || [ ! -f "$DIR/pass/${which%% *}.fails" ]; return ;;
     # What the person said (message.sh): a worker has it, whether or not its ticket was closed since.
     message) jq -es --arg i "$which" 'any(.[]; .id == $i and .status != "kept")' "$(ans_file "$key")" >/dev/null 2>&1; return ;;
