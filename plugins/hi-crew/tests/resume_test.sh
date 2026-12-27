@@ -73,6 +73,8 @@ case "$1 $2" in
       printf 'ORCA_TERMINAL_HANDLE=%s\0' "$FAKE_PANE" >"$FAKE_PROC/4242/environ"
       echo '{"pid":4242,"sessionId":"sid1"}' >"$FAKE_CFG/sessions/4242.json"
     fi
+    [ "${FAKE_LOST:-}" != none ] || exit 1   # done, its answer lost
+    [ -z "${FAKE_LOST:-}" ] || { printf '{"ok":false,"error":{"code":"%s"}}\n' "$FAKE_LOST"; exit 1; }
     echo '{"ok":true}' ;;
   "terminal wait") [ -z "${FAKE_HELD:-}" ] || ls "$FAKE_HELD" >"$FAKE_LOG.held"; echo '{"ok":true}' ;;
   "account list") echo '{"ok":true,"result":{"claude":{"systemDefaultOrganizationUuid":"org-1"}}}' ;;
@@ -84,12 +86,15 @@ case "$1 $2" in
     else echo '{"ok":true,"result":{"worktrees":[]}}'; fi ;;
   "terminal create") # a new pane, term_new, only with FAKE_CREATE; FAKE_START: the session runs there
     printf '%s\n' "$*" >>"$FAKE_LOG.create"
+    [ -z "${FAKE_SEE:-}" ] || bash "$FAKE_SEE" get AB-1 | jq -c '.reopening' >"$FAKE_LOG.see"
     [ -n "${FAKE_CREATE:-}" ] || { echo '{"ok":false,"error":{"code":"no_worktree"}}'; exit 1; }
     if [ -n "${FAKE_START:-}" ]; then
       mkdir -p "$FAKE_PROC/4343" "$FAKE_CFG/sessions"
       printf 'ORCA_TERMINAL_HANDLE=term_new\0' >"$FAKE_PROC/4343/environ"
       echo '{"pid":4343,"sessionId":"sid1"}' >"$FAKE_CFG/sessions/4343.json"
     fi
+    [ "${FAKE_LOST:-}" != none ] || exit 1
+    [ -z "${FAKE_LOST:-}" ] || { printf '{"ok":false,"error":{"code":"%s"}}\n' "$FAKE_LOST"; exit 1; }
     echo '{"ok":true,"result":{"terminal":{"handle":"term_new"}}}' ;;
   "orchestration worker-list") # newest first: a started ctx_new, then ctx_old
     new=''; [ -z "${FAKE_NEWEST:-}" ] || new=$(printf '{"dispatchId":"%s","liveness":"exited","workspace":"repo1::%s"},' "$FAKE_NEWEST" "$FAKE_WS")
@@ -439,6 +444,18 @@ inpane FAKE_PANE_GONE=closed FAKE_CREATE=1 HI_RESUME_START_WAIT=1
 has 'new terminal, unconfirmed: says look at the pane' "$out" "pane term_new"
 [ -s "$FAKE_LOG" ] && no 'new terminal, unconfirmed: started nothing' || ok 'new terminal, unconfirmed: started nothing'
 
+# highness#730: Orca did it and its answer was lost: never a second worker beside that session.
+for lost in none runtime_timeout; do
+  inpane FAKE_START=1 FAKE_PANE_GONE=closed FAKE_CREATE=1 FAKE_LOST=$lost
+  check "the terminal's answer lost ($lost): the session is seen, exit 0, no new terminal or worker" "$rc $(wc -l <"$FAKE_LOG.create" | tr -d ' ')" '0 1'
+  has "the terminal's answer lost ($lost): the Dispatch goes to it" "$(cat "$FAKE_LOG" 2>/dev/null)" '--terminal term_new'
+  inpane FAKE_START=1 FAKE_LOST=$lost
+  check "the typed line's answer lost ($lost): the session is seen, exit 0" "$rc" 0
+  has "the typed line's answer lost ($lost): the Dispatch goes to it" "$(cat "$FAKE_LOG" 2>/dev/null)" '--terminal term_pane'
+done
+inpane FAKE_LOST=runtime_timeout HI_RESUME_START_WAIT=1
+check 'the typed line never arrived, and no clear no: no new worker' "$rc $([ -s "$FAKE_LOG" ] && echo started || echo none)" '2 none'
+
 # Its pane gone, but the session runs in another Orca pane (Orca's restart reopened it there, or
 # the unconfirmed start above came up late): the Dispatch goes there, nothing opened or typed.
 fresh; transcripts; rm -f "$FAKE_LOG.send" "$FAKE_LOG.create"; running 4242 sid1 term_moved
@@ -506,6 +523,39 @@ asked 'account question, session running' 'This session belongs to another accou
 typed_nothing 'account question, session running'
 # The session has no status file (folder trust comes before it), so it reads as not running: the
 # relaunch line and its Enter would answer the question.
+# The session is not listed yet (it starts, or waits on folder trust).
+tl() { jq -nc --arg p "$T/ws" '{ok: true, result: {terminals: ($ARGS.positional | map({handle: ., connected: true, writable: true, worktreePath: $p, title: "t"}))}}' --args "$@" >"$T/tl.now"; }
+lost_again() { # <env...>: resume once more; <exit> <terminals asked for> <worker>
+  rm -f "$FAKE_LOG" "$FAKE_LOG.create" "$FAKE_LOG.send"
+  env FAKE_PANE=term_pane FAKE_PANE_GONE=closed FAKE_CREATE=1 HI_RESUME_START_WAIT=1 "$@" bash "$C" resume AB-1 >"$T/again.out" 2>&1; rc=$?
+  printf '%s %s %s %s\n' "$rc" "$(cat "$FAKE_LOG.create" 2>/dev/null | wc -l | tr -d ' ')" "$([ -s "$FAKE_LOG" ] && echo started || echo none)" "$([ -s "$FAKE_LOG.send" ] && echo typed || echo -)"
+}
+tl term_mine; inpane FAKE_PANE_GONE=closed FAKE_CREATE=1 FAKE_LOST=none FAKE_TL="$T/tl.now" HI_RESUME_START_WAIT=1
+check 'its answer lost, no session seen: no new worker' "$rc $([ -s "$FAKE_LOG" ] && echo started || echo none)" '2 none'
+has 'and says where to look' "$out" "look at the workspace $T/ws"
+tl term_mine term_other
+check 'the next resume, a terminal more there: nothing opened, typed or started' "$(lost_again FAKE_TL="$T/tl.now")" '2 0 none -'
+has 'and it names that terminal' "$(cat "$T/again.out")" 'term_other'
+check 'the next resume, Orca lists no terminals: the same' "$(lost_again)" '2 0 none -'
+check 'the next resume, its old pane there again: the same' "$(lost_again FAKE_TL="$T/tl.now" FAKE_PANE_GONE=)" '2 0 none -'
+rm -f "$FAKE_LOG"; bash "$C" resume AB-1 --replace >"$T/again.out" 2>&1; rc=$?
+check 'and one that replaces the worker: the same' "$rc $([ -s "$FAKE_LOG" ] && echo started || echo none)" '2 none'
+has 'and it names that terminal too' "$(cat "$T/again.out")" 'was asked for a terminal'
+tl term_mine
+check 'the next resume, none more: a terminal is opened' "$(lost_again FAKE_TL="$T/tl.now" FAKE_START=1)" '0 1 started -'
+check 'and that is over' "$(bash "$C" get AB-1 | jq -r '.reopening // "none"')" none
+# The session came up late in the new terminal, and the old pane is there again.
+inpane FAKE_PANE_GONE=closed FAKE_CREATE=1 FAKE_LOST=none FAKE_TL="$T/tl.now" FAKE_SEE="$C" HI_RESUME_START_WAIT=1
+check 'noted before Orca is asked, for a resume cut off right after' "$(cat "$FAKE_LOG.see")" '["term_mine"]'
+running 4343 sid1 term_late; tl term_mine term_late
+check 'seen running there: no second one' "$(lost_again FAKE_TL="$T/tl.now" FAKE_PANE_GONE= | cut -d' ' -f1,2,4)" '0 0 -'
+has 'the Dispatch goes to it' "$(cat "$FAKE_LOG" 2>/dev/null)" '--terminal term_late'
+rm -rf "$T/proc/4343" "$T/cfg/sessions/4343.json"; tl term_mine
+inpane FAKE_PANE_GONE=closed FAKE_TL="$T/tl.now"
+check 'a clear no: nothing stays noted' "$(bash "$C" get AB-1 | jq -r '.reopening // "none"')" none
+inpane FAKE_PANE_GONE=closed FAKE_CREATE=1 FAKE_LOST=none HI_RESUME_START_WAIT=1   # nor were the terminals listed before it
+lost_again FAKE_TL="$T/tl.now" >/dev/null
+has 'the terminals before it not known: said so' "$(cat "$T/again.out")" 'what was open there before is not known'
 inpane FAKE_START=1 FAKE_SCREEN="$T/trust.scr"
 asked 'trust question, session not listed' 'folder-trust'
 typed_nothing 'trust question, session not listed'

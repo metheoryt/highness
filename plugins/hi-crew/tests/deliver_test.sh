@@ -198,6 +198,14 @@ fresh "$DEAD"; relay "$T/r" >/dev/null; rm "$T/state/log.jsonl"; relay "$T/r" >/
 check 'crash before the choices: a repeat writes them' "$(choices)" B
 fresh "$LIVE"; mkdir -p "$S/answers/K-1.lock"; (exit 0) & p=$!; wait "$p"; echo "$p" >"$S/answers/K-1.lock/pid"
 check 'a dead holder'"'"'s lock is taken over, and released' "$(relay "$T/r") $(ls "$S/answers")" 'relayed K-1 B → ctx_old K-1.jsonl'
+# The holder was killed and its id is another program's now (highness#730).
+(exec -a unrelated sleep 300) & p=$!
+fresh "$LIVE"; mkdir -p "$S/answers/K-1.lock"; echo "$p" >"$S/answers/K-1.lock/pid"
+check 'a holder whose id another program has now: taken over' "$(HI_ANSWER_WAIT_TENTHS=5 relay "$T/r") $(ls "$S/answers")" 'relayed K-1 B → ctx_old K-1.jsonl'
+kill "$p"; (exec -a "bash /x/crew.sh relay" sleep 300) & p=$!
+fresh "$LIVE"; mkdir -p "$S/answers/K-1.lock"; echo "$p" >"$S/answers/K-1.lock/pid"
+has 'one at work is waited for' "$(HI_ANSWER_WAIT_TENTHS=5 relay "$T/r" 2>&1; sent)" 'another session is sending its answers'
+kill "$p"
 fresh "$DEAD"; mkdir -p "$S/unsent"
 echo '{"key":"K-1","at":"2026-01-01T01:30:00Z","ask":"q1","dispatch":"ctx_old","question":"A or B?","body":"OLD"}' >"$S/unsent/K-1.jsonl"
 check 'an older kept reply is shown' "$(bash "$C" stranded | jq -r .what)" unsent

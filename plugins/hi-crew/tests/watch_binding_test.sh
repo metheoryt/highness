@@ -20,6 +20,7 @@ cat >"$SHIM/fakeorca" <<'SH'
 args="$*"
 case "$1 $2" in
   "automations list")
+    [ ! -e "$AUTO.deaf" ] || { echo '{"ok":false,"error":{"message":"the runtime is restarting"}}'; exit 1; }
     if [ -f "$AUTO" ]; then jq -c '{ok:true,result:{automations:[.]}}' "$AUTO"
     else echo '{"ok":true,"result":{"automations":[]}}'; fi ;;
   "automations runs") if [ -f "$RUNS" ]; then cat "$RUNS"; else echo '{"ok":true,"result":{"runs":[]}}'; fi ;;
@@ -64,6 +65,11 @@ known "$R" "$O" "$WT"
 out=$(in_dir "$WT" watch-install)
 assert_eq 'create from a linked worktree: bound to the main checkout' "$R" "$(bound)"
 assert_eq 'a watch just installed, no look yet: ok' ok "$(state)"
+
+# --- the list cannot be read: whether there is a watch is not known, so none is made (highness#730)
+: >"$LOG"; : >"$AUTO.deaf"; out=$(in_dir "$R" watch-install); rc=$?; rm "$AUTO.deaf"
+assert_eq 'no list: exit 2, no second watch, no edit' '2 0' "$rc $(grep -c . "$LOG")"
+assert_contains 'no list: says why' "$out" 'the runtime is restarting'
 
 # --- a dead binding
 looked 1799999900; last_run skipped_unavailable

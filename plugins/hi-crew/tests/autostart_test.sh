@@ -59,6 +59,11 @@ bash "$C" record X-5 '{"pr":"https://f/pr/5","dispatch":"ctx_done","run":"run_aa
 has 'slots: open PR with a working worker and a running worker are busy; merged, reported, and an open PR whose worker reported are free' "$(bash "$C" autostart --dry-run)" "slots	1 free of 3	busy: X-1,X-4"
 bash "$C" autostart >/dev/null
 check 'slots: one start into the one free slot' "$(started_keys)" 'AB-1 '
+# Its report has left Orca's last 500 messages; the log keeps it (highness#730).
+bash "$C" close AB-1 2>/dev/null
+bash "$HERE/../lib/register.sh" log append '{"kind":"report","crew":"worker_done","entry":"X-1","dispatch":"ctx_x1","message":"m_old","did":"done"}'
+bash "$HERE/../lib/register.sh" log append '{"kind":"report","crew":"ask","entry":"X-4","dispatch":"ctx_running","message":"m_ask","did":"the worker asked: A?"}'
+has 'slots: a report only the log still has frees one; a question does not' "$(bash "$C" autostart --dry-run)" 'slots	2 free of 3	busy: X-4'
 
 # What was seen of a PR another one replaced frees no slot (highness#731).
 reset; cfg '{"max_active": 3}'; mkdir -p "$S/watch"

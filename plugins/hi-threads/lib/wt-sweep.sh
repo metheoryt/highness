@@ -400,13 +400,23 @@ sw_known() {
   return 0
 }
 
+# sw_holder <pid>: it lives and is a wt.sh, or ps does not say what it is. A killed sweep leaves its lock, and its
+# id may be another program's since (highness#730).
+sw_holder() {
+  local args
+  kill -0 "$1" 2>/dev/null || return 1
+  args=$(ps -ww -p "$1" -o args= 2>/dev/null)
+  case "$args" in ''|*wt.sh*) return 0 ;; esac
+  return 1
+}
+
 # sw_lock: one removing sweep at a time. A dead one's lock is taken over.
 sw_lock() {
   local p
   mkdir -p "$SW_DIR" || return 1
   if ! mkdir "$SW_DIR/lock" 2>/dev/null; then
     p=$(cat "$SW_DIR/lock/pid" 2>/dev/null) || p=''
-    if [ -n "$p" ]; then ! kill -0 "$p" 2>/dev/null || return 1
+    if [ -n "$p" ]; then ! sw_holder "$p" || return 1
     else [ -n "$(find "$SW_DIR/lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] || return 1; fi
     rm -rf "$SW_DIR/lock"; mkdir "$SW_DIR/lock" 2>/dev/null || return 1
   fi

@@ -15,7 +15,8 @@
 #
 #   crew.sh dir                       the state dir
 #   crew.sh record <KEY> <json>       merge a JSON object into <KEY>'s facts (creates them; a key
-#                                     closed before starts clean). `kind` is the entry's
+#                                     closed before starts clean, except that `pr`, `head` and
+#                                     `waits_on` alone open no closed one). `kind` is the entry's
 #                                     (pointer); a worker's own kind is worker_kind
 #   crew.sh get [--any] [--last] <KEY>   <KEY>'s open facts; exit 1 when there are none, 2 when its
 #                                     entry is there and cannot be read. --any: open
@@ -1009,10 +1010,32 @@ cmd_record() {
   bad=$(record_refuses "$1" "$2")
   [ -z "$bad" ] || die "record: $bad; $1's facts are unchanged"
   fold_old
-  facts_put "$1" "$(orgs_carried "$1" "$2")"
+  if printf '%s' "$2" | jq -e 'keys - ["head", "pr", "waits_on"] == []' >/dev/null; then
+    record_added "$1" "$2" || exit 2
+  else
+    facts_put "$1" "$(orgs_carried "$1" "$2")"
+  fi
   # A dispatch recorded is a worker the ticket has now: it gets the answers the one before it
   # missed (answers.sh). Their trouble is said, and never fails the record.
   if [ -z "${DELIVERING:-}" ] && printf '%s' "$2" | jq -e 'has("dispatch")' >/dev/null; then deliver "$1" >&2 || :; fi
+}
+
+# record_added <KEY> <json>: facts that are only added to a ticket at work (its pull request, what it waits on)
+# open no closed one: whoever adds them read the ticket, or began its work, before another session closed it
+# (highness#730). RECORD_OF: the created_at of the entry they were read from, so that one closed and started
+# again meanwhile does not get them either. Under the start's lock, as a close and a start write under it.
+record_added() {
+  local t rc
+  start_lock "$1" || return 1
+  if ! t=$(reg get "$1" 2>/dev/null); then
+    [ -z "${RECORD_OF:-}$(reg log read --entry "$1" --kind decision | jq -c "$CLOSED_FACTS" | sed -n 1p)" ]; rc=$?
+  else
+    [ -z "${RECORD_OF:-}" ] || [ "$(printf '%s' "$t" | jq -r '.created_at // ""')" = "$RECORD_OF" ]; rc=$?
+  fi
+  if [ "$rc" -eq 0 ]; then (facts_put "$1" "$2"); rc=$?
+  else warn "record: $1 is closed${t:+ and was started again since}; nothing recorded"; fi
+  start_unlock "$1"
+  return "$rc"
 }
 
 # live_goal <id>: nothing when <id> is a goal or a direction a ticket can serve (a goal open, driven
@@ -2773,13 +2796,17 @@ $bg"
   take_how "$root" >/dev/null; case $? in 1) lock=' On a GitHub
   issue the coordinator may have started that for you: a "'"$TAKE_PREFIX"'" comment that
   names your dispatch is your own lock, so post no other, and the label for work in progress with
-  no such comment from another dispatch may be the coordinator'"'"'s too. Do the whole step of the
+  no such comment from another dispatch may be the coordinator'"'"'s too. When another
+  dispatch has a lock comment later than yours, the ticket says which lock was first: with yours, go
+  on, the other worker stops; when nothing there says so, ask. Do the whole step of the
   team process all the same, and see that the label is on.' ;; esac
   if take_how "$root" >/dev/null; then
     take='- Read the ticket in full, comments included, then check it is not already done (below) before
   you plan, branch or change anything. The ticket is already taken: the coordinator took it
   for this workspace as you were started (a "'"$TAKE_PREFIX"'" comment names your
-  dispatch), so never take it again and skip the team process'"'"'s step that takes it. It stays
+  dispatch), so never take it again and skip the team process'"'"'s step that takes it. When another
+  dispatch has a lock comment later than yours, the ticket says which lock was first: with yours, go
+  on, the other worker stops; when nothing there says so, ask. It stays
   taken while you hold it: when you find it already done or stop without finishing it, say in
   your worker_done that the ticket is still taken, for a person to release. A comment from'
   else
@@ -3987,7 +4014,7 @@ watch_ticket() {
   # and record what is found, so the digest and later passes read it from the facts.
   if [ -z "$pr" ]; then
     pr=$(find_pr "$t") || return 0
-    (cmd_record "$key" "$(jq -cn --arg pr "$pr" '{pr: $pr}')") || return 0
+    (RECORD_OF=$(fact "$t" created_at); cmd_record "$key" "$(jq -cn --arg pr "$pr" '{pr: $pr}')") || return 0
     t=$(printf '%s' "$t" | jq -c --arg pr "$pr" '.pr = $pr')
   fi
   now=$(pr_state "$t"); prc=$?
@@ -4659,8 +4686,11 @@ cmd_watch_install() {
   case "$self" in *\'*|*\"*) die "cannot quote the path $self" ;; esac
   pre=$(watch_precheck "$self")
   agent=$(bash "$CONFIG" get '.crew.agent') || agent=claude
-  a=$("$O" automations list --json 2>/dev/null \
-    | jq -c --arg n "$WATCH_NAME" '[.result.automations[]? | select(.name == $n)][0] // empty')
+  # Unread is not none: a second watch of that name would be made, which no later install repairs.
+  a=$("$O" automations list --json 2>/dev/null)
+  printf '%s' "$a" | jq -e '.ok == true' >/dev/null 2>&1 \
+    || { a=$(first_err "$a"); die "Orca did not say which automations there are${a:+ ($a)}, so whether the watch is one of them is not known; nothing installed. Run watch-install again"; }
+  a=$(printf '%s' "$a" | jq -c --arg n "$WATCH_NAME" '[.result.automations[]? | select(.name == $n)][0] // empty')
   id=$(printf '%s' "$a" | jq -r '.id // empty')
   # A folder workspace is not a path to `worktree show`: its binding is left as it is.
   case "$(printf '%s' "$a" | jq -r '.workspaceId // ""')" in folder:*) folder=1 ;; esac
@@ -4961,7 +4991,10 @@ as_num() { case "$1" in ''|*[!0-9.]*) printf '%s' "$2" ;; *) printf '%s' "$1" ;;
 # The keys that hold a slot, one per line.
 as_busy() {
   local done t key pr d st
-  done=$(cmd_reports 2>/dev/null | cut -f2) || :   # what it did read counts
+  # What was read of the two counts. Orca's inbox holds the last 500 messages of all Runs; the watch keeps
+  # each report in the log.
+  done=$(cmd_reports 2>/dev/null | cut -f2
+    reg log read --kind report 2>/dev/null | jq -r 'select(.crew == "worker_done") | .dispatch // empty') || :
   cmd_list | while IFS= read -r t; do
     key=$(printf '%s' "$t" | jq -r .key); pr=$(printf '%s' "$t" | jq -r '.pr // empty')
     d=$(printf '%s' "$t" | jq -r '.dispatch // empty')
@@ -5437,6 +5470,8 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
 # and is never bypassed. `take --check` asks the same before the worker starts, so a take that
 # would be refused never starts a worker only to stop it. A comment that fails after the move moves the ticket back to the
 # role it had.
+# Two machines may read the ticket as free at the same moment: after its comment each reads it back, and only the
+# first of the new lock comments counts (take_first). The person's own command is not asked so.
 # A failed take stops the worker (worker-stop); once the stop is confirmed its facts are closed,
 # so its slot frees and it is not resumed without its lock; an unconfirmed stop keeps the facts.
 # Either way the coordinator hears of it as a watch event, which the pulse shows. A worker that
@@ -5476,11 +5511,35 @@ take_held() {
       + (if .mine == null then " (the tracker did not say whether that is you)" else ", not you" end)' 2>/dev/null
 }
 
-# take_github <KEY> <facts> <root> <named> <lock comment> <exclusive>: the take of a ticket in GitHub
+# LOCKS: the lock comments of a tracker's read, a jq definition: {w: workspace, d: dispatch, c: when, in
+# seconds}, the first one first. Those of one moment stay in the tracker's order, which every machine reads
+# alike. Jira writes a time with its offset and a fraction (2026-01-01T15:00:00.123+0500).
+LOCKS='def secs: (capture("^(?<t>[0-9-]+T[0-9:]{8})(?<f>\\.[0-9]+)?(Z|(?<s>[+-])(?<h>[0-9]{2}):?(?<m>[0-9]{2}))$")? // null)
+    | if . == null then 0 else (.t + "Z" | fromdateiso8601) + ("0" + (.f // "") | tonumber)
+        - (if .s == null then 0 else ((.h | tonumber) * 3600 + (.m | tonumber) * 60) * (if .s == "-" then -1 else 1 end) end) end;
+  def locks($p): [.comments[]? | (.created // "" | tostring | secs) as $c | .body | capture("^[^\n]*\($p) for workspace (?<w>[^,\n]*), dispatch (?<d>[A-Za-z0-9_]+)") | . + {c: $c}] | sort_by(.c); '
+
+# take_first <read before> <read after> <dispatch>: two machines may both have read the ticket as free, and then
+# both marked it (highness#730): the first of the lock comments that were not there before has it. Prints `mine`,
+# `none` (no new one), `unread` (the ticket was not read), or another's "workspace <name>, dispatch <id>".
+take_first() {
+  jq -nr --arg p "$TAKE_PREFIX" --arg d "$3" --slurpfile a <(printf '%s' "$1") --slurpfile b <(printf '%s' "$2") "$LOCKS"'
+    if ($a[0] | type) != "object" or ($b[0] | type) != "object" then "unread" else
+      ($a[0] | locks($p) | map(.d)) as $old
+      | [$b[0] | locks($p)[] | select(.d as $x | $old | index([$x]) | not)][0]
+      | if . == null then "none" elif .d == $d then "mine" else "workspace \(.w), dispatch \(.d)" end end' 2>/dev/null || echo unread
+}
+TAKE_UNREAD='its lock: the ticket could not be read back after its comment, so a machine that took it at the same moment would not be seen'
+# take_yields <marker> <winner> <dispatch>: what the later one says on the ticket. In the lock comment's own form,
+# for the winner: whoever reads the last lock (issue_held, a team's own step) reads the right one.
+take_yields() { printf '%s %s for %s. That lock was first: dispatch %s stops.\n' "$1" "$TAKE_PREFIX" "$2" "$3"; }
+take_late() { printf 'another worker took it at the same moment and was first, in %s' "$1"; }
+
+# take_github <KEY> <facts> <root> <named> <lock comment> <exclusive> <dispatch> <marker>: the take of a ticket in GitHub
 # Issues with no tracker at the root. Exit 0 locked, 1 no lock (not such a ticket, or nothing could be
 # written; a reason on stderr when there is one), 2 someone has it, the reason on stdout.
 take_github() {
-  local key=$1 cur rc role why='' warn="crew: $1: its lock:"
+  local key=$1 cur rc role why='' was first warn="crew: $1: its lock:"
   github_ticket "$2" "$3" "$4" || return 1
   cur=$(route_tracker read "$key" 2>&1 </dev/null); rc=$?
   [ "$rc" -ne 3 ] || return 1   # a key that is no issue of that repo
@@ -5495,11 +5554,21 @@ take_github() {
     ! take_held "$cur" || return 2
     [ "$role" != done ] || return 1   # a closed issue a person starts on: never reopened from here
   fi
+  was=$cur
   if ! cur=$(route_tracker move "$key" active 2>&1 </dev/null); then
     why=1
     printf '%s the label could not be set, so another machine may still start it: %s\n' "$warn" "$(printf '%s\n' "$cur" | tail -1 | sed 's/^tracker: //')" >&2
   fi
-  cur=$(printf '%s\n' "$5" | route_tracker comment "$key" 2>&1) && return 0
+  cur=$(printf '%s\n' "$5" | route_tracker comment "$key" 2>&1); rc=$?
+  first=$(take_first "$was" "$(route_tracker read "$key" 2>/dev/null </dev/null)" "$7")
+  case "$first" in
+    mine) return 0 ;;   # also when the answer to the comment was lost
+    none) ;;
+    unread) warn "$key: $TAKE_UNREAD" ;;
+    *) take_yields "$8" "$first" "$7" | route_tracker comment "$key" >/dev/null 2>&1 || printf '%s that it stops could not be said on the issue\n' "$warn" >&2
+      take_late "$first"; return 2 ;;
+  esac
+  [ "$rc" -ne 0 ] || return 0
   printf '%s the comment failed: %s\n' "$warn" "$(printf '%s\n' "$cur" | tail -1 | sed 's/^tracker: //')" >&2
   [ -z "$why" ]
 }
@@ -5525,9 +5594,10 @@ take_check() {
   printf '%s\n' "$why"; return 2
 }
 
-# take_before <KEY> <facts> <root> <named> <dispatch> <how>: what a start that was cut off left of its
-# lock on the ticket. Exit 0: the lock comment is there. 1: it is not, nor another's. 2: another
-# worker took the ticket since, the reason on stdout. 3: the ticket could not be read.
+# take_before <KEY> <facts> <root> <named> <dispatch> <how> <marker>: what a start that was cut off left of its
+# lock on the ticket. Exit 0: the lock comment is there, the first since that start. 1: it is not, nor
+# another's. 2: another worker took the ticket since, or was first (then that is said on the ticket, as this
+# one's comment stands there), the reason on stdout. 3: the ticket could not be read.
 take_before() {
   local cur rc
   if [ "$6" = github ]; then
@@ -5538,11 +5608,16 @@ take_before() {
   else return 1; fi   # only the person's own take command knows that tracker: it runs again
   [ "$rc" -ne 3 ] || return 1
   [ "$rc" -eq 0 ] && printf '%s' "$cur" | jq -e 'type == "object"' >/dev/null 2>&1 || return 3
-  cur=$(printf '%s' "$cur" | jq -r --arg p "$TAKE_PREFIX" --arg d "$5" --arg at "$(printf '%s' "$2" | jq -r '.starting.asked // .created_at // ""')" '
-    [.comments[]? | .created as $c | .body | capture("^[^\n]*\($p) for workspace (?<w>[^,\n]*), dispatch (?<d>[A-Za-z0-9_]+)") | . + {c: $c}]
-    | if any(.[]; .d == $d) then "mine" else (map(select((.c // "") > $at)) | last // empty | .w) end')
+  cur=$(printf '%s' "$cur" | jq -r --arg p "$TAKE_PREFIX" --arg d "$5" --arg at "$(printf '%s' "$2" | jq -r '.starting.asked // .created_at // ""')" "$LOCKS"'
+    ($at | secs) as $at | locks($p) | map(select(.d == $d or .c > $at)) as $l | $l[0] // empty
+    | if .d == $d then "mine" elif any($l[]; .d == $d) then "late workspace \(.w), dispatch \(.d)" else .w end')
   case "$cur" in
     mine) return 0 ;;
+    'late '*) cur=${cur#late }
+      take_yields "$7" "$cur" "$5" | if [ "$6" = github ]; then route_tracker comment "$1"
+        else cd "$3" && sh -c "$(tracker_cmd "$3" "$4") comment $(q "$1")"; fi >/dev/null 2>&1 \
+        || warn "$1: that it stops could not be said on the ticket"
+      take_late "$cur"; return 2 ;;
     '') return 1 ;;
     *) printf 'another worker took it meanwhile, in workspace %s\n' "$cur"; return 2 ;;
   esac
@@ -5554,7 +5629,7 @@ take_before() {
 # take --configured [<root>]: exit 0 when a take would run for tickets of that root.
 cmd_take() {
   need_jq
-  local key='' excl='' finish='' facts root named ws d run url how cmd marker text tr role cur err='' rc ran refused=''
+  local key='' excl='' finish='' facts root named ws d run url how cmd marker text tr role cur was first err='' rc ran refused=''
   if [ "${1:-}" = --configured ]; then
     root=${2:-}; [ -n "$root" ] || root=$(cmd_root) || exit 2
     take_how "$root" >/dev/null; return
@@ -5589,7 +5664,7 @@ cmd_take() {
   if [ -n "$(facts_named "$facts")" ]; then named=1; else named=$(root_pinned); fi
   tr=$(tracker_cmd "$root" "$named")
   if [ -n "$finish" ]; then
-    err=$(take_before "$key" "$facts" "$root" "$named" "$d" "$how"); rc=$?
+    err=$(take_before "$key" "$facts" "$root" "$named" "$d" "$how" "$marker"); rc=$?
     case $rc in
       0) err='' how=already ;;
       1) err='' ;;
@@ -5599,12 +5674,13 @@ cmd_take() {
   fi
   if [ -n "$err" ] || [ "$how" = already ]; then :
   elif [ "$how" = github ]; then
-    err=$(take_github "$key" "$facts" "$root" "$named" "$text" "$excl"); rc=$?
+    err=$(take_github "$key" "$facts" "$root" "$named" "$text" "$excl" "${d:-none}" "$marker"); rc=$?
     [ "$rc" -ne 1 ] || { echo "crew: no take configured for $key (crew.autostart.take, tracker.kind), and no GitHub issue was locked" >&2; return 1; }
   elif [ "$how" = default ]; then
     if ! cur=$(cd "$root" && sh -c "$tr read $(q "$key")" 2>&1); then
       err="the tracker did not read it: $(printf '%s\n' "$cur" | tail -1 | sed 's/^tracker: //')"
     else
+      was=$cur
       role=$(printf '%s' "$cur" | jq -r '.role // empty' 2>/dev/null)
       if [ -n "$excl" ] && [ "$role" != todo ]; then
         err="it is no longer ready (role ${role:-unknown}): someone may have taken it"
@@ -5612,14 +5688,26 @@ cmd_take() {
         :
       elif ! cur=$(cd "$root" && sh -c "$tr move $(q "$key") active" 2>&1); then
         err="the move to active failed: $(printf '%s\n' "$cur" | tail -1 | sed 's/^tracker: //')"
-      elif ! cur=$(printf '%s\n' "$text" | (cd "$root" && sh -c "$tr comment $(q "$key")") 2>&1); then
-        err="the lock comment failed: $(printf '%s\n' "$cur" | tail -1 | sed 's/^tracker: //')"
-        if [ -n "$role" ] && [ "$role" != active ]; then
-          (cd "$root" && sh -c "$tr move $(q "$key") $(q "$role")") >/dev/null 2>&1 \
-            && err="$err; moved back to $role" || err="$err; moving it back to $role failed too"
-        fi
       else
-        printf '%s\n' "$cur" | grep ' is not accepted yet' >&2
+        cur=$(printf '%s\n' "$text" | (cd "$root" && sh -c "$tr comment $(q "$key")") 2>&1); rc=$?
+        if [ "$rc" -eq 0 ]; then printf '%s\n' "$cur" | grep ' is not accepted yet' >&2
+        else err="the lock comment failed: $(printf '%s\n' "$cur" | tail -1 | sed 's/^tracker: //')"; fi
+        first=$(take_first "$was" "$(cd "$root" && sh -c "$tr read $(q "$key")" 2>/dev/null </dev/null)" "${d:-none}")
+        case "$first" in
+          mine) err='' ;;   # also when the answer to the comment was lost
+          none)
+            if [ -n "$err" ] && [ -n "$role" ] && [ "$role" != active ]; then
+              (cd "$root" && sh -c "$tr move $(q "$key") $(q "$role")") >/dev/null 2>&1 \
+                && err="$err; moved back to $role" || err="$err; moving it back to $role failed too"
+            fi ;;
+          unread)
+            if [ -z "$err" ]; then warn "$key: $TAKE_UNREAD"
+            else err="$err; the ticket was not read after it either, so whether another machine has the ticket is not known: look at it, it was not given back"; fi ;;
+          # The ticket is the other's now: not moved back.
+          *) err=$(take_late "$first")
+            take_yields "$marker" "$first" "${d:-none}" | (cd "$root" && sh -c "$tr comment $(q "$key")") >/dev/null 2>&1 \
+              || warn "$key: that it stops could not be said on the ticket" ;;
+        esac
       fi
     fi
   elif [ -z "$excl" ] && ! err=$(take_check "$key" "$root" "$named") && case "$finish$err" in 1*', not you') true ;; 1*) false ;; esac; then
@@ -5659,7 +5747,7 @@ cmd_take() {
 }
 
 take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
-  local what again='' cause=again pane=''
+  local what again='' cause=again pane='' said
   [ ! -f "$AS_DIR/tried/$1" ] || again=" (rm $AS_DIR/tried/$1 to let autostart try it again)" cause=start
   # Kept in the facts, so that a close, now or by hand later, leaves the ticket as it was (idle_ticket).
   # The start is over with it: the watch must not try this take again.
@@ -5669,14 +5757,19 @@ take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
   [ -z "$2" ] || orca_call orchestration worker-stop --dispatch "$2"
   if [ -n "$2" ] && oc_ok; then
     [ -z "$pane" ] || "$(orca_cmd)" terminal close --terminal "$pane" --json >/dev/null 2>&1 </dev/null || :
-    cmd_close "$1" 2>/dev/null
-    what="could not take the ticket ($6): its worker was stopped and its facts closed; the ticket was left as it was, the workspace $5 is kept$again"
+    # In a process of its own: a close that ends in an exit would end this one with it, and the start read as good.
+    if said=$( (cmd_close "$1") 2>&1 >/dev/null); then
+      what="could not take the ticket ($6): its worker was stopped and its facts closed; the ticket was left as it was, the workspace $5 is kept$again"
+    else
+      cause="failed $2" said=$(printf '%s\n' "$said" | awk 'NF' | tail -1 | sed 's/^crew: //' | cut -c1-300)
+      what="could not take the ticket ($6): its worker was stopped, but its facts could not be closed${said:+ ($said)} and stay open, holding a slot: crew.sh close $1 closes them; the workspace $5 is kept$again"
+    fi
   else
     cause="failed $2"
     what="could not take the ticket ($6), and stopping its worker was not confirmed: its facts stay open; stop it by hand (orca orchestration worker-stop --dispatch ${2:-<its dispatch>}), then crew.sh close $1"
   fi
   # Still marked as taken, with nobody on it: no script sees that end.
-  case "$6" in *' failed too') cause='' ;; esac
+  case "$6" in *' failed too'|*' was not given back') cause='' ;; esac
   EV_CAUSE=$cause event "$1" "$3" "$4" "$what"
   printf 'crew: %s: %s\n' "$1" "$what" >&2
 }
@@ -6005,20 +6098,41 @@ carry_trust() {
 # if it runs in one (an Orca restart reopens a session in a new pane), else in a new terminal of
 # its workspace, the session relaunched there. Prints the receipt and records the facts; exit 0.
 # Exit 1, having changed nothing: no session found, the session runs in another pane than its
-# open lost one, another session runs in that pane, or no new terminal could be opened; the
-# caller falls back to a new worker. Dies when it relaunched the session but could not see it
-# start: a dialog may be open there, and a second worker must not start beside it.
+# open lost one, another session runs in that pane, or Orca refused the new terminal; the
+# caller falls back to a new worker. Dies when it relaunched the session, or may have (Orca's answer
+# was lost), but could not see it start: a dialog may be open there, and a second worker must not
+# start beside it.
 # resume_merged: the note's line on a PR that merged before the worker reported. In cmd_resume's own variables.
 resume_merged() {
   [ "$state" != merged ] || printf 'Its pull request %s is merged: open no second one. Only what your brief asks after a merge is left:\ncheck what of it was already done, do the rest, then report (worker_done).\n\n' "$pr"
 }
+# pane_list <workspace>: its open terminals' handles, a JSON list. Exit 1 when Orca did not say.
+pane_list() {
+  local l
+  l=$(bash "$ORCA_SH" terminals "$1" 2>/dev/null </dev/null) || return 1
+  printf '%s\n' "$l" | cut -f1 | jq -Rnc '[inputs | select(. != "")]'
+}
+# pane_asked <key> <workspace> <pane_list before, or "unlisted">: Orca was asked for a terminal for the session and
+# never said whether it made one (highness#730). Dies while one that is there since may be it: a second one, or a
+# new worker, would work beside it. Which it is a person sees; nothing is typed there, as it may be theirs.
+pane_asked() {
+  local now since="since then $2 has"
+  local what="resume: nothing started: Orca was asked for a terminal for $1's session and never answered" \
+    out="Then run resume again; if none of them is that session: crew.sh record $1 '{\"reopening\":null}'"
+  now=$(pane_list "$2") || die "$what, and does not say now which terminals $2 has. $out"
+  [ "$3" != '"unlisted"' ] || since="what was open there before is not known; now $2 has"
+  now=$(jq -nr --argjson a "$3" --argjson b "$now" '$b - ($a | arrays // []) | join(", ")')
+  [ -z "$now" ] || die "$what; $since $now. If the session waits in one of them on a question, answer it or close that terminal. $out"
+}
 resume_in_pane() {
-  local key=$1 facts=$2 d=$3 handle=$4 asked=$5 ws run pane again='' sid sids row s pid h dir cd acct line tr model title sf out rc i where off=''
+  local key=$1 facts=$2 d=$3 handle=$4 asked=$5 ws run pane again='' sid sids row s pid h dir cd acct line tr model title sf out rc i m had where off=''
   shift 5
   ws=$(printf '%s' "$facts" | jq -r "$WS_PATH")
   run=$(printf '%s' "$facts" | jq -r '.run // empty')
   # The terminal an earlier resume opened, when it stopped there on a question: no second one beside it.
-  pane=$(lost_pane "$d") || { pane=$(printf '%s' "$facts" | jq -r '.reopened // empty'); [ -n "$pane" ] && pane_open "$pane" || pane=''; again=$pane; }
+  # One whose terminal was never named: where the session is seen running, the pane it had before does not count.
+  if printf '%s' "$facts" | jq -e '.reopening != null' >/dev/null; then pane=''
+  else pane=$(lost_pane "$d") || { pane=$(printf '%s' "$facts" | jq -r '.reopened // empty'); [ -n "$pane" ] && pane_open "$pane" || pane=''; again=$pane; }; fi
   where='in its own pane'
   [ -z "$pane" ] || no_question screen_waits "$key" "$pane"   # before anything is typed there, or started beside it
   sids=$(sessions_of "$ws" "$@") || return 1
@@ -6063,18 +6177,31 @@ EOF
     if [ -n "$pane" ]; then
       # That terminal is a plain shell: the account was named in the line alone, as below.
       [ "$again" != "$pane" ] || [ -z "$acct" ] || [ -n "$off" ] || line="CLAUDE_CONFIG_DIR=$(q "$acct") $line"
-      "$(orca_cmd)" terminal send --terminal "$pane" --text "$line" --enter --json >/dev/null 2>&1 </dev/null || return 1
+      # Only a clear no is one: with its answer lost, the line may be there, and the wait below says.
+      orca_call terminal send --terminal "$pane" --text "$line" --enter </dev/null || ! start_refused || return 1
     else
       # No pane of its own left: a new terminal in its workspace, on the account workers run on.
       # Not for Claude Code's default ~/.claude: set to it, CLAUDE_CONFIG_DIR makes Claude read
       # ~/.claude/.claude.json instead of ~/.claude.json, a second global config (highness-91).
       [ -n "$acct" ] && [ -z "$off" ] && line="CLAUDE_CONFIG_DIR=$(q "$acct") $line"
-      pane=$("$(orca_cmd)" terminal create --worktree "path:$ws" --keep-open --title "$key (resumed)" \
-        --command "$line" --json 2>/dev/null </dev/null \
-        | jq -r 'select(.ok == true) | .result.terminal.handle // .result.handle // empty' 2>/dev/null) || pane=''
-      [ -n "$pane" ] || return 1
+      had=$(pane_list "$ws") || had='"unlisted"'
+      # Before it is asked: this resume may be cut off with the terminal there (highness#730).
+      start_put "$key" "$START_ID" "$(jq -nc --argjson h "$had" '{reopening: $h}')" || :
+      orca_call terminal create --worktree "path:$ws" --keep-open --title "$key (resumed)" --command "$line" </dev/null
+      pane=$(printf '%s' "$OC_OUT" | jq -r 'select(.ok == true) | .result.terminal.handle // .result.handle // empty' 2>/dev/null) || pane=''
+      if [ -z "$pane" ]; then
+        ! start_refused || { start_put "$key" "$START_ID" '{"reopening": null}' || :; return 1; }
+        # The session may run there already: no second worker beside it, and no second terminal.
+        m=$(oc_why) i=0
+        until pane=$(live_sessions | awk -F'\t' -v s="$sid" '$2 == s && $3 != "-" && !f++ { print $3 }') && [ -n "$pane" ]; do
+          i=$((i + 1))
+          [ "$i" -le "${HI_RESUME_START_WAIT:-90}" ] \
+            || die "resume: whether Orca opened a terminal for $key's session is not known${m:+ ($m)}, and the session was not seen running; no new worker started. In Orca, look at the workspace $ws: a new terminal there may wait on a question. Answer it, or close it, then run resume again"
+          sleep 1
+        done
+      fi
       where='in a new terminal of its workspace'
-      start_put "$key" "$START_ID" "$(jq -nc --arg p "$pane" '{reopened: $p}')" || :
+      start_put "$key" "$START_ID" "$(jq -nc --arg p "$pane" '{reopened: $p, reopening: null}')" || :
     fi
     # The session its pause stopped is opened anew: none of the wait below may bring it "the pause is over".
     bash "$HERE/hold.sh" drop "$ws" >/dev/null 2>&1
@@ -6114,7 +6241,7 @@ EOF
   # Kept for a question on the pane that takes the text (brief_again).
   cp "$sf" "$DIR/specs/$key.note.md" 2>/dev/null || warn "resume: $key: the note it gets could not be kept ($DIR/specs/$key.note.md)"
   resume_run "$ws" resume "$key" "$(facts_root "$facts")" "$(jq -nc --argjson f "$facts" --arg d "$d" --arg p "$pane" --arg s "$sid" --arg n "$DIR/specs/$key.note.md" '
-    {resumed_in: $p, session: $s, reopened: null, resumed_note: $n, resumed: (($f.resumed // []) + (if $d != "" then [$d] else [] end))}')" --spec-file "$sf" \
+    {resumed_in: $p, session: $s, reopened: null, reopening: null, resumed_note: $n, resumed: (($f.resumed // []) + (if $d != "" then [$d] else [] end))}')" --spec-file "$sf" \
     --task-title "$key: $title (resumed)" --terminal "$pane" --run "$run" ${handle:+--from "$handle"}
   rc=$?
   rm -f "$sf"
@@ -6268,6 +6395,13 @@ cmd_resume() {
   fi
   [ -n "$d" ] || d=$(printf '%s' "$facts" | jq -r '.dispatch // empty')
   [ -z "$lost" ] || [ "$d" = "$lost" ] || die "resume: $key's worker is $d now, not the lost $lost; nothing started"
+  # An earlier resume's terminal may hold the session, unless that is seen running: whichever way this one goes,
+  # it would work beside it.
+  m=$(printf '%s' "$facts" | jq -c '.reopening // empty')
+  # shellcheck disable=SC2046
+  [ -z "$m" ] || live_sessions | awk -F'\t' -v all="$(sessions_of "$ws" "$d" $(printf '%s' "$facts" | jq -r '(.resumed // []) | reverse[]'))" '
+    BEGIN { n = split(all, a, " "); for (i = 1; i <= n; i++) want[a[i]] = 1 } $2 in want { f = 1 } END { exit !f }' \
+    || pane_asked "$key" "$ws" "$m"
   root=$(facts_root "$facts")
   agent=$(printf '%s' "$facts" | jq -r '.agent // empty')
   [ -n "$agent" ] || agent=$(cd "$root" && bash "$CONFIG" get '.crew.agent') || agent=claude
@@ -6401,7 +6535,7 @@ cmd_resume() {
   noted="$DIR/specs/$key.resumed.md"
   cp "$sf" "$noted" 2>/dev/null || { warn "resume: $key: its spec with the note could not be kept ($noted)"; noted=''; }
   resume_run "$ws" resume "$key" "$root" "$(jq -nc --argjson f "$facts" --arg d "$d" --arg pr "$pr" --arg n "$noted" '
-    {reopened: null, resumed_note: null, resumed: (($f.resumed // []) + (if $d != "" then [$d] else [] end))}
+    {reopened: null, reopening: null, resumed_note: null, resumed: (($f.resumed // []) + (if $d != "" then [$d] else [] end))}
     + (if $n != "" then {resumed_spec: $n} else {} end)
     + (if $pr != "" and ($f.pr // "") == "" then {pr: $pr} else {} end)')" --spec-file "$sf" --task-title "$key: $title (resumed)" \
     --worktree "path:$ws" --keep-open --agent "$agent" ${WFLAGS[@]+"${WFLAGS[@]}"} --run "$run" \
