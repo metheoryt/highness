@@ -180,15 +180,17 @@ _went_on() {
 }
 
 # _copied <ws> <sha> <commit>,<base>: exit 0 when <sha> is in one of the two, or its change is one <commit> has since
-# <base>, or one the trunk has: to the letter, but for the lines around it and their numbers, which differ by the base
-# (patch-id would overlook spaces, and in an older git what a binary file became). A merge is no copy.
+# <base>, or one the trunk has: to the letter, but for the line numbers, which differ by the base (patch-id would
+# overlook spaces, and in an older git what a binary file became). A merge is no copy. Only commits of the same
+# author's moment, which a pick keeps, are compared: the trunk may have thousands since, with large files.
 _copied() {
   local p=$1 to=${3%,*} on=${3#*,} v t
   for v in "$to" "$on"; do ! sw_git "$p" merge-base --is-ancestor "$2" "$v" 2>/dev/null || return 0; done
   ! sw_git "$p" rev-parse -q --verify "$2^2" >/dev/null 2>&1 || return 1
   t=$(_trunk) || t=$on
-  { printf '%s\n' "$2"; sw_git "$p" rev-list --no-merges "$to" "$t" --not "$on" 2>/dev/null; } |
-    sw_git "$p" diff-tree --stdin --root -p -U0 --binary --full-index --no-ext-diff --no-textconv 2>/dev/null |
+  v=$(sw_git "$p" log -1 --format=%at "$2" -- 2>/dev/null) || return 1
+  { printf '%s\n' "$2"; sw_git "$p" log --no-merges --format='%at %H' "$to" "$t" --not "$on" -- 2>/dev/null | sed -n "s/^$v //p"; } |
+    sw_git "$p" diff-tree --stdin --always --root -p --binary --full-index --no-ext-diff --no-textconv 2>/dev/null |
     LC_ALL=C awk 'function done() { if (n == 1) want = d; else if (n && d == want) hit = 1; d = "" }
       length($0) == 40 && !/[^0-9a-f]/ { done(); n++; next }
       /^index / { next } /^@@ / { $0 = "@@" } { d = d $0 "\n" }

@@ -106,6 +106,12 @@ keeps "the first commit of all changed in a rebase given up" "$P" left "is on no
 P=$(landed image); (cd "$P" && printf 'a\000b' > i.bin && git add . && git commit -qm "a i" && echo 1 > i.b && git add . && git commit -qm "b i" && git switch -q --detach HEAD~2 && echo 2 > i.b && git add . && git commit -qm "c i" && c=$(git rev-parse HEAD) && git switch -q work/image
   git rebase -q "$c"; git checkout -q -f; printf 'a\000c' > i.bin; git commit -q -a --amend --no-edit; git rebase --abort; git push -q origin HEAD:main "$c:refs/heads/c-image"; git fetch -q) >/dev/null 2>&1
 keeps "a binary file changed in a pick of a rebase given up" "$P" left "is on no branch"; drop "$P"
+P=$(landed moved); (cd "$P" && printf '%s\n' 1 2 3 4 5 6 7 8 > o.txt && git add . && git commit -qm base && printf '%s\n' 1 2 3 4 5 6 7 8 new > o.txt && git commit -qam "a o" && echo 1 > o.b && git add . && git commit -qm "b o" && git switch -q --detach HEAD~2 && echo 2 > o.b && git add . && git commit -qm "c o" && c=$(git rev-parse HEAD) && git switch -q work/moved
+  git rebase -q "$c"; git checkout -q -f; printf '%s\n' new 1 2 3 4 5 6 7 8 > o.txt; git commit -q -a --amend --no-edit; git rebase --abort; git push -q origin HEAD:main "$c:refs/heads/c-moved"; git fetch -q) >/dev/null 2>&1
+keeps "lines put elsewhere in a pick of a rebase given up" "$P" left "is on no branch"; drop "$P"
+P=$(landed hollow); (cd "$P" && git commit -q --allow-empty -m "a h" && echo 1 > h.b && git add . && git commit -qm "b h" && git switch -q --detach HEAD~2 && echo 2 > h.b && git add . && git commit -qm "c h" && c=$(git rev-parse HEAD) && git switch -q work/hollow
+  git rebase -q "$c"; git rebase --abort; git push -q origin HEAD:main "$c:refs/heads/c-hollow"; git fetch -q) >/dev/null 2>&1
+goes "an empty commit picked in a rebase given up" "$P"
 given picked 'echo "x" > p.txt && git add p.txt && git commit -qm "feat(start): checkout page"'
 (cd "$P" && c=$(git reflog --format='%H %gs' | sed -n 's/ commit: feat(start): checkout page$//p' | sed -n 1p) && git switch -q --detach origin/main && GIT_COMMITTER_DATE='2030-01-01T00:00:00Z' git cherry-pick "$c" && git push -q origin HEAD:main && git switch -q work/picked) >/dev/null 2>&1
 goes "a commit from a rebase given up, taken again, and that landed" "$P"
