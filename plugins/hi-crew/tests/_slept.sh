@@ -20,7 +20,8 @@ export SENT="$T/sent" FAKE_WS="$WS" FAKE_TR="$TR"
 
 # What a fake Orca answers: FAKE_STATE (the Dispatch's state; "down": no answer), FAKE_INBOX (its
 # messages; "down": no answer), FAKE_WAIT (the pane's agentWait) with FAKE_PS (its programStatus),
-# FAKE_HOLDER (the terminal that holds the Run; unset: Orca does not say) with FAKE_GONE (it is closed),
+# FAKE_HOLDER (the terminal that holds the Run; unset: Orca does not say; "no-run": it has no such Run)
+# with FAKE_GONE (it is closed) or FAKE_MUTE (no answer about it),
 # FAKE_MINE (the Run Orca says is the asking terminal's own),
 # FAKE_REFUSE (the code a send to the worker is refused with; "gone-on": refused as busy, the
 # worker having just gone on by itself).
@@ -39,8 +40,10 @@ case "$1 $2" in
   "orchestration run-current") [ -n "${FAKE_MINE:-}" ] && [ -n "${ORCA_TERMINAL_HANDLE:-}" ] || exit 1
     printf '{"ok":true,"result":{"runId":"%s"}}\n' "$FAKE_MINE" ;;
   "orchestration run-show") [ -n "${FAKE_HOLDER:-}" ] || exit 1
+    [ "$FAKE_HOLDER" != no-run ] || { echo '{"ok":false,"error":{"code":"run_not_found"}}'; exit 1; }
     printf '{"ok":true,"result":{"run":{"coordinator_handle":"%s"}}}\n' "$FAKE_HOLDER" ;;
   "terminal show")
+    [ "$4" != "${FAKE_MUTE:-}" ] || exit 1
     [ "$4" != "${FAKE_GONE:-}" ] || { echo '{"ok":true,"result":{"terminal":{"connected":false}}}'; exit 0; }
     printf '{"ok":true,"result":{"terminal":{"connected":true,"agentWait":%s}}}\n' "${FAKE_WAIT:-null}" ;;
   "terminal read") printf '{"ok":true,"result":{"terminal":{"source":"screen","tail":%s}}}\n' "${FAKE_SCREEN:-[]}" ;;

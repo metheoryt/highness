@@ -4350,12 +4350,16 @@ slept_continue() {
   # A restart leaves the Run on a dead terminal until a session or the watch's own pane holds it again, and it
   # leaves no notice of itself when no background task was running (highness#688). So whatever cut the worker
   # off, the next look speaks from the one that holds it then, and the one try is not used up now, nor when Orca
-  # does not say who does. With no terminal ever kept (a chat coordinates), the coordinator hears that instead.
-  # As everyone sees the Run: to a session in a new terminal Orca says it is its own, on the dead one.
-  m=$(unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID; run_holder "$run" </dev/null)
+  # does not say who does. With no terminal ever kept (a chat coordinates), no Run, or one Orca no longer has,
+  # no later look would find one either: the coordinator hears that instead.
+  # As everyone sees the Run: to a session in a new terminal Orca says it is its own, on the dead one. The
+  # command is found before the unset, which would change it.
+  m=$(ORCA_CLI_COMMAND=$(orca_cmd); unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID; run_holder "$run" </dev/null)
   case "${m%%"$TAB"*}" in
     terminal|pass) handle=$(printf '%s' "$m" | cut -f2) ;;
-    unknown) [ ! -s "$DIR/handles/$run" ] || return 0 ;;
+    # A terminal it names, or one kept: Orca did not answer about it this time.
+    unknown) [ "$(printf '%s' "$m" | cut -f2)" = - ] && { [ -z "$run" ] || [ ! -s "$DIR/handles/$run" ]; } || return 0 ;;
+    gone) ;;
     *) return 0 ;;
   esac
   mkdir -p "$DIR/watch/$key.slept" && mkdir "$c" 2>/dev/null && : >"$c/claimed" || return 0
