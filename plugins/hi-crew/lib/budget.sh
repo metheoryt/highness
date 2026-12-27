@@ -5,7 +5,7 @@
 #   budget.sh show  [<config dir>]   window<TAB>used%<TAB>line%<TAB>resets_at (epoch or -), one per window
 #   budget.sh accounts               one line per account: what agents may still spend, or why they stand
 #                                    and until when; then the limits' end while they are open
-#   budget.sh room                   Orca's other Claude accounts under their line now (cmd_room)
+#   budget.sh rooms                  the accounts a worker may be placed on now, best first (cmd_rooms)
 #   budget.sh open <end> [--week]    the person gives the agents their share until <end>: 8:00 (the
 #                                    next one), "2026-12-28 08:00" (local time) or +8h (cmd_open)
 #   budget.sh open --week            already open: the week too, until the same end
@@ -212,31 +212,46 @@ EOF
   printf '%s on %s [%s]; go\n' "$out" "$d" "$SRC"
 }
 
-# room: Orca's other Claude accounts that are under their line now, one per line:
-# email<TAB>account id<TAB>config dir<TAB>the check's line. Each account without room gets one
-# line on stderr with its check line, which names a dead or limited one as such. Exit 1 when
-# none has room (or Orca cannot list them). The selected account is left out: it is the one being measured. Offering a
-# switch is all this does; choosing which plan pays is the person's call (highness#106).
 orca_cmd() {
   if [ -n "${ORCA_CLI_COMMAND:-}" ]; then printf '%s\n' "$ORCA_CLI_COMMAND"; return; fi
   if [ "$(uname -s)" = Linux ] && [ -z "${ORCA_TERMINAL_HANDLE:-}" ]; then echo orca-ide; return; fi
   echo orca
 }
-cmd_room() {
-  local j rows id email home out found=1
-  j=$("$(orca_cmd)" account list --json 2>/dev/null </dev/null | jq -c '.result.claude // empty' 2>/dev/null)
-  [ -n "$j" ] || return 1
-  rows=$(printf '%s' "$j" | jq -r '(.activeAccountIdsByRuntime.host // .activeAccountId // "system") as $a
-    | .accounts[]? | select(.id != $a and (.home | type) == "string") | [.id, (.email // .id), .home] | @tsv')
-  while IFS="$(printf '\t')" read -r id email home; do
-    [ -n "$id" ] && [ -d "$home" ] || continue
-    # An account without room (a dead one among them) is not offered; stderr says why.
-    out=$(cmd_check "$home") || { printf 'budget: no room on %s (%s): %s\n' "$email" "$id" "$out" >&2; continue; }
-    printf '%s\t%s\t%s\t%s\n' "$email" "$id" "$home" "$out"; found=0
+# account_rows: Orca's Claude accounts, the system sign-in among them unless it is one of the others too:
+# id<TAB>email<TAB>config dir<TAB>organization<TAB>1 when it is the selected one.
+account_rows() {
+  "$(orca_cmd)" account list --json 2>/dev/null </dev/null | jq -r '(.result.claude // empty)
+    | (.activeAccountIdsByRuntime.host // .activeAccountId // "system") as $a
+    | [.accounts[]? | [.email, .organizationUuid]] as $in
+    | (.accounts[]? | select((.home | type) == "string") | [.id, (.email // .id), .home, .organizationUuid]),
+      (select((.systemDefaultHome | type) == "string" and (.systemDefaultEmail // "") != "")
+        | select([.systemDefaultEmail, .systemDefaultOrganizationUuid] as $s | $in | index([$s]) == null)
+        | ["system", .systemDefaultEmail, .systemDefaultHome, .systemDefaultOrganizationUuid])
+    | (.[2] | rtrimstr("/")) as $h
+    | [.[0], .[1], $h, (.[3] // "dir:\($h)"), (if .[0] == $a then "1" else "0" end)] | @tsv' 2>/dev/null
+}
+
+# rooms: the accounts under their line now, for a worker to be placed on (place.sh), the one whose week resets first at
+# the top, the selected one before another of the same time: config dir<TAB>email<TAB>organization<TAB>the check's
+# line. Exit 1: none, or one account only, which `check` answers for; then nothing is asked.
+cmd_rooms() {
+  local rows id name home org sel tmp i=0
+  rows=$(account_rows)
+  [ "$(printf '%s\n' "$rows" | awk 'NF' | wc -l)" -gt 1 ] || return 1
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/hi-budget.XXXXXX") || die 'rooms: no temporary directory'
+  while IFS="$(printf '\t')" read -r id name home org sel; do
+    [ -d "$home" ] || continue
+    i=$((i + 1))
+    { ! cmd_check "$home" >"$tmp/$i.says" \
+        || printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
+          "$(printf '%s\n' "$ROWS" | awk -F'\t' '$1 == "seven_day" && $3 != "-" { r = $3 } END { print (r == "" ? 9999999999 : r) }')" \
+          "$((1 - sel))" "$home" "$name" "$org" "$(cat "$tmp/$i.says")" >"$tmp/$i.row"; } </dev/null &
   done <<EOF
 $rows
 EOF
-  return "$found"
+  wait
+  rows=$(cat "$tmp"/*.row 2>/dev/null | sort -t "$(printf '\t')" -k1,1n -k2,2n | cut -f3-); rm -rf "${tmp:?}"
+  [ -n "$rows" ] && printf '%s\n' "$rows"
 }
 
 # account_says <config dir>: what agents may still spend there, or why they stand and until when. The line only
@@ -277,15 +292,8 @@ EOF
 # accounts: every account of Orca's, and the sign-in outside it unless it is one of them; asked side by side, since
 # one whose endpoint gives nothing costs a small turn. Without Orca, this session's own.
 cmd_accounts() {
-  local j rows='' id name home tmp i=0
-  j=$("$(orca_cmd)" account list --json 2>/dev/null </dev/null | jq -c '.result.claude // empty' 2>/dev/null)
-  [ -z "$j" ] || rows=$(printf '%s' "$j" | jq -r '(.activeAccountIdsByRuntime.host // .activeAccountId // "system") as $a
-    | [.accounts[]? | [.email, .organizationUuid]] as $in
-    | (.accounts[]? | select((.home | type) == "string") | [.id, (.email // .id), .home]),
-      (select((.systemDefaultHome | type) == "string" and (.systemDefaultEmail // "") != "")
-        | select([.systemDefaultEmail, .systemDefaultOrganizationUuid] as $s | $in | index([$s]) == null)
-        | ["system", .systemDefaultEmail, .systemDefaultHome])
-    | [.[0], .[1] + (if .[0] == $a then " (selected)" else "" end), .[2]] | @tsv')
+  local rows id name home tmp i=0
+  rows=$(account_rows | awk -F'\t' -v OFS='\t' '{ print $1, $2 ($5 == 1 ? " (selected)" : ""), $3 }')
   [ -n "$rows" ] || rows=$(printf '%s\t%s\t%s' own "$(dir_of '')" "$(dir_of '')")
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/hi-budget.XXXXXX") || die 'accounts: no temporary directory'
   while IFS="$(printf '\t')" read -r id name home; do
@@ -305,9 +313,9 @@ case "$sub" in
   check) cmd_check "$@" ;;
   show) cmd_show "$@" ;;
   accounts) cmd_accounts ;;
-  room) cmd_room ;;
+  rooms) cmd_rooms ;;
   open) cmd_open "$@" ;;
   close) cmd_close ;;
   opened) cmd_opened ;;
-  *) die 'usage: budget.sh check|show [<config dir>] | accounts | room | open <end> [--week] | close | opened' ;;
+  *) die 'usage: budget.sh check|show [<config dir>] | accounts | rooms | open <end> [--week] | close | opened' ;;
 esac
