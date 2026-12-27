@@ -47,12 +47,42 @@ reg finish L-1 '{"state":"done"}'; begun 9 >/dev/null; echo '[]' >"$FX/prs/.json
 echo '{"state":"CLOSED","number":9,"url":"u"}' >"$FX/prs/view-9.json"; begun 9 >/dev/null
 assert_eq "closed without a merge: given up" "dropped closed" "$(ended far)"
 
+# a local branch of another name than the one its pull request is from
+branch near; git -C "$R" push -q origin near:other; git -C "$R" fetch -q; git -C "$R" branch -q -u origin/other near
+mine other 11 0; begun 4 >/dev/null
+assert_eq "one entry, with the pull request of the branch it tracks" "near https://github.com/acme/app/pull/11" "$(found | jq -r 'select(.branch == "near" or .branch == "other") | "\(.branch) \(.pr)"')"
+echo '[]' >"$FX/prs/.json"; git -C "$R" branch -qD near; begun 4 >/dev/null
+
+# ── what the forge is asked ──────────────────────────────────────────────────
+branch elsewhere; pr elsewhere MERGED 12 1234567890123456789012345678901234567890
+assert_contains "merged at a commit this clone never had: it cannot be told" "$(begun 4)" "whether branch elsewhere has landed could not be told"
+git -C "$R" branch -qD elsewhere
+branch m1; pr m1 MERGED 13 "$(git -C "$R" rev-parse m1)"; branch m2
+begun 4 >/dev/null; git -C "$R" for-each-ref --format='%(refname:lstrip=2)' refs/heads >"$SANDBOX/left"
+: >"$WT_TEST_LOG"; begun 4 >/dev/null
+assert_eq "a branch that landed is not asked about again" "0 1" "$(grep -c -- '--head m1 ' "$WT_TEST_LOG") $(grep -c -- '--head m2 ' "$WT_TEST_LOG")"
+git -C "$R" branch -qD m1 m2; begun 4 >/dev/null
+branch n1; branch n2; branch n3
+for i in 1 2 3; do HI_BEGUN_ASKS=1 begun 4 >"$SANDBOX/asked"; done
+assert_eq "one ask a pass: three passes find three branches" "n1 n2 n3" "$(found | jq -r 'select(.branch | startswith("n")) | .branch' | sort | tr '\n' ' ' | sed 's/ $//')"
+assert_contains "and what was put off is said" "$(cat "$SANDBOX/asked")" "too many branches to ask the forge about"
+git -C "$R" branch -qD n1 n2 n3; begun 4 >/dev/null
+
+# ── changes in a clone that is pulled every day ──────────────────────────────
+echo keep >"$R/keep.txt"; touch -t 202006010000 "$R/keep.txt"
+git -C "$R" commit -q --allow-empty -m up; git -C "$R" push -q origin main
+begun 0 >/dev/null; assert_eq "the pull is not the person touching them: found" "2020" "$(of main '.touched[:4]')"
+rm "$R/keep.txt"; begun 4 >/dev/null
+
 # ── every repo, by the timer ─────────────────────────────────────────────────
 mkdir -p "$ST/workspaces"; printf '%s\n' "$R" >"$ST/workspaces/repos"; branch late
 timer() { (cd "$SANDBOX" && HI_NOW=$((NOW + $1 * DAY)) bash "$WT" begun --timer 2>&1); }
 mkdir -p "$R/.claude"; echo '{"begun":{"enabled":true}}' >"$R/.claude/highness.json"
 timer 5 >/dev/null; assert_eq "off, though a repo's file says on: nothing" "no no" "$([ -e "$ST/begun/last.json" ] && echo yes || echo no) $([ -n "$(of late .id)" ] && echo yes || echo no)"
 rm -r "$R/.claude"; echo '{"begun":{"enabled":true}}' >"$HIGHNESS_CONFIG"
+mkdir -p "$HOME/.config/orca/profiles"; (orca_on; HI_ORCA="$SANDBOX/none" timer 5 >/dev/null)
+assert_eq "a timer that cannot reach this machine's Orca does not use up the day" no "$([ -e "$ST/begun/tried" ] && echo yes || echo no)"
+rm -r "$HOME/.config/orca"
 timer 5 >/dev/null; assert_eq "on: found" yes "$([ -n "$(of late .id)" ] && echo yes)"
 assert_eq "the pass is written down" "1 1 0" "$(jq -r '"\(.repos) \(.read) \(.unread | length)"' "$ST/begun/last.json")"
 git -C "$R" branch -qD late; timer 5 >/dev/null; assert_eq "once a day" yes "$([ -n "$(of late .id)" ] && echo yes)"

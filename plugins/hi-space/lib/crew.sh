@@ -1085,8 +1085,7 @@ cmd_groups() {
   local goals tickets entries risen past
   goals=$(cmd_goals) || exit $?
   tickets=$(cmd_list) || exit 2
-  # Begun work found in the clones is one line of the sections (wt-begun.sh), not a line each.
-  entries=$(linked_entries | jq -c 'select(.source != "trace")') || exit 2
+  entries=$(linked_entries) || exit 2
   # What rose to the person (register.sh rises), shown at the top of its goal's group.
   # An older hi without `rises` still gives the groups, with nothing risen, and says so.
   risen=$(reg rises --at person 2>/dev/null) || { warn 'groups: no rises from hi'"'"'s register.sh (update the hi plugin): nothing shown as risen'; risen=''; }
@@ -1132,8 +1131,9 @@ cmd_groups() {
     | jq -sc 'sort_by(.[0], .[1]) | .[] | .[2]'
 }
 
-# linked_entries: the pointers that are no worker's ticket: work linked by its refs.
-linked_entries() { reg list --kind pointer | jq -c 'select(has("key") | not)'; }
+# linked_entries: the pointers that are no worker's ticket: work linked by its refs. Begun work found in
+# the clones is none of them: it is one line of the sections, and leaves once a real entry has the work (wt-begun.sh).
+linked_entries() { reg list --kind pointer | jq -c 'select((has("key") | not) and .source != "trace")'; }
 
 # REFS: when two sources name the same work (jq). A ref is compared by its canon: "//host/owner/repo#12"
 # from a url (a GitLab merge request's "!12", apart from issue 12), "owner/repo#12", "repo#12" or
@@ -1213,7 +1213,7 @@ cmd_link() {
   # One line per holder, id<TAB>parent<TAB>one or many<TAB>ticket key; or "ambiguous". `one`: it names this one thing,
   # so it may hold a wait; `waits`: it does.
   hits=$(reg list --kind pointer | jq -rs --arg ref "$ref" "$REFS"'
-    (map(names[]) + [$ref] | full_refs) as $full
+    map(select(.source != "trace")) | (map(names[]) + [$ref] | full_refs) as $full
     | ($ref | canon | fits($full)) as $f
     | if ($f | length) > 1 then "ambiguous" else ($f[0] // ($ref | canon)) as $r
       | [.[] | select(refs($full) | any(. == $r))] | (map(select(has("key"))) | if length > 0 then . else null end) // .

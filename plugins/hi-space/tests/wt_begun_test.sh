@@ -51,6 +51,10 @@ assert_eq "its branch set to other commits, all landed: not called deleted" "don
 git -C "$R" worktree add -q "$SANDBOX/gone" -b gone origin/main; echo g >"$SANDBOX/gone/g.txt"; begun 4 >/dev/null
 rm -rf "$SANDBOX/gone"; out=$(begun 4)
 assert_eq "the folder is not there, git lists it: the entry stays" yes "$([ -n "$(of gone .id)" ] && echo yes)"
+branch away; git -C "$R" worktree add -q "$SANDBOX/away" away; echo a >"$SANDBOX/away/a.txt"; begun 4 >/dev/null
+was=$(of away '"\(.dirty) \(.path) \(.tip)"'); mv "$SANDBOX/away" "$SANDBOX/away.off"; begun 4 >/dev/null
+assert_eq "with commits too: nothing of the entry is lost" "$was" "$(of away '"\(.dirty) \(.path) \(.tip)"')"
+mv "$SANDBOX/away.off" "$SANDBOX/away"
 git -C "$R" worktree prune; begun 4 >/dev/null
 assert_eq "git lists it no more: the changes are gone, never clean" "dropped deleted" "$(ended gone)"
 assert_summary

@@ -314,6 +314,6 @@ reset; begun() { [ -s "$HIGHNESS_STATE/begun/last.json" ] && echo yes || echo no
 printf '{}' >"$HIGHNESS_CONFIG"; HI_ORCA="$T/none" tick >/dev/null; check 'no setting: no search for begun work' "$(begun)" no
 printf '{"begun":{"enabled":true}}' >"$HIGHNESS_CONFIG"
 tick --dry-run >/dev/null; check 'a dry run starts no search' "$(begun)" no
-HI_ORCA="$T/none" tick >/dev/null; check 'the setting on: the tick searches' "$(begun)" yes
+HI_WT_BACKEND=git HI_ORCA="$T/none" tick >/dev/null; check 'the setting on: the tick searches' "$(begun)" yes
 
 exit "$fail"

@@ -27,7 +27,8 @@
 #   dropped   on the person's word (--drop). The same tip and changes are not brought again; anything new on it is
 #
 #   $STATE/begun/last.json   the last whole pass: at, repos, read, unread [{repo, why}], open, added, finished
-#   $STATE/begun/tried       when the timer last began one (epoch)
+#   $STATE/begun/landed      branches whose merged pull request holds their tip, TSV: clone, branch, tip
+#   $STATE/begun/tried      when the timer last began one (epoch)
 
 BG_DIR="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/begun"
 
@@ -96,6 +97,8 @@ bg_landed() {
   pr=$(_pr work '' "$1" - </dev/null); oid=$(_col "$pr" 3)
   case "$(_col "$pr" 1)" in
     merged) { [ "$2" = "$oid" ] || _behind_pr "$oid" "$2" || _merged_back "$oid" "$2"; } && return 0
+      # What was merged was never fetched here (updated on the forge, or from another machine): it cannot be compared.
+      sw_git "$MAIN" rev-parse -q --verify "$oid^{commit}" >/dev/null 2>&1 || return 2
       BG_PR="#$(_col "$pr" 2) was merged at another commit" ;;
     closed) BG_PR="#$(_col "$pr" 2) was closed without a merge" ;;
     open) BG_PR="#$(_col "$pr" 2) is open" ;;
@@ -131,14 +134,17 @@ bg_unsure() { # <unit> <why>
 }
 
 # bg_scan: this repo, on stdout: one JSON line for each piece of begun work, for each open entry whose work is no
-# longer there ({is: "over", how}), for each it cannot tell of; last, {repo, trees, notes}. $HI_BEGUN_KNOWN: the
-# register's open entries of this kind.
+# longer there ({is: "over", how}), for each it cannot tell of; last, {repo, trees, notes, landed}. $HI_BEGUN_KNOWN:
+# the register's open entries of this kind.
+# The forge is asked about at most HI_BEGUN_ASKS branches (60) of a clone in one pass. A branch that landed once is
+# remembered with its tip (`landed`) and not asked about again, and those with no entry go first, so each pass gets further.
 bg_scan() {
-  local tab now quiet trees row p h b c st rc sha at up l ahead pr prs='[]' kind unit NOTES=''
+  local tab now quiet trees row p h b c st sha at moved up l ahead pr prs='[]' kind unit asks=0 NOTES=''
   tab=$(printf '\t'); now=$(bg_now); quiet=$((now - ${HI_BEGUN_QUIET:-259200}))
   BG_W=$(mktemp -d "${TMPDIR:-/tmp}/hi-begun.XXXXXX") || return 1
   trap 'rm -rf "$BG_W"' EXIT
-  BG_PR=''; : >"$BG_W/seen"; : >"$BG_W/changes"
+  BG_PR=''; : >"$BG_W/seen"; : >"$BG_W/changes"; : >"$BG_W/claimed"; : >"$BG_W/landed"
+  awk -F'\t' -v m="$MAIN" '$1 == m { print $2 "\t" $3 }' "$BG_DIR/landed" >"$BG_W/landed-before" 2>/dev/null
   jq -c --arg m "$MAIN" 'select(.clone == $m)' "${HI_BEGUN_KNOWN:-/dev/null}" >"$BG_W/entries" || return 1
   jq -r .unit "$BG_W/entries" >"$BG_W/known"
   trees=$(bg_trees); [ -n "$trees" ] || return 1
@@ -155,8 +161,13 @@ bg_scan() {
   # What is not committed, by checkout. One on no branch is a piece of its own, with commits no branch holds.
   while IFS= read -r row; do
     p=$(_col "$row" 1); h=$(_col "$row" 2); b=$(_col "$row" 3)
-    [ -d "$p" ] || continue
     unit="b:$b"; [ -n "$b" ] || unit="p:$p"
+    if [ ! -d "$p" ]; then
+      # Changes were seen in it: they went with the folder, or it is on a disk that is not here now.
+      ! jq -e --arg u "$unit" --arg p "$p" 'select(.unit == $u and .path == $p and .dirty)' "$BG_W/entries" >/dev/null ||
+        bg_unsure "$unit" "the checkout $p is not there, though git still lists it"
+      continue
+    fi
     c=$(bg_changes "$p") || { bg_unsure "$unit" "git could not read the checkout $p"; continue; }
     if [ -n "$b" ]; then printf '%s\t%s\t%s\n' "$b" "$p" "$c" >>"$BG_W/changes"; continue; fi
     ahead='' at=$(_col "$c" 2)
@@ -177,27 +188,49 @@ EOF
   # Each branch, with what its checkout holds.
   while IFS="$tab" read -r sha at b; do
     [ -n "$sha" ] || continue
+    # Its pull request may be from a branch of another name, the one it tracks (as _pr has it).
+    pr=''
+    if [ -n "$prs" ]; then
+      up=$(sw_git "$MAIN" for-each-ref --format='%(upstream:lstrip=3)' "refs/heads/$b" 2>/dev/null); [ "$up" != "${BG_T#origin/}" ] || up=''
+      pr=$(printf '%s' "$prs" | jq -c --arg b "$b" --arg up "$up" '[.[] | select((.fork | not) and (.branch == $up or .branch == $b))] | max_by([.branch == $up, .number]) // empty')
+      [ -z "$pr" ] || printf '%s' "$pr" | jq -r .url >>"$BG_W/claimed"
+    fi
     unit="b:$b"; ! grep -Fx -- "$unit" "$BG_W/seen" >/dev/null || continue
     row=$(awk -F'\t' -v b="$b" '$1 == b && !f++' "$BG_W/changes")
     p=$(_col "$row" 2); c=$(printf '%s\n' "$row" | cut -s -f3-)
-    pr=''; [ -z "$prs" ] || pr=$(printf '%s' "$prs" | jq -c --arg b "$b" '[.[] | select(.branch == $b and (.fork | not))] | max_by(.number) // empty')
     ahead='' BG_PR='' st=0
     l=$(sw_git "$MAIN" reflog show --date=unix --format=%gd -n 1 "refs/heads/$b" -- 2>/dev/null | sed 's/.*{\([0-9]*\)}$/\1/')
     case "$l" in ''|*[!0-9]*) ;; *) [ "$l" -le "$at" ] || at=$l ;; esac
-    l=$(_col "$c" 2); [ "${l:-0}" -le "$at" ] || at=$l
     if [ -n "$pr" ]; then l=$(printf '%s' "$pr" | jq '.updated | fromdateiso8601? // 0'); [ "$l" -le "$at" ] || at=$l; fi
-    [ "$at" -le "$quiet" ] || bg_known "$unit" || { bg_seen "$unit"; continue; }
-    if [ -n "$BG_T" ] && bg_mine "$sha" "refs/heads/$b" "$MAIN"; then
+    moved=$(_col "$c" 2); moved=${moved:-0}
+    if ! bg_known "$unit"; then
+      [ "$moved" -le "$quiet" ] || { bg_seen "$unit"; continue; }
+      # A branch that holds nothing of its own moves by a pull: that is nobody touching the changes in it.
+      [ "$at" -le "$quiet" ] || { [ -n "$c" ] && [ -z "$pr" ] && { [ -z "$BG_T" ] || _in_trunk "$sha"; }; } || { bg_seen "$unit"; continue; }
+    fi
+    if [ -z "$pr" ] && grep -Fx -- "$b$tab$sha" "$BG_W/landed-before" >/dev/null; then printf '%s\t%s\n' "$b" "$sha" >>"$BG_W/landed"
+    elif [ -n "$BG_T" ] && bg_mine "$sha" "refs/heads/$b" "$MAIN"; then
       # _in_trunk says no with any code but 0 (xargs's own among them); 2 is bg_landed's "cannot be told".
-      if [ -n "$pr" ]; then _in_trunk "$sha" || st=1; else bg_landed "$b" "$sha"; st=$?; fi
+      if _in_trunk "$sha"; then :
+      elif [ -n "$pr" ]; then st=1
+      elif [ "$asks" -ge "${HI_BEGUN_ASKS:-60}" ]; then
+        bg_unsure "$unit" 'it has too many branches to ask the forge about in one pass: the rest come next time'; continue
+      else
+        asks=$((asks + 1)); bg_landed "$b" "$sha"; st=$?
+        [ "$st" -ne 0 ] || printf '%s\t%s\n' "$b" "$sha" >>"$BG_W/landed"
+      fi
       [ "$st" -ne 1 ] || ahead=$(sw_git "$MAIN" rev-list --count "$BG_T..$sha" 2>/dev/null)
     elif [ -z "$BG_T" ] && bg_known "$unit"; then st=2
     fi
     if [ "$st" -eq 2 ]; then bg_unsure "$unit" "whether branch $b has landed could not be told"; continue; fi
     [ -n "$ahead$c$pr" ] || continue
+    # The branch's own moves count only when something of it is part of this.
+    if [ -z "$ahead$pr" ] || [ "$moved" -gt "$at" ]; then at=$moved; fi
     bg_unit "$unit" "$b" "$p" "${ahead:+$sha}" "$ahead" "$c" "$pr" "$at"
   done <<EOF
-$(sw_git "$MAIN" for-each-ref --format="%(objectname)$tab%(committerdate:unix)$tab%(refname:lstrip=2)" refs/heads 2>/dev/null)
+$(sw_git "$MAIN" for-each-ref --format="%(objectname)$tab%(committerdate:unix)$tab%(refname:lstrip=2)" refs/heads 2>/dev/null |
+  awk -F'\t' -v f="$BG_W/known" 'BEGIN { while ((getline u < f) > 0) known[u] = 1 }
+    ("b:" $3) in known { late = late $0 "\n"; next } { print } END { printf "%s", late }')
 EOF
 
   # Open pull requests with no branch here.
@@ -206,6 +239,7 @@ EOF
     b=$(printf '%s' "$pr" | jq -r .branch); unit="b:$b"
     [ "$(printf '%s' "$pr" | jq -r .fork)" != true ] || unit="pr:$(printf '%s' "$pr" | jq -r .url)"
     ! grep -Fx -- "$unit" "$BG_W/seen" >/dev/null || continue
+    ! grep -Fx -- "$(printf '%s' "$pr" | jq -r .url)" "$BG_W/claimed" >/dev/null || continue
     at=$(printf '%s' "$pr" | jq '.updated | fromdateiso8601? // 0')
     [ "$at" -le "$quiet" ] || bg_known "$unit" || continue
     BG_PR=''; bg_unit "$unit" "$b" '' '' '' '' "$pr" "$at"
@@ -221,7 +255,7 @@ EOF
     l=$(bg_over "$row" "$unit" "$prs") || { bg_unsure "$unit" "$l"; continue; }
     jq -nc --arg id "$(bg_id "$unit")" --arg h "$l" '{id: $id, is: "over", how: $h}'
   done <"$BG_W/entries"
-  jq -nc --arg r "$MAIN" --arg t "$(printf '%s\n' "$trees" | cut -f1)" --arg n "$NOTES" '{repo: $r, trees: ($t | split("\n")), notes: ($n | split("\n") | map(select(. != "")) | unique)}'
+  jq -nc --arg r "$MAIN" --arg t "$(printf '%s\n' "$trees" | cut -f1)" --arg n "$NOTES" --rawfile l "$BG_W/landed" '{repo: $r, trees: ($t | split("\n")), landed: ($l | split("\n") | map(select(. != ""))), notes: ($n | split("\n") | map(select(. != "")) | unique)}'
 }
 
 # bg_over <entry> <unit> <the person's open pull requests, empty when not read>: how work no longer found here ended:
@@ -242,10 +276,8 @@ bg_over() {
   fi
   if [ -z "$url" ]; then
     p=$(printf '%s' "$1" | jq -r '.path // ""')
-    [ -n "$p" ] && [ ! -d "$p" ] || { echo clean; return 0; }
-    # Its changes went with the folder, or it is on a disk that is not here now.
-    ! bg_trees | cut -f1 | grep -Fx -- "$p" >/dev/null || { echo "the checkout $p is not there, though git still lists it"; return 1; }
-    echo deleted; return 0
+    if [ -n "$p" ] && [ ! -d "$p" ]; then echo deleted; else echo clean; fi
+    return 0
   fi
   st=$(_col "$(_ask_pr pr view "$url")" 1)
   case "$st" in merged) echo landed ;; closed) echo closed ;; *) echo "the state of $url could not be told"; return 1 ;; esac
@@ -355,6 +387,11 @@ cmd_begun() {
     [ "$(bash "$HERE/config.sh" get --user .begun.enabled 2>/dev/null)" = true ] || return 0
     last=$(cat "$BG_DIR/tried" 2>/dev/null); case "$last" in ''|*[!0-9]*) last=0 ;; esac
     [ $(($(bg_now) - last)) -ge "${HI_BEGUN_EVERY:-86400}" ] || return 0
+    # Two timers may call this, the watch and a unit whose PATH lacks Orca or gh: that one must not use up the day.
+    if [ "${HI_WT_BACKEND:-}" != git ] && sw_orca_here; then
+      r=$(bash "$ORCA_SH" resolve 2>/dev/null) && command -v "$r" >/dev/null 2>&1 || return 0
+    fi
+    command -v gh >/dev/null 2>&1 || [ ! -d "${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}" ] || return 0
   fi
   W=$(mktemp -d "${TMPDIR:-/tmp}/hi-begun.XXXXXX") || return 1
   trap 'rm -rf "$W"' EXIT
@@ -390,6 +427,12 @@ EOF
     else printf '%s\tit could not be looked at to the end\n' "$r" >>"$W/unread"; fi
   done
   bg_apply "$W/scan" "$dry" >"$W/rows" || rc=1
+  if [ -z "$dry" ]; then
+    # What landed: this pass's word for the clones it read, the earlier one for the rest.
+    jq -r 'select(.repo) | .repo' "$W/scan" >"$W/read"
+    { awk -F'\t' -v f="$W/read" 'BEGIN { while ((getline r < f) > 0) read[r] = 1 } !($1 in read)' "$BG_DIR/landed" 2>/dev/null
+      jq -r 'select(.repo) | .repo as $r | .landed[] | "\($r)\t\(.)"' "$W/scan"; } >"$BG_DIR/landed.tmp" && mv "$BG_DIR/landed.tmp" "$BG_DIR/landed" || rc=1
+  fi
   cat "$W/rows"
   while IFS="$tab" read -r r i; do printf 'unread\t\t%s\t%s\n' "$r" "$i"; done <"$W/unread"
   if [ -n "$all" ] && [ -z "$dry" ] && [ "$rc" -eq 0 ]; then
