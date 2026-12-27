@@ -154,6 +154,12 @@ sw_people() {
   esac
 }
 
+# SW_STEP: awk's step(), what a line of git's log says a rebase did ("start", "pick", "abort"), or "". It is the first
+# word in brackets with a colon after it: a pull's arguments before it may hold brackets, a subject after it both.
+SW_STEP='function step(  s) {
+  s = substr($0, index($0, "\t") + 1)
+  return s ~ /^(rebase|pull)/ && match(s, /\([a-z]+\): /) ? substr(s, RSTART + 1, RLENGTH - 4) : "" }'
+
 # _went_on <ws> <sha> <HEAD> <where HEAD went later>: exit 0 when a later commit that is kept holds <sha>, or a version of
 # it: what an amend made of it, or a commit of the same author, moment and subject (a rebase keeps
 # those three; so does an amend, so only one HEAD had not been on before counts: it is marked +).
@@ -174,16 +180,19 @@ _went_on() {
 }
 
 # _copied <ws> <sha> <commit>,<base>: exit 0 when <sha> is in one of the two, or its change is one <commit> has since
-# <base>, or one the trunk has: the lines alone, for what stands around them differs by the base. A merge is no copy.
+# <base>, or one the trunk has: to the letter, but for the lines around it and their numbers, which differ by the base
+# (patch-id would overlook spaces, and in an older git what a binary file became). A merge is no copy.
 _copied() {
   local p=$1 to=${3%,*} on=${3#*,} v t
   for v in "$to" "$on"; do ! sw_git "$p" merge-base --is-ancestor "$2" "$v" 2>/dev/null || return 0; done
   ! sw_git "$p" rev-parse -q --verify "$2^2" >/dev/null 2>&1 || return 1
-  v=$(sw_git "$p" diff-tree -p -U0 "$2" 2>/dev/null | git patch-id --stable | cut -d' ' -f1)
-  [ -n "$v" ] || { [ -z "$(sw_git "$p" diff-tree --name-only "$2" 2>&1 | sed 1d)" ]; return; }
-  sw_git "$p" rev-list --no-merges "$on..$to" 2>/dev/null | sw_git "$p" diff-tree --stdin -p -U0 2>/dev/null |
-    git patch-id --stable | grep "^$v " >/dev/null && return 0
-  t=$(_trunk) && [ -n "$(sw_git "$p" cherry "$t" "$2" "$2^" 2>/dev/null | grep '^- ')" ]
+  t=$(_trunk) || t=$on
+  { printf '%s\n' "$2"; sw_git "$p" rev-list --no-merges "$to" "$t" --not "$on" 2>/dev/null; } |
+    sw_git "$p" diff-tree --stdin --root -p -U0 --binary --full-index --no-ext-diff --no-textconv 2>/dev/null |
+    LC_ALL=C awk 'function done() { if (n == 1) want = d; else if (n && d == want) hit = 1; d = "" }
+      length($0) == 40 && !/[^0-9a-f]/ { done(); n++; next }
+      /^index / { next } /^@@ / { $0 = "@@" } { d = d $0 "\n" }
+      END { done(); exit !(n && (hit || want == "")) }'
 }
 
 # sw_unsaved <workspace> <its git dir> [orca|git]: exit 0 with the reason when a removal could lose something in it.
@@ -231,17 +240,17 @@ EOF
       sw_stay left "the commit ${sha%"${sha#????????}"} made in it is on no branch"; return ;;
     esac
     # The branch's own log says that this commit is what its rebase replaced: whoever ran it chose what to drop.
-    [ "$f" = - ] || ! grep -E "^$sha .*$SW_TAB(rebase|pull)[^()]*\(finish\): " "$COMMON/logs/refs/heads/$f" >/dev/null 2>&1 || continue
+    [ "$f" = - ] || ! S=$sha awk "$SW_STEP"' $1 == ENVIRON["S"] && step() == "finish" { hit = 1 } END { exit !hit }' "$COMMON/logs/refs/heads/$f" 2>/dev/null || continue
     ! _went_on "$p" "$sha" "$h" "$l" || continue
     sw_stay left "the commit ${sha%"${sha#????????}"} made in it is on no branch"; return
   done <<EOF
-$(awk '{ to[NR] = $2; id[NR] = $2; if (!($2 in first)) first[$2] = NR }
+$(awk "$SW_STEP"'
+       { did = step(); to[NR] = $2; id[NR] = $2; if (!($2 in first)) first[$2] = NR }
        /\tcommit \(amend\)/ { to[NR] = $1 ">" $2 }
        /\t(reset: moving to|branch: Reset to|checkout: moving from) / { last[$1] = NR }
-       # [^()]*: the step is the first thing in brackets; a later one is of a subject, "fix(start): …".
-       /\t(rebase|pull)[^()]*\(start\): / { from = $1; last[from] = NR; began = NR; onto = $2 }
-       /\t(rebase|pull)[^()]*\(finish\): returning to refs\/heads\// { s = $0; sub(/^.*returning to refs\/heads\//, "", s); if (from != "") br[began] = s; from = "" }
-       /\t(rebase|pull)[^()]*\(abort\): / { if (from != "") for (i = began + 1; i < NR; i++) up[id[i]] = "@" $2 "," onto; from = "" }
+       did == "start" { from = $1; last[from] = NR; began = NR; onto = $2 }
+       did == "finish" && / returning to refs\/heads\// { s = $0; sub(/^.*returning to refs\/heads\//, "", s); if (from != "") br[began] = s; from = "" }
+       did == "abort" { if (from != "") for (i = began + 1; i < NR; i++) up[id[i]] = "@" $2 "," onto; from = "" }
        function on(c, since,   i, l) { for (i = since + 1; i <= NR; i++) if (to[i] != to[i - 1]) l = l " " (first[id[i]] > since ? "+" : "") to[i]; return l }
        END { for (c in up) print c, up[c]
              for (c in last) print c, (last[c] in br ? br[last[c]] : "-") on(c, last[c]) }' "$g/logs/HEAD" 2>/dev/null)

@@ -90,15 +90,22 @@ keeps "the commit below an amended one, in a rebase given up" "$P" left "is on n
 P=$(landed edited); (cd "$P" && echo 1 > e.a && git add . && git commit -qm "a e" && echo 1 > e.b && git add . && git commit -qm "b e" && git switch -q --detach HEAD~2 && echo 2 > e.b && git add . && git commit -qm "c e" && c=$(git rev-parse HEAD) && git switch -q work/edited
   GIT_SEQUENCE_EDITOR="'$SANDBOX/ed'" git rebase -q -i "$c"; echo more > more.txt; git add more.txt; GIT_EDITOR=: git rebase --continue; git rebase --abort; git push -q origin HEAD:main "$c:refs/heads/c-edited"; git fetch -q) >/dev/null 2>&1
 keeps "work taken into a pick by rebase --continue, then given up" "$P" left "is on no branch"; drop "$P"
-P=$(landed byurl); (cd "$P" && echo 1 > u.b && git add . && git commit -qm "b u" && git switch -q --detach HEAD~1 && echo 2 > u.b && git add . && git commit -qm "c u" && git push -q origin HEAD:refs/heads/c-byurl && git switch -q work/byurl
-  git pull -q --rebase "file://$UP" c-byurl; git checkout -q -f; echo n > n2.txt; git add n2.txt; git commit -qm meanwhile; git rebase --abort; git push -q origin HEAD:main; git fetch -q) >/dev/null 2>&1
-keeps "the same in a pull from an address with a colon" "$P" left "is on no branch"; drop "$P"
+P=$(landed byurl); (cd "$P" && echo 1 > u.b && git add . && git commit -qm "b u" && git switch -q --detach HEAD~1 && echo 2 > u.b && git add . && git commit -qm "c u" && git push -q origin 'HEAD:refs/heads/fix(url)' && git switch -q work/byurl
+  git pull -q --rebase "file://$UP" 'fix(url)'; git checkout -q -f; echo n > n2.txt; git add n2.txt; git commit -qm meanwhile; git rebase --abort; git push -q origin HEAD:main; git fetch -q) >/dev/null 2>&1
+keeps "the same in a pull with a colon and brackets in what it names" "$P" left "is on no branch"; drop "$P"
 SUBJECT='fix(abort): a' given titled 'echo n > n.txt && git add n.txt && git commit -qm meanwhile'
 keeps "a rebase given up, a step's name in a subject it picked" "$P" left "is on no branch"; drop "$P"
 # a conflict settled and more staged with it, then --continue; the next pick conflicts too
 P=$(landed mixed); (cd "$P" && echo 1 > m.a && git add . && git commit -qm "a m" && echo 1 > m.b && git add . && git commit -qm "b m" && git switch -q --detach HEAD~2 && echo 2 > m.a && echo 2 > m.b && git add . && git commit -qm "c m" && c=$(git rev-parse HEAD) && git switch -q work/mixed
   git rebase -q "$c"; echo 1 > m.a; echo more > more.txt; git add .; GIT_EDITOR=: git rebase --continue; git rebase --abort; git push -q origin HEAD:main "$c:refs/heads/c-mixed"; git fetch -q) >/dev/null 2>&1
 keeps "work staged with a settled conflict, then given up" "$P" left "is on no branch"; drop "$P"
+given settled2 'echo "  1" > settled2.a && git commit -q -a --amend --no-edit'
+keeps "spaces alone changed in a pick of a rebase given up" "$P" left "is on no branch"; drop "$P"
+P=$(landed rooted); (cd "$P" && GIT_SEQUENCE_EDITOR="'$SANDBOX/ed'" git rebase -q -i --root; echo more > more.txt; git add more.txt; git commit -q --amend --no-edit; git rebase --abort) >/dev/null 2>&1
+keeps "the first commit of all changed in a rebase given up" "$P" left "is on no branch"; drop "$P"
+P=$(landed image); (cd "$P" && printf 'a\000b' > i.bin && git add . && git commit -qm "a i" && echo 1 > i.b && git add . && git commit -qm "b i" && git switch -q --detach HEAD~2 && echo 2 > i.b && git add . && git commit -qm "c i" && c=$(git rev-parse HEAD) && git switch -q work/image
+  git rebase -q "$c"; git checkout -q -f; printf 'a\000c' > i.bin; git commit -q -a --amend --no-edit; git rebase --abort; git push -q origin HEAD:main "$c:refs/heads/c-image"; git fetch -q) >/dev/null 2>&1
+keeps "a binary file changed in a pick of a rebase given up" "$P" left "is on no branch"; drop "$P"
 given picked 'echo "x" > p.txt && git add p.txt && git commit -qm "feat(start): checkout page"'
 (cd "$P" && c=$(git reflog --format='%H %gs' | sed -n 's/ commit: feat(start): checkout page$//p' | sed -n 1p) && git switch -q --detach origin/main && GIT_COMMITTER_DATE='2030-01-01T00:00:00Z' git cherry-pick "$c" && git push -q origin HEAD:main && git switch -q work/picked) >/dev/null 2>&1
 goes "a commit from a rebase given up, taken again, and that landed" "$P"
