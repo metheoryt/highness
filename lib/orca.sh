@@ -368,7 +368,8 @@ land_branch() {
   [ -n "$wt" ] || { echo 'orca.sh land-branch: refusing an empty worktree path' >&2; return 1; }
   auto=$(git -C "$wt" rev-parse --abbrev-ref HEAD 2>/dev/null) || {
     echo "orca.sh land-branch: cannot read HEAD in $wt" >&2; return 1; }
-  out=$(git -C "$wt" fetch --quiet origin "$adopt" 2>&1) || {
+  # Tried twice: the refresh of the clones (clones.sh) may hold the lock of the same ref.
+  out=$(git -C "$wt" fetch --quiet origin "$adopt" 2>/dev/null || { sleep 1; git -C "$wt" fetch --quiet origin "$adopt" 2>&1; }) || {
     printf 'orca.sh land-branch: git fetch origin %s failed in %s: %s\n' "$adopt" "$wt" "$out" >&2; return 1; }
   if git -C "$wt" show-ref --verify --quiet "refs/heads/$adopt"; then
     out=$(git -C "$wt" switch "$adopt" 2>&1) || {
