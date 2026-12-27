@@ -5074,6 +5074,7 @@ as_start() { # <candidate json> <root> <run> <handle> <dry> [<the goal it serves
   local c=$1 root=$2 run=$3 handle=$4 key title url repo base label sf bf out path err dir=''
   local EV_CAUSE='' named='' serr unseen='' rc branch_err why AGENT MODEL EFFORT WFLAGS WFIELD WHY SLABEL SMODEL SEFFORT
   key=$(printf '%s' "$c" | jq -r .key); title=$(printf '%s' "$c" | jq -r '.title // .key')
+  local EV_ABOUT; EV_ABOUT=$(printf '%s' "$c" | jq -r '.title // ""')   # a start that fails leaves no facts to read it from (pass_stand)
   url=$(printf '%s' "$c" | jq -r '.url // ""')
   repo=$(printf '%s' "$c" | jq -r '.repo // empty'); [ -n "$repo" ] || repo=$(as_get repo) || repo=$root
   case "$repo" in (id:*|name:*|path:*) ;; (/*) repo="path:$repo" ;; (*) repo="path:$root/$repo" ;; esac

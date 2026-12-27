@@ -55,10 +55,10 @@ id_of() { box --root "$T/root" | awk -v k="$1" '$4 == k { print $1; exit }'; }
 notes() { grep -c . "$T/notified"; }
 asked() { jq '[.[] | select(.type == "question")] | length' "$T/messages"; }
 sweep() { bash "$C" inbox sweep; }
-Q='{"title":"Which store","text":"The parser needs a store.","takes":"minute","undoable":true,"depends_on":["o/r#7"],
+Q='{"title":"Which store","opens":"The parser keeps what it reads somewhere; your answer picks the place.","text":"The parser needs a store.","takes":"minute","undoable":true,"depends_on":["o/r#7"],
   "points":[{"question":"A or B?","options":[{"name":"A","loses":"speed","leans_on":"values.md, Small"},{"name":"B","loses":"a table","leans_on":"no rule: speed vs one part"}],
   "recommended":"A","doubt":"I did not measure it.","shows":"A slow page."}]}'
 echo "$Q" >"$T/q.json"
-IT='{"title":"Drop the old table","text":"Nothing reads it now.","undoable":false,"depends_on":[]}'
+IT='{"title":"Drop the old table","opens":"A table nothing reads takes up room; your yes deletes it.","text":"Nothing reads it now.","undoable":false,"depends_on":[]}'
 echo "$IT" >"$T/it.json"; echo 'echo ran' >"$T/step.sh"
 echo '{"body":"Take A","points":[{"question":"A or B?","took":"option","picked":"A","reply":"A"}]}' >"$T/reply"

@@ -78,7 +78,7 @@ this skill" printed above, two levels up.
    **Plan order** (section `plan order`, `lib/plan-order.sh`): where a goal's plan and its tickets disagree, read once a day by a
    script. Show it as it is; `could not be read or placed` and `STOPPED` too, as they mean it does not know. The plan is corrected
    by the session that keeps it, or on the person's word, never by the check.
-   **The weekly look** (section `weekly look`, `lib/weekly.sh`): the lines of this week's sheet, the most important first, each a yes or a no, shown with what a yes covers besides (`With it`). Take
+   **The weekly look** (section `weekly look`, `lib/weekly.sh`): say in a sentence what it is (a weekly look at how their agents work, which proposes changes: a yes makes one, a no drops it), then the lines of this week's sheet, the most important first, each a yes or a no, shown with what happened, the risk and what a yes covers besides (`With it`). Take
    the person's word for each: `bash "$C" weekly answer <line> yes|no '<their words>'`. A yes prints what is to be done: do
    it, or make it a ticket, then `bash "$C" weekly done <line> '<what was changed, where>'`.
 
