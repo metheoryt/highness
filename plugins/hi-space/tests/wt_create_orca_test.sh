@@ -91,6 +91,19 @@ assert_eq "runtime_unavailable + existing tree: uses it" "$O/AB-606-ru" "$(col "
 assert_contains "runtime_unavailable + existing tree: says so" "$(cat "$SANDBOX/err")" "exists — using it"
 assert_eq "runtime_unavailable + existing tree: landed on the ticket branch" task/dev/AB-606-ru "$(col "$out" 3)"
 
+# … and a tree of that name was there before (another branch of the ticket): it is not the new one, and stays
+git worktree add -q -b far "$SANDBOX/far" main; mv "$SANDBOX/far" "$SANDBOX/far-off"   # one not there right now is not new
+out=$(bash "$WT" find --ticket AB-606 | cut -f1); echo edit > "$out/untracked"; reset_log
+err=$(FX_RM_PATH="$O/AB-606-ru" bash "$WT" create --kind ticket --key AB-606 --name 'AB-606 · ru' --base main --branch task/dev/AB-606-second 2>&1 >/dev/null); rc=$?
+assert_eq "runtime_unavailable + an older tree of that name: nothing made, exit 1" "1 edit" "$rc $(cat "$O/AB-606-ru/untracked" 2>&1)"
+assert_contains "runtime_unavailable + an older tree of that name: says so" "$err" "nothing was created"
+assert_not_contains "runtime_unavailable + an older tree of that name: no removal asked" "$(logged)" "worktree rm"
+
+# … and Orca made it, but is still down when asked for its list: git knows of it, and it is named, not used
+err=$(FX_CREATE_LANDS=1 FX_ORCA_ONLY="$R" bash "$WT" create --kind work --key unseen --name unseen --base main --branch work/unseen 2>&1 >/dev/null); rc=$?
+assert_eq "runtime_unavailable + a tree Orca does not list: exit 1, the tree stays" "1 yes" "$rc $([ -d "$O/unseen" ] && echo yes)"
+assert_contains "runtime_unavailable + a tree Orca does not list: named" "$err" "maybe this one: $O/unseen"
+
 # ok, but a path this machine cannot reach: exit 1, and the Orca tree is removed
 printf '%s\n' '{"ok":true,"result":{"worktree":{"path":"\\\\wsl.localhost\\d\\nowhere\\x","id":"R::\\\\wsl.localhost\\d\\nowhere\\x"}}}' > "$FX/create.json"
 echo 0 > "$FX/create.rc"; reset_log
@@ -102,12 +115,15 @@ rm -f "$FX/create.json" "$FX/create.rc"
 # landing fails after Orca made the tree: the fresh tree is removed, never left for a later
 # create to "reuse" on Orca's auto branch
 export FX_RM_PATH="$O/AB-707-foo"; reset_log
+bash "$WT" create --kind work --key off --name off --base main --branch work/off >/dev/null 2>&1; mv "$O/off" "$SANDBOX/off"
 bash "$WT" create --kind ticket --key AB-707 --name 'AB-707 · foo' --base main --adopt task/dev/AB-707-nope >/dev/null 2>&1
 assert_status "landing fails: exit 1" 1 "$?"
 assert_contains "landing fails: the fresh Orca tree is removed" "$(logged)" "orca worktree rm --worktree id:R::"
 assert_eq "landing fails: no directory left" no "$([ -e "$O/AB-707-foo" ] && echo yes || echo no)"
 assert_eq "landing fails: Orca's auto branch gone" "" "$(git branch --list 'dev/AB-707-foo')"
 unset FX_RM_PATH
+mv "$SANDBOX/off" "$O/off"
+assert_eq "landing fails: the record of a workspace not there right now is kept" work/off "$(git -C "$O/off" branch --show-current 2>&1)"
 out=$(bash "$WT" create --kind ticket --key AB-707 --name 'AB-707 · foo' --base main --branch task/dev/AB-707-foo 2>/dev/null); rc=$?
 assert_status "landing fails, retry: exit 0" 0 "$rc"
 assert_eq "landing fails, retry: on the asked branch" task/dev/AB-707-foo "$(col "$out" 3)"
