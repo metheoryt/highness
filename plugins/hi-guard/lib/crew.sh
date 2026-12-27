@@ -2049,10 +2049,10 @@ cmd_run() {
   # Exit 3: Orca did not say, which is no "it has none". Orca says "none" with a null runId; a caller outside
   # Orca has none, whatever is answered (no_active_sender_terminal, or no Orca at all).
   cur=$("$(orca_cmd)" orchestration run-current --json 2>/dev/null \
-    | jq -r 'if .ok == true then "\(.result.runId // "")." elif .error.code? == "no_active_sender_terminal" then "." else empty end' 2>/dev/null)
+    | jq -r 'if .ok == true then "\(.result.runId // "")." elif .error.code? == "no_active_sender_terminal" then "." else .error.code? // empty end' 2>/dev/null)
   case "$cur" in *.) cur=${cur%.} ;; *)
     [ -n "${ORCA_TERMINAL_HANDLE:-}${ORCA_AGENT_SESSION_ID:-}" ] || return 1
-    warn 'run: Orca did not say which Run this session holds: run the same command again'; return 3 ;;
+    warn "run: Orca did not say which Run this session holds${cur:+ ($cur)}: run the same command again"; return 3 ;;
   esac
   [ -n "$cur" ] && grep -qxF "$cur" "$DIR/run" 2>/dev/null || return 1
   keep_handle "$cur"
@@ -2062,7 +2062,7 @@ cmd_run() {
 # need_run <command> <the words when it has none>: cmd_run for what cannot go on without a Run. Orca's silence is
 # said as that: told "none yet", an agent would make a second Run and pin its root wherever it stands.
 need_run() {
-  local r rc; r=$(cmd_run 2>/dev/null); rc=$?
+  local r rc; r=$(cmd_run); rc=$?
   case "$rc" in
     0) printf '%s\n' "$r" ;;
     3) die "$1: Orca did not say which Run this session holds: run the same command again, and register no new Run for it" ;;
