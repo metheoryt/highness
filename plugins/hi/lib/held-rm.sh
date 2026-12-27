@@ -12,9 +12,11 @@
 # This hook judges no command. Claude Code fires PermissionRequest only when it is about to ask, so
 # a removal that goes through never gets here, and the only answer given is a deny. It answers when
 #   - the session runs in bypassPermissions: in any other mode a dialog is about more than its check;
-#   - its project dir is the workspace of a hi-crew worker: elsewhere a person may be there to ask;
-#   - the command names rm: what another hook asks the person about (hi-guard's guard.checks) stays
-#     theirs, as does any other dialog.
+#   - it is a worker's session: its first turn is Orca's brief (`worker` in typed.jq), so a ticket
+#     closed since makes no difference, and a person's own session in that workspace keeps its dialog;
+#   - the command runs rm: any other dialog is not about it. The payload does not say why it is asked,
+#     so for a command that also holds what another hook asks a person about (hi-guard's guard.checks),
+#     the text says to run that part alone; then it is asked.
 # Otherwise, and on any error of its own, it prints nothing and the dialog comes as before.
 #
 # Measured on Claude Code 2.1.358 (2026-12-27): it fires for that check in bypassPermissions, headless
@@ -24,24 +26,24 @@
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-. "$HERE/ws.sh"   # WS_PATH: a record's `workspace` as a path, either form it is recorded in
+# rm as a command: at the start of one (a separator, a quote, `/bin/`, a backslash before it) or after
+# a word that runs its arguments. Not `git rm`, `docker volume rm` or `--rm`.
+RM_RE='(^|[;&|(){}`"\x27\n/\\]|(^|[^A-Za-z0-9_.-])(xargs( +-[^ ]+)*|do|then|else|exec|command|env|time|nohup))[ \t]*rm([ \t\n;&|)"\x27]|$)'
 
-# is_worker <dir>: a hi-crew record names it as its workspace, whoever started the worker.
+# is_worker <transcript>: its first turn is Orca's brief to a worker.
 is_worker() {
-  bash "$HERE/crew.sh" list --last 2>/dev/null \
-    | jq -n -e --arg p "$1" 'any(inputs; ('"$WS_PATH"') == $p)' >/dev/null 2>&1
+  [ -f "$1" ] || return 1
+  sed -n 1,80p "$1" | jq -nRe -L "$HERE" 'include "typed"; [inputs | fromjson? | objects | select(.type == "user" and .isMeta != true)
+    | .message.content | body | clean | select(. != "")][0] // "" | worker' >/dev/null 2>&1
 }
 
 hook() {
-  local in pd dir
+  local in dir
   command -v jq >/dev/null 2>&1 || return 0
   in=$(cat 2>/dev/null) || return 0
-  printf '%s' "$in" | jq -e '.tool_name == "Bash" and .permission_mode == "bypassPermissions"
-    and (.tool_input.command | strings | test("(^|[^A-Za-z0-9_.-])rm([^A-Za-z0-9_.=-]|$)"))' >/dev/null 2>&1 || return 0
-  pd=${CLAUDE_PROJECT_DIR:-}
-  [ -n "$pd" ] || pd=$(printf '%s' "$in" | jq -r '.cwd // empty' 2>/dev/null)
-  [ -n "$pd" ] && pd=$(cd "$pd" 2>/dev/null && pwd -P) || return 0
-  is_worker "$pd" || return 0
+  printf '%s' "$in" | jq -e --arg re "$RM_RE" '.tool_name == "Bash" and .permission_mode == "bypassPermissions"
+    and (.tool_input.command | strings | test($re))' >/dev/null 2>&1 || return 0
+  is_worker "$(printf '%s' "$in" | jq -r '.transcript_path // empty | strings' 2>/dev/null)" || return 0
   dir=$(printf '%s' "$in" | jq -r '.scratchpad_dir // empty | strings' 2>/dev/null)
   # The path goes into a command the agent copies: only a plain one.
   case "$dir" in /*) ;; *) dir='' ;; esac
@@ -49,8 +51,9 @@ hook() {
   [ -n "$dir" ] || dir='${TMPDIR:-/tmp}'
   jq -cn --arg d "$dir" '{hookSpecificOutput: {hookEventName: "PermissionRequest", decision: {behavior: "deny", message: (
     "hi-crew: Claude Code held this command: it cannot tell what its rm would remove, and nobody is at this session to approve it. None of the command ran. "
-    + "For an empty folder remove nothing, take a fresh one: d=$(mktemp -d \"" + $d + "/x.XXXXXX\"). It needs no clean-up. "
+    + "For an empty folder remove nothing, take a fresh one: d=$(mktemp -d \"" + $d + "/x.XXXXXX\"); echo \"$d\". It needs no clean-up. A variable is gone in the next Bash call: there, write the path it printed. "
     + "To remove something you made yourself, name it so that it cannot come out as another path: its full literal path, or \"${d:?}\"/name in place of $d/name; no cd before a wildcard, no rm inside sh -c. Claude Code checks that too. An rm that is only text of a file you write: use the Write or Edit tool. "
+    + "If another part of the command needs a person, run that part alone, without the rm: then they are asked. "
     + "Never reach a home, system or workspace folder in another way: leave it, and say in your report what you wanted removed and why.")}}}' 2>/dev/null
   return 0
 }
