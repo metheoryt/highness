@@ -40,7 +40,7 @@ done
 has() { if grep -qF -- "$3" "$PLUGIN/skills/$1/SKILL.md"; then ok "$1: $2"; else fail "$1: $2 (missing: $3)"; fi; }
 has write-doc 'loads the user'"'"'s own calls' 'read them in full before composing'
 has write-doc 'declare the reader' 'Reader: <a named person or role>'
-has write-doc 'team conventions from config' 'get .docs.conventions'
+has write-doc 'team conventions from config' 'path .docs.conventions'
 has write-doc 'the team'"'"'s own check before review' 'When the team'"'"'s conventions name a check'
 has write-doc 'ends with the reader test' '/hi:reader-test'
 has reader-test 'no author context' 'Never pass the author'"'"'s notes'

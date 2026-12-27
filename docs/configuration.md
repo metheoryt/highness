@@ -78,9 +78,16 @@ session has no words of the person's yet — a bare `/hi-crew:pulse` or `/hi-cre
 the person writes, the chat follows what they write; unset, it is English. What waits for you as files
 (What waits for you, above) is written in it too.
 
+`docs.conventions` names the file with your team's rules for documents; `/hi:write-doc` and
+`/hi:rebuild` read it. A relative path is relative to the root of the repo, or of the umbrella when
+its file applies there, so every clone the umbrella lists reads the umbrella's one file. The same
+holds for a value from your own file (a `repos.<owner>` block too) or a local file: to name a file
+anywhere else, write `~/…` or an absolute path. `config.sh path .docs.conventions` prints the
+file meant.
+
 `reflect.where` names your team's own guide to where its knowledge lives (docs, wikis, chats, other
-repos): `{"reflect": {"where": "docs/where-to-look.md"}}`, a path relative to the root of the repo
-(or the umbrella) that carries the setting, or `~/…` or absolute. `/hi:reflect` reads it before it looks for what already
+repos): `{"reflect": {"where": "docs/where-to-look.md"}}`, a path
+resolved the same way as `docs.conventions`. `/hi:reflect` reads it before it looks for what already
 meets a need. Point it at a guide people keep up to date, not at a list made for this. Unset, it
 searches the repo, its tracker and pull requests, the skills and an umbrella's clones. The questions it
 starts from are in `lib/need.md` of every plugin; where hi-space or hi-crew is installed,
