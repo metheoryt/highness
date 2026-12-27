@@ -210,6 +210,7 @@
 ["<1>, and the watch could not tell it to continue (<2>): tell it yourself", "<1>, и наблюдатель не смог передать агенту, чтобы он продолжал (<2>): передайте сами"],
 ["<1>, and the watch was itself cut off while telling it to continue: look whether it went on", "<1>, а наблюдателя прервали, пока он просил агента продолжать: посмотрите, продолжил ли тот"],
 ["cut off by the computer's sleep", "работу прервал сон компьютера"],
+["stopped by the plan's limit, which has reset", "агент стоял на лимите плана, лимит уже обновился"],
 ["its background tasks died in a restart", "фоновые задачи агента пропали при перезапуске"],
 ["no coordinator terminal", "нет терминала координатора"],
 ["Orca did not answer", "Orca не ответила"],

@@ -3,6 +3,8 @@
 #
 #   budget.sh check [<config dir>]   one line saying why; exit 0 = go, 1 = hold
 #   budget.sh show  [<config dir>]   window<TAB>used%<TAB>line%<TAB>resets_at (epoch or -), one per window
+#   budget.sh accounts               one line per account: what agents may still spend, or why they stand
+#                                    and until when; then the limits' end while they are open
 #   budget.sh room                   Orca's other Claude accounts under their line now (cmd_room)
 #   budget.sh open <end> [--week]    the person gives the agents their share until <end>: 8:00 (the
 #                                    next one), "2026-12-28 08:00" (local time) or +8h (cmd_open)
@@ -34,13 +36,14 @@
 # dead account (payment past due, disabled, logged out) or a reached usage limit holds, and says
 # so, whatever the cache or crew.budget.on_unknown says. Otherwise the statusline's cache
 # (<config dir>/highness-usage.json, `crew.sh usage-save`) is used while fresh. No figure at all =
-# hold: an agent that cannot see the budget does not spend it.
+# hold, but one worker goes on (highness#604): a figure nobody can read must not stop everything.
 #
 # Config (the person's own, `config.sh get --user`):
 #   crew.budget.five_hour_reserve   the person's share of a fresh 5-hour window, % (default 15)
 #   crew.budget.seven_day_reserve   the person's share of a fresh 7-day window, % (default 15)
 #   crew.budget.cache_max_age_min   how old the statusline cache may be (default 30)
-#   crew.budget.on_unknown          "hold" (default) or "go" when no figure can be read
+#   crew.budget.on_unknown          when no figure can be read: unset, one worker goes on and the rest hold;
+#                                   "hold", all of them; "go", none
 #
 # Fixtures: HI_NOW (epoch seconds), HI_BUDGET_RESPONSE (a file holding the endpoint's JSON, or
 # the word "fail"), HI_BUDGET_REFRESH=0 (no refresh probe); account-health.sh lists the rest.
@@ -188,7 +191,9 @@ cmd_check() {
     # The detail says why (no token, the endpoint's code, the probe's line): without it a hold
     # that repeats every night cannot be told from the next one.
     if [ "$(cfg on_unknown)" = go ]; then printf 'usage unknown on %s (%s); go (crew.budget.on_unknown)\n' "$d" "${AH_DETAIL:-no figures}"; return 0; fi
-    printf 'usage unknown on %s (%s); hold\n' "$d" "${AH_DETAIL:-no figures}"; return 1
+    # Unless the person said "hold", the callers that know who is at work let one worker go on (hold.sh, crew.sh
+    # autostart). To any other caller it is a hold.
+    printf 'usage unknown on %s (%s); hold%s\n' "$d" "${AH_DETAIL:-no figures}" "$([ "$(cfg on_unknown)" = hold ] || echo ', one worker goes on')"; return 1
   fi
   out=''; n=$(now)
   while IFS="$(printf '\t')" read -r w u l r; do
@@ -234,13 +239,75 @@ EOF
   return "$found"
 }
 
+# account_says <config dir>: what agents may still spend there, or why they stand and until when. The line only
+# rises while nothing is spent, so a window over it is under it again at reset - (100 - used) × length / reserve,
+# and a spent one at its reset; with both over, the later one counts.
+account_says() {
+  local n w u l r name res len t until=0 room='' why=''
+  if ! windows "$1"; then
+    case "$AH_STATE" in dead|limited) printf 'agents stand: account %s (%s)\n' "$AH_STATE" "$AH_DETAIL"; return ;; esac
+    case "$(cfg on_unknown)" in hold) t='agents stand' ;; go) t='agents go on' ;; *) t='one worker goes on' ;; esac
+    printf 'usage unknown (%s): %s\n' "${AH_DETAIL:-no figures}" "$t"; return
+  fi
+  n=$(now)
+  while IFS="$(printf '\t')" read -r w u l r; do
+    case "$w" in
+      five_hour) name=5h; len=18000; res=$(num "$(cfg five_hour_reserve)" 15) ;;
+      seven_day) name=7d; len=604800; res=$(num "$(cfg seven_day_reserve)" 15) ;;
+      *) continue ;;
+    esac
+    if awk -v u="$u" -v l="$l" 'BEGIN { exit !(u + 0 >= l + 0) }'; then
+      why="${why:+$why; }$name $(awk -v u="$u" -v l="$l" 'BEGIN { if (u >= 100) printf "%g%%, spent", u; else printf "%g%%, over the %d%% they may reach now", u, l }')"
+      [ "$r" != - ] || continue
+      t=$(awk -v r="$r" -v u="$u" -v len="$len" -v res="$res" 'BEGIN { x = (u < 100 && res > 0) ? (100 - u) * len / res : 0; printf "%d", r - x }')
+      [ "$t" -le "$until" ] || until=$t
+    else
+      t=$(awk -v u="$u" -v l="$l" 'BEGIN { printf "%d", l - u }')
+      if [ -z "$room" ]; then room="$t points of the $name window"; else room="$room and $t of the $name one"; fi
+      [ "$r" = - ] || [ "$r" -le "$n" ] || room="$room (resets $(at "$r"))"
+    fi
+  done <<EOF
+$(printf '%s\n' "$ROWS" | lines)
+EOF
+  if [ -z "$why" ]; then printf 'agents may spend %s\n' "$room"
+  elif [ "$until" -gt "$n" ]; then printf 'agents stand until %s: %s\n' "$(at "$until")" "$why"
+  else printf 'agents stand: %s\n' "$why"; fi
+}
+
+# accounts: every account of Orca's, and the sign-in outside it unless it is one of them; asked side by side, since
+# one whose endpoint gives nothing costs a small turn. Without Orca, this session's own.
+cmd_accounts() {
+  local j rows='' id name home tmp i=0
+  j=$("$(orca_cmd)" account list --json 2>/dev/null </dev/null | jq -c '.result.claude // empty' 2>/dev/null)
+  [ -z "$j" ] || rows=$(printf '%s' "$j" | jq -r '(.activeAccountIdsByRuntime.host // .activeAccountId // "system") as $a
+    | [.accounts[]? | [.email, .organizationUuid]] as $in
+    | (.accounts[]? | select((.home | type) == "string") | [.id, (.email // .id), .home]),
+      (select((.systemDefaultHome | type) == "string" and (.systemDefaultEmail // "") != "")
+        | select([.systemDefaultEmail, .systemDefaultOrganizationUuid] as $s | $in | index([$s]) == null)
+        | ["system", .systemDefaultEmail, .systemDefaultHome])
+    | [.[0], .[1] + (if .[0] == $a then " (selected)" else "" end), .[2]] | @tsv')
+  [ -n "$rows" ] || rows=$(printf '%s\t%s\t%s' own "$(dir_of '')" "$(dir_of '')")
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/hi-budget.XXXXXX") || die 'accounts: no temporary directory'
+  while IFS="$(printf '\t')" read -r id name home; do
+    [ -n "$id" ] && [ -d "$home" ] || continue
+    i=$((i + 1))
+    { printf '%s: %s\n' "$name" "$(account_says "$home")" >"$tmp/$(printf '%03d' "$i")"; } </dev/null &
+  done <<EOF
+$rows
+EOF
+  wait
+  cat "$tmp"/* 2>/dev/null; rm -rf "$tmp"
+  ! opened || cmd_opened
+}
+
 sub=${1:-}; [ $# -gt 0 ] && shift
 case "$sub" in
   check) cmd_check "$@" ;;
   show) cmd_show "$@" ;;
+  accounts) cmd_accounts ;;
   room) cmd_room ;;
   open) cmd_open "$@" ;;
   close) cmd_close ;;
   opened) cmd_opened ;;
-  *) die 'usage: budget.sh check|show [<config dir>] | room | open <end> [--week] | close | opened' ;;
+  *) die 'usage: budget.sh check|show [<config dir>] | accounts | room | open <end> [--week] | close | opened' ;;
 esac
