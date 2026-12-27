@@ -16,7 +16,7 @@ Public Claude Code plugin marketplace of five plugins, each self-sufficient and 
 - A plugin works alone (highness#457). It may use another only when that one is enabled
   (`hi_plugin_enabled` in a script; in skill text, the paragraph names the check: enabled, or the
   command among the session's skills), never require it. A plugin with an every-turn or
-  every-tool-call hook (hi-guard, hi-crew, hi-threads) carries nothing beyond its own direction.
+  every-tool-call hook (hi-guard, hi-crew, hi-threads, hi-space) carries nothing beyond its own direction.
   Each `plugin.json` description ends with `Install it … . Hooks: … .`, its install reason and what
   its hooks cost. `tests/conventions_test.sh` holds all three.
 - Each plugin is self-contained (installed on its own), and a script reaches only files inside its
@@ -36,14 +36,23 @@ Public Claude Code plugin marketplace of five plugins, each self-sufficient and 
 - Both floors in one run: `bash tests/run.sh --jq <dir>/jq --bash <dir>/bash </dev/null`. `--jq` is
   read only as the first argument: `--bash <dir>/bash --jq <dir>/jq` runs the whole suite under that
   bash with the box's jq, then exits 2 on the usage line, so the jq floor is never checked (2026-12-19).
-  The order is fixed: `-j N`, `--plain`, `--jq`, `--bash`. A `-j` after `--bash` ends the same way,
+  The order is fixed: `-j N`, `--plain`, `--jq`, `--only`, `--bash`. A `-j` after `--bash` ends the same way,
   a full run and then exit 2 (2026-12-22).
 - In a script, never pipe into a reader that leaves early (`grep -q`, `grep -m`, `head`, `sed q`, an
   awk that exits before its `END`): under `pipefail` the writer dies of SIGPIPE and a match reads as a
   failure. Use `grep … >/dev/null`, `sed -n 1p`, `awk 'NR <= n'`. `tests/conventions_test.sh` fails
   such a pipe, except in tests and a `while read` loop left by `break`.
-- Run `bash tests/run.sh </dev/null` before landing on `main`. A pull request lands by squash merge
-  (`gh pr merge --squash`) once that suite is green: a hi-crew worker merges its own (`crew.merge:
+- **Before landing on `main` run the tests of what the change touches, not all of them** (the owner, 2026-12-27:
+  with several workers at once full runs took hours and every merge made the others run again):
+  `bash tests/run.sh --jq <dir>/jq --only "<words>" --bash <dir>/bash </dev/null`, on the floors, on the
+  commit that lands. The words name the test files of every script and skill the diff touches, and of what
+  calls the changed functions (`grep -l` over `plugins/*/tests`); the pull request says which ran and why
+  these. After merging `main` in without a conflict, only the tests where both changes meet run again.
+  The full suite runs before landing only when nearly every test rests on the change: `lib/hi-lib.sh`
+  or `lib/config.sh`. Once a night the owner's machine runs it all on `main`, on both
+  bashes; a failure there is repaired, or its change reverted, ahead of other work.
+- A pull request lands by squash merge
+  (`gh pr merge --squash`) once those tests are green: a hi-crew worker merges its own (`crew.merge:
   on_green`). A direct push to `main`, rare, lands by fast-forward. Outside PR #270 landed as a
   merge commit to keep its author's commits (f96c269, the owner's yes 2026-12-16).
 - A change that removes or rewrites something removes the tests of what is gone, and its pull request
