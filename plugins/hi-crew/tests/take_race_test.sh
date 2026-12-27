@@ -27,8 +27,9 @@ case "$1 $2" in
     done ;;
   "issue comment")
     [ ! -e "$FAKE/rival" ] || { cat "$FAKE/rival" >>"$FAKE/comments.jsonl"; rm "$FAKE/rival"; }
-    [ ! -e "$FAKE/mute" ] || { echo 'HTTP 403' >&2; exit 1; }
+    [ ! -e "$FAKE/mute" ] || { echo 'HTTP 403' >&2; [ ! -e "$FAKE/down" ] || mv "$FAKE/down" "$FAKE/deaf"; exit 1; }
     jq -Rsc '{body: rtrimstr("\n"), createdAt: "2030-01-01T00:00:00Z"}' >>"$FAKE/comments.jsonl"
+    [ ! -e "$FAKE/landed" ] || { rm "$FAKE/landed"; echo 'HTTP 504' >&2; exit 1; }
     [ ! -e "$FAKE/after" ] || { cat "$FAKE/after" >>"$FAKE/comments.jsonl"; rm "$FAKE/after"; } ;;
   *) exit 1 ;;
 esac
@@ -39,7 +40,7 @@ lock() { jq -nc --arg w "$1" --arg d "$2" --arg c "${3:-2030-01-01T00:00:00Z}" '
 rec() { bash "$C" record widgets-8 "$(jq -nc --arg root "$T/root" --arg w "$T/ws/w9" --argjson x "${1:-null}" \
   '{repo: "acme/widgets", root: $root, dispatch: "ctx_m", run: "run_aaa111", workspace: $w} + ($x // {})')"; }
 fresh() {
-  reset; rm -f "$T/gh.log" "$T/reads" "$T/rival" "$T/after" "$T/deaf" "$T/mute" "$T/both" "$T/starts.stop"
+  reset; rm -f "$T/gh.log" "$T/reads" "$T/rival" "$T/after" "$T/deaf" "$T/mute" "$T/both" "$T/landed" "$T/down" "$T/starts.stop"
   : >"$T/comments.jsonl"; : >"$T/reads"; echo '["auto"]' >"$T/labels"
   jq -n --arg root "$T/root" '{crew: {autostart: {enabled: true, root: $root, max_active: 1}}}' >"$HIGHNESS_CONFIG"
 }
@@ -76,6 +77,14 @@ for how in github tracker; do
   check "$how, another has it and this one's comment fails: exit 2, stopped, the ticket not given back" "$rc $(stopped) $(labels)" '2 stopped auto in-progress'
   has "$how, another has it and this one's comment fails: says who" "$out" 'workspace w5, dispatch ctx_r'
 
+  fresh; rec; : >"$T/landed"
+  bash "$C" take widgets-8 --exclusive >/dev/null 2>&1; rc=$?
+  check "$how, the comment is there though its answer was lost: taken" "$rc $(stopped) $(labels)" '0 running auto in-progress'
+  fresh; rec; lock w5 ctx_r >"$T/rival"; : >"$T/landed"
+  bash "$C" take widgets-8 --exclusive >/dev/null 2>&1; rc=$?
+  check "$how, the same with another first: exit 2, stopped" "$rc $(stopped) $(labels)" '2 stopped auto in-progress'
+  has "$how, the same with another first: said on the ticket" "$(tail -1 "$T/comments.jsonl")" 'That lock was first: dispatch ctx_m stops'
+
   # A start cut off after its comment, finished later: the same question.
   fresh; rec '{"starting": {"id": "x", "asked": "2029-06-01T00:00:00Z"}}'; { lock w5 ctx_r; lock w9 ctx_m; } >"$T/comments.jsonl"
   bash "$C" take widgets-8 --finish >/dev/null 2>&1; rc=$?
@@ -101,8 +110,14 @@ done
 
 for take in null false; do   # with a tracker's take, and with none
   [ "$take" = null ] && echo '{"crew": {"process": "P."}, "tracker": {"kind": "github"}}' >"$T/root/.claude/highness.json" || echo '{"crew": {"process": "P."}}' >"$T/root/.claude/highness.json"
-  has 'the spec: a later lock of another is no reason to stop' "$(bash "$C" spec --key widgets-8 --title E --root "$T/root" 2>/dev/null | tr '\n' ' ' | tr -s ' ')" 'A lock comment of another dispatch later than yours changes nothing'
+  has 'the spec: what a later lock of another means' "$(bash "$C" spec --key widgets-8 --title E --root "$T/root" 2>/dev/null | tr '\n' ' ' | tr -s ' ')" 'the ticket says which lock was first'
 done
+echo '{"crew": {"process": "P."}, "tracker": {"kind": "github"}}' >"$T/root/.claude/highness.json"
+fresh; rec; lock w5 ctx_r >"$T/rival"; : >"$T/mute"; : >"$T/down"
+out=$(bash "$C" take widgets-8 --exclusive 2>&1); rc=$?
+check 'the comment fails and the ticket cannot be read: stopped, the ticket not given back' "$rc $(stopped) $(labels)" '2 stopped auto in-progress'
+has 'and that is said' "$out" 'whether another machine has the ticket is not known'
+echo '{"crew": {"process": "P."}}' >"$T/root/.claude/highness.json"
 fresh; : >"$T/deaf"
 has 'the ticket cannot be read back: autostart notes it in its log' "$(bash "$C" autostart 2>&1)" 'its lock: the ticket could not be read back'
 # Two of one second, told apart by the fraction.

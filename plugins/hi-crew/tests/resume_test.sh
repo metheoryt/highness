@@ -440,14 +440,99 @@ has 'new terminal, unconfirmed: says look at the pane' "$out" "pane term_new"
 # highness#730: Orca did it and its answer was lost: never a second worker beside that session.
 for lost in none runtime_timeout; do
   inpane FAKE_START=1 FAKE_PANE_GONE=closed FAKE_CREATE=1 FAKE_LOST=$lost
-  check "the terminal's answer lost ($lost): non-zero, no new worker" "$rc $([ -s "$FAKE_LOG" ] && echo started || echo none)" '2 none'
-  has "the terminal's answer lost ($lost): says where to look" "$out" "look at the workspace $T/ws"
-  FAKE_PANE=term_pane FAKE_PANE_GONE=closed FAKE_CREATE=1 bash "$C" resume AB-1 >/dev/null 2>&1; rc=$?
-  has "the terminal's answer lost ($lost): the next resume finds the session" "$rc $(cat "$FAKE_LOG" 2>/dev/null)" '--terminal term_new'
+  check "the terminal's answer lost ($lost): the session is seen, exit 0, no new terminal or worker" "$rc $(wc -l <"$FAKE_LOG.create" | tr -d ' ')" '0 1'
+  has "the terminal's answer lost ($lost): the Dispatch goes to it" "$(cat "$FAKE_LOG" 2>/dev/null)" '--terminal term_new'
   inpane FAKE_START=1 FAKE_LOST=$lost
   check "the typed line's answer lost ($lost): the session is seen, exit 0" "$rc" 0
   has "the typed line's answer lost ($lost): the Dispatch goes to it" "$(cat "$FAKE_LOG" 2>/dev/null)" '--terminal term_pane'
 done
+inpane FAKE_LOST=runtime_timeout HI_RESUME_START_WAIT=1
+check 'the typed line never arrived, and no clear no: no new worker' "$rc $([ -s "$FAKE_LOG" ] && echo started || echo none)" '2 none'
+
+# Its pane gone, but the session runs in another Orca pane (Orca's restart reopened it there, or
+# the unconfirmed start above came up late): the Dispatch goes there, nothing opened or typed.
+fresh; transcripts; rm -f "$FAKE_LOG.send" "$FAKE_LOG.create"; running 4242 sid1 term_moved
+out=$(FAKE_PANE=term_pane FAKE_PANE_GONE=1 FAKE_CREATE=1 bash "$C" resume AB-1 2>&1); rc=$?
+check 'runs in a new pane: exit 0' "$rc" 0
+has 'runs in a new pane: the Dispatch goes there' "$(cat "$FAKE_LOG" 2>/dev/null)" '--terminal term_moved'
+[ -s "$FAKE_LOG.create" ] || [ -s "$FAKE_LOG.send" ] && no 'runs in a new pane: opened and typed nothing' || ok 'runs in a new pane: opened and typed nothing'
+has 'runs in a new pane: says which way it went' "$out" 'in the pane it runs in now'
+
+# Its pane gone and the session runs outside Orca (no terminal handle): a new worker, nothing typed.
+fresh; transcripts; rm -f "$FAKE_LOG.send" "$FAKE_LOG.create"; running 4242 sid1 ''
+FAKE_PANE=term_pane FAKE_PANE_GONE=1 FAKE_CREATE=1 bash "$C" resume AB-1 >/dev/null 2>&1
+fellback 'runs outside Orca'
+[ -s "$FAKE_LOG.create" ] && no 'runs outside Orca: opened nothing' || ok 'runs outside Orca: opened nothing'
+fresh; transcripts; rm -f "$FAKE_LOG.send" "$P/sid1.jsonl"
+out=$(FAKE_PANE=term_pane FAKE_START=1 bash "$C" resume AB-1 2>&1)
+fellback 'no session found (a tool result naming the Dispatch is not its prompt)'
+has 'no session found: says it starts a new worker' "$out" 'starting a new worker'
+
+# Relaunched, but never seen running: stop, start nothing beside it.
+inpane HI_RESUME_START_WAIT=1
+[ "$rc" != 0 ] && ok 'unconfirmed relaunch: exit non-zero' || no 'unconfirmed relaunch: exit non-zero'
+has 'unconfirmed relaunch: says look at the pane' "$out" 'look at the pane'
+[ -s "$FAKE_LOG" ] && no 'unconfirmed relaunch: started nothing' || ok 'unconfirmed relaunch: started nothing'
+check 'unconfirmed relaunch: facts unchanged' "$(bash "$C" get AB-1 | jq -r .dispatch)" ctx_old
+
+# --- highness#324: a question of Claude Code's that only the person may answer (an account switch
+# brings them up) waits in the pane. Orca reports none of it (agentWait is null); the screen does.
+export HI_SCREEN_GAP=0
+cat >"$T/account.scr" <<'EOF'
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  This session belongs to another account
+
+  Started as    another account
+  Logged in as  new@x (Org)
+
+  ❯ Exit Claude Code
+    Change login
+    Copy to new@x (Org) and continue
+
+  enter to confirm · esc to exit
+EOF
+cat >"$T/trust.scr" <<'EOF'
+────────────────────────────────
+ Accessing workspace:
+ /w/repo
+ Quick safety check: Is this a project you created or one you trust?
+ ❯ No, exit
+   Yes, I trust this folder
+ enter to confirm · esc to cancel
+EOF
+asked() { # <name> <the question's words>: refused over a question: nothing started, facts kept
+  check "$1: exit 2" "$rc" 2
+  has "$1: names the question" "$out" "$2"
+  has "$1: names the pane" "$out" "${3:-term_pane}"
+  case "$out" in *'got a new Dispatch'*) no "$1: no Dispatch claimed" ;; *) ok "$1: no Dispatch claimed" ;; esac
+  [ -s "$FAKE_LOG" ] && no "$1: started nothing" || ok "$1: started nothing"
+  check "$1: facts unchanged" "$(bash "$C" get AB-1 | jq -r .dispatch)" ctx_old
+}
+typed_nothing() { [ -s "$FAKE_LOG.send" ] && no "$1: typed nothing into it" || ok "$1: typed nothing into it"; }
+
+fresh; transcripts; rm -f "$FAKE_LOG.send" "$FAKE_LOG.create"; running 4242 sid1 term_pane
+out=$(FAKE_PANE=term_pane FAKE_SCREEN="$T/account.scr" bash "$C" resume AB-1 2>&1); rc=$?
+asked 'account question, session running' 'This session belongs to another account'
+typed_nothing 'account question, session running'
+# The session has no status file (folder trust comes before it), so it reads as not running: the
+# relaunch line and its Enter would answer the question.
+# The session is not listed yet (it starts, or waits on folder trust): the terminal is known by its being new.
+tl() { jq -nc --arg p "$T/ws" '{ok: true, result: {terminals: ($ARGS.positional | map({handle: ., connected: true, writable: true, worktreePath: $p, title: "t"}))}}' --args "$@" >"$T/tl.now"; }
+lost_again() { # <env...>: resume once more; <exit> <terminals asked for> <worker>
+  rm -f "$FAKE_LOG" "$FAKE_LOG.create" "$FAKE_LOG.send"
+  env FAKE_PANE=term_pane FAKE_PANE_GONE=closed FAKE_CREATE=1 HI_RESUME_START_WAIT=1 "$@" bash "$C" resume AB-1 >"$T/again.out" 2>&1; rc=$?
+  printf '%s %s %s %s\n' "$rc" "$(cat "$FAKE_LOG.create" 2>/dev/null | wc -l | tr -d ' ')" "$([ -s "$FAKE_LOG" ] && echo started || echo none)" "$([ -s "$FAKE_LOG.send" ] && echo typed || echo -)"
+}
+tl term_mine; inpane FAKE_PANE_GONE=closed FAKE_CREATE=1 FAKE_LOST=none FAKE_TL="$T/tl.now" HI_RESUME_START_WAIT=1
+check 'its answer lost, no session seen: no new worker' "$rc $([ -s "$FAKE_LOG" ] && echo started || echo none)" '2 none'
+has 'and says where to look' "$out" "look at the workspace $T/ws"
+tl term_mine term_other
+check 'the next resume, a terminal more there: nothing opened, typed or started' "$(lost_again FAKE_TL="$T/tl.now")" '2 0 none -'
+has 'and it names that terminal' "$(cat "$T/again.out")" 'term_other'
+check 'the next resume, Orca lists no terminals: the same' "$(lost_again)" '2 0 none -'
+tl term_mine
+check 'the next resume, none more: a terminal is opened' "$(lost_again FAKE_TL="$T/tl.now" FAKE_START=1)" '0 1 started -'
+check 'and that is over' "$(bash "$C" get AB-1 | jq -r '.reopening // "none"')" none
 inpane FAKE_LOST=runtime_timeout HI_RESUME_START_WAIT=1
 check 'the typed line never arrived, and no clear no: no new worker' "$rc $([ -s "$FAKE_LOG" ] && echo started || echo none)" '2 none'
 
