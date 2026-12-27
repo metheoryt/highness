@@ -3210,7 +3210,7 @@ bots_held() {
     | ($a.bots_seen == $seen) as $still
     | (if $still then ($a.bots_at // $t) else $t end) as $at
     | ($t - $at >= $q) as $quiet
-    | reduce (["findings", "finding_ids"], ["bot_comments", "bot_comment_ids"]) as [$n, $i]
+    | (reduce (["findings", "finding_ids"], ["bot_comments", "bot_comment_ids"]) as [$n, $i]
         ($b + {bots_new: {}};
          ($a | ids($i)) as $sent | ($b | ids($i)) as $now
          | ([($b[$n] // 0) - ($a[$n] // 0), 0] | max) as $more
@@ -3227,7 +3227,7 @@ bots_held() {
            elif $quiet then .bots_new[$n] = $more
            # Still moving: the count sent stays (lowered to a count that fell), so nothing fires.
            elif has($n) then .[$n] = ([$a[$n], $b[$n]] | min)
-           else . end) as $out
+           else . end)) as $out
     | {before: $a, after: $out, note: ($out + {v: 2, fp: $fp, ip: $ip, bots_seen: $seen, bots_at: $at} | del(.bots_new))}'
 }
 
