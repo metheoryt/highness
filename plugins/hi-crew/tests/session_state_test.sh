@@ -99,7 +99,7 @@ rm -f "$DIR/s-2"
 PID='12x' ev Stop s-7
 check 'a pid that is not a number is not stored' "$(field s-7 7)" ''
 rm -f "$DIR/s-7"
-PID=999999 ev Stop s-5; CWD=$T/ws/AB-10 PID=999999 ev Stop s-5
+PID=999999999 ev Stop s-5; CWD=$T/ws/AB-10 PID=999999999 ev Stop s-5
 get "$T/ws/AB-10" >/dev/null; check 'dead pid: not believed' "$?" 1
 check 'dead pid: the line is removed' "$(ls "$DIR")" 's-1'
 # No pid: believed while young.

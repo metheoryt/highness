@@ -160,7 +160,7 @@ kill -0 $a 2>/dev/null && r=held || r=through
 rm "$SANDBOX/hang"; wait $a; quiet
 assert_eq "hangs again after a dead network: not held for the whole limit" through "$r"
 assert_contains "…and told so" "$(cat "$SANDBOX/o")" 'still being refreshed'
-later; mkdir -p "$(ls -d "$STATE"/*/ | sed -n 1p)lock"; for d in "$STATE"/*/lock; do echo 1 >"$d/at"; (exit 0) & p=$!; wait $p; echo $p >"$d/pid"; done
+later; mkdir -p "$(ls -d "$STATE"/*/ | sed -n 1p)lock"; for d in "$STATE"/*/lock; do echo 1 >"$d/at"; echo 999999999 >"$d/pid"; done
 push alpha v10; say "$UMB" >/dev/null
 assert_eq "a dead pass's lock is taken over" v10 "$(cat "$UMB/alpha/f")"
 later; push alpha new other; : >"$SANDBOX/hang"; HI_CLONES_WAIT=1 say "$UMB" >/dev/null
