@@ -59,7 +59,9 @@ Below, `$O` stands for that executable.
   | `crew.bot_ignore_patterns` | regexes (jq syntax) for the known noise among `crew.bots` logins' plain comments, which otherwise all go to the worker: nobody knows which bots will come or what they will report, so an unknown bot's word reaches the worker and the team silences what it knows (an "all clear" header, `Auto-assigned reviewers`). A changed list fires nothing for the comments already there | none: every plain comment of a `crew.bots` login goes to the worker |
   | `crew.bot_quiet` | minutes the review bots' counts and the PR head must stand still before their findings and comments go to the worker, all in one round: a bot that posts one finding at a time is not a round per finding, and a push restarts the wait. A CI failure, people's comments and approvals are never held. Longer than the gap between two posts of the slowest bot; 0 sends on the pass that sees them | 15 |
 
-  Read them at that root: `(cd "$(bash "$C" root)" && bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get '.crew.<key>')`.
+  Read them at that root: `r=$(bash "$C" root) && (cd "$r" && bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get '.crew.<key>')`.
+  When `root` prints nothing and exits 2, Orca did not say which Run this session holds: do what its error line
+  says, and never go on with the directory you stand in, nor name it as `--root`.
 - **The watch.** Workers report on their own, but nobody tells the person when a PR is merged,
   CI fails or a person comments while the worker is idle. `bash "$C" watch-install` sets up an
   Orca automation, "hi-crew watch", that looks at every open ticket's PR every 10 minutes and
@@ -142,7 +144,8 @@ Below, `$O` stands for that executable.
    never stops a manual start and never becomes a question. Exit 1 means no hi-crew hook runs in
    that worker (its dialogs, its state and its rules restated after a compaction are
    lost); offer `/hi-crew:setup` for it.
-4. **This session's Run.** `bash "$C" run` prints it when this session already has one; use it.
+4. **This session's Run.** `bash "$C" run` prints it when this session already has one; use it. Exit 3
+   is Orca not answering, not "none": do what its error line says, and create no Run for it.
    None yet: `$O orchestration run-create --objective "hi-crew" --json`, then
    `bash "$C" run <run_id>` to register it; that also pins the coordinator root from the cwd, so
    register it from the umbrella or the repo whose team file applies. Never take another session's Run to start a
@@ -288,7 +291,7 @@ shows as its missed report; while no batch comes, none is owed.
 **An idea while you wait.** When you are about to end a turn and this session has nothing left but
 to wait on its workers (none waits on the person: no ask, gate, approval or dialog unanswered; no
 ticket waits to start), offer one open idea to talk through, in one line, and end your turn:
-`bash "${CLAUDE_PLUGIN_ROOT}/lib/tracker.sh" --root "$(bash "$C" root)" ideas | sed -n 1p` gives the
+`r=$(bash "$C" root) && bash "${CLAUDE_PLUGIN_ROOT}/lib/tracker.sh" --root "$r" ideas | sed -n 1p` gives the
 idea touched least recently, from the root and, for an umbrella, each repo it lists. Skip one the
 person already put off in this session (take the next line). No idea, or a `skipped` line (not
 GitHub Issues): offer nothing and say nothing of it. Offer once per wait, never while something

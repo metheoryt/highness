@@ -31,9 +31,10 @@ does (they keep it in their own config) and stop.
 4. Take the user's word, and only theirs: never answer an item yourself, never fill in a point they left open.
 5. Write the reply file and run the command `show` named:
 
-   - **a question**: `{"body": "<their decisions, said to be theirs>", "points": [{"took": "option"|"own"|"reframed",
-     "picked": "<the option's name>"|null, "reply": "<their words, unchanged>"}]}`, one point per point of the item, in its
-     order. One yes to the whole list is `{"body": …, "reply": "<their words>"}` with no `points`: it takes every
+   - **a question**: `{"body": "<their decisions, said to be theirs>", "points": [{"question": "<that point's question, copied>",
+     "took": "option"|"own"|"reframed", "picked": "<the option's name>"|null, "reply": "<their words, unchanged>"}]}`, one
+     point per point of the item, in its order: a point that names another question than the item's there is refused.
+     One yes to the whole list is `{"body": …, "reply": "<their words>"}` with no `points`: it takes every
      recommendation and is kept as a yes to all, so never copy it into each point. `bash "$C" inbox answer <id> <reply-file>`.
    - **a step**: `bash "$C" action-show <KEY> <id>`, and show its script, its `HEAD now`, the commits since and its check
      line as printed. On a yes: `{"body": "<their words>", "reply": "<their whole message, unchanged>"}` and

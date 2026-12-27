@@ -139,7 +139,7 @@ cmd_tell() {
   st=$(jq -r --arg p "$(fact "$t" pr)" 'select($p != "" and .pr == $p) | .state // empty' "$DIR/watch/$1.json" 2>/dev/null)
   case "$st" in merged|closed) printf 'the pull request of %s is %s already; nothing more will come\n' "$1" "$st"; return 0 ;; esac
   pass_is "$run" || die "tell: $1 is not under a Run the watch holds: the session that holds its Run ($run) is told of it as before"
-  own=$(cmd_run) || die 'tell: this session has no hi-crew Run to be told in (crew.sh run <run_id>, /hi-crew:start step 4)'
+  own=$(need_run tell 'this session has no hi-crew Run to be told in (crew.sh run <run_id>, /hi-crew:start step 4)') || exit 2
   [ "$own" != "$run" ] || die "tell: this session holds the Run of $1 itself and hears of it all"
   cmd_record "$1" "$(printf '%s' "$t" | jq -c --arg r "$own" '{tell: ((.tell // []) + [$r] | unique)}')"
   printf 'this session is told once, when %s has merged or ended without it\n' "$1"
