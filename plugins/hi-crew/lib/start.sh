@@ -524,7 +524,7 @@ start_mend() {
   start_settle "$key" 2>/dev/null </dev/null
   case "$ST" in
     finished) start_counted "$key"; cause=news told="its start was cut off after its worker started; the worker, $ST_D, is recorded now and works on" ;;
-    lost) cause="lost $ST_D" told="its start was cut off, and the worker it started ($ST_D) is gone: crew.sh resume $key continues it" ;;
+    lost) start_counted "$key"; cause="lost $ST_D" told="its start was cut off, and the worker it started ($ST_D) is gone: crew.sh resume $key continues it" ;;
     free) start_drop "$key" "$ST_ID" || return 0
       told="its start was cut off before a worker ran: nothing runs, start it again"
       # A task's worker or a handover is no ticket's start: the same command, not start.

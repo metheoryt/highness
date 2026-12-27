@@ -64,6 +64,10 @@ unset FAKE_STOP_FAIL
 fresh; (FAKE_KILL=after kstart --facts '{"autostart":true}') 2>/dev/null
 bash "$C" watch >/dev/null 2>&1
 check 'watch: an unattended one is counted' "$(cut -f2,3 "$S/autostart/starts" | tr '\t' ' ')" 'widgets-8 inbox'
+fresh; (FAKE_KILL=after kstart --facts '{"autostart":true}') 2>/dev/null
+jq -c '{run: "run_aaa111", dispatchId: .dispatch_id, taskId: .id, state: "failed", stage: "process_exited", terminal: "term_9", workspace: .ws}' "$T/tasks" >"$T/workers"
+bash "$C" watch >/dev/null 2>&1; : >"$T/workers"
+check 'watch: nor is one forgotten whose worker is gone by then' "$(told | grep -c 'is gone: crew.sh resume') $(cut -f2,3 "$S/autostart/starts" 2>/dev/null | tr '\t' ' ')" '1 widgets-8 inbox'
 
 # Orca hangs: the look goes on at its limit, the key stays held, and the next look finishes it.
 fresh; (FAKE_KILL=after kstart) 2>/dev/null

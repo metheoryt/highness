@@ -3614,7 +3614,7 @@ find_pr() { # <facts json>
   # No answer, no login, no tool or a team's command that cannot tell is not the same as none. A host no one
   # configured, or no origin on a forge, never answers: nothing to wait for.
   case "$none$url" in
-    2*'the origin is not on a forge'*) none=1 ;;
+    2*'the origin is not on a forge'*|2*'the origin does not name '*) none=1 ;;
     2*'this tree has no origin remote'*) [ -n "$(git -C "$ws" remote 2>/dev/null)" ] || none=1 ;;
   esac
   url=$(printf '%s\n' "$url" | grep '^{')   # past what it said on stderr
