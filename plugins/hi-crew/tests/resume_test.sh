@@ -518,6 +518,14 @@ asked 'account question, session running' 'This session belongs to another accou
 typed_nothing 'account question, session running'
 # The session has no status file (folder trust comes before it), so it reads as not running: the
 # relaunch line and its Enter would answer the question.
+# The session is not listed yet (it starts, or waits on folder trust): the terminal is known by its being new.
+tl() { jq -nc --arg p "$T/ws" '{ok: true, result: {terminals: ($ARGS.positional | map({handle: ., connected: true, writable: true, worktreePath: $p, title: "t"}))}}' --args "$@" >"$T/tl.now"; }
+tl term_mine; inpane FAKE_PANE_GONE=closed FAKE_CREATE=1 FAKE_LOST=none FAKE_TL="$T/tl.now"
+check 'its answer lost, no session yet: no new worker' "$rc $([ -s "$FAKE_LOG" ] && echo started || echo none)" '2 none'
+tl term_mine term_new; : >"$FAKE_LOG.create"
+FAKE_PANE=term_pane FAKE_PANE_GONE=closed FAKE_CREATE=1 FAKE_TL="$T/tl.now" FAKE_SCREEN="$T/trust.scr" bash "$C" resume AB-1 >"$T/again.out" 2>&1; rc=$?
+check 'the next resume, a question on that terminal: no second terminal, no new worker' "$rc $(wc -l <"$FAKE_LOG.create" | tr -d ' ') $([ -s "$FAKE_LOG" ] && echo started || echo none)" '2 0 none'
+has 'and it names that terminal' "$(cat "$T/again.out")" 'term_new'
 inpane FAKE_START=1 FAKE_SCREEN="$T/trust.scr"
 asked 'trust question, session not listed' 'folder-trust'
 typed_nothing 'trust question, session not listed'

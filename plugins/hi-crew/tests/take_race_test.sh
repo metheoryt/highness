@@ -25,8 +25,9 @@ case "$1 $2" in
         --remove-label) jq -c --arg l "$2" 'map(select(. != $l))' "$FAKE/labels" >"$FAKE/l.$$" && mv "$FAKE/l.$$" "$FAKE/labels" ;;
       esac; shift
     done ;;
-  "issue comment") [ ! -e "$FAKE/mute" ] || { echo 'HTTP 403' >&2; exit 1; }
+  "issue comment")
     [ ! -e "$FAKE/rival" ] || { cat "$FAKE/rival" >>"$FAKE/comments.jsonl"; rm "$FAKE/rival"; }
+    [ ! -e "$FAKE/mute" ] || { echo 'HTTP 403' >&2; exit 1; }
     jq -Rsc '{body: rtrimstr("\n"), createdAt: "2030-01-01T00:00:00Z"}' >>"$FAKE/comments.jsonl"
     [ ! -e "$FAKE/after" ] || { cat "$FAKE/after" >>"$FAKE/comments.jsonl"; rm "$FAKE/after"; } ;;
   *) exit 1 ;;
@@ -70,6 +71,11 @@ for how in github tracker; do
   check "$how, the ticket cannot be read back: taken, the worker runs" "$rc $(stopped)" '0 running'
   has "$how, the ticket cannot be read back: said" "$out" 'could not be read back'
 
+  fresh; rec; lock w5 ctx_r >"$T/rival"; : >"$T/mute"
+  out=$(bash "$C" take widgets-8 --exclusive 2>&1); rc=$?
+  check "$how, another has it and this one's comment fails: exit 2, stopped, the ticket not given back" "$rc $(stopped) $(labels)" '2 stopped auto in-progress'
+  has "$how, another has it and this one's comment fails: says who" "$out" 'workspace w5, dispatch ctx_r'
+
   # A start cut off after its comment, finished later: the same question.
   fresh; rec '{"starting": {"id": "x", "asked": "2029-06-01T00:00:00Z"}}'; { lock w5 ctx_r; lock w9 ctx_m; } >"$T/comments.jsonl"
   bash "$C" take widgets-8 --finish >/dev/null 2>&1; rc=$?
@@ -93,6 +99,10 @@ for how in github tracker; do
   rm -rf "$T/state2"
 done
 
+for take in null false; do   # with a tracker's take, and with none
+  [ "$take" = null ] && echo '{"crew": {"process": "P."}, "tracker": {"kind": "github"}}' >"$T/root/.claude/highness.json" || echo '{"crew": {"process": "P."}}' >"$T/root/.claude/highness.json"
+  has 'the spec: a later lock of another is no reason to stop' "$(bash "$C" spec --key widgets-8 --title E --root "$T/root" 2>/dev/null | tr '\n' ' ' | tr -s ' ')" 'A lock comment of another dispatch later than yours changes nothing'
+done
 fresh; : >"$T/deaf"
 has 'the ticket cannot be read back: autostart notes it in its log' "$(bash "$C" autostart 2>&1)" 'its lock: the ticket could not be read back'
 # Two of one second, told apart by the fraction.

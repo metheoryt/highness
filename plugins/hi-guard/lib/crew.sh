@@ -2796,13 +2796,15 @@ $bg"
   take_how "$root" >/dev/null; case $? in 1) lock=' On a GitHub
   issue the coordinator may have started that for you: a "'"$TAKE_PREFIX"'" comment that
   names your dispatch is your own lock, so post no other, and the label for work in progress with
-  no such comment from another dispatch may be the coordinator'"'"'s too. Do the whole step of the
+  no such comment from another dispatch may be the coordinator'"'"'s too. A lock comment of another
+  dispatch later than yours changes nothing: the first has the ticket, and that worker stops. Do the whole step of the
   team process all the same, and see that the label is on.' ;; esac
   if take_how "$root" >/dev/null; then
     take='- Read the ticket in full, comments included, then check it is not already done (below) before
   you plan, branch or change anything. The ticket is already taken: the coordinator took it
   for this workspace as you were started (a "'"$TAKE_PREFIX"'" comment names your
-  dispatch), so never take it again and skip the team process'"'"'s step that takes it. It stays
+  dispatch), so never take it again and skip the team process'"'"'s step that takes it. A lock comment of another
+  dispatch later than yours changes nothing: the first has the ticket, and that worker stops. It stays
   taken while you hold it: when you find it already done or stop without finishing it, say in
   your worker_done that the ticket is still taken, for a person to release. A comment from'
   else
@@ -5563,6 +5565,8 @@ take_github() {
     take_late "$first"; return 2
   fi
   printf '%s the comment failed: %s\n' "$warn" "$(printf '%s\n' "$cur" | tail -1 | sed 's/^tracker: //')" >&2
+  first=$(take_first "$key" "$was" "$(route_tracker read "$key" 2>/dev/null </dev/null)" "$7" 2>/dev/null)
+  [ -z "$first" ] || { take_late "$first"; return 2; }
   [ -z "$why" ]
 }
 
@@ -5683,7 +5687,11 @@ cmd_take() {
         err="the move to active failed: $(printf '%s\n' "$cur" | tail -1 | sed 's/^tracker: //')"
       elif ! cur=$(printf '%s\n' "$text" | (cd "$root" && sh -c "$tr comment $(q "$key")") 2>&1); then
         err="the lock comment failed: $(printf '%s\n' "$cur" | tail -1 | sed 's/^tracker: //')"
-        if [ -n "$role" ] && [ "$role" != active ]; then
+        # Another machine's lock may stand there by now: then the ticket is its, and given back it would be free
+        # to a third.
+        first=$(take_first "$key" "$was" "$(cd "$root" && sh -c "$tr read $(q "$key")" 2>/dev/null </dev/null)" "${d:-none}" 2>/dev/null)
+        if [ -n "$first" ]; then err="$(take_late "$first"); $err"
+        elif [ -n "$role" ] && [ "$role" != active ]; then
           (cd "$root" && sh -c "$tr move $(q "$key") $(q "$role")") >/dev/null 2>&1 \
             && err="$err; moved back to $role" || err="$err; moving it back to $role failed too"
         fi
@@ -6093,13 +6101,29 @@ carry_trust() {
 resume_merged() {
   [ "$state" != merged ] || printf 'Its pull request %s is merged: open no second one. Only what your brief asks after a merge is left:\ncheck what of it was already done, do the rest, then report (worker_done).\n\n' "$pr"
 }
+# pane_list <workspace>: its open terminals' handles, a JSON list. Exit 1 when Orca did not say.
+pane_list() {
+  local l
+  l=$(bash "$ORCA_SH" terminals "$1" 2>/dev/null </dev/null) || return 1
+  printf '%s\n' "$l" | cut -f1 | jq -Rnc '[inputs | select(. != "")]'
+}
+# pane_since <workspace> <pane_list before>: a terminal that is there since then. Exit 1 when none is, or that
+# cannot be told.
+pane_since() {
+  local now
+  [ -n "$2" ] && now=$(pane_list "$1") || return 1
+  jq -nre --argjson a "$2" --argjson b "$now" '$b - $a | .[0] // empty'
+}
 resume_in_pane() {
-  local key=$1 facts=$2 d=$3 handle=$4 asked=$5 ws run pane again='' sid sids row s pid h dir cd acct line tr model title sf out rc i m where off=''
+  local key=$1 facts=$2 d=$3 handle=$4 asked=$5 ws run pane again='' sid sids row s pid h dir cd acct line tr model title sf out rc i m had where off=''
   shift 5
   ws=$(printf '%s' "$facts" | jq -r "$WS_PATH")
   run=$(printf '%s' "$facts" | jq -r '.run // empty')
   # The terminal an earlier resume opened, when it stopped there on a question: no second one beside it.
-  pane=$(lost_pane "$d") || { pane=$(printf '%s' "$facts" | jq -r '.reopened // empty'); [ -n "$pane" ] && pane_open "$pane" || pane=''; again=$pane; }
+  pane=$(lost_pane "$d") || { pane=$(printf '%s' "$facts" | jq -r '.reopened // empty'); [ -n "$pane" ] && pane_open "$pane" || pane=''
+    # Or the one Orca was asked for and never named: the one that is there since.
+    [ -n "$pane" ] || pane=$(pane_since "$ws" "$(printf '%s' "$facts" | jq -c '.reopening // empty')") || pane=''
+    again=$pane; }
   where='in its own pane'
   [ -z "$pane" ] || no_question screen_waits "$key" "$pane"   # before anything is typed there, or started beside it
   sids=$(sessions_of "$ws" "$@") || return 1
@@ -6151,16 +6175,21 @@ EOF
       # Not for Claude Code's default ~/.claude: set to it, CLAUDE_CONFIG_DIR makes Claude read
       # ~/.claude/.claude.json instead of ~/.claude.json, a second global config (highness-91).
       [ -n "$acct" ] && [ -z "$off" ] && line="CLAUDE_CONFIG_DIR=$(q "$acct") $line"
+      had=$(pane_list "$ws") || had=''
       orca_call terminal create --worktree "path:$ws" --keep-open --title "$key (resumed)" --command "$line" </dev/null
       pane=$(printf '%s' "$OC_OUT" | jq -r 'select(.ok == true) | .result.terminal.handle // .result.handle // empty' 2>/dev/null) || pane=''
       if [ -z "$pane" ]; then
         ! start_refused || return 1
-        # The session may run there already: no second worker beside it (highness#730).
+        # The session may run there already: no second worker beside it, and no second terminal (highness#730).
         m=$(oc_why)
+        pane=$(pane_since "$ws" "$had") || pane=''
+        [ -n "$pane" ] || [ -z "$had" ] || start_put "$key" "$START_ID" "$(jq -nc --argjson h "$had" '{reopening: $h}')" || :
+      fi
+      if [ -z "$pane" ]; then
         die "resume: whether Orca opened a terminal for $key's session is not known${m:+ ($m)}; no new worker started. In Orca, look at the workspace $ws: a terminal \"$key (resumed)\" there that waits on a question needs its answer, then run resume again, which goes on in the session that runs"
       fi
       where='in a new terminal of its workspace'
-      start_put "$key" "$START_ID" "$(jq -nc --arg p "$pane" '{reopened: $p}')" || :
+      start_put "$key" "$START_ID" "$(jq -nc --arg p "$pane" '{reopened: $p, reopening: null}')" || :
     fi
     # The session its pause stopped is opened anew: none of the wait below may bring it "the pause is over".
     bash "$HERE/hold.sh" drop "$ws" >/dev/null 2>&1
@@ -6200,7 +6229,7 @@ EOF
   # Kept for a question on the pane that takes the text (brief_again).
   cp "$sf" "$DIR/specs/$key.note.md" 2>/dev/null || warn "resume: $key: the note it gets could not be kept ($DIR/specs/$key.note.md)"
   resume_run "$ws" resume "$key" "$(facts_root "$facts")" "$(jq -nc --argjson f "$facts" --arg d "$d" --arg p "$pane" --arg s "$sid" --arg n "$DIR/specs/$key.note.md" '
-    {resumed_in: $p, session: $s, reopened: null, resumed_note: $n, resumed: (($f.resumed // []) + (if $d != "" then [$d] else [] end))}')" --spec-file "$sf" \
+    {resumed_in: $p, session: $s, reopened: null, reopening: null, resumed_note: $n, resumed: (($f.resumed // []) + (if $d != "" then [$d] else [] end))}')" --spec-file "$sf" \
     --task-title "$key: $title (resumed)" --terminal "$pane" --run "$run" ${handle:+--from "$handle"}
   rc=$?
   rm -f "$sf"
@@ -6476,7 +6505,7 @@ cmd_resume() {
   noted="$DIR/specs/$key.resumed.md"
   cp "$sf" "$noted" 2>/dev/null || { warn "resume: $key: its spec with the note could not be kept ($noted)"; noted=''; }
   resume_run "$ws" resume "$key" "$root" "$(jq -nc --argjson f "$facts" --arg d "$d" --arg pr "$pr" --arg n "$noted" '
-    {reopened: null, resumed_note: null, resumed: (($f.resumed // []) + (if $d != "" then [$d] else [] end))}
+    {reopened: null, reopening: null, resumed_note: null, resumed: (($f.resumed // []) + (if $d != "" then [$d] else [] end))}
     + (if $n != "" then {resumed_spec: $n} else {} end)
     + (if $pr != "" and ($f.pr // "") == "" then {pr: $pr} else {} end)')" --spec-file "$sf" --task-title "$key: $title (resumed)" \
     --worktree "path:$ws" --keep-open --agent "$agent" ${WFLAGS[@]+"${WFLAGS[@]}"} --run "$run" \
