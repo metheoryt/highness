@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# lib/jobs.sh: the queue of recurring background jobs — due by interval, in its hours, ordered by
-# priority, started only under the budget line, a long one only in a fresh 5-hour window; the exit
-# contract (0 done, 75 again next tick, else retry later); the hours learned from transcripts.
+# lib/jobs.sh: the queue of recurring background jobs — due by interval, in its hours, the latest by
+# its own period first, started only under the budget line, a long one only in a fresh 5-hour window; the exit
+# contract (0 done, 75 again next tick, else retry later). Whether the work is really done: jobs_look_test.sh.
 # No network: HI_BUDGET_RESPONSE stands in for the usage endpoint; jobs run inline.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -9,9 +9,8 @@ JS="$HERE/../lib/jobs.sh"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 # 2000000000 is 03:33 UTC.
 export LC_ALL=C TZ=UTC HIGHNESS_CONFIG="$T/user.json" HIGHNESS_STATE="$T/state" HI_BUDGET_REFRESH=0 \
-  HI_BUDGET_RESPONSE="$T/live.json" HI_NOW=2000000000 HI_ACCOUNT="$T/acct" HI_JOBS_FOREGROUND=1 \
-  HI_JOBS_PROJECTS="$T/projects"
-mkdir -p "$T/acct" "$T/projects" "$T/out"
+  HI_BUDGET_RESPONSE="$T/live.json" HI_NOW=2000000000 HI_ACCOUNT="$T/acct" HI_JOBS_FOREGROUND=1
+mkdir -p "$T/acct" "$T/out"
 fail=0
 ok() { echo "  ok   $1"; }
 no() { echo "  FAIL $1"; fail=1; }
@@ -29,7 +28,7 @@ live() {
      extra_usage: {is_enabled: false}}' >"$T/live.json"
 }
 reset() { rm -rf "$T/state" "$T/acct/highness-hold" "$T/out"/*; echo '{}' >"$HIGHNESS_CONFIG"; }
-add() { bash "$JS" add "$1" "$2" >/dev/null; }
+add() { bash "$JS" add "$1" "$2" >/dev/null 2>&1; }
 tick() { bash "$JS" tick "$@"; }
 line() { printf '%s\n' "$1" | awk -F'\t' -v n="$2" '$1 == n { print $2 }'; }
 ran() { [ -f "$T/out/$1" ] && echo yes || echo no; }
@@ -44,7 +43,7 @@ check 'no jobs: the tick says nothing' "$(tick)" ''
 add a '{"run": "touch \"'"$T"'/out/a\"", "every": "daily"}'
 check 'add writes crew.jobs.<name>' "$(jq -r '.crew.jobs.a.every' "$HIGHNESS_CONFIG")" daily
 bash "$JS" add 'bad name' '{"run": "x"}' >/dev/null 2>&1 && no 'a name with a space is refused' || ok 'a name with a space is refused'
-bash "$JS" add b '{"every": "daily"}' >/dev/null 2>&1 && no 'a job without run is refused' || ok 'a job without run is refused'
+bash "$JS" add b '{"every": "daily"}' >/dev/null 2>&1 && no 'a job with neither run nor check is refused' || ok 'a job with neither run nor check is refused'
 bash "$JS" remove a >/dev/null
 check 'remove drops it' "$(jq -c '.crew.jobs' "$HIGHNESS_CONFIG")" '{}'
 
@@ -82,7 +81,7 @@ tick >/dev/null
 check 'a failed run is kept with its code' "$(jq -r .rc "$T/state/jobs/f.json")" 3
 has '... and waits its retry' "$(HI_NOW=2000003600 tick)" 'not due for 60 min'
 check '... then runs again' "$(line "$(HI_NOW=2000007200 tick)" f)" started
-check 'list shows a job and its state' "$(bash "$JS" list | cut -f1,2,5)" "$(printf 'f\twaiting, failed\tshort')"
+check 'list shows a job and its state' "$(bash "$JS" list | cut -f1,2,5)" "$(printf 'f\toverdue, failed\tshort')"
 
 
 # --- each run reports to hi's register: the job is a recurring-job entry
@@ -144,26 +143,21 @@ reset
 add x '{"run": "touch \"'"$T"'/out/x\"", "when": "22-4"}'
 check 'a window that wraps midnight holds 03:00' "$(line "$(tick)" x)" started
 
-# --- priority, then how overdue
+# --- the latest first, by its own period; one job per tick; a priority from an older file changes nothing
 reset
-add lo '{"run": "touch \"'"$T"'/out/lo\"", "priority": 1}'
-add hi '{"run": "touch \"'"$T"'/out/hi\"", "priority": 5}'
-tick >/dev/null
-check 'the higher priority starts first' "$(ran hi)/$(ran lo)" yes/no
-check '... one job per tick' "$(line "$(HI_NOW=2000000060 tick)" lo)" started
-reset
-add p '{"run": "touch \"'"$T"'/out/p\""}'; add q '{"run": "touch \"'"$T"'/out/q\""}'
+add day '{"run": "touch \"'"$T"'/out/day\""}'; add week '{"run": "touch \"'"$T"'/out/week\"", "every": "weekly", "priority": 5}'
 mkdir -p "$T/state/jobs"
-echo '{"last_ok": '$((2000000000 - 86400 - 60))'}' >"$T/state/jobs/p.json"
-echo '{"last_ok": '$((2000000000 - 86400 - 7200))'}' >"$T/state/jobs/q.json"
+echo '{"last_ok": '$((2000000000 - 86400 - 43200))'}' >"$T/state/jobs/day.json"
+echo '{"last_ok": '$((2000000000 - 604800 - 86400))'}' >"$T/state/jobs/week.json"
 tick >/dev/null
-check 'same priority: the more overdue first' "$(ran q)/$(ran p)" yes/no
+check 'half a day late of a day goes before a day late of a week' "$(ran day)/$(ran week)" yes/no
+check '... one job per tick' "$(line "$(HI_NOW=2000000060 tick)" week)" started
 
 # --- one at a time
 reset
 add r '{"run": "touch \"'"$T"'/out/r\""}'
-mkdir -p "$T/state/jobs"; echo '{"pid": '$$', "started": 2000000000}' >"$T/state/jobs/busy.json"
 add busy '{"run": "true", "every": "weekly"}'
+mkdir -p "$T/state/jobs"; echo '{"pid": '$$', "started": 2000000000}' >"$T/state/jobs/busy.json"
 out=$(tick)
 check 'while one runs nothing else starts' "$(ran r)" no
 has '... and it says which runs' "$out" "$(printf 'busy\trunning')"
@@ -180,25 +174,6 @@ reset
 add s '{"run": "touch \"'"$T"'/out/s\""}'
 live 95 600 93 302400
 has '... but not when the week is over its line' "$(tick)" 'over the budget line'
-
-# --- the work hours are the person's own prompts
-reset; P="$T/projects/p"; rm -rf "$T/projects"/*; mkdir -p "$P/s1/subagents"
-turns() { # <file> <hour> <n> <a turn's fields>
-  jq -nc --arg h "$2" --argjson n "$3" --argjson o "$4" 'range($n) | {type: "user", timestamp: "2033-05-17T\($h):00:00.000Z", message: {content: "do it"}} * $o' >>"$1"
-}
-turns "$P/s1.jsonl" 09 120 '{}'
-turns "$P/s1/subagents/a.jsonl" 02 120 '{"isSidechain": true}'
-turns "$P/s1.jsonl" 03 120 '{"origin": {"kind": "agent"}}'
-turns "$P/s1.jsonl" 04 120 '{"message": {"content": " <task-notification>done</task-notification>"}}'
-turns "$P/s2.jsonl" 05 1 '{"message": {"content": "You are working inside Orca, a multi-agent IDE."}}'; turns "$P/s2.jsonl" 05 120 '{}'
-turns "$P/s3.jsonl" 11 60 '{"message": {"content": [{"type": "text", "text": "look at this"}]}}'
-check 'hours: no subagent, other session, program or coordinator counts' "$(bash "$JS" hours)" '9,11'
-rm -rf "$T/projects"/*
-# A path in another script (jq 1.7 counts index in bytes), and a first row whose time does not read.
-reset; P="$T/projects/проект"; mkdir -p "$P"
-turns "$P/s.jsonl" 08 1 '{"timestamp": "2033-05-17T08:00:00+00:00"}'; turns "$P/s.jsonl" 09 120 '{}'
-check 'hours: a path that is not ASCII, and one row that does not read' "$(bash "$JS" hours)" 9
-rm -rf "$T/projects"/*
 
 # --- a long job: only in a fresh 5-hour window, only in off-hours
 reset
@@ -274,52 +249,19 @@ tick >/dev/null
 check 'a held job'"'"'s marker says job, and resume leaves it' "$(tr '\n' ' ' <"$T/out/h")" 'job []'
 check '... the queue clears it after the run' "$(ls "$T/state/held" 2>/dev/null)" ''
 
-# --- the learned hours
+# --- the off-hours are the person's own, else 1-6
 reset
-mkdir -p "$T/projects/p"
-{
-  # 150 of the person's prompts at 10:00-14:59 UTC, 2 at 03:00; machine prompts at 04:00.
-  i=0; while [ $i -lt 150 ]; do
-    printf '{"type":"user","entrypoint":"cli","timestamp":"2033-05-17T%02d:%02d:00.123Z","message":{"role":"user","content":"do the thing"}}\n' $((10 + i % 5)) $((i % 60))
-    i=$((i + 1)); done
-  i=0; while [ $i -lt 2 ]; do printf '{"type":"user","entrypoint":"cli","timestamp":"2033-05-17T03:0%d:00.5Z","message":{"role":"user","content":"late"}}\n' $i; i=$((i + 1)); done
-  i=0; while [ $i -lt 60 ]; do printf '{"type":"user","entrypoint":"cli","timestamp":"2033-05-17T04:%02d:00Z","message":{"role":"user","content":"Please carry out this task from my Orca coordinator"}}\n' $i; i=$((i + 1)); done
-  # What Orca's mail and the hold type into a worker at 07:00 and 08:00 (typed.jq).
-  i=0; while [ $i -lt 60 ]; do printf '{"type":"user","entrypoint":"cli","timestamp":"2033-05-17T07:%02d:00Z","message":{"role":"user","content":"──── From: run:run_1 (status) ────"}}\n' $i; i=$((i + 1)); done
-  i=0; while [ $i -lt 60 ]; do printf '{"type":"user","entrypoint":"cli","timestamp":"2033-05-17T08:%02d:00Z","message":{"role":"user","content":"The pause is over: the plan budget is back under its line"}}\n' $i; i=$((i + 1)); done
-  i=0; while [ $i -lt 60 ]; do printf '{"type":"user","entrypoint":"sdk-cli","timestamp":"2033-05-17T05:%02d:00Z","message":{"role":"user","content":"a headless run"}}\n' $i; i=$((i + 1)); done
-  printf '{"type":"user","timestamp":"2033-05-17T06:00:00Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x"}]}}\n'
-} >"$T/projects/p/s.jsonl"
-check 'work hours: the busy ones, not machine prompts or headless runs' "$(bash "$JS" hours)" '10,11,12,13,14'
-add n '{"run": "touch \"'"$T"'/out/n\"", "when": "off"}'
-check '"off" = the hours not worked' "$(line "$(tick)" n)" started
-echo '{"crew": {"jobs": {"n": {"run": "true", "when": "off"}}}}' >"$HIGHNESS_CONFIG"
-rm -rf "$T/state"; mkdir -p "$T/state/jobs"
-has 'at 11:00 an off-hours job waits' "$(HI_NOW=$((2000000000 + 8 * 3600)) tick)" 'outside its hours'
-rm -rf "$T/state" "$T/projects/p"
-check 'too few prompts: nothing learned' "$(bash "$JS" hours)" ''
-echo '{"crew": {"jobs": {"n": {"run": "true", "when": "off"}}}}' >"$HIGHNESS_CONFIG"
-rm -rf "$T/state"
-check '... and the default 1-6 holds 03:00' "$(line "$(tick)" n)" started
+add n '{"run": "true", "when": "off"}'
+check '"off" with nothing set holds 03:00' "$(line "$(tick)" n)" started
+reset
+echo '{"crew": {"queue": {"off_hours": "22-23"}, "jobs": {"n": {"run": "true", "when": "off"}}}}' >"$HIGHNESS_CONFIG"
+has '... and what the person set holds over it' "$(tick)" 'outside its hours (22-23)'
 
-# --- recommended jobs: offered per project, never added by themselves
-reset
-mkdir -p "$T/um/api"; T=$(cd "$T" && pwd -P); git init -q "$T/um"; git init -q "$T/um/api"; printf 'api https://github.com/acme/api\n' >"$T/um/repos.txt"
-rec() { bash "$JS" recommended "$1" | awk -F'\t' -v f="$2" '$1 == "sweep" { print $f }'; }
-check 'recommended: missing, with the job to add' "$(rec "$T/um" 2)|$(rec "$T/um" 3)|$(rec "$T/um" 4 | jq -r '.dir + " " + .every + " " + .recommended')" "missing|sweep-um|$T/um daily sweep"
-check 'nothing is added by asking' "$(cat "$HIGHNESS_CONFIG")" '{}'
-bash "$JS" add sweep-um "$(rec "$T/um" 4 | jq -c '.every = "3d"')" >/dev/null
-check 'added: on, with the interval the person set' "$(rec "$T/um" 2)|$(rec "$T/um" 4 | jq -r .every)" 'on|3d'
-check 'a clone is covered by the umbrella'"'"'s' "$(rec "$T/um/api" 2)" umbrella
-bash "$JS" add mine "$(rec "$T/um/api" 4)" >/dev/null
-check 'or has one of its own, under any name' "$(rec "$T/um/api" 2)|$(rec "$T/um/api" 3)" 'on|mine'
-mkdir -p "$T/two/um"
-check 'another project of the same name gets another job name' "$(rec "$T/two/um" 2)|$([ "$(rec "$T/two/um" 3)" != sweep-um ] && echo other)" 'missing|other'
-bash "$JS" decline sweep-um >/dev/null 2>&1; check 'a job the person has is not declined over' "$?" 2
-reset; bash "$JS" decline sweep-um >/dev/null
-check 'a no is kept' "$(rec "$T/um" 2)|$(jq -c .crew.jobs "$HIGHNESS_CONFIG")" 'declined|{"sweep-um":null}'
-add a '{"run": "true"}'
-check 'and stops no other job' "$(line "$(tick)" a)|$(bash "$JS" list | cut -f1)" 'started|a'
+# --- a job declined when highness still offered some, and one that was taken then
+reset; mkdir -p "$T/proj"; T=$(cd "$T" && pwd -P)
+jq -nc --arg d "$T/proj" '{crew: {jobs: {no: null, old: {run: "x", dir: $d, recommended: "sweep"}, new: {run: "\"${HIGHNESS_BIN_DIR:-$HOME/.local/bin}/highness\" sweep run --public", dir: $d}, other: {run: "sweep the floor"}}}}' >"$HIGHNESS_CONFIG"
+check 'a null is no job' "$(bash "$JS" list | cut -f1 | tr '\n' ' ')" 'new old other '
+check 'the sweeps are found by the old mark and by what they run' "$(bash "$JS" sweeps)" "$(printf 'old\t%s\nnew\t%s' "$T/proj" "$T/proj")"
 
 # the workspaces' sweep (wt-sweep.sh) goes with the tick, job or no job, once the person's own file says so
 reset; swept() { [ -s "$HIGHNESS_STATE/workspaces/last" ] && echo yes || echo no; }

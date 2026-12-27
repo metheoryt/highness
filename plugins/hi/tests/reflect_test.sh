@@ -75,7 +75,7 @@ has "$S" 'a copy of the idea is taken out of the findings' 'take out any line th
 has "$S" 'a failed search goes on' 'When the search fails, say so in one line'
 has "$F" 'the search refuses the idea' 'NEED_CONTEXT: the search must not see the idea'
 has "$F" 'the script leaves SKIP out' 'lib/tracker.sh" search --not <each SKIP ticket and pull request>'
-has "$F" 'the team setting is read' 'get .reflect.where'
+has "$F" 'the team setting is read' 'path .reflect.where'
 has "$F" 'umbrella clones are searched by path' 'lib/umbrella.sh" project'
 has "$F" 'four answers' 'status: exists | half exists | in progress | not found'
 has "$F" 'what could not be searched is said' 'not searched: <each place you could not look at, and why'

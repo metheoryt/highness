@@ -2,12 +2,16 @@
 # job.sh — a recurring job's runs, reported to the register's log (reference/job.md).
 #
 #   job.sh report <id> [--exit N] [--did TEXT] [--skipped TEXT] [--started UTC [--duration S]] [--log FILE] [--due P]
+#              [--result-at UTC | --no-result TEXT]
 #       one report about entry <id>, filed by whoever ran the job and holds its exit status (a job
 #       queue, a systemd ExecStopPost=, a watch's exit trap): with --exit, `result: exit N`
 #       confirmed by `exit`, and on a non-zero N the last lines of --log FILE; with an empty one
 #       (the job never started, or its exit is unknown), a failed run with no exit code; without
 #       --exit, an unconfirmed report. --started gives the run's start, and the duration is counted from it to
 #       now, or given in seconds with --duration (a runner that keeps its own clock).
+#       Where a check of the result's own source decides instead (jobs-look.sh): --result-at, when the result
+#       appeared, `confirmed_by` check, and the due runs from that time; --no-result, a failed run in those words,
+#       whatever its exit was.
 #       --due P adds the entry when the register has none (a recurring-job under the person, due P);
 #       an entry that exists is never changed. Exits 0 even when the report cannot be filed (it
 #       warns on stderr), so bookkeeping never fails a job; 2 for bad usage only.
@@ -29,8 +33,10 @@ REGISTER_SH="${HI_REGISTER_SH:-$HERE/register.sh}"
 TAIL_LINES=20
 TAIL_BYTES=4000
 TOOK=''    # the run's duration in seconds, when --duration gives it
+RESULT_AT='' # when a check found the result to have appeared
 NOEXIT=''  # the result of a run --exit gives no number for: killed, or never started
 USAGE='usage: job.sh report <id> [--exit N] [--did TEXT] [--skipped TEXT] [--started UTC [--duration S]] [--log FILE] [--due P]
+              [--result-at UTC | --no-result TEXT]
        job.sh run <id> [--due P] -- <command> [args…]'
 
 die() { printf 'job: %s\n' "$*" >&2; exit 2; }
@@ -66,12 +72,12 @@ file() {
     [ -n "$took" ] || warn "--started '$started' is not a UTC time: no duration"
   fi
   rec=$(jq -cn --arg id "$id" --arg rc "$rc" --arg did "$did" --arg sk "$skipped" --arg started "$started" \
-    --arg took "$took" --arg sig "$sig" --arg noexit "$NOEXIT" --arg tout "$tout" --arg terr "$terr" '
+    --arg took "$took" --arg sig "$sig" --arg noexit "$NOEXIT" --arg ra "$RESULT_AT" --arg tout "$tout" --arg terr "$terr" '
       def opt($k; $v): if $v == "" then {} else {($k): $v} end;
       {kind: "report", entry: $id}
       + (if $did != "" then {did: $did} elif $noexit != "" and $sig == "" then {did: $noexit} elif $took != "" then {did: "ran for \($took)s"} else {did: "ran"} end)
       + opt("skipped"; $sk)
-      + (if $rc != "" then {result: "exit \($rc)", confirmed_by: "exit", exit: ($rc | tonumber)}
+      + (if $ra != "" then {result: "its result is there", confirmed_by: "check", result_at: $ra} elif $rc != "" then {result: "exit \($rc)", confirmed_by: "exit", exit: ($rc | tonumber)}
          elif $noexit != "" then {result: $noexit, confirmed_by: "exit"} else {} end)
       + opt("started_at"; $started)
       + (if $took == "" then {} else {duration_s: ($took | tonumber)} end)
@@ -101,6 +107,8 @@ cmd_report() {
             sig=${2#SIG}; NOEXIT="killed by $sig" ;;
           *) rc=$((10#$2)) ;;
         esac ;;
+      --result-at) printf '%s' "$2" | jq -Re 'fromdateiso8601' >/dev/null 2>&1 || die "bad time: '$2'"; RESULT_AT=$2 ;;
+      --no-result) [ -n "$2" ] || die "$USAGE"; NOEXIT=$2 ;;
       --did) did=$2 ;;
       --skipped) skipped=$2 ;;
       --started) started=$2 ;;

@@ -107,7 +107,7 @@ check 'a tool'\''s output that ends with one is not' "$(typed refusal "ok
 $ref")" false
 
 echo '--- one rule, read by every reader'
-for f in meet.sh jobs.sh turns.jq; do
+for f in meet.sh turns.jq; do
   check "$f reads typed.jq" "$(grep -c 'include "typed"' "$L/$f")" 1
 done
 check 'turns.sh runs turns.jq with lib on the path' "$(grep -c 'jq -cR -L "$HERE"' "$L/turns.sh")" 1

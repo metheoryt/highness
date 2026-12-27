@@ -34,10 +34,9 @@ If the prompt carries a `PROPOSAL:` or an `IDEA:` field, reply
 
 Run the scripts from `CWD`.
 
-1. **The team's guide**, first: `bash "$PLUGIN/lib/config.sh" get .reflect.where` prints a path (`~/` is
-   the home directory; a relative path resolves against the directory `config.sh root` prints, else
-   the git toplevel). Read it and look where it points for this need.
-   Nothing printed: there is none.
+1. **The team's guide**, first: `bash "$PLUGIN/lib/config.sh" path .reflect.where` prints the
+   absolute path of a file. Read it and look where it points for this need. Exit 1: there is none;
+   exit 2: name it under `not searched`, with what the command said.
 2. **This repo**: its agent instructions, docs, domain model and code.
 3. **The tracker and pull requests**, open and closed:
    `bash "$PLUGIN/lib/tracker.sh" search --not <each SKIP ticket and pull request> <words> --or <other words> --or …`,

@@ -24,6 +24,13 @@
 #
 #   config.sh get [--user|--personal] <jq-path>    the value (raw for strings; false prints
 #                                                  false); exit 1 when unset or null
+#   config.sh path [--user|--personal] <jq-path>   the value as an absolute path: `~/` is the home
+#                                                  directory; a relative one is joined to what
+#                                                  `root` prints, else to the git toplevel,
+#                                                  whichever source set it. Never checks that the
+#                                                  file is there. Exit 1 when unset or empty; 2,
+#                                                  with a line on stderr, for a relative path
+#                                                  outside a repo
 #   config.sh list [--user|--personal] <jq-path>   one array element per line from every source;
 #                                                  nothing when unset
 #   config.sh has [--user|--personal] <jq-path>    the file that sets the key, even to null (how a
@@ -266,6 +273,28 @@ EOF
   return 1
 }
 
+# The directory whose team file applies here, physical.
+_root() {
+  local f d
+  f=$(_team_file) || return 1
+  d=${f%/.claude/highness.json}
+  (cd "$d" && pwd -P)
+}
+
+# One base for every source of the key: a clone under an umbrella would else look for the team's
+# file in itself, where another of the same name may lie (highness#692).
+_path() {
+  local v base
+  v=$(_get "$1") && [ -n "$v" ] || return 1
+  case "$v" in
+    /*|[A-Za-z]:[/\\]*) printf '%s\n' "$v"; return 0 ;;   # C:/…: Git Bash
+    '~/'*) printf '%s\n' "$HOME/${v#??}"; return 0 ;;
+  esac
+  base=$(_root) || base=$(git rev-parse --show-toplevel 2>/dev/null) || base=''
+  [ -n "$base" ] || { printf 'config.sh: %s is a relative path (%s) and this is no git repo\n' "$1" "$v" >&2; return 2; }
+  printf '%s\n' "${base%/}/$v"
+}
+
 # A key set to null counts here, unlike _get: `(path(<p>)) as $q | getpath($q[:-1]) | has(last)`.
 _has() {
   local f base
@@ -305,10 +334,11 @@ set -- "$cmd" "$@"
 F='[--user|--personal]'
 case "${1:-}" in
   get)   [ -n "${2:-}" ] || { echo "usage: config.sh get $F <jq-path>" >&2; exit 2; }; _get "$2" ;;
+  path)  [ -n "${2:-}" ] || { echo "usage: config.sh path $F <jq-path>" >&2; exit 2; }; _path "$2" ;;
   list)  [ -n "${2:-}" ] || { echo "usage: config.sh list $F <jq-path>" >&2; exit 2; }; _list "$2" ;;
   has)   [ -n "${2:-}" ] || { echo "usage: config.sh has $F <jq-path>" >&2; exit 2; }; _has "$2" ;;
   files) _files ;;
-  root)  f=$(_team_file) || exit 1; d=${f%/.claude/highness.json}; (cd "$d" && pwd -P) ;;
+  root)  _root ;;
   team)  f=$(_team_file) || exit 1; d=$(cd "${f%/.claude/highness.json}" 2>/dev/null && pwd -P) || exit 1
          printf '%s\n%s\n' "$f" "$(_main_checkout "$d")" ;;
   local) _local_file ;;
@@ -320,5 +350,5 @@ case "${1:-}" in
          _name_it "$d"; exit 3 ;;
   declined) f=$(_team_file) || exit 1; d=$(cd "${f%/.claude/highness.json}" 2>/dev/null && pwd -P) || exit 1
          _is_umbrella "$d" && _named "$(_main_checkout "$d")" .umbrellas_declined ;;
-  *) echo "usage: config.sh get|list|has $F <jq-path> | files $F | root | team | local | trusted | declined" >&2; exit 2 ;;
+  *) echo "usage: config.sh get|path|list|has $F <jq-path> | files $F | root | team | local | trusted | declined" >&2; exit 2 ;;
 esac
