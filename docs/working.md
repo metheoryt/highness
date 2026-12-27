@@ -92,7 +92,7 @@ and it shrinks as the window nears its reset — a leftover about to reset is lo
 
 The reserve is `crew.budget.five_hour_reserve` and `crew.budget.seven_day_reserve` in your own
 config, 15 by default: a fresh 5-hour window lets agents reach 85%, one with an hour left 97%.
-Up to and including 0.1.173 the default was 50; to keep it, set both keys to 50.
+Up to and including 0.1.174 the default was 50; to keep it, set both keys to 50.
 The figures come live from the plan's usage endpoint (no tokens spent, every machine on the account
 counted); a figure that cannot be read holds the start (`crew.budget.on_unknown: "go"` to change
 that). A manual `/hi-crew:start` never holds.
