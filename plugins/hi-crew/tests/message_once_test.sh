@@ -77,6 +77,10 @@ check 'and goes after it' "$(jq -r '[.[] | select(.to_handle == "dispatch:ctx_b"
 new; ask; say "$id" "$T/reply" >/dev/null; : >"$T/down"; next; rm "$T/down"
 jq -nc '[range(500) | {id: "x\(.)", run_id: "run_z", type: "status", created_at: "2099-01-01T00:00:00Z", body: "-"}]' >"$T/messages"; look
 check 'read again only past its reach: sent rather than lost' "$(to 'Take A')" dispatch:ctx_b
+new; ask; say "$id" "$T/reply" >/dev/null; : >"$T/down"; next; rm "$T/down"
+jq -nc '[range(500) | {id: "x\(.)", run_id: "run_z", type: "status", created_at: "2099-01-01T00:00:00Z", body: "-"}] | .[0].created_at = "2020-01-01T00:00:00Z"' >"$T/messages"
+jq -c '.ask = "gone" | .mail = null' "$A" >"$T/a" && cp "$T/a" "$A"; look
+check 'its question was past the reach before that already: left alone, as with no outage' "$(to 'Take A') $(row 'Take A' .status)" ' delivered'
 
 echo '--- a question asked through Orca, its worker waiting in the ask'
 new; jq '. + [{id: "msg_q", run_id: "run_a", type: "question", from_handle: "dispatch:ctx_a", dispatch_id: "ctx_a", to_handle: "run:run_a", created_at: "2026-12-20T10:00:00Z", subject: "Which?", body: "Which?", payload: ({question: "Which?", dispatchId: "ctx_a"} | tojson)}]' "$T/messages" >"$T/m" && mv "$T/m" "$T/messages"; cp "$T/messages" "$T/m1"

@@ -109,13 +109,14 @@ ans_choices() {
 # each delivered one that died with its worker: the Dispatch it went to was lost, nothing came from
 # it after the answer, and the ticket has another Dispatch now. Only while Orca's inbox still
 # reaches back to the question: past that, silence is not known. While Orca does not say, of the worker
-# or of its mail, the answer is kept as `unsure`, never taken for not due (highness#701). One kept so is due
-# unless something shows that it was heard: past the inbox's reach a repeat is harmless, a lost answer is not.
+# or of its mail, the answer is kept as `unsure`, never taken for not due (highness#701). One kept so
+# is due as any is, and also when the inbox's reach moved past the moment it was kept, unless something still there
+# shows it was heard: a repeat is harmless, a lost answer is not.
 ans_due() {
-  local f m='' id st to at ask was e
+  local f m='' id st to at ask was since past e
   f=$(ans_file "$1")
-  jq -r 'select(.status == "kept" or .status == "delivered") | [.id, .status, .to // "-", .delivered_at // "-", .ask, .unsure // "-"] | @tsv' "$f" \
-    | while IFS="$TAB" read -r id st to at ask was; do
+  jq -r 'select(.status == "kept" or .status == "delivered") | [.id, .status, .to // "-", .delivered_at // "-", .ask, .unsure // "-", .since // "-"] | @tsv' "$f" \
+    | while IFS="$TAB" read -r id st to at ask was since; do
       if [ "$st" = kept ] && [ "$was" != true ]; then printf '%s\n' "$id"; continue; fi
       [ -n "$2" ] && [ "$to" != "$2" ] || continue
       e=$(dispatch_end "$to")
@@ -133,8 +134,12 @@ ans_due() {
         warn "deliver: $1: whether $to acted on the answer to $ask before it was lost cannot be read from Orca now; the watch looks again"
         continue
       fi
-      if [ "$e" = lost ] && ! printf '%s' "$m" | jq -e --arg d "$to" --arg at "$at" --arg ask "$ask" --arg was "$was" '
-        ($was == "true" or any(.[]; (.id == $ask or (.item_ticket != null and .thread_id == $ask)) and .unsure == null)) and all(.[]; (.dispatch != $d and .asker != $d) or .created_at <= $at
+      past=''
+      if [ "$e" = lost ] && [ "$was" = true ]; then
+        past=$(ev_mail | jq -r --arg s "$since" '[.[].created_at | strings] | min // "" | if . > $s then "true" else "" end') || continue
+      fi
+      if [ "$e" = lost ] && ! printf '%s' "$m" | jq -e --arg d "$to" --arg at "$at" --arg ask "$ask" --arg past "$past" '
+        ($past == "true" or any(.[]; (.id == $ask or (.item_ticket != null and .thread_id == $ask)) and .unsure == null)) and all(.[]; (.dispatch != $d and .asker != $d) or .created_at <= $at
           or ((.payload // "{}" | fromjson? // {}) .stopReason // "") == "lost")' >/dev/null 2>&1; then e=heard; fi
       if [ "$e" = lost ]; then printf '%s\n' "$id"
       # Orca still counts it running: not known yet.
