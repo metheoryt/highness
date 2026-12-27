@@ -173,12 +173,25 @@ _went_on() {
   return 1
 }
 
+# _copied <ws> <sha> <commit>,<base>: exit 0 when <sha> is in one of the two, or its change is one <commit> has since
+# <base>, or one the trunk has: the lines alone, for what stands around them differs by the base. A merge is no copy.
+_copied() {
+  local p=$1 to=${3%,*} on=${3#*,} v t
+  for v in "$to" "$on"; do ! sw_git "$p" merge-base --is-ancestor "$2" "$v" 2>/dev/null || return 0; done
+  ! sw_git "$p" rev-parse -q --verify "$2^2" >/dev/null 2>&1 || return 1
+  v=$(sw_git "$p" diff-tree -p -U0 "$2" 2>/dev/null | git patch-id --stable | cut -d' ' -f1)
+  [ -n "$v" ] || { [ -z "$(sw_git "$p" diff-tree --name-only "$2" 2>&1 | sed 1d)" ]; return; }
+  sw_git "$p" rev-list --no-merges "$on..$to" 2>/dev/null | sw_git "$p" diff-tree --stdin -p -U0 2>/dev/null |
+    git patch-id --stable | grep "^$v " >/dev/null && return 0
+  t=$(_trunk) && [ -n "$(sw_git "$p" cherry "$t" "$2" "$2^" 2>/dev/null | grep '^- ')" ]
+}
+
 # sw_unsaved <workspace> <its git dir> [orca|git]: exit 0 with the reason when a removal could lose something in it.
 # The third says who removes it, for remove-if-safe: a workspace somebody asked to remove stays only for what
 # would be lost: a hidden file only when it was changed. Orca looks into submodules itself and refuses (1.4.324;
 # an older one, as git, refuses them all); what this user cannot delete is left behind and named.
 sw_unsaved() {
-  local p=$1 g=$2 l f sha rc h c was
+  local p=$1 g=$2 l f sha rc h
   for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply sequencer; do
     [ ! -e "$g/$f" ] || { sw_stay midway "a merge, rebase or the like is under way in it ($f)"; return; }
   done
@@ -207,41 +220,30 @@ EOF
   # Where HEAD stood when a checkout, a reset or a rebase took it away: a commit there that nothing holds now is named
   # by this worktree's own log alone, whatever became of its branch (deleted, started over, made again).
   # A line is the commit, the branch whose rebase began there (or -), then where HEAD went after that, an amend as
-  # old>new. For a rebase given up, the commit is where it stood, or one amended in it, and @ has where it went back to
-  # and what it was put onto.
+  # old>new. For a rebase given up: each commit it stood on, then @, where it went back to, a comma and what it was put onto.
   h=$(sw_git "$p" rev-parse HEAD 2>/dev/null)
   while IFS=' ' read -r sha f l; do
     [ -n "$sha" ] && sw_git "$p" cat-file -e "$sha^{commit}" 2>/dev/null || continue
     ! _kept "$sha" "$h" || continue
-    # Given up: its picks are copies of what it went back to, and only a commit made meanwhile is in no other.
+    # Given up: what it stood on is a copy of what it went back to, or was made or changed meanwhile.
     case "$f" in @*)
-      was=''
-      case "$f" in @amend) f=$sha^@; l=${l//+/} ;;   # its pick made anew looks like a later version and lacks what was amended
-        *) f=${f#@}; was=$(sw_git "$p" log --format='%ae %at %s' "${f%,*}" -- 2>/dev/null); f="${f%,*} ${f#*,}" ;; esac
-      # shellcheck disable=SC2086  # two commits
-      for c in $(sw_git "$p" rev-list "$sha" --not --glob='refs/*' "$h" $f -- 2>/dev/null); do
-        printf '%s\n' "$was" | grep -Fx -- "$(sw_git "$p" log -1 --format='%ae %at %s' "$c" --)" >/dev/null && continue
-        ! _went_on "$p" "$c" "$h" "$l" || continue
-        sw_stay left "the commit ${c%"${c#????????}"} made in it is on no branch"; return
-      done
-      continue ;;
+      _copied "$p" "$sha" "${f#@}" && continue
+      sw_stay left "the commit ${sha%"${sha#????????}"} made in it is on no branch"; return ;;
     esac
     # The branch's own log says that this commit is what its rebase replaced: whoever ran it chose what to drop.
-    [ "$f" = - ] || ! grep -E "^$sha .*$SW_TAB(rebase|pull).*\(finish\): " "$COMMON/logs/refs/heads/$f" >/dev/null 2>&1 || continue
+    [ "$f" = - ] || ! grep -E "^$sha .*$SW_TAB(rebase|pull)[^()]*\(finish\): " "$COMMON/logs/refs/heads/$f" >/dev/null 2>&1 || continue
     ! _went_on "$p" "$sha" "$h" "$l" || continue
     sw_stay left "the commit ${sha%"${sha#????????}"} made in it is on no branch"; return
   done <<EOF
 $(awk '{ to[NR] = $2; id[NR] = $2; if (!($2 in first)) first[$2] = NR }
        /\tcommit \(amend\)/ { to[NR] = $1 ">" $2 }
        /\t(reset: moving to|branch: Reset to|checkout: moving from) / { last[$1] = NR }
-       /\t(rebase|pull).*\(start\): / { from = $1; last[from] = NR; began = NR; onto = $2; split("", am) }
-       /\t(rebase|pull).*\(edit\): / { ed = $2 }
-       (/\tcommit \(amend\)/ || (/\t(rebase|pull).*\(continue\): / && $1 == ed)) && from != "" { delete am[$1]; am[$2] = 1 }
-       /\t(rebase|pull).*\(finish\): returning to refs\/heads\// { s = $0; sub(/^.*returning to refs\/heads\//, "", s); if (from != "") br[began] = s; from = "" }
-       /\t(rebase|pull).*\(abort\): / { if (from != "") { up[$1] = "@" $2 "," onto; gave[$1] = NR; for (c in am) redo[c] = NR }; from = "" }
+       # [^()]*: the step is the first thing in brackets; a later one is of a subject, "fix(start): …".
+       /\t(rebase|pull)[^()]*\(start\): / { from = $1; last[from] = NR; began = NR; onto = $2 }
+       /\t(rebase|pull)[^()]*\(finish\): returning to refs\/heads\// { s = $0; sub(/^.*returning to refs\/heads\//, "", s); if (from != "") br[began] = s; from = "" }
+       /\t(rebase|pull)[^()]*\(abort\): / { if (from != "") for (i = began + 1; i < NR; i++) up[id[i]] = "@" $2 "," onto; from = "" }
        function on(c, since,   i, l) { for (i = since + 1; i <= NR; i++) if (to[i] != to[i - 1]) l = l " " (first[id[i]] > since ? "+" : "") to[i]; return l }
-       END { for (c in up) print c, up[c] on(c, gave[c])
-             for (c in redo) print c, "@amend" on(c, redo[c])
+       END { for (c in up) print c, up[c]
              for (c in last) print c, (last[c] in br ? br[last[c]] : "-") on(c, last[c]) }' "$g/logs/HEAD" 2>/dev/null)
 EOF
   mount 2>/dev/null | grep -F " on $p/" >/dev/null && { sw_stay mount 'something is mounted inside it'; return; }

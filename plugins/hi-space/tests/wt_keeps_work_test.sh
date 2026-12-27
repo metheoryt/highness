@@ -69,10 +69,14 @@ keeps "an amend of a landed commit, on no branch" "$P" left "is on no branch"; d
 printf '#!/bin/sh\nsed "1s/pick/edit/" "$1" > "$1.n" && mv "$1.n" "$1"\n' > "$SANDBOX/ed"; chmod +x "$SANDBOX/ed"
 # given <key>: a rebase of the landed branch's new commit stops on a conflict; $2 runs, and it is given up
 given() {
-  P=$(landed "$1"); (cd "$P" && echo 1 > "$1.a" && git add . && git commit -qm "a $1" && echo 1 > "$1.b" && git add . && git commit -qm "b $1" && git push -q origin HEAD:refs/heads/tmp &&
+  P=$(landed "$1"); (cd "$P" && echo 1 > "$1.a" && git add . && git commit -qm "${SUBJECT:-a} $1" && echo 1 > "$1.b" && git add . && git commit -qm "b $1" && git push -q origin HEAD:refs/heads/tmp &&
     git switch -q --detach HEAD~2 && echo 2 > "$1.b" && git add . && git commit -qm "c $1" && c=$(git rev-parse HEAD) && git switch -q "work/$1" && ! git rebase -q "$c" && git checkout -q -f && eval "$2"
     git rebase --abort; git push -q origin HEAD:main "$c:refs/heads/c-$1"; git fetch -q) >/dev/null 2>&1
 }
+P=$(landed lines); (cd "$P" && git switch -q -c l1 && echo 1 > l.a && git add . && git commit -qm "l1" && git switch -q work/lines && echo 1 > l.b && git add . && git commit -qm "l2" && git merge -q --no-edit l1 && git branch -q -D l1 && git switch -q --detach HEAD~2 2>/dev/null; git switch -q work/lines
+  printf '#!/bin/sh\nawk "/^pick/ && !n++ { print; print \\"exec echo s > side.txt; git add side.txt; git commit -qm side\\"; next } /^merge/ { print \\"exec false\\" } { print }" "$1" > "$1.n" && mv "$1.n" "$1"\n' > "$SANDBOX/ed2"; chmod +x "$SANDBOX/ed2"
+  GIT_SEQUENCE_EDITOR="'$SANDBOX/ed2'" git rebase -q -i --force-rebase --rebase-merges HEAD~1^; git rebase --abort; git push -q origin HEAD:main) >/dev/null 2>&1
+keeps "a commit on a side line of a rebase given up" "$P" left "is on no branch"; drop "$P"
 given stopped 'echo n > n.txt && git add n.txt && git commit -qm meanwhile'
 keeps "a commit made while a rebase stood still, then given up" "$P" left "is on no branch"; drop "$P"
 given reworked 'echo more > more.txt && git add more.txt && git commit -q --amend --no-edit'
@@ -89,10 +93,15 @@ keeps "work taken into a pick by rebase --continue, then given up" "$P" left "is
 P=$(landed byurl); (cd "$P" && echo 1 > u.b && git add . && git commit -qm "b u" && git switch -q --detach HEAD~1 && echo 2 > u.b && git add . && git commit -qm "c u" && git push -q origin HEAD:refs/heads/c-byurl && git switch -q work/byurl
   git pull -q --rebase "file://$UP" c-byurl; git checkout -q -f; echo n > n2.txt; git add n2.txt; git commit -qm meanwhile; git rebase --abort; git push -q origin HEAD:main; git fetch -q) >/dev/null 2>&1
 keeps "the same in a pull from an address with a colon" "$P" left "is on no branch"; drop "$P"
-given returned 'echo n > n.txt && git add n.txt && git commit -qm meanwhile'
-git -C "$P" switch -q --detach origin/main
-(cd "$P" && c=$(git reflog --format='%H %gs' | sed -n 's/ commit: meanwhile$//p' | sed -n 1p) && git cherry-pick -n "$c" && echo other > n.txt && git add n.txt && git commit -q -C "$c" && git push -q origin HEAD:main && git switch -q work/returned)
-goes "a commit from a rebase given up, taken again otherwise, and that landed" "$P"
+SUBJECT='fix(abort): a' given titled 'echo n > n.txt && git add n.txt && git commit -qm meanwhile'
+keeps "a rebase given up, a step's name in a subject it picked" "$P" left "is on no branch"; drop "$P"
+# a conflict settled and more staged with it, then --continue; the next pick conflicts too
+P=$(landed mixed); (cd "$P" && echo 1 > m.a && git add . && git commit -qm "a m" && echo 1 > m.b && git add . && git commit -qm "b m" && git switch -q --detach HEAD~2 && echo 2 > m.a && echo 2 > m.b && git add . && git commit -qm "c m" && c=$(git rev-parse HEAD) && git switch -q work/mixed
+  git rebase -q "$c"; echo 1 > m.a; echo more > more.txt; git add .; GIT_EDITOR=: git rebase --continue; git rebase --abort; git push -q origin HEAD:main "$c:refs/heads/c-mixed"; git fetch -q) >/dev/null 2>&1
+keeps "work staged with a settled conflict, then given up" "$P" left "is on no branch"; drop "$P"
+given picked 'echo "x" > p.txt && git add p.txt && git commit -qm "feat(start): checkout page"'
+(cd "$P" && c=$(git reflog --format='%H %gs' | sed -n 's/ commit: feat(start): checkout page$//p' | sed -n 1p) && git switch -q --detach origin/main && GIT_COMMITTER_DATE='2030-01-01T00:00:00Z' git cherry-pick "$c" && git push -q origin HEAD:main && git switch -q work/picked) >/dev/null 2>&1
+goes "a commit from a rebase given up, taken again, and that landed" "$P"
 given halfway :; goes "a rebase given up halfway, nothing made in it" "$P"
 P=$(landed stale); (cd "$P" && git switch -q --detach && echo s > st.txt && git add st.txt && git commit -qm st && git push -q origin HEAD:main && git update-ref refs/remotes/origin/main HEAD~1 && git switch -q work/stale)
 mv "$UP" "$UP.off"; ris "$P"; mv "$UP.off" "$UP"
