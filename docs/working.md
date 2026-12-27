@@ -456,41 +456,56 @@ type `/reload-plugins`, or reopen the tab. Working from links to a checkout, the
 Jobs that recur (a nightly memory pass, a weekly digest) share one queue, `lib/jobs.sh`, instead
 of a timer each. A job runs once its interval has passed since its last done run, as in anacron,
 and only while the budget line allows it. You declare jobs in your own config file. A repo's file
-cannot add one, because a job runs a command:
+cannot add one, because a job runs a command. The commands below are run in the `hi-crew` plugin's directory;
+`highness jobs <the same words>` does the same from anywhere:
 
 ```sh
-bash lib/jobs.sh add weekly-digest '{"run": "bash ~/jobs/digest.sh", "every": "weekly", "check": "stat -c %Y ~/jobs/out/digest.md"}'
+bash lib/jobs.sh add weekly-digest '{"run": "bash ~/jobs/digest.sh", "every": "weekly"}'
 bash lib/jobs.sh add memory-pass '{"run": "bash ~/jobs/memory.sh", "every": "daily", "size": "long",
   "check": "git -C ~/notes fetch -q && git -C ~/notes log -1 --format=%ct origin/main",
   "repair": {"repo": "<owner/repo>", "labels": ["<your autostart label>"]},
   "needed": {"count": "bash ~/jobs/notes-read.sh", "floor": 4, "on": "2027-03-01"}}'
 ```
 
-**Done means the result is there.** `check` prints when the job's result last appeared, asked of a source the job cannot
-make up: the merge on the remote, the newest backup. It is epoch seconds or a time with its zone; nothing means never, and
-any exit but 0 means it could not be read, which is neither done nor failed. The next time is counted from it, so a run
-that ends well and leaves nothing is `overdue`, the same as one that failed, stopped or never started. (`stat -c` is
-Linux; on macOS `stat -f %m`.) A job with no `check` is done when it exits 0, as before.
+**Done means the result is there.** `check` is a command you write. It prints when the job's result last appeared, asked of
+a source the job cannot make up: the merge on the remote, the newest backup.
 
-**A failure goes to an agent first.** With `repair`, each failure becomes one ticket: in `repo` (else where the job's
-`dir` keeps its tickets), with your `labels` and on your `board`. Give it the label your autostart takes and a worker
+- It prints epoch seconds, or a time with its zone: the next run is counted from that time.
+- It prints nothing: there never was a result.
+- It exits with anything but 0: the source could not be read. That is neither done nor failed; it is asked again within
+  the hour, and the job is not run again for it before its next time.
+
+A run that ends well and leaves no result shows as `overdue`, like one that failed, stopped or never started, and is tried
+again at its next time. A job with no `check` is done when it exits 0. `highness jobs check <name>` tries a check and changes nothing.
+
+**A failure goes to an agent first.** With `repair`, a failure becomes one ticket, however many runs fail until the result is
+there again. It goes to `repo` (else where the job's `dir`, the directory it runs in, keeps its tickets), with your `labels`
+and on the project board you name in `board`. Give it the label your autostart takes and a worker
 starts on it by itself. The ticket holds no output of the run, which may be private: `highness jobs failure <name>` shows
-it on that machine. The job goes on at its usual times meanwhile, unless `"rerun": false` says a second run could do harm;
-once the ticket is closed it runs again at its next chance. When a full period more passes with no result, your inbox gets
-one item with what stands in the way, and it goes when the result is there. With no `repair`, a failed run is in the pulse at once.
+it on that machine. The job goes on at its usual times meanwhile, unless `"rerun": false` says a second run could do harm.
+Once the ticket is closed it runs again at its next chance.
+
+You hear of it when two periods have passed since the last result: for a daily job that failed on Monday, on Tuesday. Your inbox
+then gets one item with what stands in the way, and it goes when the result is there; where `crew.inbox` is off, the pulse has
+it. With no `repair`, a failed run is in the pulse at once.
 A run held back by the plan's limits is no failure, and a machine that slept gets three hours to catch up.
 
 **"Is it still needed?"** `needed` has a date (`on`), a command that prints how often the job was really used since
-`$HI_JOB_SINCE` (epoch), and a `floor`. On the date, at the floor or above, the date moves on by `every` (30 days) and you
-hear nothing. Below it, or with nothing to count, you are asked once, with the count and what the runs cost: keep, narrow
-or drop. The job goes on until you answer, and the answer is carried out by itself: drop ends the job, narrow opens a
-ticket where `repair` says. It is in the inbox, or in the pulse where `crew.inbox` is off.
+`$HI_JOB_SINCE` (epoch), and a `floor`. On the date, at the floor or above, the date moves on by `needed.every` (30 days) and
+you hear nothing. Below it, or with no `count` or `floor` (both may be left out), you are asked once, with the count and
+what the runs cost. The job goes on until you answer, in the inbox (`/hi-crew:inbox`), or in the pulse where `crew.inbox` is off.
+Your answer is carried out by itself:
+
+- keep: it goes on, and the date moves on.
+- narrow: it goes on, and an agent gets a ticket with your words, where `repair` says. With no `repair` it is refused.
+- drop: the job is out of your file, and nothing runs or misses it any more. `highness jobs remove <name>` does that at any time.
 
 **A system timer's work** (a backup, a sync) is watched the same way: an entry with a `check` and no `run`. The queue never
-starts it. To be asked whether it is needed it must have a `stop`, the command that ends it:
+starts it. To be asked whether it is needed it must have a `stop`, the command that ends it, which drop runs:
 
 ```sh
-bash lib/jobs.sh add backup '{"check": "bash ~/backup/newest.sh", "every": "daily", "stop": "systemctl --user disable --now backup.timer"}'
+bash lib/jobs.sh add backup '{"check": "bash ~/backup/newest.sh", "every": "daily", "stop": "systemctl --user disable --now backup.timer",
+  "needed": {"on": "2027-03-01"}}'
 ```
 
 Each job is a recurring job in the register too, under its own name, and so are the watch and the coordinator
@@ -519,12 +534,12 @@ What the queue gives a job:
   also stops it mid-run.
 
 What the job's exit code means:
-- 0: done, once its `check`, when it has one, finds the result.
+- 0: done; for a job with a `check`, only when that finds the result, else tried again at its next time.
 - 75: not done, try again at the next tick (a lock, a stop at the line, a gate of its own).
 - Any other code: failed, retried after `retry` (default 1h); with a `repair`, at its next time.
 
-**What went on 2026-12-27** (highness#603), and what to do if you used it. `priority`: no longer read, the latest goes first. Hours
-learned from your prompts: set `crew.queue.off_hours` if 1 to 6 at night does not suit you. The list of recommended jobs, which
+**Removed on 2026-12-27** (highness#603), and what to do if you used it. `priority`: no longer read, and harmless in your file;
+the job that is latest by its own period goes first. Hours learned from your prompts: set `crew.queue.off_hours` if 1 to 6 at night does not suit you. The list of recommended jobs, which
 held only the sweep: a sweep you have goes on as it is, and "The sweep" below has the command that adds one.
 
 `jobs.sh list` shows each job's state. `jobs.sh runs` shows each run with the used % of both
