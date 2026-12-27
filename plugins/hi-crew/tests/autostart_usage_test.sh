@@ -13,13 +13,13 @@ check 'usage: both windows read from the cache' "$(bash "$C" usage "$T/acct" | t
 reset; cfg '{}'; live 20 20
 bash "$C" autostart >/dev/null
 check 'usage under the line: starts' "$(starts)" 2
-reset; cfg '{}'; live 20 70
+reset; cfg '{}'; live 20 90
 out=$(bash "$C" autostart)
-has 'usage over: one skip line naming the window' "$out" '7d 70% (agents up to 57%, resets in '
+has 'usage over: one skip line naming the window' "$out" '7d 90% (agents up to 87%, resets in '
 has 'usage over: marks the window' "$out" ') over on '
 has 'usage over: says it holds' "$out" 'hold; nothing started'
 check 'usage over: nothing starts' "$(starts)" 0
-reset; cfg '{}'; live 20 70; jq '.crew.budget = {seven_day_reserve: 20}' "$HIGHNESS_CONFIG" >"$T/c" && mv "$T/c" "$HIGHNESS_CONFIG"
+reset; cfg '{}'; live 20 90; jq '.crew.budget = {seven_day_reserve: 5}' "$HIGHNESS_CONFIG" >"$T/c" && mv "$T/c" "$HIGHNESS_CONFIG"
 bash "$C" autostart >/dev/null
 check 'usage: the reserve is configurable' "$(starts)" 2
 reset; cfg '{}'
