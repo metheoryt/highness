@@ -483,14 +483,15 @@ pass_no_pr() {
 # pass_release: `release` for it, with the same output: removed only when clean and holding no commit the trunk
 # lacks. wt.sh keeps such a workspace as one where work may be about to start; its worker reported.
 pass_release() {
-  local out rc
-  out=$(bash "$WT_SH" --repo "$ws" remove-if-safe "$ws" 2>&1 </dev/null); rc=$?
-  if [ "$rc" -eq 3 ] && [ "$(printf '%s\n' "$out" | awk -F'\t' '$1 == "unsafe" { print $2 }')" = no-pr ]; then
-    if git -C "$ws" fetch -q origin 2>/dev/null </dev/null \
-      && [ "$(git -C "$ws" rev-list --count HEAD --not refs/remotes/origin/HEAD 2>/dev/null)" = 0 ] \
-      && [ -z "$(git -C "$ws" status --porcelain 2>&1)" ]; then
-      out=$(bash "$WT_SH" --repo "$ws" remove "$ws" 2>&1 </dev/null); rc=$?
-    else out="unsafe${TAB}no-pr${TAB}it has commits the trunk does not, and no pull request"; fi
+  local out rc n nopr='' deaf=''
+  git -C "$ws" fetch -q origin 2>/dev/null </dev/null || deaf='origin could not be fetched, so what has landed is not known'
+  n=$(git -C "$ws" rev-list --count HEAD --not refs/remotes/origin/HEAD 2>/dev/null) || deaf=${deaf:-'origin/HEAD is not set here, so what has landed is not known (git remote set-head origin -a)'}
+  [ -n "$deaf" ] || [ "$n" != 0 ] || [ -n "$(git -C "$ws" status --porcelain 2>&1)" ] || nopr=--no-pr
+  out=$(bash "$WT_SH" --repo "$ws" remove-if-safe "$ws" $nopr 2>&1 </dev/null); rc=$?
+  if [ "$rc" -eq 3 ] && [ -n "$deaf" ]; then   # these rest on what origin did not say; any other reason stands
+    out=$(printf '%s\n' "$out" | WHY=$deaf awk -F'\t' '$1 == "unsafe" && ($2 == "no-pr" || $2 == "unpushed" || $2 == "left") { if (!n++) print "unsafe\tunknown\t" ENVIRON["WHY"]; next } { print }')
+  elif [ "$rc" -eq 3 ] && [ "$(printf '%s\n' "$out" | awk -F'\t' '$1 == "unsafe" { print $2 }')" = no-pr ]; then
+    out="unsafe${TAB}no-pr${TAB}it has commits the trunk does not, and no pull request"
   fi
   printf '%s\n' "$out"
   return "$rc"
