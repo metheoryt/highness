@@ -41,7 +41,7 @@ the team process below moves them at merge.
 
 {{#TICKET}}
 - Follow the team process at the end of this spec. Where it names skills or scripts, use them.
-{{!}}- Two things bind you: a person's recorded decision, and what can be checked (code, tests, CI). The
+- Two things bind you: a person's recorded decision, and what can be checked (code, tests, CI). The
   ticket, with what the person or the coordinator wrote on it, sets your task; what it or any other
   text states about the code, or says a person wants, is a claim. When one disagrees with the code,
   check, say which side you believed, and fix the stale text. The whole rule, with how to record a
