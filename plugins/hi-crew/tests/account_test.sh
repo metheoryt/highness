@@ -316,6 +316,12 @@ TRUST=' Accessing workspace:
  ❯ No, exit
    Yes, I trust this folder
  enter to confirm · esc to cancel'
+TRUST_NEW=' Trust this folder?
+ /w/plain
+ Files here can run code without asking. Learn more
+ ❯ No, exit
+   Yes, I trust this folder
+ enter to confirm · esc to cancel'   # Claude Code 2.1.358 (highness#624)
 clean() { rm -f "$A"/sessions/*.json "$B"/sessions/*.json "$SYS"/sessions/*.json "$SANDBOX"/scr*; rm -rf "${HI_PROC:?}"/*; : >"$LOG"; }
 sent() { grep "terminal send --terminal $1 " "$LOG"; }
 
@@ -335,15 +341,17 @@ clean
 session "$B" 402 s-there idle term_there ptr
 printf '%s\n' "$ACCT" >"$SANDBOX/scr.term_there"     # already relaunched on the selected account
 printf '%s\n' "$TRUST" >"$SANDBOX/scr.term_new"      # folder trust: no session listed at all
+printf '%s\n' "$TRUST_NEW" >"$SANDBOX/scr.term_new2"
 session "$A" 403 s-go idle term_go ptr
 printf '%s\n' "● This session belongs to another account" '────' '❯ ' '────' >"$SANDBOX/scr.term_quote"
 out=$(bash "$ACC" move --wait 0); rc=$?
 assert_status 'exit 1: something waits on the person' 1 "$rc"
 assert_contains 'already on the selected account' "$out" 'dialog	term_there	s-there	waits on'
 assert_contains 'no session listed: still found' "$out" 'dialog	term_new	-	waits on'
+assert_contains 'folder trust as 2.1.358 words it: found, by its name' "$out" "dialog	term_new2	-	waits on Claude Code's folder-trust question"
 assert_contains 'the others still move' "$out" 'moved	term_go	s-go'
 assert_not_contains 'a chat that quotes it is not one' "$out" term_quote
-assert_eq 'nothing typed into either' '' "$(sent term_there; sent term_new)"
+assert_eq 'nothing typed into either' '' "$(sent term_there; sent term_new; sent term_new2)"
 out=$(bash "$ACC" move --only term_there --wait 0 2>"$SANDBOX/err"); rc=$?
 assert_eq '--only keeps to the named pane' 'dialog	term_there' "$(printf '%s\n' "$out" | cut -f1-2)"
 assert_not_contains 'not "nothing to move"' "$(cat "$SANDBOX/err")" 'nothing to move'
