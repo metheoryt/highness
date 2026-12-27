@@ -216,7 +216,8 @@ EOF
     # Given up: its picks are copies of what it went back to, and only a commit made meanwhile is in no other.
     case "$f" in @*)
       was=''
-      case "$f" in @amend) f=$sha^@ ;; *) f=${f#@}; was=$(sw_git "$p" log --format='%ae %at %s' "${f%,*}" -- 2>/dev/null); f="${f%,*} ${f#*,}" ;; esac
+      case "$f" in @amend) f=$sha^@; l=${l//+/} ;;   # its pick made anew looks like a later version and lacks what was amended
+        *) f=${f#@}; was=$(sw_git "$p" log --format='%ae %at %s' "${f%,*}" -- 2>/dev/null); f="${f%,*} ${f#*,}" ;; esac
       # shellcheck disable=SC2086  # two commits
       for c in $(sw_git "$p" rev-list "$sha" --not --glob='refs/*' "$h" $f -- 2>/dev/null); do
         printf '%s\n' "$was" | grep -Fx -- "$(sw_git "$p" log -1 --format='%ae %at %s' "$c" --)" >/dev/null && continue
@@ -226,19 +227,21 @@ EOF
       continue ;;
     esac
     # The branch's own log says that this commit is what its rebase replaced: whoever ran it chose what to drop.
-    [ "$f" = - ] || ! grep "^$sha .*${SW_TAB}[^:]*(finish):" "$COMMON/logs/refs/heads/$f" >/dev/null 2>&1 || continue
+    [ "$f" = - ] || ! grep -E "^$sha .*$SW_TAB(rebase|pull).*\(finish\): " "$COMMON/logs/refs/heads/$f" >/dev/null 2>&1 || continue
     ! _went_on "$p" "$sha" "$h" "$l" || continue
     sw_stay left "the commit ${sha%"${sha#????????}"} made in it is on no branch"; return
   done <<EOF
 $(awk '{ to[NR] = $2; id[NR] = $2; if (!($2 in first)) first[$2] = NR }
        /\tcommit \(amend\)/ { to[NR] = $1 ">" $2 }
        /\t(reset: moving to|branch: Reset to|checkout: moving from) / { last[$1] = NR }
-       /\t(rebase|pull)[^:]*\(start\):/ { from = $1; last[from] = NR; began = NR; onto = $2; split("", am) }
-       /\tcommit \(amend\)/ && from != "" { delete am[$1]; am[$2] = 1 }
-       /\t(rebase|pull)[^:]*\(finish\): returning to refs\/heads\// { s = $0; sub(/^.*returning to refs\/heads\//, "", s); if (from != "") br[began] = s; from = "" }
-       /\t(rebase|pull)[^:]*\(abort\):/ { if (from != "") { up[$1] = "@" $2 "," onto; gave[$1] = NR; for (c in am) { up[c] = "@amend"; gave[c] = NR } }; from = "" }
+       /\t(rebase|pull).*\(start\): / { from = $1; last[from] = NR; began = NR; onto = $2; split("", am) }
+       /\t(rebase|pull).*\(edit\): / { ed = $2 }
+       (/\tcommit \(amend\)/ || (/\t(rebase|pull).*\(continue\): / && $1 == ed)) && from != "" { delete am[$1]; am[$2] = 1 }
+       /\t(rebase|pull).*\(finish\): returning to refs\/heads\// { s = $0; sub(/^.*returning to refs\/heads\//, "", s); if (from != "") br[began] = s; from = "" }
+       /\t(rebase|pull).*\(abort\): / { if (from != "") { up[$1] = "@" $2 "," onto; gave[$1] = NR; for (c in am) redo[c] = NR }; from = "" }
        function on(c, since,   i, l) { for (i = since + 1; i <= NR; i++) if (to[i] != to[i - 1]) l = l " " (first[id[i]] > since ? "+" : "") to[i]; return l }
        END { for (c in up) print c, up[c] on(c, gave[c])
+             for (c in redo) print c, "@amend" on(c, redo[c])
              for (c in last) print c, (last[c] in br ? br[last[c]] : "-") on(c, last[c]) }' "$g/logs/HEAD" 2>/dev/null)
 EOF
   mount 2>/dev/null | grep -F " on $p/" >/dev/null && { sw_stay mount 'something is mounted inside it'; return; }
