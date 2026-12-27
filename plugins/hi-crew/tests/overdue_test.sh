@@ -114,6 +114,13 @@ bash "$R" log append '{"kind":"report","entry":"mondays","exit":0,"at":"2026-01-
 at 1; has 'when each ran' "$(line)" 'the clones searched on 2026-01-01'; has 'the sweep too' "$(line)" 'the loose ends gone through on 2026-01-01'; has 'what was not read' "$(line)" 'not read in full: app'
 at 4; has 'a search that stopped' "$(line)" 'the search of the clones has STOPPED'; at 15; has 'a sweep that stopped' "$(line)" 'the sweep of the loose ends has STOPPED'
 jq -c '.crew.jobs.other = {run: "x", recommended: "sweep"}' "$HIGHNESS_CONFIG" >"$T/u" && mv "$T/u" "$HIGHNESS_CONFIG"
+jq -c '.unsure = [{"id": "p1"}, {"id": "begun-x-1"}, {"id": "begun-x-2"}]' "$T/state/begun/last.json" >"$T/u" && mv "$T/u" "$T/state/begun/last.json"
+has 'what the search could not tell of, beside what is on the list' "$(line)" '; 2 more it could not tell of'
+has 'loose ends no sweep covers' "$(line)" '; 1 loose ends lie where no sweep goes'
+jq -c --arg d "$T/root" '.crew.jobs.mondays.dir = $d' "$HIGHNESS_CONFIG" >"$T/u" && mv "$T/u" "$HIGHNESS_CONFIG"; hasnt 'covered: not said' "$(line)" 'where no sweep goes'
+jq -c --arg d "$T" '.crew.jobs.mondays.dir = $d' "$HIGHNESS_CONFIG" >"$T/u" && mv "$T/u" "$HIGHNESS_CONFIG"; has 'a folder above is no umbrella' "$(line)" 'where no sweep goes'
+: >"$T/repos.txt"; hasnt 'an umbrella covers any checkout under it, as its sweep does' "$(line)" 'where no sweep goes'
+loose p9 "$(jq -nc --arg c "$T/gone" '{clone: $c}')"; has 'but not one whose folder is gone' "$(line)" '; 1 loose ends lie where no sweep goes'; bash "$R" remove p9; rm "$T/repos.txt"
 has 'another that never ran hides it not' "$(line)" 'loose ends has STOPPED'; has 'and is said too' "$(line)" 'has NOT RUN yet'
 
 echo '--- a register that does not read'
