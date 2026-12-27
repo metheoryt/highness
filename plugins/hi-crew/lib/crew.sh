@@ -5103,13 +5103,13 @@ cmd_trust() {
 
 # loads_new <repo dir> <config dir> <ids>: does one of <ids>, which load hi-crew in this checkout, load it in a new
 # workspace too? There the trunk's settings.json stands in for the checkout's; the person's own file for the clone,
-# which each workspace gets, wins over both. Exit 1: none, and why. A trunk not known (no origin/HEAD) changes nothing.
+# which each workspace gets, wins over both. Exit 1: none, and why. A trunk not known changes nothing. HI_LOADS_BASE: the ref autostart branches from.
 loads_new() {
   local id t=0
-  git -C "$1" rev-parse -q --verify 'origin/HEAD^{commit}' >/dev/null 2>&1 || return 0
+  git -C "$1" rev-parse -q --verify "${HI_LOADS_BASE:-origin/HEAD}^{commit}" >/dev/null 2>&1 || return 0
   while IFS="$TAB" read -r id _; do
     case "$(plugin_says "$id" 2>/dev/null <"$1/.claude/settings.local.json")" in true) return 0 ;; esac
-    case "$(git -C "$1" show origin/HEAD:.claude/settings.json 2>/dev/null | plugin_says "$id")" in
+    case "$(git -C "$1" show "${HI_LOADS_BASE:-origin/HEAD}:.claude/settings.json" 2>/dev/null | plugin_says "$id")" in
       true) return 0 ;;
       false) t=1; continue ;;
     esac
@@ -5126,6 +5126,8 @@ EOF
 }
 # plugin_says <id>: true or false, what the Claude Code settings on stdin say of that plugin; nothing when they do not.
 plugin_says() { jq -r --arg i "$1" '.enabledPlugins?[$i]? | select(. != null)' 2>/dev/null; }
+# plugin_on: do the Claude Code settings on stdin turn hi-crew on?
+plugin_on() { jq -e '[.enabledPlugins? // {} | to_entries[] | select(.key | startswith("hi-crew@")) | .value] | any(. == true)' >/dev/null 2>&1; }
 # plugin_off: do the Claude Code settings on stdin turn hi-crew off?
 plugin_off() { jq -e '[.enabledPlugins? // {} | to_entries[] | select(.key | startswith("hi-crew@")) | .value] | length > 0 and all(. == false)' >/dev/null 2>&1; }
 
@@ -5138,7 +5140,9 @@ cmd_loads() {
   case "${AGENT:-}" in claude*|'') ;; *) exit 0 ;; esac
   dir=$(repo_dir "$1") || { echo "cannot tell whether a worker in $1 loads hi-crew: no directory for that repo"; exit 3; }
   d=${HI_WORKER_ACCOUNT:-${HI_ACCOUNT:-$(as_account)}}
-  trunk=$(git -C "$dir" show origin/HEAD:.claude/settings.json 2>/dev/null) || trunk=''
+  # The main checkout, for a workspace too: setup.sh asks there.
+  dir=$(cd "$dir" 2>/dev/null && main_checkout) || dir=$(repo_dir "$1")
+  trunk=$(git -C "$dir" show "${HI_LOADS_BASE:-origin/HEAD}:.claude/settings.json" 2>/dev/null) || trunk=''
   ids=$(bash "$HERE/setup.sh" loads hi-crew "$dir" "$d" 2>/dev/null)
   case $? in
     0)
@@ -5157,6 +5161,9 @@ cmd_loads() {
           echo "hi-crew is not loaded in $dir: $f turns it off, and the trunk no longer does (bring that checkout up to its trunk)"; exit 1
         fi
         echo "hi-crew is not loaded in $dir: $f turns it off, so its hooks, the budget pause among them, do not run in a worker there (that line is the repo's to change, no setup of yours does)"; exit 1
+      fi
+      if printf '%s' "$trunk" | plugin_on; then
+        echo "hi-crew is not loaded in $dir: that checkout is behind its trunk, whose .claude/settings.json turns it on (bring that checkout up to its trunk)"; exit 1
       fi
       echo "hi-crew is not loaded in $dir under $d, so its hooks, the budget pause among them, do not run in a worker there (/hi-crew:setup enables it at user scope)"; exit 1 ;;
     *) echo "cannot tell whether a worker in $dir loads hi-crew: claude plugin list failed under $d$(command -v "${HI_CLAUDE:-claude}" >/dev/null 2>&1 || echo ' (no claude on this PATH)')"; exit 3 ;;
@@ -5643,6 +5650,7 @@ cmd_autostart() {
   AS_NOTED='' AS_LOADS=''
   [ "${1:-}" = --dry-run ] && dry=1
   AS_DRY=$dry
+  HI_LOADS_BASE=$(as_get base) || HI_LOADS_BASE=origin/main; export HI_LOADS_BASE   # what as_start branches from
   # The usage check writes the workers' config too: the kept windows, and the headless turn it
   # runs when the endpoint gives no figures (highness#575).
   [ -z "$dry" ] || export HI_BUDGET_REFRESH=0 HI_BUDGET_KEEP=0
@@ -5780,7 +5788,7 @@ cmd_autostart() {
       fi
       if [ -n "$to" ]; then as_log note "$key" "goes to the account $(place_name "$to")"
       elif [ "$gate" -eq 1 ] || [ "$gate$place" = 3 ]; then
-        as_unloaded "$key" 'no account of its organization has room, and crew.accounts allows no other that has' no-room; continue
+        as_unloaded "$key" 'no account of its organization has both room and hi-crew, and crew.accounts allows no other that has' no-room; continue
       fi
     fi
     [ -z "$place" ] || [ -n "$to$dry" ] || as_place "$nbusy" || return 0

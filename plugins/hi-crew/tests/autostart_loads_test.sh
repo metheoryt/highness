@@ -172,6 +172,19 @@ echo '{"enabledPlugins":{"hi-crew@highness":true}}' >"$T/root/.claude/settings.j
 check 'loads: on by the checkout, and by the account too' "$(bash "$C" loads "$T/root" 2>&1; echo $?)" 0
 echo '{}' >"$T/acct/settings.json"
 has 'loads: on by the checkout alone' "$(bash "$C" loads "$T/root"; echo $?)" "only $T/root/.claude/settings.json turns it on"
+git -C "$T/root" worktree add -q --detach "$T/tree" origin/off
+has 'loads: the same asked at a workspace of it' "$(bash "$C" loads "$T/tree"; echo $?)" "only $T/root/.claude/settings.json turns it on"
+git -C "$T/root" worktree remove --force "$T/tree"
+# The base autostart branches from, when that is another branch.
+b=$(echo '{"enabledPlugins":{"hi-crew@highness":true}}' | git -C "$T/root" hash-object -w --stdin)
+d=$(printf '100644 blob %s\tsettings.json\n' "$b" | git -C "$T/root" mktree); d=$(printf '040000 tree %s\t.claude\n' "$d" | git -C "$T/root" mktree)
+git -C "$T/root" update-ref refs/remotes/origin/on "$(git -C "$T/root" -c user.name=t -c user.email=t@example.com commit-tree -m base "$d")"
+check 'loads: on at the base of the start' "$(HI_LOADS_BASE=origin/on bash "$C" loads "$T/root"; echo $?)" 0
+reset; echo '{"crew": {"process": "Team process."}}' >"$T/root/.claude/highness.json"; cfg '{"base": "origin/on"}'; bash "$C" autostart >/dev/null 2>&1; a=$(started_keys)
+reset; cfg '{"base": "origin/off"}'; bash "$C" autostart >/dev/null 2>&1; check 'autostart asks at its own base' "$a/$(started_keys)" 'AB-1 AB-2 /AB-2 '
+rm -f "$T/root/.claude/settings.json"
+has 'loads: on at the trunk, the checkout behind' "$(HI_LOADS_BASE=origin/on bash "$C" loads "$T/root")" 'that checkout is behind its trunk'
+git -C "$T/root" update-ref -d refs/remotes/origin/on
 rm -f "$T/root/.claude/settings.json"
 if [ -n "$was" ]; then git -C "$T/root" symbolic-ref refs/remotes/origin/HEAD "$was"; else git -C "$T/root" symbolic-ref -d refs/remotes/origin/HEAD; fi
 git -C "$T/root" update-ref -d refs/remotes/origin/off
