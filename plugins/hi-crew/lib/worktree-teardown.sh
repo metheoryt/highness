@@ -6,8 +6,8 @@
 # It runs the repo's committed teardown script: the first executable of $CANDIDATES.
 #
 # Always exits 0, unless HI_TEARDOWN_STRICT is set: then with that script's own exit status (the sweep,
-# which keeps a workspace whose teardown failed). `--has` runs nothing: exit 0 when the worktree has
-# such a script, 1 when it has none.
+# which keeps a workspace whose teardown failed). On Orca the sweep runs it before the removal, and the
+# archive hook then runs it again: the repo's script must bear a second run.
 set -u
 CANDIDATES='.orca/worktree-teardown.sh docker/worktree-teardown.sh .worktree/teardown.sh scripts/worktree-teardown.sh'
 
@@ -22,7 +22,6 @@ wt_root=$(git rev-parse --show-toplevel)
 for rel in $CANDIDATES; do
   cand="$wt_root/$rel"
   if [ -x "$cand" ]; then
-    [ "${1:-}" != --has ] || exit 0
     log "running repo-local teardown: $rel"
     ( cd "$wt_root" && "$cand" ); rc=$?
     [ "$rc" -eq 0 ] || log "repo-local teardown exited $rc"
@@ -30,6 +29,4 @@ for rel in $CANDIDATES; do
     break
   fi
 done
-[ "${1:-}" != --has ] || exit 1
-
 exit 0

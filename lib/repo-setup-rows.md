@@ -38,6 +38,10 @@ scripts:
 remove worktrees: a failing archive script blocks Orca's removal. Keep this text byte-stable —
 any change re-asks every teammate's trust.
 
+It also hides a failed teardown from Orca. So `wt.sh sweep` runs the repo's teardown itself before it asks
+Orca to remove, and keeps the workspace when it fails; the archive script then runs as well. A teardown,
+and an archive script that does its work, must therefore bear a second run. A removal by hand goes through.
+
 - `orca-yaml none` / `unwired` / `partial` / `other`: in `commit` mode, add or complete the
   `scripts:` block above (keep any other keys the file has: `defaultTabs`,
   `setupAgentStartupPolicy`, …; an existing `scripts.setup` that runs something else is the
