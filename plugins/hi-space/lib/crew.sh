@@ -584,14 +584,19 @@
 #   {"state": "open|merged|closed", "draft": bool, "head": sha, "ci": "success|failure|pending|",
 #    "people": <count of comments by people>, "people_at": <latest time one was written or edited>,
 #    "findings": <count of review bots' findings>, "bot_comments": <count of crew.bots' plain comments
-#    not ignored>, "approvals": [<logins of people who approve>],
+#    not ignored>, "finding_ids": [<the forge's id of each of those findings>],
+#    "bot_comment_ids": [<and of each of those comments>],
+#    "approvals": [<logins of people who approve>],
 #    "rerequested": [<logins of people asked to review again>]}
 # with {{PR}}, {{ROOT}}, {{MARKER}}, {{BOTS}}, {{FINDING_PATTERNS}}, {{BOT_IGNORE_PATTERNS}} and
 # {{BOT_SUMMONS}} replaced by the shell-quoted PR url, root, crew.marker, the JSON array of logins
 # that are not people, the JSON arrays of crew.finding_patterns and crew.bot_ignore_patterns, and
 # the JSON array of bot summons patterns (the defaults and crew.bot_summons). findings,
 # bot_comments, approvals and rerequested are optional: a state
-# without them never fires their events. An approval counts while its reviewer is not asked to
+# without them never fires their events. finding_ids and bot_comment_ids are optional too, beside
+# the counts: with them each finding is told once, whatever a later look reads (highness#652). With
+# counts alone a look that reads fewer, though nothing was deleted, makes the old ones new again
+# at the next whole one: a count cannot tell that from a deletion. An approval counts while its reviewer is not asked to
 # review again; a login leaving `approvals` is "no longer counts", and a new one in `rerequested`
 # (a person with an earlier review on the PR who is asked again) is a re-request. A first
 # request, such as a gatekeeper assigning reviewers, is neither.
@@ -2996,10 +3001,10 @@ gh_state() { # <pr url> <marker> <bots json array> [<finding patterns json array
     # Leading @mentions go first: a worker answering a review bot addresses it ("@bot (agent) ...").
     def own: (.body // "" | sub("^(\\s*@\\S+)*\\s*"; "")) as $b | ($b | startswith($m))
              or (($m | endswith(")")) and ($b | startswith(($m | rtrimstr(")")) + ",")));
-    ([.comments[]? | {who: (.author.login // ""), at: (.updatedAt // .createdAt // ""), body}]
+    ([.comments[]? | {id, who: (.author.login // ""), at: (.updatedAt // .createdAt // ""), body}]
      + [.reviews[]? | select(.state != "PENDING")
-        | {who: (.author.login // ""), at: (.submittedAt // ""), body, state}]
-     + [$inline[]? | {who: (.user.login // ""), type: (.user.type // ""), at: (.updated_at // .created_at // ""), body,
+        | {id, who: (.author.login // ""), at: (.submittedAt // ""), body, state}]
+     + [$inline[]? | {id, who: (.user.login // ""), type: (.user.type // ""), at: (.updated_at // .created_at // ""), body,
                       inline: true}]
      | map(. + {bot: bot(.who; .type // "")})) as $all
     # A workers bot summons: a comment by the login gh posts under that is only a command to a
@@ -3032,7 +3037,9 @@ gh_state() { # <pr url> <marker> <bots json array> [<finding patterns json array
     # gatekeeper assigning reviewers) is not one, and a re-requested approval does not count.
     | [.reviewRequests[]? | .login // empty | select(. != "" and (bot(.; "") | not))] as $asked
     | [$asked[] | select(. as $l | any($all[]; .state != null and .who == $l))] as $again
-    | { state: (.state | ascii_downcase), draft: .isDraft, head: .headRefOid,
+    # One without an id: no list, so the watch goes by the count.
+    | def ids: map(.id) | if all(.[]; . != null) then map(tostring) else null end;
+      { state: (.state | ascii_downcase), draft: .isDraft, head: .headRefOid,
         ci: ([.statusCheckRollup[]? | (.conclusion // .state // "" | ascii_upcase)] as $c
              | if ($c | length) == 0 then ""
                elif any($c[]; . == "FAILURE" or . == "ERROR" or . == "CANCELLED" or . == "TIMED_OUT") then "failure"
@@ -3042,6 +3049,8 @@ gh_state() { # <pr url> <marker> <bots json array> [<finding patterns json array
         people: ($people | length),
         findings: ($found | length),
         bot_comments: ($said | length),
+        finding_ids: ($found | ids),
+        bot_comment_ids: ($said | ids),
         approvals: ([.latestReviews[]? | select(.state == "APPROVED") | .author.login // ""
                      | select(. != "" and (bot(.; "") | not) and (. as $l | $asked | index($l) | not))] | unique),
         rerequested: ($again | unique) }'
@@ -3132,7 +3141,8 @@ handover_review() { # <pr url> <gh pr view json, or empty>
 # What changed between two PR states, one line each: who is woken (worker | coordinator), TAB,
 # what. The worker gets what is its own to handle (a CI failure, review bots' findings, and an
 # approval when it merges its own PR); the coordinator what needs a person. A field the earlier
-# state lacks is no event, so a state command that does not report it never fires one.
+# state lacks is no event, so a state command that does not report it never fires one. How many of
+# the review bots' findings and comments are new comes in <after>'s bots_new (bots_held).
 changes() { # <before> <after> <approval goes to: worker | coordinator>
   # A team's crew.pr_state command may print more than the summary: through pipes, not arguments.
   jq -rn --slurpfile a <(printf '%s' "$1") --slurpfile b <(printf '%s' "$2") --arg ap "${3:-coordinator}" '
@@ -3148,10 +3158,8 @@ changes() { # <before> <after> <approval goes to: worker | coordinator>
     elif ($a | has("people_at")) and ($b.people_at // "") > $a.people_at
       then "coordinator\ta comment from people was written or edited" else empty end,
     # The review bots: one round for their findings and comments together.
-    ([(if ($a | has("findings")) and ($b.findings // 0) > $a.findings
-         then "\(($b.findings // 0) - $a.findings) new finding(s)" else empty end),
-      (if ($a | has("bot_comments")) and ($b.bot_comments // 0) > $a.bot_comments
-         then "\(($b.bot_comments // 0) - $a.bot_comments) new comment(s)" else empty end)]
+    ([(($b.bots_new.findings // 0) | select(. > 0) | "\(.) new finding(s)"),
+      (($b.bots_new.bot_comments // 0) | select(. > 0) | "\(.) new comment(s)")]
      | if length > 0 then "worker\t\(join(" and ")) from review bots" else empty end),
     if ($a | has("approvals")) then
       (($b.approvals // []) - $a.approvals) as $new
@@ -3169,6 +3177,64 @@ changes() { # <before> <after> <approval goes to: worker | coordinator>
        (if ($a | has("rerequested")) then ($again - $a.rerequested - $lost)
           | if length > 0 then "coordinator\treview re-requested from \(join(", "))" else empty end
         else empty end))'
+}
+
+# What a look saw of the review bots, for the note's bots_seen. A list of ids is a set of strings,
+# and anything but a list is none.
+BOTS_SEEN='
+  def ids($k): .[$k] | if type == "array" then map(tostring) | unique else null end;
+  def bots_seen: ids("finding_ids") as $f | ids("bot_comment_ids") as $c
+    | {head, findings, bot_comments} + (if $f then {finding_ids: $f} else {} end) + (if $c then {bot_comment_ids: $c} else {} end);'
+
+# bots_held <now> <finding patterns> <ignore patterns> <epoch> <quiet seconds>: the watch's note on
+# stdin and the PR state just read → {before, after, note} for `changes` and the next note.
+# The review bots' findings and comments go out once per push, when the bots are done: they are
+# held until what was seen of them and the head have stood still for crew.bot_quiet minutes. The
+# note keeps what was last sent, what was last seen (bots_seen) and when that last moved
+# (bots_at); a push moves it too. Everything else is compared on every pass, never held.
+# Sent is a set of ids that only grows, so a look that read too few makes nothing new again
+# (highness#652). A state with counts alone is compared by count.
+bots_held() {
+  jq -c --slurpfile b <(printf '%s' "$1") --argjson fp "$2" --argjson ip "$3" --argjson t "$4" --argjson q "$5" "$BOTS_SEEN"'
+    $b[0] as $b
+    # A changed crew.finding_patterns or crew.bot_ignore_patterns recounts what is already there:
+    # taken as sent.
+    | def retake($n; $i): . + ($b | {($n): .[$n]} | with_entries(select(.value != null)))
+        | ids($i) as $sent | ($b | ids($i)) as $now
+        | if $sent and $now then .[$i] = ($sent + $now | unique) else . end;
+    # A note from before v2 counted people another way (approval texts in, inline comments
+    # out): its people count is taken from now, so the switch neither fires nor swallows a
+    # comment.
+      (if .v == 2 then . else . + ($b | {people, people_at} | with_entries(select(.value != null))) end)
+    | (if (.fp // []) == $fp then . else retake("findings"; "finding_ids") end)
+    | (if (.ip // []) == $ip then . else retake("bot_comments"; "bot_comment_ids") end)
+    | . as $a
+    | ($b | bots_seen) as $seen
+    # A note from before the hold has no bots_seen: its clock starts now.
+    | ($a.bots_seen == $seen) as $still
+    | (if $still then ($a.bots_at // $t) else $t end) as $at
+    | ($t - $at >= $q) as $quiet
+    | (reduce (["findings", "finding_ids"], ["bot_comments", "bot_comment_ids"]) as [$n, $i]
+        ($b + {bots_new: {}};
+         ($a | ids($i)) as $sent | ($b | ids($i)) as $now
+         | ([($b[$n] // 0) - ($a[$n] // 0), 0] | max) as $more
+         | if $sent and $now then
+             if $quiet then .[$i] = ($sent + $now | unique) | .bots_new[$n] = ($now - $sent | length)
+             else .[$i] = $sent | (if $a | has($n) then .[$n] = $a[$n] else . end) end
+           elif ($a | has($n) | not) then .
+           # A note with counts alone (an older highness wrote it) and a state with ids: by count
+           # until two looks agree and the wait is over, and only then are the ids taken as sent.
+           # One look is not enough: it may be the one that read too few.
+           elif $now then
+             if $quiet and $still then .bots_new[$n] = $more
+             else .[$n] = $a[$n] | del(.[$i]) end
+           elif $quiet then .bots_new[$n] = $more
+           # Still moving: the count sent stays (lowered to a count that fell), so nothing fires.
+           elif has($n) then .[$n] = ([$a[$n], $b[$n]] | min)
+           else . end
+         # A look that brought no list goes by the count, and what was sent stays known.
+         | if $sent and ($now | not) then .[$i] = $sent else . end)) as $out
+    | {before: $a, after: $out, note: ($out + {v: 2, fp: $fp, ip: $ip, bots_seen: $seen, bots_at: $at} | del(.bots_new))}'
 }
 
 # merge_right <facts>: the degree of the merge rung for that ticket, as the authority list is now; nothing when it
@@ -3299,7 +3365,7 @@ pr_read() {
   now=$(pr_state "$1" 2>/dev/null </dev/null) || now=''
   if printf '%s' "$now" | jq -e 'type == "object" and has("state")' >/dev/null 2>&1; then
     printf '%s' "$now" | jq -c --arg pr "$pr" --arg s "$src" --argjson t "${HI_NOW:-$(date +%s)}" \
-      '. + {pr: $pr, read: {current: true, at: $t, source: $s}}'
+      'del(.finding_ids, .bot_comment_ids) + {pr: $pr, read: {current: true, at: $t, source: $s}}'
     return 0
   fi
   [ -f "$DIR/watch/$key.json" ] || return 1
@@ -3711,34 +3777,11 @@ watch_ticket() {
   fp=$(patterns_json "$(facts_root "$t")"); [ -n "$fp" ] || fp='[]'
   ip=$(patterns_json "$(facts_root "$t")" bot_ignore_patterns); [ -n "$ip" ] || ip='[]'
   snap="$w/$key.json"
-  # The review bots' findings and comments go out once per push, when the bots are done: they
-  # are held until the bot counts and the head have stood still for crew.bot_quiet minutes
-  # (default 15: two still passes of a 10-minute watch, so a bot posting one finding every 10
-  # minutes is never taken as done). The note keeps the counts last sent, what was last seen
-  # (bots_seen) and when that last moved (bots_at); a push moves it too. Everything else is
-  # compared on every pass, never held.
+  # Two still passes of a 10-minute watch by default, so a bot posting one finding every 10
+  # minutes is never taken as done.
   bq=$(cd "$(facts_root "$t")" && bash "$CONFIG" get '.crew.bot_quiet' 2>/dev/null) || bq=''
   case "$bq" in (''|*[!0-9]*) bq=15 ;; esac
-  held=$(jq -c --slurpfile b <(printf '%s' "$now") --argjson fp "$fp" --argjson ip "$ip" \
-        --argjson t "${HI_NOW:-$(date +%s)}" --argjson q "$((bq * 60))" '
-      $b[0] as $b
-      # A note from before v2 counted people another way (approval texts in, inline comments
-      # out): its people count is taken from now, so the switch neither fires nor swallows a
-      # comment. A changed crew.finding_patterns recounts the findings already there: taken
-      # from now too. So does a changed crew.bot_ignore_patterns with the bots comments.
-      | (if .v == 2 then . else . + ($b | {people, people_at} | with_entries(select(.value != null))) end)
-      | (if (.fp // []) == $fp then . else . + ($b | {findings} | with_entries(select(.value != null))) end)
-      | (if (.ip // []) == $ip then . else . + ($b | {bot_comments} | with_entries(select(.value != null))) end)
-      | . as $a
-      | ($b | {head, findings, bot_comments}) as $seen
-      # A note from before the hold has no bots_seen: its clock starts now.
-      | (if $a.bots_seen == $seen then ($a.bots_at // $t) else $t end) as $at
-      # Still moving: the counts sent stay (lowered to a count that fell), so nothing fires.
-      | (if $t - $at >= $q then $b
-         else reduce ("findings", "bot_comments") as $k ($b;
-           if ($a | has($k)) and ($b | has($k)) then .[$k] = ([$a[$k], $b[$k]] | min) else . end) end) as $out
-      | {before: $a, after: $out, note: ($out + {v: 2, fp: $fp, ip: $ip, bots_seen: $seen, bots_at: $at})}' \
-      "${snap}" 2>/dev/null) || held=''
+  held=$(bots_held "$now" "$fp" "$ip" "${HI_NOW:-$(date +%s)}" "$((bq * 60))" 2>/dev/null <"$snap") || held=''
   # An approval is the worker's when it merges its own PR (the authority list's merge rung at
   # alone or veto; with no list, crew.merge on_green), else a person's. An invalid list or
   # crew.merge reads as a person's: the watch never dies on it.
@@ -3760,7 +3803,7 @@ watch_ticket() {
   else
     [ -f "$snap" ] || forge_reports null "$now" "$pr" "$who" | while IFS= read -r m; do ticket_report "$key" "$m"; done
     printf '%s' "$now" | jq -c --arg pr "$pr" --argjson fp "$fp" --argjson ip "$ip" --argjson t "${HI_NOW:-$(date +%s)}" \
-      '. + {pr: $pr, read_at: $t, v: 2, fp: $fp, ip: $ip, bots_seen: {head, findings, bot_comments}, bots_at: $t}' >"$snap.new" && mv "$snap.new" "$snap"
+      "$BOTS_SEEN"'. + {pr: $pr, read_at: $t, v: 2, fp: $fp, ip: $ip, bots_seen: bots_seen, bots_at: $t}' >"$snap.new" && mv "$snap.new" "$snap"
   fi
 }
 

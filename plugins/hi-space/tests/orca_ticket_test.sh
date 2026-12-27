@@ -53,7 +53,16 @@ bash "$O" land-branch "$SANDBOX/wt1" --branch task/x/AB-7-slug --key AB-7 2>/dev
 assert_status "land-branch: --branch is gone (Orca names a new branch itself)" 2 "$?"
 
 git -C "$SANDBOX/repo" worktree add -q "$SANDBOX/wt2" -b dev/AB-101
-bash "$O" land-branch "$SANDBOX/wt2" --adopt task/x/AB-101-a --key AB-101; assert_status "land-branch: adopt" 0 "$?"
+real=$(command -v git)
+cat > "$SHIM/git" <<EOF
+#!/usr/bin/env bash
+# Another fetch of the clone holds the ref's lock the first time.
+case " \$* " in *" fetch --quiet origin "*) [ -e "$SANDBOX/locked" ] || { : > "$SANDBOX/locked"; echo "error: cannot lock ref" >&2; exit 1; } ;; esac
+exec "$real" "\$@"
+EOF
+chmod +x "$SHIM/git"
+bash "$O" land-branch "$SANDBOX/wt2" --adopt task/x/AB-101-a --key AB-101; assert_status "land-branch: adopt, with the ref locked at first" 0 "$?"
+rm "$SHIM/git"; hash -r
 assert_eq "adopted the origin branch" "task/x/AB-101-a" "$(git -C "$SANDBOX/wt2" rev-parse --abbrev-ref HEAD)"
 assert_eq "tracking origin" "origin/task/x/AB-101-a" "$(git -C "$SANDBOX/wt2" rev-parse --abbrev-ref '@{u}')"
 git -C "$SANDBOX/repo" show-ref --verify --quiet refs/heads/dev/AB-101; assert_status "the auto branch is dropped" 1 "$?"

@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# Runs every plugins/*/tests/*_test.sh as an isolated subprocess. Run before every commit to main.
+# Runs every plugins/*/tests/*_test.sh as an isolated subprocess, or a part of them (--only).
 #
-# Usage: bash tests/run.sh [-j N] [--plain] [--jq PATH] [--bash PATH]...
+# Usage: bash tests/run.sh [-j N] [--plain] [--jq PATH] [--only "WORD..."] [--bash PATH]...
+# --only runs the test files whose path holds one of the words ("inbox answer wt_state"), and always the
+# cheap ones over the whole tree ($ALWAYS below). A word that matches no file is refused, so a typing
+# mistake never passes for a green run. What to name before a merge: CLAUDE.md.
 # The files run N at a time (highness#194): -j N, or HI_RUN_JOBS, else every slot of the pool (1 with
 # --plain, whose files share the caller's HOME). The pool (highness#634) is one per person and machine,
 # shared by all runs on it: a slot per core, less one in twenty for the person (HI_RUN_SLOTS sets the
@@ -18,7 +21,8 @@
 # 1.7.1, whose parser rejects what 1.8 accepts, highness#337): tests/get-jq17.sh fetches one.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-USAGE='usage: tests/run.sh [-j N] [--plain] [--jq PATH] [--bash PATH]...'
+USAGE='usage: tests/run.sh [-j N] [--plain] [--jq PATH] [--only "WORD..."] [--bash PATH]...'
+ALWAYS='tests/conventions_test.sh tests/config_copies_test.sh tests/versions_test.sh'
 tree_state() {
   git status --porcelain --untracked-files=all --ignored 2>&1
   git diff HEAD --binary 2>&1 | cksum
@@ -69,6 +73,11 @@ if [ "${1:-}" = --jq ]; then
   jqd=$(mktemp -d "${TMPDIR:-/tmp}/hi-jq.XXXXXX") || exit 1
   ln -s "$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")" "$jqd/jq"
   export PATH="$jqd:$PATH"; shift 2
+fi
+# --bash calls this script again: the words go there through the environment.
+if [ "${1:-}" = --only ]; then
+  [ -n "$(printf '%s' "${2:-}" | tr -d '[:space:]')" ] || { echo 'tests/run.sh: --only wants the words to look for' >&2; exit 2; }
+  export HI_RUN_ONLY=$2; shift 2
 fi
 if [ $# -gt 0 ]; then
   rc=0; done_with=''
@@ -133,9 +142,22 @@ watch=''
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   if [ "$jobs" = 1 ]; then export HI_RUN_WATCH=file; else watch=run; unset HI_RUN_WATCH; before=$(tree_state); fi
 fi
-files=''; n=0
+files=''; n=0; all=0; only=${HI_RUN_ONLY:-}; unset HI_RUN_ONLY
+set -f; words=$(printf '%s ' $only); set +f
+for w in $words; do
+  hit=''
+  for t in tests/*_test.sh plugins/*/tests/*_test.sh; do case "$t" in *"$w"*) hit=1; break ;; esac; done
+  [ -n "$hit" ] || { echo "tests/run.sh: --only: no test file has \"$w\" in its path" >&2; exit 2; }
+done
 for t in tests/*_test.sh plugins/*/tests/*_test.sh; do
   [ -e "$t" ] || continue
+  all=$((all + 1))
+  if [ -n "$only" ]; then
+    take=''
+    for w in $words; do case "$t" in *"$w"*) take=1; break ;; esac; done
+    case " $ALWAYS " in *" $t "*) take=1 ;; esac
+    [ -n "$take" ] || continue
+  fi
   files="$files$t
 "; n=$((n + 1))
 done
@@ -152,7 +174,8 @@ start=$SECONDS
 if [ -z "$no_pool" ]; then set -- perl "$ROOT/tests/slot.pl" "$$,$me" "$pool" "$slots"; else set --; fi
 printf '%s\n' "$order" | nice -n 19 xargs -n 1 -P "$jobs" ${1+"$@"} bash "$ROOT/tests/run.sh" --one
 took=$((SECONDS - start))
-[ -z "$times" ] || cat "$outd"/*.res 2>/dev/null | awk '{ print $1, $3 }' >"$times" 2>/dev/null
+# A part of the files must not wipe the times of the rest.
+[ -z "$times" ] || [ -n "$only" ] || cat "$outd"/*.res 2>/dev/null | awk '{ print $1, $3 }' >"$times" 2>/dev/null
 fail=0; failed=''
 for t in $files; do
   key=$(printf '%s' "$t" | tr / _)
@@ -174,4 +197,5 @@ cat "$outd"/*.res 2>/dev/null | sort -rn | head -5 | awk '{ printf "  %4ss  %s\n
 printf 'whole run: %ss, %s at a time\n' "$took" "$jobs"
 # The failed files go on the closing line itself: output piped through tail/grep loses the '== ' headers.
 if [ "$fail" -ne 0 ]; then printf '\n%d test file(s) failed under bash %s:%s\n' "$fail" "$BASH_VERSION" "$failed"; exit 1; fi
+if [ -n "$only" ]; then printf '\n%d of %d test files ran (--only "%s") and passed under bash %s.\n' "$n" "$all" "$only" "$BASH_VERSION"; exit 0; fi
 printf '\nAll %d test files passed under bash %s.\n' "$n" "$BASH_VERSION"
