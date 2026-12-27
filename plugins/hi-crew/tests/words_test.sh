@@ -30,7 +30,7 @@ check 'nothing in it is written nowhere any more' "$gone" ''
 cat >"$T/not" <<'EOF'
 ^(asked|closeout|dialog|hold|pr|unread|tool|slept|waits|skipped|X1X1closeout done) X1
 ^(cannot tell whether a worker|effort 'X1'|model 'X1'|Orca passes no|no tracker highness reads|whether it carries the label)
-^(continue after the|a new Task and Dispatch: |Orca skips its runs |the watch told it to continue$|crew: X1: X1: |the computer (went to sleep|or Orca restarted)|the watch resumed it$|X1: the watch told it to continue$)
+^(continue after the|continue, the limit has reset$|the plan's usage limit stopped your last turn|a new Task and Dispatch: |Orca skips its runs |the watch told it to continue$|crew: X1: X1: |the computer (went to sleep|or Orca restarted)|the watch resumed it$|X1: the watch told it to continue$)
 ^(started by autostart in X1 \(X1\)$|its start was cut off after its worker started; )
 ^its worker was lost \(X1\) with a question still open
 ^(branch|workspace): (no temporary file|the root is not|--)

@@ -94,8 +94,17 @@ The reserve is `crew.budget.five_hour_reserve` and `crew.budget.seven_day_reserv
 config, 15 by default: a fresh 5-hour window lets agents reach 85%, one with an hour left 97%.
 The default was 50 before (highness#604); to keep that, set both keys to 50.
 The figures come live from the plan's usage endpoint (no tokens spent, every machine on the account
-counted); a figure that cannot be read holds the start (`crew.budget.on_unknown: "go"` to change
-that). A manual `/hi-crew:start` never holds.
+counted). A manual `/hi-crew:start` never holds.
+
+When no figure can be read, one autostarted worker per account goes on: the first to make a tool call.
+The others pause at their next tool call until a figure can be read. Once that worker has made no call for
+half an hour (it ended, or waits for you), a paused worker takes its place; when none is paused, a new one
+starts, and when the paused ones cannot go on either, a new one starts after an hour. With no worker busy at
+all, a new one starts at once. `crew.budget.on_unknown` in your own config changes that: `"hold"`
+pauses every worker, `"go"` none. Jobs of the queue (`jobs.sh`) wait for a figure unless it is `"go"`.
+
+`budget.sh accounts` says where every account of yours stands, one line each: how many points agents may
+still spend of each window (a point is 1% of it), or why they stand and until when.
 
 **Giving the agents your share for a while.** Say "I am off till eight, spend it all" to any session
 with hi-crew; add "the week too" to have the 7-day window spent as well. (The skill is
@@ -194,7 +203,7 @@ printf '%s' "$input" | bash <marketplace clone>/plugins/hi-crew/lib/crew.sh usag
 ```
 
 Known gaps:
-- The usage endpoint is not documented; a change in its shape reads as unknown, which holds.
+- The usage endpoint is not documented; a change in its shape reads as unknown, and one worker goes on.
 - A worker is paused at its next tool call, not mid-call, and only as often as the watch runs: a
   worker can spend past the line for up to one watch interval.
 - Taking over an autostarted hi-crew worker's session by hand does not exempt it from the pause
@@ -202,6 +211,12 @@ Known gaps:
 - Orca has no per-launch account choice, so the watch cannot move a start to a less-used account.
   It skips the start instead. Switching Orca's selected account would also move your own new
   sessions.
+
+**A worker the plan's own limit stopped.** A worker that reaches 100% in the middle of a turn is stopped by Claude
+Code, not by the pause. Once that limit has reset, the next pass of the watch (every ten minutes) tells it to
+continue, once, and tells its coordinator. This goes for every ticket worker, autostarted or not. It does not touch
+your own sessions, nor a worker with an open question to you or a dialog on its screen, nor the others left alone
+after a sleep (below).
 
 ## After the computer sleeps
 

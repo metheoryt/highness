@@ -17,6 +17,8 @@
 #                                  kept in <dir> when named
 #   hold.sh back <dir>             it was not gone after all: the markers kept there again, but where the
 #                                  session of that workspace was stopped since
+#   hold.sh vacant <config dir> [now|look|dry|back]  exit 0 when the place of the one that goes on with an unknown
+#                                  figure (claim_one) is free, and keep it for a worker about to start
 #
 # Who is a worker. `--worker` says so: wt.sh dispatch --pretool puts `hold.sh hook --worker` in
 # the session's own --settings, so it reaches the autostarted session and nothing else — not a
@@ -37,8 +39,10 @@
 # than HI_HOLD_MAX_AGE_MIN (default 30: the watch stopped writing it), lets the call run, as does
 # any error of its own.
 #
-# State: ${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/held, log hold.log
-# beside it. Fixtures: HI_ORCA (the orca CLI), HI_WT_SH (wt.sh). bash 3.2, BSD tools.
+# A figure nobody can read stops all workers of the account but one (one_goes), unless crew.budget.on_unknown is "hold".
+#
+# State: ${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/held, log hold.log and
+# unknown/ (the one that goes on, a file per account) beside it. Fixtures: HI_ORCA (the orca CLI), HI_WT_SH (wt.sh). bash 3.2, BSD tools.
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -86,13 +90,53 @@ held() {
 # has a turn refresh the figures takes up to 150, after others that do the same on that account). Cut off, the usage is unknown, so the flag is still
 # written: one no longer written goes stale and stops nobody.
 mark_check() {
-  local rc
+  local rc one=''
   timed "${HI_HOLD_CHECK_LIMIT:-500}" bash "$HERE/budget.sh" check "$1" 2>&1 </dev/null; rc=$?
   [ "$rc" -eq 124 ] || return "$rc"
   if [ "$(bash "$HERE/config.sh" get --user .crew.budget.on_unknown 2>/dev/null)" = go ]; then
     printf 'usage unknown on %s (the check did not end); go (crew.budget.on_unknown)\n' "$1"; return 0
   fi
-  printf 'usage unknown on %s (the check did not end); hold\n' "$1"; return 1
+  [ "$(bash "$HERE/config.sh" get --user .crew.budget.on_unknown 2>/dev/null)" = hold ] || one=', one worker goes on'
+  printf 'usage unknown on %s (the check did not end); hold%s\n' "$1" "$one"; return 1
+}
+
+# one_goes <dir>: its flag holds on an unknown figure alone, which stops nothing by itself: one worker goes on
+# (highness#604). Not when the person set crew.budget.on_unknown to "hold".
+one_goes() {
+  local why=''
+  { IFS= read -r why; } <"$1/highness-hold" 2>/dev/null
+  case "$why" in 'usage unknown on '*'; hold, one worker goes on') return 0 ;; esac
+  return 1
+}
+
+# claim_one <dir> <workspace>: that worker is the one. The first to ask gets the place and keeps it with every tool
+# call; silent for MAXAGE minutes (it ended, or waits for a person), it loses the place to the next one. Two that take
+# it over at the same moment both go on for one call: at the next, the place names one of them.
+claim_file() { printf '%s/unknown/%s' "$STATE" "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"; }
+claim_one() {
+  local f was=''
+  f=$(claim_file "$1"); mkdir -p "$STATE/unknown" 2>/dev/null || return 1
+  { IFS= read -r was; } <"$f" 2>/dev/null
+  if [ -n "$was" ] && [ "$was" != "$2" ] && [ -z "$(find "$f" -mmin +"$MAXAGE" 2>/dev/null)" ]; then return 1; fi
+  [ "$was" = "$2" ] || rm -f "$f"
+  if [ "$was" = "$2" ]; then touch "$f"; else (set -C; printf '%s\n' "$2" >"$f") 2>/dev/null; fi
+}
+unclaim() { rm -f "$(claim_file "$1")"; }
+# vacant <dir> [now|look|dry|back]: exit 0 when nobody has gone on there for MAXAGE minutes, so a worker may be started; the
+# place is then kept, with no name, for the first to ask. A paused worker gets it first: with one, twice as long. now:
+# whoever had it is known to be gone. look, dry: only says; the time runs from the first look, dry writes nothing.
+# back: the start it was kept for did not come about.
+vacant() {
+  local f age=$MAXAGE
+  f=$(claim_file "$1"); mkdir -p "$STATE/unknown" 2>/dev/null || return 1
+  if [ "${2:-}" = back ]; then [ -s "$f" ] || touch -t 200001010000 "$f"; return 0; fi
+  # A queue's job never takes it.
+  ! cat "$HELD"/*.json 2>/dev/null | jq -e -n --arg d "$1" 'any(inputs; .config_dir == $d and .via != "job")' >/dev/null 2>&1 || age=$((MAXAGE * 2))
+  if [ "${2:-}" != now ]; then
+    [ -e "$f" ] || { [ "${2:-}" = dry ] || : >"$f"; return 1; }
+    [ -n "$(find "$f" -mmin +"$age" 2>/dev/null)" ] || return 1
+  fi
+  case "${2:-}" in look|dry) ;; *) : >"$f" ;; esac
 }
 
 cmd_mark() {
@@ -101,6 +145,7 @@ cmd_mark() {
   if r=$(mark_check "$d"); then
     drop_foreign "$d"
     if [ -f "$d/highness-hold" ]; then rm -f "$d/highness-hold"; log "clear	$d	$r"; fi
+    unclaim "$d"
     printf '%s\n' "$r"; return 0
   fi
   [ -d "$d" ] || { printf '%s\n' "$r"; return 1; }
@@ -108,6 +153,8 @@ cmd_mark() {
   tmp="$d/highness-hold.tmp.$$"
   [ -f "$d/highness-hold" ] || log "hold	$d	$r"
   printf '%s\nconfig_dir\t%s\n' "$(printf '%s\n' "$r" | tail -1)" "$d" >"$tmp" && mv "$tmp" "$d/highness-hold" || rm -f "$tmp"
+  # From here the half hour runs in which nobody asks for the place (vacant).
+  if one_goes "$d"; then [ -e "$(claim_file "$d")" ] || vacant "$d" now; else unclaim "$d"; fi
   printf '%s\n' "$r"; return 1
 }
 
@@ -139,6 +186,7 @@ cmd_hook() {
   # starts it again; resume never types into it (a headless run has no session to continue).
   via=wt; [ -n "$worker" ] || via=crew
   if [ -n "$worker" ] && [ -n "${HI_JOB:-}" ]; then via=job; key=$HI_JOB; fi
+  [ "$via" = job ] || ! one_goes "$d" || ! claim_one "$d" "$pd" || return 0
   sid=$(printf '%s' "$in" | jq -r '.session_id // empty' 2>/dev/null) || sid=''
   mkdir -p "$HELD" 2>/dev/null || return 0
   jq -cn --arg w "$pd" --arg s "$sid" --arg d "$d" --arg k "$key" --arg r "$(head -1 "$d/highness-hold" 2>/dev/null)" \
@@ -231,15 +279,22 @@ cmd_resume() {
 # resume_one <marker>: its lock held. The marker goes only while it is of the pause that was read: the
 # session may have been stopped again since. `repoint` may have moved it to another account meanwhile.
 resume_one() {
-  local m=$1 j d via rc
+  local m=$1 j d via rc w f was
   j=$(cat "$m"); d=$(printf '%s' "$j" | jq -r '.config_dir // empty' 2>/dev/null) || return 0
   [ -n "$d" ] || { rm -f "$m"; return 0; }
-  ! held "$d" || return 0
+  w=$(printf '%s' "$j" | jq -r '.workspace // empty')
   via=$(printf '%s' "$j" | jq -r '.via // "wt"')
   [ "$via" != job ] || return 0  # the queue's job clears it; the queue restarts the job
+  # One that cannot be resumed leaves the place as it was, its age too: it must not keep others from it.
+  f=$(claim_file "$d"); was="$f.$(basename "$m" .json)"; rm -f "$was"
+  if held "$d"; then
+    [ ! -f "$f" ] || cp -p "$f" "$was"
+    one_goes "$d" && claim_one "$d" "$w" || { rm -f "$was"; return 0; }
+  fi
   rc=0
   if [ "$via" = crew ]; then resume_crew "$j" || rc=$?; else resume_wt "$j" || rc=$?; fi
   [ "$(jq -c 'del(.config_dir)' "$m" 2>/dev/null)" = "$(printf '%s' "$j" | jq -c 'del(.config_dir)')" ] || { log "resumed-before	$(printf '%s' "$j" | jq -r .workspace)	stopped again since, or gone"; return 0; }
+  case "$rc" in 0|3) rm -f "$was" ;; *) if [ -f "$was" ]; then mv "$was" "$f"; else rm -f "$f"; fi ;; esac
   case "$rc" in
     0) rm -f "$m"; log "resumed	$(printf '%s' "$j" | jq -r .workspace)"; printf 'resumed\t%s\n' "$(printf '%s' "$j" | jq -r .workspace)" ;;
     3) rm -f "$m"; log "resume-unseen	$(printf '%s' "$j" | jq -r .workspace)" ;;
@@ -327,5 +382,6 @@ case "$sub" in
   repoint) cmd_repoint "$@" ;;
   drop) cmd_drop "$@" ;;
   back) cmd_back "$@" ;;
-  *) printf 'usage: hold.sh pass|mark|hook|resume|held|repoint <config dir>|drop <workspace>\n' >&2; exit 2 ;;
+  vacant) vacant "$(dir_of "${1:-}")" "${2:-}" ;;
+  *) printf 'usage: hold.sh pass|mark|hook|resume|held|repoint <config dir>|drop <workspace> [<dir>]|back <dir>|vacant <config dir> [now|look|dry|back]\n' >&2; exit 2 ;;
 esac
