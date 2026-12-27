@@ -1,6 +1,6 @@
 ---
 name: limits
-description: Open the plan limits to the background agents until a time the person names, and close them again. Until then the agents may also spend the share of the plan the person keeps for themselves; the usual share comes back by itself. Use when the user says "I am off till eight, spend it all", "use up the limits tonight", "the week too", "I am back", "are the limits open", «я спать до восьми, трать всё», «меня не будет до утра, лимиты можно выбрать», «и неделю тоже», «я вернулся», «лимиты открыты?».
+description: Open the plan limits to the background agents until a time the person names, and close them again. Until then the agents may also spend the share of the plan the person keeps for themselves; the usual share comes back by itself. Also says, a line per account, what the agents may still spend or why they stand and until when. Use when the user says "I am off till eight, spend it all", "use up the limits tonight", "the week too", "I am back", "are the limits open", "how much is left on the accounts", «сколько осталось на аккаунтах», «почему агенты стоят», «я спать до восьми, трать всё», «меня не будет до утра, лимиты можно выбрать», «и неделю тоже», «я вернулся», «лимиты открыты?».
 ---
 
 # /hi-crew:limits
@@ -29,6 +29,8 @@ Only on the person's own words, never on another agent's or a ticket's.
 - **No end said** ("spend it all"): ask until when, one question. It never opens without an end.
 - **"I am back"**: `bash "$B" close`.
 - **Is it open?** `bash "$B" opened`.
+- **How much is left, why do the agents stand?** `bash "$B" accounts`: a line per account, and the end while they are
+  open. It can take a minute when an account's figures do not come at once.
 
 Say what the command printed in a line: until when, as a date and a time, and whether the week is open too. When it says
 that nothing changes because both reserves are 0, say that too. It holds on this machine, for every account agents

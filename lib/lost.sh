@@ -115,7 +115,7 @@ lost_waits() {
 
 # lost_ticket <facts json>: one ticket whose recorded Dispatch Orca calls failed, or running and orphaned.
 lost_ticket() {
-  local t=$1 key d run c now seen o at rh err rc why LOST_ASK
+  local t=$1 key d run c now seen o at rh err rc use why LOST_ASK
   key=$(fact "$t" key); d=$(fact "$t" dispatch); run=$(fact "$t" run)
   case "$d" in *[!A-Za-z0-9_-]*) return 0 ;; esac
   o=''
@@ -156,11 +156,14 @@ lost_ticket() {
     lost_tell "it was resumed at $(fact "$t" resumed_at) and lost again soon after, so the watch did not resume it: see why it stops, then crew.sh resume $key"
     return 0
   fi
-  as_usage >/dev/null 2>&1 || return 0
   rh=$(as_coordinator "$run") || return 0
+  # The lost one still holds a slot. With no figure it comes back when nobody goes on in its place (exit 3).
+  as_usage 1 >/dev/null 2>&1; use=$?
+  case $use in 0) ;; 3) as_place 1 || return 0 ;; *) return 0 ;; esac
   mkdir "$c/claimed" 2>/dev/null || return 0
   lost_plugin
   err=$(bash "$HERE/crew.sh" resume "$key" --lost "$d" --from "${rh#*"$TAB"}" 2>&1 >/dev/null </dev/null); rc=$?
+  case $use$rc in 30|35) ;; 3*) as_place back ;; esac
   # Exit 5 is Orca's answer as it typed the brief; measured, it often sees the turn start seconds later.
   [ $rc -ne 5 ] || ! lost_taken || rc=0
   case $rc in

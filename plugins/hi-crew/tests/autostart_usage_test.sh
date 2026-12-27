@@ -8,6 +8,7 @@ now=$(date +%s)
 usage() { jq -n --argjson now "$now" --argjson p5 "$1" --argjson p7 "$2" --argjson upd "${3:-$now}" \
   '{five_hour: {used_percentage: $p5, resets_at: ($now + 3600)}, seven_day: {used_percentage: $p7, resets_at: ($now + 86400)}, updated_at: $upd}' \
   >"$T/acct/highness-usage.json"; }
+unknown_holds() { jq '.crew.budget = {on_unknown: "hold"}' "$HIGHNESS_CONFIG" >"$T/c" && mv "$T/c" "$HIGHNESS_CONFIG"; }
 reset; cfg '{}'; usage 40 60
 check 'usage: both windows read from the cache' "$(bash "$C" usage "$T/acct" | tr '\t\n' ': ')" 'five_hour:40 seven_day:60 '
 reset; cfg '{}'; live 20 20
@@ -23,14 +24,30 @@ reset; cfg '{}'; live 20 90; jq '.crew.budget = {seven_day_reserve: 5}' "$HIGHNE
 bash "$C" autostart >/dev/null
 check 'usage: the reserve is configurable' "$(starts)" 2
 reset; cfg '{}'
+mkdir -p "$T/state/unknown"; U="$T/state/unknown/$(printf '%s' "$T/acct" | cksum | cut -d' ' -f1)"; echo /gone >"$U"
+HI_BUDGET_RESPONSE=fail bash "$C" autostart --dry-run >/dev/null 2>&1
+check 'usage unknown: a dry run takes no place' "$(starts) $(cat "$U")" '0 /gone'
 HI_BUDGET_RESPONSE=fail bash "$C" autostart >/dev/null
-check 'usage unknown: holds' "$(starts)" 0
+check 'usage unknown, none at work: one starts, not two' "$(starts)" 1
+check '...and the place an ended worker held is kept for it' "$(cat "$U")" ''
+out=$(HI_BUDGET_RESPONSE=fail bash "$C" autostart)
+check 'usage unknown, one at work: no other starts' "$(starts)" 1
+has '...and it says why' "$out" 'hold, one worker goes on; nothing started'
+touch -t 200001010000 "$U"
+HI_BUDGET_RESPONSE=fail bash "$C" autostart --dry-run >/dev/null 2>&1
+CANDS=/dev/null HI_BUDGET_RESPONSE=fail bash "$C" autostart >/dev/null
+check 'usage unknown, no ticket to start: the place is left to who needs it' "$(find "$U" -mmin +30)" "$U"
+HI_BUDGET_RESPONSE=fail bash "$C" autostart >/dev/null
+check 'usage unknown, the busy one silent for half an hour (it waits for a person): another starts' "$(starts)" 2
+reset; cfg '{}'; unknown_holds
+HI_BUDGET_RESPONSE=fail bash "$C" autostart >/dev/null
+check 'usage unknown with on_unknown hold: holds' "$(starts)" 0
 reset; cfg '{}'; usage 10 10
 HI_BUDGET_RESPONSE=fail bash "$C" autostart >/dev/null
 check 'usage: the endpoint down, a fresh cache decides' "$(starts)" 2
 reset; cfg '{}'; usage 10 10 $((now - 7200))
 HI_BUDGET_RESPONSE=fail bash "$C" autostart >/dev/null
-check 'usage: a stale cache is unknown, holds' "$(starts)" 0
+check 'usage: a stale cache is unknown' "$(starts)" 1
 reset; cfg '{}'; jq '.crew.budget = {on_unknown: "go"}' "$HIGHNESS_CONFIG" >"$T/c" && mv "$T/c" "$HIGHNESS_CONFIG"
 HI_BUDGET_RESPONSE=fail bash "$C" autostart >/dev/null
 check 'usage unknown with on_unknown go: starts' "$(starts)" 2
@@ -40,7 +57,7 @@ check 'usage: a window already reset is unknown' "$(bash "$C" usage "$T/acct")" 
 live 20 20
 
 # --- a held autostart: kept with its first time, shown after an hour, cleared by a pass that goes
-reset; cfg '{}'
+reset; cfg '{}'; unknown_holds
 HI_BUDGET_RESPONSE=fail bash "$C" autostart >/dev/null
 check 'hold: the marker keeps the reason' "$(cut -f2 "$S/autostart/held")" "usage unknown on $T/acct (usage endpoint: fail; no probe ran); hold; nothing started"
 since=$(cut -f1 "$S/autostart/held")

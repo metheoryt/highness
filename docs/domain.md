@@ -227,7 +227,7 @@ States: open → driven ⇄ parked → done | dropped.
 - A dropped goal carries its reason. `plugins/hi-crew/tests/goal_test.sh::drop needs a reason`
 - A goal another entry names as parent is neither done nor dropped. `plugins/hi-crew/tests/goal_test.sh::a goal that is the parent of another entry is not done`
 - Any number of goals may be driven: driven and parked mark the person's focus, and driving one never warns about a count. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/goal_test.sh::driving a third says nothing`, `plugins/hi-crew/tests/goal_test.sh::five driven at once`
-- A goal's plan is an ordered list of links, and the order of its work is written nowhere else; a script shows a closed ticket still in it, an open one it lacks, and a ticket whose "after" contradicts it. (metheoryt, 2026-12-24) Held by: nothing; not built: #595.
+- A goal's plan is an ordered list of links, and the order of its work is written nowhere else; a script shows a closed ticket still in it, an open one it lacks, and a ticket whose "after" contradicts it. It changes nothing, and what it could not read is said. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/plan_order_test.sh`
 
 ## Small items
 The direction "settle small items", parent the person: where a pointer to work lands until it
@@ -458,11 +458,13 @@ Leans on: Claude Code's plan windows. (metheoryt, 2026-12-22)
 Fact: agents may run while used% < 100 − reserve × (time left / window length); the reserve defaults to 15 of each window (measured 2026-12-27, `budget.sh`).
 
 - A fresh window lets agents spend up to its line. `plugins/hi-crew/tests/budget_test.sh::a fresh window: agents up to 100 - 15`
-- No figure means hold. `plugins/hi-crew/tests/budget_test.sh::the endpoint failing, no cache: hold`
+- An unknown figure stops nothing by itself: it is reckoned from the last one, and one worker goes on. This ends "no figure means hold". (metheoryt, 2026-12-23) `plugins/hi-crew/tests/unknown_figure_test.sh::the first worker goes on`, `plugins/hi-crew/tests/unknown_figure_test.sh::the second one stops`, `plugins/hi-crew/tests/autostart_usage_test.sh::usage unknown, none at work: one starts, not two`, `plugins/hi-crew/tests/unknown_figure_test.sh::on_unknown hold: every worker stops` (in part: it is not reckoned from the last one; a small turn on the account reports fresh figures first, and only without those is the figure unknown)
+- Only autostarted workers go on so: any other caller of the check holds. `plugins/hi-crew/tests/budget_test.sh::the endpoint failing, no cache: hold`
+- A dead account, or a limit Claude itself reports, holds every worker. `plugins/hi-crew/tests/budget_test.sh::past due: hold, over a fresh cache and on_unknown go`
+- A worker the plan's own limit stopped is told once that it has reset, and goes on. `plugins/hi-crew/tests/slept_limit_test.sh::the limit has reset: told once, the coordinator too`, `plugins/hi-crew/tests/slept_limit_test.sh::the limit has not reset: it waits`
 - When the plan's usage endpoint does not answer, a start is judged by the figures a small turn on the same account reports then, before any older figure. `plugins/hi-crew/tests/budget_test.sh::429 throughout, the turn at the reserve: hold, over an older figure with room`
 - A pause stops only workers, never the person's own session. `plugins/hi-crew/tests/hold_test.sh::a session of the person (no record): untouched`
 - The person opens the limits with one phrase that always has an end; until then their reserve counts only the time after it, and then the usual one, 15% of a fresh window, comes back by itself. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/limits_open_test.sh::a 5-hour window that resets by the end is open in full; the week keeps the share of the time after`, `plugins/hi-crew/tests/limits_open_test.sh::past the end the usual share is back, the file still there`, `plugins/hi-crew/tests/limits_open_test.sh::the week too needs an end as well`
-- An unknown figure stops nothing by itself: it is reckoned from the last one, and one worker goes on. This ends "no figure means hold". (metheoryt, 2026-12-23) Held by: nothing; not built: #604.
 
 ## Authority list
 A context's list of **rungs** (kinds of work or decision), ordered from atomic work up to strategy,
@@ -840,7 +842,7 @@ Leans on: git worktrees, Orca. (metheoryt, 2026-12-22)
 - Removed only when every check answers: what cannot be told is a reason to stay, and no removal here is by force. `plugins/hi-space/tests/wt_sweep_holds_test.sh::processes cannot be listed: stays`, `plugins/hi-space/tests/wt_sweep_timer_test.sh::orca: never by force`
 - One with no work done in it is not landed until it stood untouched for a day and its ticket is done: its agent may be about to begin, or have asked and lost its session. (metheoryt, 2026-12-23) `plugins/hi-space/tests/wt_sweep_holds_test.sh::fresh, nothing done in it: stays`
 - A file git ignores holds a removal unless it can be made again: dependencies, a cache, a link, the main checkout's copy, what the setup made and nobody edited. (metheoryt, 2026-12-23) `plugins/hi-space/tests/wt_sweep_holds_test.sh::notes in an ignored folder`
-- Unlanded and forgotten, it comes up as a piece of work past its due, never as a question about a folder. (metheoryt, 2026-12-23) Held by: nothing; not built: #607.
+- Unlanded and forgotten, it comes up as a piece of work past its due, never as a question about a folder. (metheoryt, 2026-12-23) `plugins/hi-space/tests/wt_begun_forgotten_test.sh`
 
 ## Return
 Coming back to a piece of work by a few words: what it was about, what was decided, what is left, the
