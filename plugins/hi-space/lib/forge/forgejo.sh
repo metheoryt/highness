@@ -66,8 +66,8 @@ f_head() { # <owner/repo> <branch>
       --data-urlencode "limit=50" --data-urlencode "head=$2"
     [ "$CODE" != 404 ] || die 5 "forgejo at $BASE has no repo $1 with pull requests, or the token cannot see it"
     check; fj_json array
-    hit=$(printf '%s' "$RESP" | jq -c --arg b "$2" --arg from "${HI_FORGE_FROM:-}" "[.[]
-      | select(\$from == \"\" or (.head.repo.full_name // \"\" | ascii_downcase) == (\$from | ascii_downcase)) | $FJ_NORM | select(.branch == \$b)]
+    hit=$(printf '%s' "$RESP" | jq -c --arg b "$2" --arg from "${HI_FORGE_FROM:-}" "$SINCE [.[]
+      | select(past(.closed_at // .merged_at) | not) | select(\$from == \"\" or (.head.repo.full_name // \"\" | ascii_downcase) == (\$from | ascii_downcase)) | $FJ_NORM | select(.branch == \$b)]
       | {end: false, own: ([.[] | select(.fork | not)] | max_by(.number)), fork: ([.[] | select(.fork)] | max_by(.number))}")
     if printf '%s' "$hit" | jq -e .own >/dev/null; then printf '%s' "$hit" | jq -c '.own'; return 0; fi
     [ -n "$fork" ] || fork=$(printf '%s' "$hit" | jq -c '.fork // empty')

@@ -65,6 +65,12 @@ bash "$HERE/../lib/register.sh" log append '{"kind":"report","crew":"worker_done
 bash "$HERE/../lib/register.sh" log append '{"kind":"report","crew":"ask","entry":"X-4","dispatch":"ctx_running","message":"m_ask","did":"the worker asked: A?"}'
 has 'slots: a report only the log still has frees one; a question does not' "$(bash "$C" autostart --dry-run)" 'slots	2 free of 3	busy: X-4'
 
+# What was seen of a PR another one replaced frees no slot (highness#731).
+reset; cfg '{"max_active": 3}'; mkdir -p "$S/watch"
+bash "$C" record X-6 '{"pr":"https://f/pr/6","dispatch":"ctx_x6","run":"run_aaa111"}'; echo '{"state":"merged","pr":"https://f/pr/1"}' >"$S/watch/X-6.json"
+bash "$C" record X-7 '{"pr":"https://f/pr/7","dispatch":"ctx_x7","run":"run_aaa111"}'; echo '{"state":"merged","pr":"https://f/pr/7"}' >"$S/watch/X-7.json"
+has 'slots: merged is the PR before this one: busy' "$(bash "$C" autostart --dry-run)" "busy: X-6"
+
 # --- the goal gate (highness#450): an unattended start is only on an open or driven goal, or under
 # the inbox. A ticket linked to none is a pointer under the inbox and starts.
 G="$HERE/../../hi/lib/goal.sh"

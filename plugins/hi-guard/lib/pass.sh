@@ -372,7 +372,7 @@ pass_idle() {
   case "$at" in ''|*[!0-9]*) return 0 ;; esac
   [ $(($(date +%s) - at)) -ge $((${HI_IDLE_STUCK:-60} * 60)) ] && [ "$(cat "$DIR/watch/$key.idle" 2>/dev/null)" != "$at" ] || return 0
   ! printf '%s' "$t" | jq -e '(.waits_on // []) | length > 0' >/dev/null || return 0
-  [ -z "$(fact "$t" pr)" ] || jq -e '.state == "merged" or (.state == "open" and .draft == true)' "$DIR/watch/$key.json" >/dev/null 2>&1 || return 0
+  [ -z "$(fact "$t" pr)" ] || jq -e --arg pr "$(fact "$t" pr)" '(.pr // $pr) == $pr and (.state == "merged" or (.state == "open" and .draft == true))' "$DIR/watch/$key.json" >/dev/null 2>&1 || return 0
   dispatch_live "$d" || return 0   # a lost one is lost.sh's
   lost_reported "$t" "$d"; [ $? -eq 1 ] || return 0
   ws=$(ask_open "$t" "$d" "$2") && [ -z "$ws" ] || return 0
@@ -427,7 +427,8 @@ pass_gone() {
     skipped) [ ! -f "$w/$key.skipped" ] ;;
     closed) jq -e '.state != "closed"' "$snap" >/dev/null 2>&1 ;;
     review) jq -e '(.state | IN("merged", "closed")) or .rerequested == []' "$snap" >/dev/null 2>&1 ;;
-    unapproved) jq -e --arg w "$which" '(.state | IN("merged", "closed")) or (($w | split(", ")) - (.approvals // []) == [])' "$snap" >/dev/null 2>&1 ;;
+    # An approval, or its loss, of a pull request another one has replaced: gone with it.
+    unapproved) jq -e --arg w "$which" --arg pr "$(fact "$1" where)" '(.pr // $pr) != $pr or (.state | IN("merged", "closed")) or (($w | split(", ")) - (.approvals // []) == [])' "$snap" >/dev/null 2>&1 ;;
     people) jq -e '.state | IN("merged", "closed")' "$snap" >/dev/null 2>&1 ;;
     ci) jq -e '(.state | IN("merged", "closed")) or (.ci // "failure") != "failure"' "$snap" >/dev/null 2>&1 ;;
     bots) jq -e --arg h "$which" '(.state | IN("merged", "closed")) or (.head // $h) != $h' "$snap" >/dev/null 2>&1 ;;   # a push since is its answer
@@ -435,7 +436,7 @@ pass_gone() {
     help) [ "$d" = "${which%% *}" ] || return 0
       inbox "$(printf '%s' "$t" | jq -c '[.run]')" | jq -e --arg d "$d" --argjson at "${which#* }" \
         'any(.[]; .type == "worker_done" and .dispatch == $d and (.created_at | '"$MAIL_AT"' // 0) > $at)' >/dev/null 2>&1 ;;
-    approval) jq -e '(.state | IN("merged", "closed")) or .approvals == []' "$snap" >/dev/null 2>&1 ;;
+    approval) jq -e --arg pr "$(fact "$1" where)" '(.pr // $pr) != $pr or (.state | IN("merged", "closed")) or .approvals == []' "$snap" >/dev/null 2>&1 ;;
     # `take` is not here: another worker does not say that the ticket is taken.
     lost|failed) [ "$d" != "$which" ] ;;
     # Its pull request was found since: the ticket goes on from that.
@@ -453,7 +454,9 @@ pass_gone() {
 # pass_no_pr <facts json>: its forge says that its branch has none. Exit 1: not, or not known (WHY; empty when one
 # was found and recorded, which the next look goes on with).
 pass_no_pr() {
-  local b out
+  local b out HI_FORGE_SINCE
+  # One an earlier round left on a branch of this name is not its own, as for find_pr.
+  HI_FORGE_SINCE=$(fact "$1" created_at); export HI_FORGE_SINCE
   if [ ! -d "$ws" ]; then
     # An earlier look asked, removed the workspace and was cut off. Removed by hand, its branch may have had
     # another name since, so nothing is guessed.
@@ -476,7 +479,7 @@ pass_no_pr() {
   printf '%s' "$out" | jq -e '.state == "none"' >/dev/null 2>&1 || return 1
   # With a fork and its parent, one of them alone was asked.
   [ "$(git -C "$ws" remote 2>/dev/null | grep -c .)" -le 1 ] \
-    || (cd "$ws" && gh pr list --head "$b" --state all --limit 20 --json number 2>/dev/null </dev/null) | jq -e '. == []' >/dev/null 2>&1 || return 1
+    || (cd "$ws" && gh pr list --head "$b" --state all --limit 20 --json number,closedAt 2>/dev/null </dev/null) | jq -e --arg s "$HI_FORGE_SINCE" "$PR_SINCE"' == []' >/dev/null 2>&1 || return 1
   WHY=''
   printf 'none %s\n' "$d0" >>"$note"
 }

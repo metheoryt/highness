@@ -216,6 +216,12 @@ refused 'merged PR, its worker reported' 'PR is merged'
 eval "$keep"
 echo '{"state":"closed"}' >"$T/prstate"
 refused 'closed PR' 'PR is closed'
+# None recorded, and the branch's closed one is an earlier round's (highness#731): there is something to resume.
+echo '{"state":"closed","url":"https://forge/pr/0","ended":"2020-01-01T00:00:00Z"}' >"$T/ended"
+jq --arg c "cat '$T/ended' # {{BRANCH}}" '. + {forge: {commands: {pr_view: $c}}}' "$T/user.json" >"$T/user2.json"
+fresh; bash "$C" record AB-1 '{"pr":null}'
+out=$(HIGHNESS_CONFIG="$T/user2.json" bash "$C" resume AB-1 2>&1); rc=$?
+check "an earlier round's closed PR stops no resume" "$rc|$(bash "$C" get AB-1 | jq -r '"\(.dispatch) \(.pr // "none")"')" '0|ctx_new none'
 echo '{"state":"open"}' >"$T/prstate"
 refused 'live worker' 'not settled' FAKE_LIVE=ctx_old
 
