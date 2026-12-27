@@ -280,6 +280,9 @@ come in it too. Without the flag they are English whatever the language, so a sc
 ships those words for Russian; another language is one more file, `lib/words/<language>.json`, and until it is there
 they stay English. Tickets, pull requests and messages between agents are not touched.
 
+Each item opens, under its title, with one plain sentence: what it is, and what your answer or the news changes. An agent that
+leaves it out is refused and told what to add; what the watch writes gets it from the script. An item kept before 0.1.174 has none.
+
 `/hi-crew:inbox` ("what waits for me") goes through them in any session: it reads the ticket, says first where it
 disagrees with the recommendation, and takes your word. The answer is kept, then mailed to the ticket's current worker,
 whichever session started it and whether or not that one is open; a worker that was lost gets it once it is resumed, and
@@ -600,7 +603,7 @@ bash lib/jobs.sh add weekly '{"run": "\"${HIGHNESS_BIN_DIR:-$HOME/.local/bin}/hi
 - **A fault** seen in two separate pieces of work becomes a GitHub ticket with its count and one small change, five a pass at
   most. Four weeks after it closes the count is run again and commented: helped, did not help (the ticket opens
   again), or unknown. A public repo gets tickets only with `--public`, and never your words.
-- **The sheet**: what is worth your time that week, the most important first, each line with what it changes for you and a yes or a
+- **The sheet**: what is worth your time that week, the most important first, each line readable by itself (what is proposed, what it changes for you, what happened, what it risks) with a yes or a
   no: instructions to remove, what would spare you effort, ideas, a mechanism due a second look, a kind of decision to move. No
   number bounds it; a week with nothing says so. What you declined or left unanswered tells the next pass what is not worth it. It is in `/hi-crew:pulse`, and
   in the inbox too with `crew.inbox` on. What you leave unanswered goes with the next sheet; a no does not come back.

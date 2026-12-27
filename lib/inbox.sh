@@ -58,7 +58,13 @@ inbox_place() { (. "$HERE/threads-read.sh"; th_project "$1"); }
 # at hand, and a script reads what it rests on.
 INBOX_LACKS="$BARE_NO_RULE"'
   def said: type == "string" and test("\\S");
-  def base: (if .title | said then empty else "title: one line, what this is about" end),
+  # Letters, not words: some languages put no spaces between them. A script sees that the sentence is there, not that it is clear.
+  def opening: .title as $t | .opens | "opens: one plain sentence, the first they read: what this is, for someone who never heard of it, and \({question: "what their answer changes", step: "what their yes does"}[$kind] // "what it changes for them, or what they must do")" as $want
+    | if $kept then empty elif said | not then $want
+      elif test("[\\r\\n]") or length > 400 then "\($want). Yours is more than one sentence: the rest goes in the text"
+      elif . == $t or ([gsub("https?://\\S+|[A-Za-z][A-Za-z0-9_.-]*[-#][0-9]+"; "") | scan("\\p{L}")] | length) < 15 then "\($want). Yours says no more than a name, a number or the title"
+      else empty end;
+  def base: opening, (if .title | said then empty else "title: one line, what this is about" end),
     (if .text | said then empty else "text: what it is about, for someone who has not followed the work" end),
     (if .undoable | type == "boolean" then empty else "undoable: true or false, can it be undone afterwards" end),
     (if (.depends_on | type) == "array" and all(.depends_on[]; said) then empty
@@ -84,14 +90,29 @@ INBOX_LACKS="$BARE_NO_RULE"'
      then .points | to_entries[] | "point \(.key + 1): \(.value | point)" else "points: at least one {question, options, recommended, doubt, shows}" end)
   else base end'
 
-# inbox_form <what> <kind> <file> [<the ticket's questions are files alone>]: the item in it, in one line; dies
-# naming what it lacks.
+# inbox_kept <KEY> <kind> <item json>: the same item waits there from before `opens` was asked for (highness#699): the command run
+# again is no new item, and is not held to it.
+inbox_kept() {
+  local f
+  for f in "$DIR/inbox/$1"/*.json; do
+    [ ! -f "$f" ] || ! jq -e --arg k "$2" --slurpfile n <(printf '%s' "$3") '.kind == $k and .closed == null and .opens == null and [.title, .text, .left] == ($n[0] | [.title, .text, .left])' "$f" >/dev/null 2>&1 || return 0
+  done
+  return 1
+}
+
+# inbox_form <what> <kind> <file> [<the ticket's questions are files alone> [<KEY>]]: the item in it, in one line; dies
+# naming what it lacks, and how to go on: its worker may have started before a field was asked for.
 inbox_form() {
-  local out
+  local out kept=false l
   [ -f "$3" ] || die "$1: no item file: $3"
   out=$(jq -c . "$3" 2>/dev/null) && [ -n "$out" ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 1 ] || die "$1: $3 is not one JSON object"
-  local lacks; lacks=$(printf '%s' "$out" | jq -r --arg kind "$2" --argjson file "${4:-false}" "$INBOX_LACKS") || die "$1: $3 could not be read"
-  [ -z "$lacks" ] || die "$1: refused, nothing kept and no one asked. $3 lacks:$NL$(printf '%s\n' "$lacks" | sed 's/^/  - /')"
+  [ -z "${5:-}" ] || ! inbox_kept "$5" "$2" "$out" || kept=true
+  local lacks; lacks=$(printf '%s' "$out" | jq -r --arg kind "$2" --argjson file "${4:-false}" --argjson kept "$kept" "$INBOX_LACKS") || die "$1: $3 could not be read"
+  [ -z "$lacks" ] || {
+    l=$(person_language); case "$(printf '%s' "$l" | tr 'A-Z' 'a-z')" in ''|english) l='' ;; *) l=" The person reads $l." ;; esac
+    case "$lacks" in *'opens: '*) l="$NL${NL}For example, \"opens\": \"The nightly import writes dates in two forms; your answer picks the one that stays, and last year's reports are rebuilt in it.\"$l" ;; *) l='' ;; esac
+    die "$1: refused, nothing kept and no one asked. $3 lacks:$NL$(printf '%s\n' "$lacks" | sed 's/^/  - /')$l$NL${NL}Put it in that file and run the same command again."
+  }
   printf '%s\n' "$out"
 }
 
@@ -191,12 +212,33 @@ JQ_SAID="$JQ_SAY"'
       then (if .title == "a question" then .title |= say else . end) | .text |= (split("\n\n") | .[-1] |= say | join("\n\n"))
       else . end end;'
 
+# JQ_OPENS: `opens_of`, the first sentence under the title: what the thing is, and what the answer or the news changes
+# (highness#699). A worker's own, which INBOX_LACKS asks for; of what a script wrote, one by its kind and cause, made when it is
+# shown. A worker's item from before has none. `about` in a script's item is its ticket's title: a key alone says nothing.
+JQ_OPENS='
+  def opens_of: (if .about then "\(.ticket) (\(.about))" else .ticket // "" end) as $on | (.cause // "" | split(" ")[0]) as $c
+    | if .opens then .opens elif .closed != null then empty
+      elif .kind == "unread" then "A file that holds something for you is damaged: until it is repaired, nobody knows what it says or whether it waits for your answer." | say
+      elif .kind == "finding" then "This is about how the work itself goes, seen by a script or a model that looks over it: on your yes the change below is made, on your no it is dropped." | say
+      elif .kind == "report" and .by == "close-out" then "The work on \($on) is over, but the folder it was done in is still on this machine: it stays until somebody removes it." | say
+      elif .kind == "report" and .by != null then "This is what the agent on \($on) said at the end of its work: read it for anything left for you, since the agent did not name it." | say
+      elif .kind == "question" and .points == null then "The agent on \($on) asks you this, and may not go on until you answer." | say
+      elif .kind != "stand" then empty
+      elif $c == "hold" then "The watch, the script that starts agents and resumes them, cannot do its work in one place: nothing starts there until this is put right." | say
+      elif .ticket == "_watch" then "The watch, the script that looks after the agents, passes this on to you: it belongs to no ticket, so no agent has it in hand." | say
+      elif $c | IN("message", "unseen") then "What you said about \($on) may not have reached an agent: until one has it, nobody acts on it." | say
+      elif $c == "issue" then "The work on \($on) is over, but its issue is still open: to everyone who looks there it is unfinished." | say
+      elif $c | IN("start", "again", "begun", "promise") then "An agent was to start on \($on), and it did not, or nobody knows if it did: the ticket may stand until somebody looks." | say
+      elif $c | IN("dialog", "tool", "idle", "slept", "lost", "failed", "help") then "The agent on \($on) has stopped, seems stuck or asks for help: the ticket may go no further until somebody looks." | say
+      elif $c | IN("people", "approval", "unapproved", "review", "closed", "ci", "bots") then "Something happened on the pull request of \($on) that may need somebody: the change may wait for that." | say
+      else "The watch, the script that looks after the agents, found something about \($on) that it cannot settle by itself: it stays so until somebody looks." | say end;'
+
 # INBOX_TEXT: an item as the person and Orca's `ask` have it (jq -r; $check: a step's check line; $words: words.sh).
-INBOX_TEXT="$JQ_SAID"'
+INBOX_TEXT="$JQ_SAID$JQ_OPENS"'
   def trade_off: . as $l | [capture("^\\s*no\\s+rule\\s*:\\s*(?<a>.*\\S)\\s+vs\\.?\\s+(?<b>\\S.*)$"; "i")][0]
     | if . == null or $words == [] then $l else "no rule: \(.a) vs \(.b)" | say end;
   def line($l; $v): if ($v // "") == "" then empty else "\($l | say): \($v)" end;
-  said_item | .title, "", (.text // empty), (line("Left for you"; .left) | "\n" + .),
+  said_item | .title, "", (opens_of | ., ""), (.text // empty), (line("Left for you"; .left) | "\n" + .),
   (.points // [] | to_entries[] | .key as $n | .value | "", "\($n + 1). \(.question)",
     (.options[] | "   - \(.name)", "     \("loses" | say): \(.loses)", "     \("leans on" | say): \(.leans_on | trade_off)"),
     "   \("Recommended" | say): \(.recommended)", "   \("Unsure" | say): \(.doubt)", "   \("A wrong choice would show" | say): \(.shows)"),
@@ -218,12 +260,16 @@ inbox_new() {
   printf '%s\n' "$1" | jq -c "$JQ_MESSAGE"'. + {from: from_of, for: for_of}' | inbox_write "$f"
 }
 
+# inbox_about <facts json>: {about: the ticket's title}, or {} when it has none.
+inbox_about() { printf '%s' "${1:-null}" | jq -c '(.title? // "" | strings | gsub("[[:cntrl:]]+"; " ") | .[:200]) as $t | if $t == "" then {} else {about: $t} end' 2>/dev/null || echo '{}'; }
+
 # inbox_facts <what> <KEY>: the open ticket's facts, asked of no one.
 inbox_facts() { keyfile "$2" >/dev/null || exit 2; cmd_get --last "$2" 2>/dev/null || die "$1: no open facts for $2"; }
 
 ASK_FORM='The file, one JSON object, written for someone who has not followed the work:
 
 {"title": "<one line>",
+ "opens": "<one plain sentence, the first they read: what this is, and what their answer changes>",
  "text": "<what it is about, from zero>",
  "takes": "minute" or "talk" (a large topic: what a rule means, what to build, a direction),
  "undoable": true (what cannot be undone goes as a prepared step: crew.sh action, then ask <KEY> --action <id>),
@@ -263,7 +309,7 @@ cmd_ask() {
     jq -e '.status == "prepared" and .item.closed == null' "$f" >/dev/null && ! inbox_answered "$key" "$id" || die "ask: $id was answered or run already; prepare a new one if the step is still needed"
     it=$(jq -c '{id, kind: "step", ticket: .key, at: .prepared_at, asked_at} + .item' "$f")
   else
-    it=$(inbox_form ask question "$2" "$alone") && msg_re ask "$key" "$it" || exit 2
+    it=$(inbox_form ask question "$2" "$alone" "$key") && msg_re ask "$key" "$it" || exit 2
     # The same words again after the first was closed (settled, or with its ticket) are a new question.
     n=''
     while id="q-$(event_id "$key$NL$it$n")"; f="$DIR/inbox/$key/$id.json"; [ -f "$f" ] && jq -e '.closed != null and .closed.how != "answered in Orca"' "$f" >/dev/null; do n="$n$NL"; done
@@ -271,7 +317,7 @@ cmd_ask() {
     # A minute's answer to what can be undone is to sign; all else is talked over.
     [ -f "$f" ] || printf '%s' "$it" | jq -c --arg id "$id" --arg k "$key" --arg r "$(inbox_place "$(facts_root "$facts")")" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
       {title, text, undoable, depends_on, takes, points: [.points[] | {question, options, recommended, doubt, shows} + (if (.rung | type) == "string" and .rung != "" then {rung} else {} end)]}
-      + (if .re then {re} else {} end)
+      + (if .opens then {opens} else {} end) + (if .re then {re} else {} end)
       + {id: $id, kind: "question", ticket: $k, from: {role: "ticket", id: $k}, for: {role: "person"}, root: $r, at: $at, folder: (if .takes == "minute" and .undoable then "sign" else "talk" end)}' \
       | inbox_write "$f" || die "ask: could not keep the question in $f; no one asked"
     it=$(cat "$f")
@@ -453,12 +499,12 @@ inbox_cmd_report() {
   local it facts d id
   [ $# -eq 2 ] || die 'usage: inbox report <KEY> <file.json>'
   facts=$(inbox_facts 'inbox report' "$1") || exit 2
-  it=$(inbox_form 'inbox report' report "$2") && msg_re 'inbox report' "$1" "$it" || exit 2
+  it=$(inbox_form 'inbox report' report "$2" false "$1") && msg_re 'inbox report' "$1" "$it" || exit 2
   d=$(worker_dispatch "$facts" </dev/null) || d=$(fact "$facts" dispatch)
   id="r-$(event_id "$1$NL$d$NL$it")"
   it=$(printf '%s' "$it" | jq -c --arg id "$id" --arg k "$1" --arg d "$d" --arg r "$(inbox_place "$(facts_root "$facts")")" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
     {title: (.title // ""), text: (.text // ""), left, undoable, depends_on: (.depends_on // []), id: $id, kind: "report", ticket: $k, dispatch: $d, root: $r, at: $at, folder: "sign"}
-    + (if .re then {re} else {} end)
+    + (if .opens then {opens} else {} end) + (if .re then {re} else {} end)
     + (if .left | test("\\S") then {} else {closed: {at: $at, how: "nothing left"}} end)')
   inbox_new "$it" || die "inbox report: could not keep it in $DIR/inbox/$1"
   printf 'kept %s\n' "$id"
@@ -474,9 +520,9 @@ inbox_unfiled() {
   for f in "$DIR/inbox/$k"/r-*.json; do
     [ ! -f "$f" ] || ! jq -e --arg d "$2" --argjson gone "$gone" '.dispatch == $d and (.by == null or ($gone and .by == "watch"))' "$f" >/dev/null 2>&1 || return 0
   done
-  inbox_new "$(printf '%s' "$3" | jq -c --arg id "r-$(event_id "$k${NL}unfiled $2$NL$(printf '%s' "$3" | jq -r '.subject, .body // ""')")" --arg k "$k" --arg d "$2" --arg p "$(fact "$1" pr)" \
+  inbox_new "$(printf '%s' "$3" | jq -c --arg id "r-$(event_id "$k${NL}unfiled $2$NL$(printf '%s' "$3" | jq -r '.subject, .body // ""')")" --arg k "$k" --arg d "$2" --arg p "$(fact "$1" pr)" --argjson about "$(inbox_about "$1")" \
     --arg r "$(inbox_place "$(facts_root "$1")")" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
-    {id: $id, kind: "report", by: "watch", ticket: $k, dispatch: $d, root: $r, at: $at, folder: "sign", depends_on: ([$p] - [""]),
+    {id: $id, kind: "report", by: "watch", ticket: $k} + $about + { dispatch: $d, root: $r, at: $at, folder: "sign", depends_on: ([$p] - [""]),
      title: ("reported: \(.subject)" | gsub("[[:cntrl:]]+"; " ")), text: "Its worker did not say what it leaves for you, so this is its whole report.", left: (if (.body // "") == "" then .subject else .body end)}')"
 }
 
@@ -486,9 +532,9 @@ inbox_closeout() {
   inbox_on || return 0
   inbox_unfiled "$t" "$d" "$1" || return 1
   case "$PLACE" in *' stays: '*) ;; *) return 0 ;; esac
-  inbox_new "$(jq -nc --arg id "r-$(event_id "$key${NL}closeout $d0")" --arg k "$key" --arg d "$d" --arg p "$pr" --arg s "$SAYS" --arg w "$PLACE" \
+  inbox_new "$(jq -nc --arg id "r-$(event_id "$key${NL}closeout $d0")" --arg k "$key" --arg d "$d" --arg p "$pr" --arg s "$SAYS" --arg w "$PLACE" --argjson about "$(inbox_about "$t")" \
     --arg r "$(inbox_place "$(facts_root "$t")")" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
-    {id: $id, kind: "report", by: "close-out", ticket: $k, dispatch: $d, root: $r, at: $at, folder: "sign", undoable: true, depends_on: ([$p] - [""]),
+    {id: $id, kind: "report", by: "close-out", ticket: $k} + $about + { dispatch: $d, root: $r, at: $at, folder: "sign", undoable: true, depends_on: ([$p] - [""]),
      title: (if $p == "" then "finished, but its workspace stays" else "merged, but its workspace stays" end),
      text: "The watch closed the ticket out \(if $p == "" then "with no pull request" else "after its merge" end): \($s).", left: $w}')"
 }
@@ -537,8 +583,8 @@ inbox_strays() {
         fi
         [ -z "$(fact "$q" item)" ] && [ ! -e "$DIR/inbox/$key/$id.json" ] && ! inbox_answered "$key" "$(fact "$q" id)" \
           && dispatch_live "$(fact "$q" dispatch)" </dev/null || continue
-        inbox_new "$(printf '%s' "$q" | jq -c --arg id "$id" --arg k "$key" --arg r "$(inbox_place "$(facts_root "$t")")" '(.body // .subject // "") as $b
-          | {id: $id, kind: "question", ask: .id, ticket: $k, root: $r, at: .created_at, folder: "talk", title: ($b | split("\n") | map(select(test("\\S"))) | first // "a question" | .[:200]),
+        inbox_new "$(printf '%s' "$q" | jq -c --arg id "$id" --arg k "$key" --argjson about "$(inbox_about "$t")" --arg r "$(inbox_place "$(facts_root "$t")")" '(.body // .subject // "") as $b
+          | {id: $id, kind: "question", ask: .id, ticket: $k} + $about + { root: $r, at: .created_at, folder: "talk", title: ($b | split("\n") | map(select(test("\\S"))) | first // "a question" | .[:200]),
              text: "\($b)\n\n(Asked through Orca alone: its worker did not say whether it can be undone, nor what it rests on.)"}')" </dev/null \
           || warn "inbox: $key: a question could not be kept"
       done

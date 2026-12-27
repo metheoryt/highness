@@ -78,7 +78,7 @@ act_set() { # <meta file> <json to merge>; it can carry a run's output: through 
 cmd_action() {
   local item=null
   if [ $# -ge 2 ] && inbox_on; then
-    [ $# -eq 3 ] || die 'action: crew.inbox is on, so a step comes with what the person reads of it: action <KEY> <script-file> <file.json>, a JSON object {title, text, undoable, depends_on} and, when there is one, {back}: the exact way back (lib/inbox.sh). Then ask for the yes with: ask <KEY> --action <id>'
+    [ $# -eq 3 ] || die 'action: crew.inbox is on, so a step comes with what the person reads of it: action <KEY> <script-file> <file.json>, a JSON object {title, opens, text, undoable, depends_on} (opens: one plain sentence, what this is and what their yes does) and, when there is one, {back}: the exact way back (lib/inbox.sh). Then ask for the yes with: ask <KEY> --action <id>'
     need_jq; item=$(inbox_form action step "$3") || exit 2
   else [ $# -eq 2 ] || die 'usage: action <KEY> <script-file>'; fi
   need_jq
@@ -93,7 +93,7 @@ cmd_action() {
   head=$(git -C "$ws" rev-parse HEAD 2>/dev/null) || die "action: cannot read HEAD in $ws"
   pr=$(printf '%s' "$facts" | jq -r '.pr // empty')
   d=$(act_dir "$key"); mkdir -p "$d" || die "action: cannot write $d"
-  [ "$item" = null ] || item=$(printf '%s' "$item" | jq -c --arg k "$1" --arg r "$(inbox_place "$(facts_root "$facts")")" '{from: {role: "ticket", id: $k}, for: {role: "person"}, title, text, undoable, depends_on, root: $r, folder: "sign"} + (if .back then {back} else {} end) + (if .re then {re} else {} end)')
+  [ "$item" = null ] || item=$(printf '%s' "$item" | jq -c --arg k "$1" --arg r "$(inbox_place "$(facts_root "$facts")")" '{from: {role: "ticket", id: $k}, for: {role: "person"}, title, opens, text, undoable, depends_on, root: $r, folder: "sign"} + (if .back then {back} else {} end) + (if .re then {re} else {} end)')
   id="a$(date -u +%Y%m%d%H%M%S)-$$"
   [ ! -e "$d/$id.sh" ] || die "action: $id exists"
   cp "$src" "$d/$id.sh" && chmod a-w "$d/$id.sh" || die "action: cannot store the script"

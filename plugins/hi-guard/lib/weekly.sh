@@ -80,10 +80,10 @@ VIEW='
     | def of($c): $log | map(select(.crew == $c));
       (of("weekly-answer") | map({(.line): .}) | add // {}) as $a | (of("weekly-done") | map({(.line): .}) | add // {}) as $d
     | of("weekly-sheet") as $s | ($s | map(.lines[]) | unique) as $told | ($s[-1].lines // []) as $last
-    | ($s | map(.worth) | add // {}) as $worth | ($s | map(.into) | add // {}) as $into | ($s | map(.left) | add // {}) as $left
+    | ($s | map(.worth) | add // {}) as $worth | ($s | map(.into) | add // {}) as $into | ($s | map(.left) | add // {}) as $left | ($s | map(.tells) | add // {}) as $tells
     | (($s[-1].at // "") > ($now - 6 * 86400 | todate)) as $young
     | (of("weekly-recount") | group_by(.fault) | map({(.[0].fault): .[-1]}) | add // {}) as $r
-    | (of("weekly-line") | unique_by(.line) | sort_by(.at) | map(($into[.line] // .line) as $l | . + {answer: $a[$l], made: $d[$l], into: $into[.line], worth: $worth[.line],
+    | (of("weekly-line") | unique_by(.line) | sort_by(.at) | map(($into[.line] // .line) as $l | . + {answer: $a[$l], made: $d[$l], into: $into[.line], worth: $worth[.line], tells: $tells[.line],
          status: (if $a[$l].answer == "no" then "declined" elif $d[$l] then "done" elif $a[$l] then "accepted"
            elif $last | index([$l]) then "open" elif $told | index([$l]) then "archived" elif $left[$l] then "left" else "waiting" end)}
          | .heard = ({declined: "no", accepted: "yes", done: "yes", archived: "no answer", left: "not brought", open: (if $young then null else "no answer" end)}[.status])
@@ -476,23 +476,28 @@ step_sheet() {
   local ids id s r
   s=$(see --arg t "$(iso "$(($(now) - 6 * 86400))")" 'if .sheet != null and .sheet.lines != [] and .sheet.at > $t then .sheet.at[:10] else "" end') || return 1
   [ "$s" = '""' ] || { say "the sheet of $(printf '%s' "$s" | jq -r .) is the week's: what is new waits for the next"; return 0; }
-  see '[.lines[] | select(.status == "waiting")] | to_entries[] | {n: "l\(.key + 1)"} + .value' >"$W/cand" || return 1
+  # The cases of a line, for the last call to tell of: what the call or the count that found it kept beside it.
+  see --arg d "$DAYS" '. as $v | [.lines[] | select(.status == "waiting")] | to_entries[] | {n: "l\(.key + 1)"} + .value
+    | .cases = ((if .type == "fault" then (.key | split(" ")[0]) as $f | first($v.faults[] | select(.fault == $f))
+          | "in \(.before.works) of \(.before.of) pieces of work in \(.before.days // $d) days, \(.before.cases) cases, on \(.dates | join(", ")). \(.cause)"
+        elif .type == "drop" then {file, ground, other} else .why // .checked end) // null)' >"$W/cand" || return 1
   if [ -s "$W/cand" ]; then
     { printf 'LANGUAGE: %s\n\nANSWERED:\n' "$(language)"; see '.lines[] | select(.heard) | {type, text, answer: .heard} + (if .answer.reply then {words: .answer.reply} else {} end) + (if (.unsaid // "") != "" then {why: .unsaid} else {} end)'
-      printf '\nLINES:\n'; jq -c '{n, type, text, do, owed: (.owed == true)} + ({why: (.why // .checked)} | select(.why) // {})' "$W/cand"; } >"$W/in"
+      printf '\nLINES:\n'; jq -c '{n, type, text, do, owed: (.owed == true)} + (if .cases then {cases} else {} end)' "$W/cand"; } >"$W/in"
     ask weekly-sheet.md "$W/in" lines; r=$?; [ "$r" = 0 ] || return "$r"
   else echo '{"lines": []}' >"$W/reply"; fi
   jq -c --slurpfile c "$W/cand" --arg due 'It is due this week, whatever else there is.' "$CLEAN"'
     def cand($n): first($c[] | select(.n == $n)) // null;
-    [.lines[] | objects | . as $k | cand(.is) | select(.) | . + {worth: (($k.worth | strings | one | mask | .[:300]) // ""), with: (($k.with | arrays) // [])} | select(.owed or .worth != "")] as $k
+    [.lines[] | objects | . as $k | cand(.is) | select(.) | . + {worth: (($k.worth | strings | one | mask | .[:300]) // ""), with: (($k.with | arrays) // []),
+        tells: ({happened: $k.happened, proposed: $k.proposed, risk: $k.risk} | map_values((strings | one | mask | .[:600] | select(. != "")) // null) | with_entries(select(.value != null)))} | select(.owed or .worth != "")] as $k
     | (reduce $k[] as $x ([]; if any(.[]; .n == $x.n) then . else . + [$x | if .worth == "" then .worth = $due else . end] end)) as $k
     # Lines kept, but none it was given or none with a reason: no reply to say "nothing" on.
     | if .lines != [] and $k == [] then empty else .
-    | ($k + [$c[] | select(.owed) | select(.n as $n | any($k[]; .n == $n) | not) | . + {worth: $due, with: []}]) as $k
+    | ($k + [$c[] | select(.owed) | select(.n as $n | any($k[]; .n == $n) | not) | . + {worth: $due, with: [], tells: {}}]) as $k
     | def free: select(.) | select(.owed != true) | select(.n as $n | any($k[]; .n == $n) | not) | .line;
       [.lines[] | objects | .is] as $kept
     | (reduce ($k[] | select(.owed != true) | .line as $l | .with[] | cand(.) | free | {l: ., to: $l}) as $x ({}; .[$x.l] //= $x.to)) as $into
-    | {lines: ($k | map(.line)), worth: ($k | map({(.line): .worth}) | add // {}), into: $into,
+    | {lines: ($k | map(.line)), worth: ($k | map({(.line): .worth}) | add // {}), tells: ($k | map({(.line): .tells}) | add // {}), into: $into,
        left: ([(if .lines == [] then $c[] | {is: .n} else empty end), (.left | arrays | .[] | objects) | . as $o | select(.is as $n | $kept | index([$n]) | not) | cand(.is) | free | select($into[.] == null) | {(.): (($o.why | strings | one | mask | .[:200]) // "")}] | add // {})}
       end' "$W/reply" >"$W/sheet" || return 3
   [ -s "$W/sheet" ] || return 3
@@ -505,7 +510,7 @@ step_sheet() {
   id="$STATE/crew/inbox/.week"; mkdir -p "$id" || return 1
   sheet_gone; [ "$ids" != '[]' ] || return 0
   jq -nc --arg s "$s" --arg r "$ROOT" --arg at "$(iso "$(now)")" --argjson l "$ids" '{id: $s, kind: "sheet", root: $r, at: $at, folder: "week",
-    title: "the week: \($l | length) line\(if ($l | length) == 1 then "" else "s" end) for a yes or a no"}' >"$id/.new.$$" && mv "$id/.new.$$" "$id/$s.json"
+    title: "the weekly look at how your agents work: \($l | length) proposal\(if ($l | length) == 1 then "" else "s" end) for a yes or a no"}' >"$id/.new.$$" && mv "$id/.new.$$" "$id/$s.json"
 }
 # sheet_gone: this project's sheet leaves the inbox.
 sheet_gone() {
@@ -590,8 +595,13 @@ cmd_done() {
 # ON_IT: the lines of the last sheet that are not answered, in its order.
 ON_IT='(.sheet.lines // []) as $o | [.lines[] | select(.status == "open" and .into == null)] | sort_by(.line as $l | $o | index([$l]))'
 NOTHING='Nothing worth your time this week'
+# What the sheet is and what a word on it changes, for one read with nothing else at hand (highness#699).
+OPENS='This is the weekly look at how your agents work, with what it proposes to change: on your yes a change is made, on your no it does not come back, and what you leave unanswered changes nothing.'
+# A line reads alone: what is proposed, what that changes for the person, what happened, what it risks. One from an older sheet, or a part
+# the last call left out, is shown with what was kept of it.
 cmd_sheet() {
-  see --arg none "$NOTHING" '. as $v | ('"$ON_IT"') as $o | if $o != [] then "since \($v.sheet.at[:10]):", ($o[] | "  \(.line)  \(.type)  \(.text)", (.worth // empty | "      \(.)"), (.covers[] | "      with it: \(.)"))
+  see --arg none "$NOTHING" --arg opens "$OPENS" '. as $v | ('"$ON_IT"') as $o | if $o != [] then $opens, "", "since \($v.sheet.at[:10]):", ($o[] | "  \(.line)  \(.tells.proposed // "\(.type)  \(.text)")", (.worth // empty | "      \(.)"),
+      (.tells.happened // empty | "      What happened: \(.)"), (.tells.risk // empty | "      The risk: \(.)"), (.covers[] | "      with it: \(.)"))
     elif $v.sheet != null and $v.sheet.lines == [] then "\($v.sheet.at[:10]): \($none)" else "nothing waits" end' | jq -r .
 }
 
@@ -632,8 +642,8 @@ cmd_offer() {
 # A sheet with nothing on it is told for two days: it waits for no word.
 cmd_section() {
   see '. as $v | ('"$ON_IT"') + [$v.lines[] | select(.status == "accepted" and .into == null)] | .[]
-    | {section: "weekly look", group: "you", id: "weekly-\(.line)", goal: "inbox", title: .text,
-       next: ((if .status == "open" then "\(.worth // "" | if . == "" then . else . + " " end)Yes or no (crew.sh weekly answer \(.line) yes|no): " else "Accepted, not done yet: " end) + .do + (.covers | map("\nWith it: \(.)") | join(""))), since: .at}'
+    | {section: "weekly look", group: "you", id: "weekly-\(.line)", goal: "inbox", title: (.tells.proposed // .text),
+       next: ((if .status == "open" then "\([.worth, (.tells.happened // empty | "What happened: \(.)"), (.tells.risk // empty | "The risk: \(.)")] | map(select(. != null and . != "")) | map(. + " ") | join(""))Yes or no (crew.sh weekly answer \(.line) yes|no): " else "Accepted, not done yet: " end) + .do + (.covers | map("\nWith it: \(.)") | join(""))), since: .at}'
   see --arg none "$NOTHING" --arg t "$(iso "$(($(now) - 2 * 86400))")" '.sheet | select(. != null and .lines == [] and .at > $t) | {section: "weekly look", group: "done", id: "weekly-none", goal: "inbox", title: $none, next: "", since: .at}'
 }
 

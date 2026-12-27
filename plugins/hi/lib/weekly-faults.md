@@ -43,7 +43,8 @@ reminded of what should have been done without them, or keep asking for the same
 
 - `seen`: what happens, in one short line, with no quote. `do`: the one change that would spare them it, ready for
   a yes. Both in `LANGUAGE`, together under 220 characters, understandable with no context.
-- `why`: for whoever makes the change, in two or three sentences.
+- `why`: first the cases, a clause for each: what the work was about and what the person had to ask or do. Then, for whoever
+  makes the change, one or two sentences.
 
 ## Output
 

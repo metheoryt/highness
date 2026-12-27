@@ -301,7 +301,8 @@ pass_stand() {
   local id f at
   id="s-$(event_id "$1$NL${2:-${7:-}}")"; f="$DIR/inbox/$1/$id.json"
   at=$(jq -r 'select(.closed == null) | .at' "$f" 2>/dev/null); [ -n "$at" ] || at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  jq -nc --arg id "$id" --arg k "$1" --arg c "$2" --arg r "$3" --arg t "$4" --arg w "$5" --arg b "$6" --arg at "$at" '
+  jq -nc --arg id "$id" --arg k "$1" --arg c "$2" --arg r "$3" --arg t "$4" --arg w "$5" --arg b "$6" --arg at "$at" \
+    --argjson about "$(inbox_about "$(cmd_get --any --last "$1" 2>/dev/null </dev/null)")" '$about +
     {id: $id, kind: "stand", from: {role: "watch"}, for: {role: "person"}, ticket: $k, root: $r, at: $at, folder: "stand", cause: $c, where: $w, depends_on: [],
      title: ($t | gsub("[[:cntrl:]]+"; " ") | .[:300]), text: $b}' | inbox_write "$f"
 }

@@ -57,7 +57,7 @@ has 'what a tool said is left as it is' "$(echo 'the watch could not resume it: 
 
 # --- a question, written by the worker in the person's language
 fresh
-RQ='{"title":"Где хранить разбор","text":"Разбору нужно место, где он держит данные.","takes":"minute","undoable":true,"depends_on":["o/r#7"],
+RQ='{"title":"Где хранить разбор","opens":"Разбор где-то хранит то, что прочитал; ваш ответ выберет место.","text":"Разбору нужно место, где он держит данные.","takes":"minute","undoable":true,"depends_on":["o/r#7"],
   "points":[{"question":"Файл или таблица?","options":[{"name":"Файл","loses":"скорость на больших данных","leans_on":"values.md"},{"name":"Таблица","loses":"простоту","leans_on":"no rule: скорость vs простота"}],
   "recommended":"Файл","doubt":"Скорость не измерена.","shows":"Страница открывается медленно."}]}'
 echo "$RQ" >"$T/rq.json"; bash "$C" ask K-1 "$T/rq.json" >/dev/null; ID=$(id_of question)
@@ -89,12 +89,12 @@ jq -c '.crew.unattended = true' "$HIGHNESS_CONFIG" >"$T/u" && mv "$T/u" "$HIGHNE
 
 # --- a step, a report, a finding's frame, a file that cannot be read
 fresh; ru
-echo '{"title":"Убрать старую таблицу","text":"Её больше никто не читает.","undoable":false,"depends_on":[]}' >"$T/ri.json"
+echo '{"title":"Убрать старую таблицу","opens":"Старая таблица занимает место; ваше согласие её удалит.","text":"Её больше никто не читает.","undoable":false,"depends_on":[]}' >"$T/ri.json"
 A=$(bash "$C" action K-1 "$T/step.sh" "$T/ri.json"); S=$(box show --for-person "$A")
 has 'a step: what a yes does' "$S" 'после вашего «да»'; has 'that it cannot be undone' "$S" 'НЕЛЬЗЯ отменить'; has 'its check' "$S" 'НЕЗАВИСИМО НЕ ПРОВЕРЕНО'
 check 'no English in it but names and commands' "$(latin "$S")" ''
 has 'and a script still finds it cannot be undone' "$(box show "$A")" 'It CANNOT be undone afterwards.'
-echo '{"title":"Готово","text":"Разбор переписан.","left":"Включить его на сервере.","undoable":true,"depends_on":[]}' >"$T/rr.json"
+echo '{"title":"Готово","opens":"Разбор готов; он заработает, когда вы его включите.","text":"Разбор переписан.","left":"Включить его на сервере.","undoable":true,"depends_on":[]}' >"$T/rr.json"
 bash "$C" inbox report K-1 "$T/rr.json" >/dev/null; S=$(box show --for-person "$(id_of report)")
 has 'a report: what it leaves' "$S" 'Осталось вам: Включить'; check 'no English in it but names and commands' "$(latin "$S")" ''
 echo broken >"$T/state/crew/inbox/K-1/q-broken.json"; has 'a file that cannot be read' "$(box --for-person --root "$T/root")" 'не читается: '
@@ -118,6 +118,16 @@ stand "K-1: $W" "$W"; S=$(box show --for-person s-1); has 'a start that failed' 
 check 'no English in it but what the tool said' "$(latin "$S")" 'access gh no rm '
 W="the promised start of K-1 will not come: what it waited on has merged, but it is not among the tickets autostart may start (closed, taken, or without its label). Correct that, or take it back: autostart's label off K-1 first, then crew.sh link K-1 inbox '{}'"
 stand "K-1: $W" "hi-crew watch: $W on K-1"; has 'a promised start that will not come' "$(box show --for-person s-1)" 'K-1: обещанный запуск K-1 не состоится: то, чего он ждал, влито, но его нет среди тикетов'
+# Each cause of a stall, and each other thing a script writes, has a first sentence, in the person's language too.
+for c in 'hold x' 'message m' 'unseen c' 'issue u' 'start' 'again' 'begun i' 'promise k' 'dialog 1' 'tool 1' 'idle 1' 'slept s' 'lost c' 'failed c' 'help c' 'people u' 'approval u' 'unapproved b' 'review u' 'closed u' 'ci u' 'bots h' 'unread' 'closeout x' 'skipped' ''; do
+  jq -c --arg c "$c" '.cause = $c | .about = "Разбор"' "$T/state/crew/inbox/K-1/s-1.json" >"$T/s" && cp "$T/s" "$T/state/crew/inbox/K-1/s-1.json"
+  en=$(box show s-1 | sed -n 3p); to=$(box show --for-person s-1 | sed -n 3p)
+  case "$en" in *' is '*|*' may '*|*' nobody '*|*' until '*) ;; *) no "[$c] has no first sentence: $en" ;; esac
+  case "$c" in hold*) ;; *) case "$en$to" in *'K-1 (Разбор)'*'K-1 (Разбор)'*) ;; *) no "[$c] does not name its ticket: $en" ;; esac ;; esac
+  [ -z "$(latin "$to")" ] || no "[$c] in English: $to"
+  printf '%s\n' "$en"
+done | sort -u >"$T/firsts"; grep FAIL "$T/firsts" && fail=1
+check 'what stands still opens by its cause' "$(grep -c . "$T/firsts")" 7
 W="its worker was lost (ctx_a); the watch could not resume it: K-1's workspace is gone (/w); start it afresh with /hi-crew:start"
 stand "K-1: $W" "hi-crew watch: $W on /w"; has 'a worker that could not be resumed, and why' "$(box show --for-person s-1)" "K-1: агент пропал (ctx_a); наблюдатель не смог его продолжить: рабочего места K-1 больше нет (/w); запустите заново"
 W="its worker was lost (ctx_a); the watch could not resume it: K-1: whether a worker runs is not known: Orca did not say what runs under run_x; nothing started"
@@ -138,8 +148,9 @@ fresh; ru
 B='Two of three, to sign, since Monday: loses?'
 jq -nc --arg b "$B" --arg r "$T/root" '{id: "o-1", kind: "question", ask: "msg_9", ticket: "K-1", root: $r, at: "2026-01-01T00:00:00Z", folder: "talk", title: $b,
   text: "\($b)\n\n(Asked through Orca alone: its worker did not say whether it can be undone, nor what it rests on.)"}' >"$T/o"; mkdir -p "$T/state/crew/inbox/K-1"; cp "$T/o" "$T/state/crew/inbox/K-1/o-1.json"
-S=$(box show --for-person o-1); check 'the words of a worker are left as they are' "$(printf '%s\n' "$S" | sed -n '1p;3p')" "$B
+S=$(box show --for-person o-1); check 'the words of a worker are left as they are' "$(printf '%s\n' "$S" | sed -n '1p;5p')" "$B
 $B"
+has 'under a first sentence of ours' "$S" 'Об этом вас спрашивает агент, который работает над K-1'
 has 'and the note on them is ours' "$S" '(Задано только через Orca'
 
 # --- a language with no table: the worker writes in it, the fixed words are English
