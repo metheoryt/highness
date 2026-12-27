@@ -1646,6 +1646,8 @@ cmd_release() {
   pr=$(printf '%s' "$t" | jq -r '.pr // empty')
   [ -n "$ws" ] || die "$1 has no workspace recorded"
   if [ ! -d "$ws" ]; then printf 'crew: %s: its workspace %s is already gone\n' "$1" "$ws" >&2; return 0; fi
+  # git run there would answer for a checkout around it, or for none.
+  [ -e "$ws/.git" ] || { printf 'crew: %s: its workspace %s is broken: its .git is gone, so what is in it cannot be checked. git worktree repair %s in the main checkout brings it back; wt.sh --repo <main checkout> remove %s clears the record git has of it and leaves the folder; once you delete the folder, nothing of it is left to release\n' "$1" "$ws" "$(q "$ws")" "$(q "$ws")" >&2; return 3; }
   [ -n "$pr" ] || { printf 'crew: %s has no PR recorded: its workspace stays (removed only once its PR merged)\n' "$1" >&2; return 3; }
   st=$(wait_state "$t" "$pr" </dev/null) || { printf 'crew: %s: cannot read the state of %s: its workspace stays\n' "$1" "$pr" >&2; return 3; }
   [ "$st" = merged ] || { printf 'crew: %s: %s is %s, not merged: its workspace stays\n' "$1" "$pr" "$st" >&2; return 3; }
@@ -3444,7 +3446,7 @@ EOF
 find_pr() { # <facts json>
   local ws branch url
   ws=$(printf '%s' "$1" | jq -r "$WS_PATH")
-  [ -n "$ws" ] && [ -d "$ws" ] || return 1
+  [ -n "$ws" ] && [ -e "$ws/.git" ] || return 1   # without it git answers for a checkout around it
   branch=$(git -C "$ws" branch --show-current 2>/dev/null) || branch=''
   [ -n "$branch" ] || branch=$(printf '%s' "$1" | jq -r '.branch // empty')
   [ -n "$branch" ] || return 1
@@ -3931,6 +3933,7 @@ cmd_watch() {
     step answers_again </dev/null || :
     step msg_overdue </dev/null || :
     step pass_sweep </dev/null || :
+    step overdue_pass </dev/null || :
   fi
   # The budget hold (lib/hold.sh): pause the autostarted workers of an account over the person's
   # reserve, resume them when it is back. Detached: a resume types into a worker or relaunches it, so
@@ -5796,6 +5799,8 @@ cmd_resume() {
   ws=$(printf '%s' "$facts" | jq -r "$WS_PATH")
   run=$(printf '%s' "$facts" | jq -r '.run // empty')
   [ -n "$ws" ] && [ -d "$ws" ] || die "resume: $key's workspace is gone (${ws:-none recorded}); start it afresh with /hi-crew:start"
+  # Its .git gone, inside another checkout: a worker there would work on that one.
+  [ -e "$ws/.git" ] || ! git -C "$ws" rev-parse --git-dir >/dev/null 2>&1 || die "resume: $key: its workspace $ws is broken: its .git is gone, so git there works on the checkout around it; \`git worktree repair $(q "$ws")\` in the main checkout brings it back, or, once git has no record of it: look at what is in the folder, delete it, close the ticket (crew.sh close $key) and start it afresh with /hi-crew:start; nothing started"
   [ -n "$run" ] || die "resume: no Run recorded for $key"
   spec=$(printf '%s' "$facts" | jq -r '.spec // empty'); [ -n "$spec" ] || spec="$DIR/specs/$key.md"
   [ -f "$spec" ] || die "resume: no spec copy for $key ($spec); build one with crew.sh spec and record it as \"spec\""
@@ -6202,6 +6207,7 @@ cmd_dispatch() {
 
 . "$HERE/action.sh"
 . "$HERE/inbox.sh"
+. "$HERE/overdue.sh"
 . "$HERE/message.sh"
 . "$HERE/look.sh"
 . "$HERE/answers.sh"
