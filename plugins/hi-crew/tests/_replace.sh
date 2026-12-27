@@ -69,7 +69,10 @@ case "$1 $2" in
   "worktree create") mkdir -p "$T/ws2"; printf '{"ok":true,"result":{"worktree":{"path":"%s"}}}\n' "$T/ws2" ;;
   "worktree ps") echo '{"ok":true,"result":{"worktrees":[]}}' ;;
   "orchestration run-show") printf '{"ok":true,"result":{"run":{"coordinator_handle":"%s"}}}\n' "${FAKE_HOLDER:-term_coord}" ;;
-  "orchestration run-current") h=$(opt --from "$@"); [ "${h:-${ORCA_TERMINAL_HANDLE:-}}" = "${FAKE_BOUND:-${FAKE_HOLDER:-term_coord}}" ] || { echo '{"ok":false}'; exit 1; }
+  "orchestration run-current") h=$(opt --from "$@")
+    # From inside a terminal Orca lets it speak only as itself (highness#555).
+    [ -z "${ORCA_TERMINAL_HANDLE:-}" ] || [ "$h" = "$ORCA_TERMINAL_HANDLE" ] || [ -z "$h" ] || { echo '{"ok":false,"error":{"code":"consumer_fenced"}}'; exit 1; }
+    [ "${h:-${ORCA_TERMINAL_HANDLE:-}}" = "${FAKE_BOUND:-${FAKE_HOLDER:-term_coord}}" ] || { echo '{"ok":false}'; exit 1; }
     echo '{"ok":true,"result":{"runId":"run_a"}}' ;;
   "orchestration inbox") cat "$T/inbox.json" ;;
   "orchestration task-list") echo '{"ok":true,"result":{"tasks":[]}}' ;;

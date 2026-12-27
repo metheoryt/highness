@@ -748,6 +748,10 @@ EOF
   fi
   if started "$to" "$nsid" >/dev/null; then
     [ -z "$new" ] || { printf 'fresh\t%s\t%s\ta new session, %s, runs in its pane on %s and reads %s%s\n' "$h" "$sid" "$nsid" "$(email_of "$to")" "$file" "${lost:+; lost connectors: $lost}"; return 0; }
+    # The account the watch had placed it on is not its own any more (place.sh).
+    bash "$CREW_SH" list --last 2>/dev/null </dev/null | jq -r --arg w "$cwd" --arg a "$from" \
+      'select(.account == $a and (.workspace // "" | sub("^.*::"; "")) == $w) | .key' 2>/dev/null \
+      | while IFS= read -r k; do bash "$CREW_SH" record "$k" '{"account": ""}' >/dev/null 2>&1 </dev/null; done
     printf 'moved\t%s\t%s\t%s%s\n' "$h" "$sid" "$(email_of "$to")" "${lost:+; lost connectors: $lost}"
     return 0
   fi

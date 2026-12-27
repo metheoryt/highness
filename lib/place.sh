@@ -33,7 +33,7 @@ place_rooms() {
 }
 
 # place_pick <its organization, or ''> <repo dir> [own] [<config dir not to take>]: the config dir of the first account
-# with room it may run on; `own`: one of its own organization first, since its chat goes there with it. Exit 1: none.
+# with room it may run on, where hi-crew is on (without its hooks nothing pauses it, highness#347); `own`: one of its own organization first, since its chat goes there with it. Exit 1: none.
 place_pick() {
   local allowed dir name org rest round
   place_rooms
@@ -48,6 +48,7 @@ place_pick() {
       if [ -z "$1" ] || [ "$org" != "$1" ]; then
         [ "$round" = any ] && printf '%s\n' "$allowed" | grep -ixF -e "$name" -e "$org" >/dev/null || continue
       fi
+      [ -z "$2" ] || (HI_WORKER_ACCOUNT=$dir; cmd_loads "path:$2") >/dev/null 2>&1 </dev/null || continue
       printf '%s\n' "$dir"; return 0
     done <<EOT
 $HI_ROOMS
@@ -155,7 +156,8 @@ place_back() {
   local was to
   [ -z "${HI_WORKER_ACCOUNT:-}" ] || return 0
   was=$(printf '%s' "$1" | jq -r '.account // empty'); [ -n "$was" ] && [ -d "$was" ] || return 0
-  if to=$(place_live "$1"); then HI_WORKER_ACCOUNT=$to; export HI_WORKER_ACCOUNT; return 0; fi
+  # A worker that is replaced leaves it, so there only the room counts.
+  if [ -z "${replace:-}" ] && to=$(place_live "$1"); then HI_WORKER_ACCOUNT=$to; export HI_WORKER_ACCOUNT; return 0; fi
   place_rooms
   if printf '%s\n' "$HI_ROOMS" | cut -f1 | grep -xF -e "$was" >/dev/null; then to=$was
   else to=$(place_pick "$(place_org "$1")" "$(printf '%s' "$1" | jq -r "$WS_PATH")" own) || to=$was; fi
@@ -181,21 +183,21 @@ cmd_elsewhere() {
   [ -n "$at" ] || at=$(printf '%s' "$f" | jq -r '.account // empty')
   [ -n "$at" ] || at=$(as_account)
   # Two accounts near their line would pass it to and fro: once an hour at most.
-  printf '%s' "$f" | jq -e --argjson n "$now" '(.resumed_at // "" | fromdateiso8601? // 0) < $n - 3600' >/dev/null || return 1
+  printf '%s' "$f" | jq -e --argjson n "$now" '(.moved_at // "" | fromdateiso8601? // 0) < $n - 3600' >/dev/null || return 1
   # Nor one whose question is still open: its answer goes to the worker that asked. Unreadable is open.
   m=$(inbox "$(printf '%s' "$f" | jq -c '[.run]')") && [ -n "$m" ] && m=$(ask_open "$f" "$d" "$m") && [ -z "$m" ] || return 1
   # A new Dispatch needs the live terminal that holds its Run: without one it would be stopped and not started.
-  run=$(printf '%s' "$f" | jq -r '.run // empty'); [ -n "$run" ] && as_coordinator "$run" >/dev/null || return 1
+  run=$(printf '%s' "$f" | jq -r '.run // empty'); [ -n "$run" ] \
+    && (unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID; as_coordinator "$run") >/dev/null || return 1
   # Asked before anything is stopped: a new worker, if it comes to that, could not be started without them.
   place_args >/dev/null || return 1
   place_rooms
   to=$(place_pick "$(place_org "$f")" "$ws" own "$at") || return 1
   HI_WORKER_ACCOUNT=$to; export HI_WORKER_ACCOUNT
-  # The pause must work there too (highness#347).
-  (cmd_loads "path:$ws") >/dev/null 2>&1 </dev/null || return 1
   err=$(bash "$HERE/crew.sh" resume "$key" --move 2>&1 >/dev/null </dev/null); rc=$?
   case $rc in
-    0|5) EV_CAUSE=news event "$key" "$(printf '%s' "$f" | jq -r '.run // empty')" "$ws" \
+    0|5) (cmd_record "$key" "{\"moved_at\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}") >/dev/null 2>&1
+      EV_CAUSE=news event "$key" "$(printf '%s' "$f" | jq -r '.run // empty')" "$ws" \
         "its account had no room left, so the watch moved it to $(place_name "$to")$([ $rc -eq 0 ] || echo '; Orca did not see it take its brief: look at its pane')" '' "moved $d"
       return 0 ;;
   esac

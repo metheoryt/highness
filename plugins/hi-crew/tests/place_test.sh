@@ -59,7 +59,13 @@ world org-a org-a; HI_ORCA_SETTINGS=/none pass; check "Orca's settings cannot be
 world org-a org-a; cp "$T/asked.json" "$T/inbox.json"; pass; check 'its question is still open: nothing is stopped' "$(stops) $(starts) $(held)" '0 0 1'
 world org-a org-a; echo 'succeeded settled term_w' >"$T/d/ctx_old"; pass; check 'it has reported: nothing is stopped' "$(stops) $(starts)" '0 0'
 world org-a org-a; FAKE_BOUND=none pass; check 'no live terminal holds its Run: nothing is stopped' "$(stops) $(starts) $(held)" '0 0 1'
-world org-a org-a; bash "$C" record AB-1 "{\"resumed_at\": \"$(jq -nr 'now - 600 | todate')\"}"; pass; check 'moved ten minutes ago: not to and fro' "$(stops) $(starts) $(held)" '0 0 1'
+ago() { bash "$C" record AB-1 "{\"$1\": \"$(jq -nr 'now - 600 | todate')\"}"; }
+world org-a org-a; ago resumed_at; pass; check 'brought back after a crash ten minutes ago: it goes all the same' "$(stops) $(starts)" '1 1'
+check '...and when it moved is written down' "$(fact '.moved_at != null')" true
+world org-a org-a; ORCA_TERMINAL_HANDLE=term_other pass; check 'the pass runs in a tab that does not hold the Run: it goes all the same' "$(stops) $(starts)" '1 1'
+world org-a org-a; mkdir -p "$T/bare"; jq --arg d "$T/bare" '.result.claude.accounts += [{id: "c", email: "c@x", home: $d, organizationUuid: "org-a"}]' "$T/accounts.json" >"$T/j" && mv "$T/j" "$T/accounts.json"
+used bare 10 1; rooms=$(rooms); HI_CLAUDE="$TOP/bin/claude-new" pass; check 'the first account has no hi-crew: the next one is taken' "$rooms|$(starts) $(fact '.account // ""')" 'c@x b@x|1 '
+world org-a org-a; ago moved_at; pass; check 'moved ten minutes ago: not to and fro' "$(stops) $(starts) $(held)" '0 0 1'
 
 echo '== onto an account that is not the selected one'
 back() { # <old organization> <new one>: the worker stands on the selected account, new, which is spent
@@ -117,6 +123,7 @@ out=$(HI_CREW_SH="$C" bash "$HERE/../lib/account.sh" move --dry-run 2>&1)
 hasnt 'a move of the sessions to the selected account leaves it there' "$out" term_c1
 back org-a org-a; pass; used old 95; used new 10; jq -n --arg w "$WS" --arg d "$T/old" '{workspace: $w, session: "sid1", config_dir: $d, key: "AB-1", via: "crew"}' >"$T/state/held/1.json"
 bash "$HERE/../lib/hold.sh" mark "$T/old" >/dev/null 2>&1; bash "$HERE/../lib/hold.sh" repoint "$T/new" >/dev/null 2>&1; check '...and so does its pause' "$(jq -r .config_dir "$T/state/held/1.json")" "$T/old"
+back org-a org-a; pass; used old 95; used new 10; replace; check 'replaced by hand, its account spent: the new one goes where there is room' "$rc $(fact '.account // ""')" '0 '
 back org-a org-a; FAKE_KILL=ask pass; check 'cut off while Orca starts it: its account is known all the same' "$(fact .account)" "$T/old"
 back org-a org-a; pass; used old 10; rm "$T"/old/sessions/5*; session 51 sid1 term_c1 "$T/new"; echo 'failed process_exited term_c1' >"$T/d/ctx_new1"; again
 check 'moved by hand since: resumed where it is' "$rc $(fact '.account // ""')" '0 '
