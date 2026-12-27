@@ -132,6 +132,6 @@ on; bash "$C" watch >/dev/null 2>&1; check 'on: it does' "$(up)" p1
 echo '--- in the person'"'"'s language'
 clean; echo '{"crew":{"inbox":true},"begun":{"enabled":true},"session":{"language":"Russian"}}' >"$HIGHNESS_CONFIG"; trace t1 delta; day 15
 S=$(box show --for-person "$(item t1)"); has 'the recommendation' "$S" 'Рекомендация: влить'; has 'what it is' "$S" 'app, ветка delta: коммитов не в origin/main: 1'
-check 'no English but names and commands' "$(printf '%s\n' "$S" | sed -E 's#/[^ ]*##g; s/crew\.sh inbox answer [^ ]*//; s/<[^>]*>//g; s/"[a-z]*"//g' | grep -oE '[A-Za-z]{3,}' | sort -u | tr '\n' ' ')" 'app delta origin '
+check 'no English but names and commands' "$(printf '%s\n' "${S//"$T"/}" | sed -E 's#/[^ ]*##g; s/crew\.sh inbox answer [^ ]*//; s/<[^>]*>//g; s/"[a-z]*"//g' | grep -oE '[A-Za-z]{3,}' | sort -u | tr '\n' ' ')" 'app delta origin '
 check 'nor in the line below' "$(box --for-person --root "$T/root" | tail -1 | grep -oE '[A-Za-z]{3,}')" ''
 exit $fail
