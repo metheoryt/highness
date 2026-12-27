@@ -227,11 +227,11 @@ EOF
 }
 
 # start_others <KEY> <dispatch> <its Task's title>: exit 0 when another ticket's facts, open or closed, name
-# this Dispatch: two may work in one workspace, one after the other.
+# this Dispatch, or its own start is unfinished too and will look for it: two may work in one workspace.
 start_others() {
   local k=${3%%: *}
   [ "$k" != "$3" ] && [ "$k" != "$1" ] || return 1
-  cmd_get --any --last "$k" 2>/dev/null </dev/null | jq -e --arg d "$2" '.dispatch == $d or (.resumed // [] | index($d) != null)' >/dev/null 2>&1
+  cmd_get --any --last "$k" 2>/dev/null </dev/null | jq -e --arg d "$2" '.dispatch == $d or (.resumed // [] | index($d) != null) or (.starting | type) == "object"' >/dev/null 2>&1
 }
 
 # start_note <KEY> <receipt> [<more facts>]: the worker goes into the facts: its dispatch and task,

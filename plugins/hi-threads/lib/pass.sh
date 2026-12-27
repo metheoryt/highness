@@ -433,6 +433,7 @@ pass_gone() {
     approval) jq -e '(.state | IN("merged", "closed")) or .approvals == []' "$snap" >/dev/null 2>&1 ;;
     lost|failed) [ "$d" != "$which" ] ;;
     unseen) [ "$d" != "$which" ] || worker_show "$d" | jq -e '.result | .stage == "input_accepted" or .state == "succeeded"' >/dev/null 2>&1 ;;
+    unlocked) [ "$d" != "$which" ] || printf '%s' "$t" | jq -e '.starting == null' >/dev/null ;;
     begun) [ "$(printf '%s' "$t" | jq -r '.starting.id? // ""')" != "$which" ] ;;
     slept) d=$(printf '%s' "$t" | jq -r "$WS_PATH"); rc=$(session_of "$d" "$(fact "$t" dispatch)") && rc=$(transcript_of "$d" "$rc") && [ "$(turn_lost "$rc" | cut -d' ' -f1)" != "$which" ] ;;
     *) return 1 ;;

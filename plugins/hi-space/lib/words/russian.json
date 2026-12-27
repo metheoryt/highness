@@ -280,6 +280,7 @@
 
 ["its worker was lost ({1}); <2>", "агент пропал ({1}); <2>"],
 ["it was resumed at {1} and lost again soon after, so the watch did not resume it: see why it stops, then {2}", "его продолжили в {1}, и он вскоре пропал снова, поэтому наблюдатель больше его не продолжал: выясните, почему он останавливается, затем {2}"],
+["the watch resumed it, but Orca did not see the worker take its brief: look at its pane; never resume it again before that. If it sits idle there with no brief, once any question on it is answered, this gives it: <1>", "наблюдатель продолжил его, но Orca не увидела, что агент взял задание: посмотрите на его вкладку и до этого не продолжайте снова. Если он там стоит без задания, то после ответа на вопрос на вкладке, если он есть, задание передаст эта команда: <1>"],
 ["the watch resumed it, but Orca did not see the worker take its brief: look at its pane; never resume it again before that", "наблюдатель продолжил его, но Orca не увидела, что агент взял задание: посмотрите на его вкладку и до этого не продолжайте снова"],
 ["the watch was cut off while resuming it: nothing runs, {1} runs it again", "наблюдателя прервали, пока он его продолжал: ничего не работает, запустить снова: {1}"],
 ["the watch could not resume it: <1>", "наблюдатель не смог его продолжить: <1>"],

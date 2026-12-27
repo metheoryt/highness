@@ -82,5 +82,11 @@ printf '{"id":"task_9","run":"run_aaa111","task_title":"rv-1: t","dispatch_id":"
 (FAKE_KILL=before disp) 2>/dev/null; bash "$C" close rv-1 2>/dev/null
 disp; rc=$?
 check "a closed key's worker in the workspace is not taken for it" "$rc $(bash "$C" get --last rv-2 | jq -r .dispatch)" '0 ctx_new1'
+# Both cut off: rv-1 is unfinished too, and that worker is what its own look will find.
+fresh; bash "$C" record rv-1 "$(jq -nc --arg w "$T/ws/rv" '{run: "run_aaa111", workspace: $w, worker_kind: "review", starting: {id: "s1", pid: 1, at: "2099-01-01T00:00:00Z", asked: "2099-01-01T00:00:00Z"}}')"
+printf '{"id":"task_9","run":"run_aaa111","task_title":"rv-1: t","dispatch_id":"ctx_other","ws":"repo1::%s","created_at":"2099-01-01 00:00:00"}\n' "$T/ws/rv" >"$T/tasks"
+(FAKE_KILL=before disp) 2>/dev/null
+disp; rc=$?
+check "the worker of another key's unfinished start is not taken for it" "$rc $(bash "$C" get --last rv-2 | jq -r .dispatch)" '0 ctx_new1'
 
 exit "$fail"

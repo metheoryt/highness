@@ -178,7 +178,10 @@ lost_ticket() {
       ticket_report "$key" "$(jq -cn --arg d "$d" '{crew: "watch", did: "its worker was lost; the watch resumed it", dispatch: $d}')"
       ! pass_is "$run" || EV_CAUSE=news lost_tell 'the watch resumed it'
       return 0 ;;
-    5) EV_CAUSE="unseen $(start_raw "$key" 2>/dev/null | jq -r '.dispatch // empty')" lost_tell "the watch resumed it, but Orca did not see the worker take its brief: look at its pane; never resume it again before that"; return 0 ;;
+    5) o=$(start_raw "$key" 2>/dev/null | jq -r '.dispatch // empty')
+      why='the watch resumed it, but Orca did not see the worker take its brief: look at its pane; never resume it again before that'
+      ! err=$(brief_again "$o") || why="$why. If it sits idle there with no brief, once any question on it is answered, this gives it: $err"
+      EV_CAUSE="unseen $o" lost_tell "$why"; return 0 ;;
   esac
   # Someone else gave it a worker meanwhile, or is doing it now: theirs to tell.
   [ "$(start_raw "$key" 2>/dev/null | jq -r '.dispatch // empty')" = "$d" ] || { : >"$c/told"; return 0; }

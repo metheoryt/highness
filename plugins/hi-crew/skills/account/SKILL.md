@@ -93,7 +93,9 @@ stayed on the old account), so run step 2 after any switch.
      imports. Nothing was typed into it. Give the person the question and the pane; never answer
      it yourself. These rows also cover panes the move does not touch: a session already on the
      new account, or one that stopped before Claude Code listed it (session `-`). A hi-crew worker
-     among them needs `crew.sh resume <KEY>` once the person has answered; one on the account question
+     among them needs `crew.sh resume <KEY>` once the person has answered. When that refuses, since
+     its Dispatch is still open, it only lost its brief to the question: the message that told of it
+     has the command that gives it the brief. One on the account question
      whose chat is of another organization is replaced instead (above). The folder trust and
      the imports answer the person already gave move with each session; what nobody answered is
      asked here.

@@ -21,6 +21,8 @@ forge() { jq -n --arg c "cat '$T/prstate'" --arg v "$1 # {{BRANCH}}" '{crew: {pr
 noted() { bash "$C" record AB-1 '{"pr": null}'; }
 lose; noted; forge 'exit 1'; run; idle 'no PR recorded, the forge is down: not now'
 HI_NOW=$(($(date +%s) + 4000)) run; check 'down for over an hour: resumed all the same' "$(starts)" 1
+lose; noted; jq -n --arg c "cat '$T/prstate'" '{crew: {pr_state: $c}}' >"$HIGHNESS_CONFIG"; G remote set-url origin https://git.example/acme/app.git
+run; idle 'no PR recorded, no login for its forge: not now'; G remote set-url origin https://github.com/acme/app.git
 lose; noted; forge "echo '{\"state\":\"none\"}'"; run; check 'the forge says there is none: resumed' "$(starts)" 1
 lose; noted; forge "echo '{\"state\":\"closed\",\"url\":\"https://forge/pr/1\",\"number\":1}'"; echo '{"state":"closed"}' >"$T/prstate"
 run; idle 'its unrecorded PR was closed'
@@ -32,6 +34,10 @@ jq -n --arg c "grep -qs {{PR}} '$T/age' || { find '$W/lost.lock' -maxdepth 0 -mm
 bash "$C" record AB-2 "$(jq -nc --arg ws "$WS" --arg root "$T/root" '{title: "Second", workspace: $ws, run: "run_aaa111", dispatch: "ctx_old", task: "task_t", agent: "claude", model: "opus", root: $root, pr: "https://forge/pr/2"}')"
 rm -f "$T/age"; FAKE_FAIL=1 run
 check 'the runner keeps its lock fresh from ticket to ticket' "$(cut -d' ' -f2 "$T/age" | tr '\n' ' ')" 'fresh fresh '
+
+# --- Orca did not see it take the brief: how to give it is said with it
+lose; FAKE_RSTATE=outcome_unknown FAKE_NSTAGE=input_typed HI_LOST_TAKEN=0 run
+check 'the brief not seen taken: told, with the command that gives it' "$(state) $(cut -f5 "$W/events" | grep -c "this gives it: .*orchestration send --to 'dispatch:ctx_new1'")" '1|1 1'
 
 # --- whether the resume made a worker is not known
 lose; FAKE_NOSAY=1 run

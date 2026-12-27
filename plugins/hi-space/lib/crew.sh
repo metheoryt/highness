@@ -942,7 +942,8 @@ brief_again() {
   local t key spec
   t=$(reg list --kind pointer 2>/dev/null </dev/null | jq -c --arg d "$1" 'select(.dispatch == $d)' | sed -n 1p)
   [ -n "$t" ] || return 1
-  key=$(fact "$t" key); spec=$(facts_spec "$t")
+  key=$(fact "$t" key); spec=$(fact "$t" resumed_note)   # resumed in its own chat, its brief is that note alone
+  [ -n "$spec" ] && [ -f "$spec" ] || spec=$(facts_spec "$t")
   [ -f "$spec" ] || return 1
   printf '%s orchestration send --to %s --type status --subject %s --body %s' "$(orca_cmd)" "$(q "dispatch:$1")" "$(q "$key: your brief")" \
     "$(q "You are the worker of $key: Task $(fact "$t" task), Dispatch $1. Your brief did not reach you. Read $spec and carry it out.")"
@@ -3486,14 +3487,15 @@ EOF
 # state. Prints its url; exit 1 when there is none or nothing here can tell, 2 when the forge did not answer. A clone with more than
 # one remote may be a fork's, whose PR is in the upstream repo: gh knows which that is.
 find_pr() { # <facts json>
-  local ws branch url rc none=1
+  local ws branch url none=1
   ws=$(printf '%s' "$1" | jq -r "$WS_PATH")
   [ -n "$ws" ] && [ -e "$ws/.git" ] || return 1   # without it git answers for a checkout around it
   branch=$(git -C "$ws" branch --show-current 2>/dev/null) || branch=''
   [ -n "$branch" ] || branch=$(printf '%s' "$1" | jq -r '.branch // empty')
   [ -n "$branch" ] || return 1
-  url=$(cd "$ws" && bash "$HERE/forge.sh" pr view --head "$branch" 2>/dev/null </dev/null); rc=$?
-  [ $rc -ne 5 ] || none=2
+  url=$(cd "$ws" && bash "$HERE/forge.sh" pr view --head "$branch" 2>/dev/null </dev/null) || url=''
+  # No answer, no login, no tool or a host no one configured: not the same as none.
+  printf '%s' "$url" | jq -e '.state == "none"' >/dev/null 2>&1 || none=2
   printf '%s' "$url" | jq -er '.url // empty' 2>/dev/null && return 0
   [ "$(git -C "$ws" remote 2>/dev/null | grep -c .)" -gt 1 ] || return $none
   (cd "$ws" && gh pr list --head "$branch" --state all --limit 20 --json number,url 2>/dev/null) \
@@ -5757,8 +5759,10 @@ EOF
     resume_merged
     printf 'Continue where you stopped.\n'
   } >"$sf"
-  start_run resume "$key" "$(facts_root "$facts")" "$(jq -nc --argjson f "$facts" --arg d "$d" --arg p "$pane" --arg s "$sid" '
-    {resumed_in: $p, session: $s, reopened: null, resumed: (($f.resumed // []) + (if $d != "" then [$d] else [] end))}')" --spec-file "$sf" \
+  # Kept for a question on the pane that takes the text (brief_again).
+  cp "$sf" "$DIR/specs/$key.note.md" 2>/dev/null || warn "resume: $key: the note it gets could not be kept ($DIR/specs/$key.note.md)"
+  start_run resume "$key" "$(facts_root "$facts")" "$(jq -nc --argjson f "$facts" --arg d "$d" --arg p "$pane" --arg s "$sid" --arg n "$DIR/specs/$key.note.md" '
+    {resumed_in: $p, session: $s, reopened: null, resumed_note: $n, resumed: (($f.resumed // []) + (if $d != "" then [$d] else [] end))}')" --spec-file "$sf" \
     --task-title "$key: $title (resumed)" --terminal "$pane" --run "$run" ${handle:+--from "$handle"}
   rc=$?
   rm -f "$sf"
@@ -6018,7 +6022,7 @@ cmd_resume() {
   noted="$DIR/specs/$key.resumed.md"
   cp "$sf" "$noted" 2>/dev/null || { warn "resume: $key: its spec with the note could not be kept ($noted)"; noted=''; }
   start_run resume "$key" "$root" "$(jq -nc --argjson f "$facts" --arg d "$d" --arg pr "$pr" --arg n "$noted" '
-    {reopened: null, resumed: (($f.resumed // []) + (if $d != "" then [$d] else [] end))}
+    {reopened: null, resumed_note: null, resumed: (($f.resumed // []) + (if $d != "" then [$d] else [] end))}
     + (if $n != "" then {resumed_spec: $n} else {} end)
     + (if $pr != "" and ($f.pr // "") == "" then {pr: $pr} else {} end)')" --spec-file "$sf" --task-title "$key: $title (resumed)" \
     --worktree "path:$ws" --keep-open --agent "$agent" ${WFLAGS[@]+"${WFLAGS[@]}"} --run "$run" \

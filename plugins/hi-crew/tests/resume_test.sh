@@ -547,7 +547,8 @@ unseen 'the question came up on the send'
 has 'the question came up on the send: named' "$out" 'This session belongs to another account'
 has 'the question came up on the send: its pane' "$out" 'term_pane'
 has 'the question came up on the send: how to give it the brief after' "$out" "orchestration send --to 'dispatch:ctx_new'"
-has 'and that names its Task and its spec' "$out" "Task task_new, Dispatch ctx_new. Your brief did not reach you. Read $S/specs/AB-1.md"
+has 'and that names its Task and its spec' "$out" "Task task_new, Dispatch ctx_new. Your brief did not reach you. Read $S/specs/AB-1.note.md"
+has 'and that file is the note it was sent, the kept answer in it' "$(cat "$S/specs/AB-1.note.md")" '  > Yes, rename it'
 inpane FAKE_START=1 FAKE_STATE=starting FAKE_WARN='agent_not_ready: the agent is still starting'
 unseen 'agent not ready'
 inpane FAKE_START=1 FAKE_STATE=
