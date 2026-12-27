@@ -1,0 +1,63 @@
+{
+  "about": "Past changes of this repo the look is tried on (crew.sh look-trials). A defect is listed when it was reproduced later, a change with none when no defect of it is known. The scores of another set are not compared: any edit here starts anew.",
+  "cases": [
+    {
+      "commit": "0163160751ce2d975e63363a55988ab05604d80b",
+      "ticket": "401.md",
+      "known": [
+        "A repo that commits `crew.merge: never` is ignored when the person's own authority list has a merge rung: workers there still merge."
+      ]
+    },
+    {
+      "commit": "79c34fc258d791729257560873683157ecc74592",
+      "ticket": "501.md",
+      "known": [
+        "The command given to `action-check --run` is run even when a guard check answers `ask`: only `deny` stops it, and nobody is told."
+      ]
+    },
+    {
+      "commit": "34e2efdab2217792cf57fa82906e2f94cab80abf",
+      "ticket": "377.md",
+      "known": [
+        "`lib/jobs.sh` counts prompts of subagents or of other sessions as the person's when it learns their hours: it checks neither `isSidechain` nor `origin.kind`.",
+        "`lib/jobs.sh` matches the text a program typed without trimming it first, so one that starts with white space counts as the person's."
+      ]
+    },
+    {
+      "commit": "e87aba9578e2085fe9359be6d8fdf183cfcb1792",
+      "ticket": "523.md",
+      "known": [
+        "`wt.sh create` with the same key and branch reuses a broken workspace and hands back a folder git cannot read.",
+        "`wt.sh remove` of a broken workspace deletes the repositories of its submodules, unpushed commits in them included.",
+        "`wt.sh land` takes a broken workspace as a good one and runs git in it, which may answer for the checkout around it."
+      ]
+    },
+    {
+      "commit": "6cc81ee1b56357ebca05f537d4d17c1d8acfb1dc",
+      "ticket": "437.md",
+      "known": [
+        "With a local file present, `lib/authority.sh` takes it for the team file (the first line of `config.sh files`), so the repo's own `crew.merge: never` and narrowing rungs vanish.",
+        "A `null` or a value of the wrong type in the local file skips the acceptance check, and the shared file's command runs though nobody accepted it.",
+        "`accept` takes whatever value is pending at that moment, not the one the person was shown.",
+        "One pending and shown value is kept per key for all worktrees of a repo, so branches that differ overwrite each other.",
+        "A repo can pass a committed file off as the person's own local file by committing `.claude` as a symlink to a tracked folder.",
+        "`land.test` in the person's local file is ignored when the workspace has no shared file of its own."
+      ]
+    },
+    {
+      "commit": "00fbc153cc90e08a29a9dbd4a32e8f853b1fa8cc",
+      "ticket": "478.md",
+      "known": []
+    },
+    {
+      "commit": "3077f5e3563fc0ecde8535f8e3c096fe9810ee00",
+      "ticket": "646.md",
+      "known": []
+    },
+    {
+      "commit": "b1ac0093d45e0b28375eae18c64bdc406826ddef",
+      "ticket": "706.md",
+      "known": []
+    }
+  ]
+}

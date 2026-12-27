@@ -16,7 +16,7 @@
 #                                      how many of them, `on` a date (YYYY-MM-DD); the first to come is due
 #   weekly.sh stale '<file: what it says, what is so>'   stale text an agent met outside its change (claims.md): a
 #                                      case for the next pass, never a ticket by itself
-#   weekly.sh offer '<json>'           another part's line for the sheet: {"type": "goal", "key", "text", "do"}
+#   weekly.sh offer '<json>'           another part's line for the sheet: {"type": "goal" or "look", "key", "text", "do"}
 #   weekly.sh section [<dir>]          the pulse's lines
 #
 # Options of run: --dry-run    ask the models, write and file nothing, say what would be done and show the sheet
@@ -474,7 +474,7 @@ step_due() {
 
 # step_sheet: the last call weighs every line that waits against the others and against the answers so far: what is
 # worth the person's time, in their order, what says the same as another, and what is left out. A line another
-# part is owed (`owed`: a second look, a kind of decision, a goal, a change to undo) may be put in its place but not left
+# part is owed (`owed`: a second look, a kind of decision, a goal, a look that got worse, a change to undo) may be put in its place but not left
 # out. One the reply does not name waits, unless it keeps none at all: then all are left out. Never two sheets with lines within six days: a pass run by hand adds to the next.
 step_sheet() {
   local ids id s r
@@ -657,7 +657,7 @@ cmd_stale() {
 }
 
 cmd_offer() {
-  printf '%s' "${1:-}" | jq -e 'type == "object" and .type == "goal" and all(.key, .text, .do; type == "string" and test("\\S"))' >/dev/null 2>&1 || die 'offer wants {"type": "goal", "key", "text", "do"}'
+  printf '%s' "${1:-}" | jq -e 'type == "object" and (.type | IN("goal", "look")) and all(.key, .text, .do; type == "string" and test("\\S"))' >/dev/null 2>&1 || die 'offer wants {"type": "goal" or "look", "key", "text", "do"}'
   : >"$W/did"; line "$(printf '%s' "$1" | jq -c '{type, key, text, do, owed: true}')"
 }
 
