@@ -5564,7 +5564,7 @@ take_github() {
   case "$first" in
     mine) return 0 ;;   # also when the answer to the comment was lost
     none) ;;
-    unread) [ "$rc" -ne 0 ] || warn "$key: $TAKE_UNREAD" ;;
+    unread) warn "$key: $TAKE_UNREAD" ;;
     *) take_yields "$8" "$first" "$7" | route_tracker comment "$key" >/dev/null 2>&1 || printf '%s that it stops could not be said on the issue\n' "$warn" >&2
       take_late "$first"; return 2 ;;
   esac
@@ -5769,7 +5769,7 @@ take_failed() { # <key> <dispatch> <run> <url or workspace> <workspace> <reason>
     what="could not take the ticket ($6), and stopping its worker was not confirmed: its facts stay open; stop it by hand (orca orchestration worker-stop --dispatch ${2:-<its dispatch>}), then crew.sh close $1"
   fi
   # Still marked as taken, with nobody on it: no script sees that end.
-  case "$6" in *' failed too') cause='' ;; esac
+  case "$6" in *' failed too'|*' was not given back') cause='' ;; esac
   EV_CAUSE=$cause event "$1" "$3" "$4" "$what"
   printf 'crew: %s: %s\n' "$1" "$what" >&2
 }
@@ -6112,14 +6112,17 @@ pane_list() {
   l=$(bash "$ORCA_SH" terminals "$1" 2>/dev/null </dev/null) || return 1
   printf '%s\n' "$l" | cut -f1 | jq -Rnc '[inputs | select(. != "")]'
 }
-# pane_asked <key> <workspace> <pane_list before>: Orca was asked for a terminal for the session and never said
-# whether it made one (highness#730). Dies while one that is there since may be it: a second one, or a new
-# worker, would work beside it. Which it is a person sees; nothing is typed there, as it may be theirs.
+# pane_asked <key> <workspace> <pane_list before, or "unlisted">: Orca was asked for a terminal for the session and
+# never said whether it made one (highness#730). Dies while one that is there since may be it: a second one, or a
+# new worker, would work beside it. Which it is a person sees; nothing is typed there, as it may be theirs.
 pane_asked() {
-  local now out="Once that is settled, run resume again; if none of them is it: crew.sh record $1 '{\"reopening\":null}'"
-  now=$(pane_list "$2") || die "resume: Orca was asked for a terminal for $1's session and never answered, and does not say now which terminals $2 has; nothing started. $out"
-  now=$(jq -nr --argjson a "$3" --argjson b "$now" '$b - $a | join(", ")')
-  [ -z "$now" ] || die "resume: Orca was asked for a terminal for $1's session and never answered, and since then $2 has $now; nothing started. If the session waits there on a question, answer it; else close it. $out"
+  local now since="since then $2 has"
+  local what="resume: nothing started: Orca was asked for a terminal for $1's session and never answered" \
+    out="Then run resume again; if none of them is that session: crew.sh record $1 '{\"reopening\":null}'"
+  now=$(pane_list "$2") || die "$what, and does not say now which terminals $2 has. $out"
+  [ "$3" != '"unlisted"' ] || since="what was open there before is not known; now $2 has"
+  now=$(jq -nr --argjson a "$3" --argjson b "$now" '$b - ($a | arrays // []) | join(", ")')
+  [ -z "$now" ] || die "$what; $since $now. If the session waits in one of them on a question, answer it or close that terminal. $out"
 }
 resume_in_pane() {
   local key=$1 facts=$2 d=$3 handle=$4 asked=$5 ws run pane again='' sid sids row s pid h dir cd acct line tr model title sf out rc i m had where off=''
@@ -6179,9 +6182,7 @@ EOF
       # Not for Claude Code's default ~/.claude: set to it, CLAUDE_CONFIG_DIR makes Claude read
       # ~/.claude/.claude.json instead of ~/.claude.json, a second global config (highness-91).
       [ -n "$acct" ] && [ -z "$off" ] && line="CLAUDE_CONFIG_DIR=$(q "$acct") $line"
-      had=$(printf '%s' "$facts" | jq -c '.reopening // empty')
-      [ -z "$had" ] || pane_asked "$key" "$ws" "$had"
-      had=$(pane_list "$ws") || had='[]'
+      had=$(pane_list "$ws") || had='"unlisted"'
       orca_call terminal create --worktree "path:$ws" --keep-open --title "$key (resumed)" --command "$line" </dev/null
       pane=$(printf '%s' "$OC_OUT" | jq -r 'select(.ok == true) | .result.terminal.handle // .result.handle // empty' 2>/dev/null) || pane=''
       if [ -z "$pane" ]; then
@@ -6391,6 +6392,13 @@ cmd_resume() {
   fi
   [ -n "$d" ] || d=$(printf '%s' "$facts" | jq -r '.dispatch // empty')
   [ -z "$lost" ] || [ "$d" = "$lost" ] || die "resume: $key's worker is $d now, not the lost $lost; nothing started"
+  # An earlier resume's terminal may hold the session, unless that is seen running: whichever way this one goes,
+  # it would work beside it.
+  m=$(printf '%s' "$facts" | jq -c '.reopening // empty')
+  # shellcheck disable=SC2046
+  [ -z "$m" ] || live_sessions | awk -F'\t' -v all="$(sessions_of "$ws" "$d" $(printf '%s' "$facts" | jq -r '(.resumed // []) | reverse[]'))" '
+    BEGIN { n = split(all, a, " "); for (i = 1; i <= n; i++) want[a[i]] = 1 } $2 in want { f = 1 } END { exit !f }' \
+    || pane_asked "$key" "$ws" "$m"
   root=$(facts_root "$facts")
   agent=$(printf '%s' "$facts" | jq -r '.agent // empty')
   [ -n "$agent" ] || agent=$(cd "$root" && bash "$CONFIG" get '.crew.agent') || agent=claude

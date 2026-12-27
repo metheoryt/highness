@@ -114,10 +114,16 @@ for take in null false; do   # with a tracker's take, and with none
 done
 echo '{"crew": {"process": "P."}, "tracker": {"kind": "github"}}' >"$T/root/.claude/highness.json"
 fresh; rec; lock w5 ctx_r >"$T/rival"; : >"$T/mute"; : >"$T/down"
-out=$(bash "$C" take widgets-8 --exclusive 2>&1); rc=$?
+printf '#!/bin/sh\n[ "$1 $2" != "orchestration send" ] || exit 1\nexec "%s" "$@"\n' "$T/bin/fakeorca" >"$T/bin/noorca"; chmod +x "$T/bin/noorca"
+rm -rf "$S/watch/due"
+out=$(ORCA_CLI_COMMAND="$T/bin/noorca" bash "$C" take widgets-8 --exclusive 2>&1); rc=$?
 check 'the comment fails and the ticket cannot be read: stopped, the ticket not given back' "$rc $(stopped) $(labels)" '2 stopped auto in-progress'
 has 'and that is said' "$out" 'whether another machine has the ticket is not known'
+# No later look sees the end of it: with a cause, the item about it would close by itself (pass_gone).
+check 'and it is told as what only a person ends' "$(cat "$S"/watch/due/*.json | jq -r '.cause // "none"')" none
 echo '{"crew": {"process": "P."}}' >"$T/root/.claude/highness.json"
+fresh; rec; lock w5 ctx_r >"$T/rival"; : >"$T/mute"; : >"$T/down"
+has 'no tracker set, the comment fails and the issue cannot be read: said that another would not be seen' "$(bash "$C" take widgets-8 --exclusive 2>&1)" 'would not be seen'
 fresh; : >"$T/deaf"
 has 'the ticket cannot be read back: autostart notes it in its log' "$(bash "$C" autostart 2>&1)" 'its lock: the ticket could not be read back'
 # Two of one second, told apart by the fraction.
