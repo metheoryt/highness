@@ -57,6 +57,7 @@ CLAUDE=${HI_CLAUDE:-claude}
 ORCA=''
 BACKEND=''
 REPO_SEL=''
+ORCA_DOWN=''
 
 say() { printf 'wt: %s\n' "$*" >&2; }
 
@@ -84,7 +85,8 @@ U
        wt.sh begun [--all] [--dry-run] | --list | --drop <id>   (begun work that went quiet: uncommitted
                     changes, unlanded commits, your open pull requests. Each gets an entry of the register;
                     nothing else is touched. --list: the open ones; --drop: you give one up. See wt-begun.sh)
-       wt.sh remove-if-safe <path> | remove <path>
+       wt.sh remove-if-safe <path> [--no-pr] | remove <path>
+                (remove-if-safe never forces; --no-pr: work that ended with no pull request may go)
                 (remove* take a workspace's path, or its folder or name when that names one;
                     a broken one, its `.git` gone: remove clears git's record and keeps the
                     folder; the other remove verbs, create, dispatch (exit 1) and land
@@ -327,14 +329,15 @@ _broken_above() {
   return 1
 }
 
-# _prune_missing [<path>]: drop the records of worktrees whose directory is gone (of that one), and only those.
-# `git worktree prune` also drops every broken record, a detached HEAD with it. A locked record
-# stays: `remove --force` refuses it, as prune skips it.
+# _prune_missing <path>: drop git's record of the worktree at <path> (as hi_path spells it) when its directory
+# is gone. Never of another: its folder may be back tomorrow (a disk not mounted), and with no record its staged
+# files and a detached HEAD's commits have no name. `git worktree prune` drops them all, broken ones too. A
+# locked record stays: `remove --force` refuses it, as prune skips it.
 _prune_missing() {
   local l p
   l=$(git -C "$MAIN" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
   while IFS= read -r p; do
-    [ -n "$p" ] && [ ! -e "$p" ] && { [ -z "${1:-}" ] || [ "$(hi_path "$p")" = "$1" ]; } &&
+    [ -n "$p" ] && [ ! -e "$p" ] && [ "$(hi_path "$p")" = "$1" ] &&
       git -C "$MAIN" worktree remove --force "$p" >/dev/null 2>&1
   done <<EOF
 $l
@@ -613,7 +616,7 @@ _land_orca() {
 # Orca backend. `--setup skip`: wt.sh runs the setup itself on both backends.
 # Reads the caller's locals; sets WT (POSIX) and SEL (Orca id, verbatim).
 _create_orca() {
-  local target js rc err errf code line auto named=''
+  local target js rc err errf code line auto had named=''
   target=$base; [ "$kind" = review ] && target=$detach
   # A branch that does not exist yet is named at creation. An existing one is switched to
   # after (_land_orca): Orca reuses it only when it sits at the base, and otherwise cuts
@@ -632,6 +635,10 @@ _create_orca() {
   # Always an explicit parent (cmd_create guarantees psel): with no lineage flag Orca guesses from
   # the caller's worktree, and --no-parent is what left trees orphaned in the sidebar.
   set -- "$@" --parent-worktree "$(_osel "$psel" "$parent")"
+  # What is there already, from git: an answer lost on the way must not turn one of these into the new tree.
+  had=$(git -C "$MAIN" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | _norm1 |
+        while IFS= read -r line; do [ ! -d "$line" ] || printf '%s\n' "$line"; done) && [ -n "$had" ] || {
+    say 'create: git cannot list the worktrees of this repo'; return 1; }
   errf=$(mktemp "${TMPDIR:-/tmp}/wt-create.XXXXXX") || return 1
   js=$("$ORCA" "$@" 2>"$errf"); rc=$?
   err=$(tr '\n' ' ' < "$errf" | cut -c1-200); rm -f "$errf"
@@ -646,12 +653,13 @@ _create_orca() {
       say "orca worktree create failed: ${code:-${err:-no output}} (exit $rc)"; return 1
     fi
     # List before any retry: the create may have landed before the runtime dropped, and a
-    # blind retry makes a second tree.
-    line=$(_siblings |
-           awk -F'\t' -v s="/$slug" 'substr($1, length($1) - length(s) + 1) == s { if (!f++) print }')
+    # blind retry makes a second tree. One that was there before is another's, whatever its name.
+    line=$(_siblings | HAD=$had awk -F'\t' -v s="/$slug" '
+      BEGIN { n = split(ENVIRON["HAD"], a, "\n"); for (i = 1; i <= n; i++) had[a[i]] = 1 }
+      !($1 in had) && substr($1, length($1) - length(s) + 1) == s { if (!f++) print }')
     WT=$(_col "$line" 1); SEL=$(_col "$line" 3)
     if [ -z "$WT" ] || [ ! -d "$WT" ]; then
-      say 'Orca answered runtime_unavailable; the list shows no such tree, so nothing was created (not retried)'
+      say 'Orca answered runtime_unavailable; the list shows no new tree of that name, so nothing was created (not retried)'
       WT=''; return 1
     fi
     say "Orca answered runtime_unavailable, but $WT exists — using it"
@@ -670,7 +678,7 @@ _create_orca() {
   if ! _land_orca; then
     say "create: could not land $WT on the requested branch — removing the fresh Orca tree (it holds no work)"
     "$ORCA" worktree rm --worktree "$(_osel "$SEL" "$WT")" --force --run-hooks --json >/dev/null 2>&1
-    _prune_missing
+    _prune_missing "$(hi_path "$WT")"
     ! _broken "$WT" || _drop_record "$(hi_path "$WT")"   # half removed: the record would hold the branch
     if [ -n "$auto" ] && git -C "$MAIN" show-ref --verify --quiet "refs/heads/$auto" &&
        [ "$(git -C "$MAIN" rev-parse "refs/heads/$auto")" = "$(git -C "$MAIN" rev-parse --verify --quiet "$target^{commit}")" ]; then
@@ -828,6 +836,10 @@ cmd_create() {
     if [ "$kind" = review ] && [ "$(_col "$hit" 4)" != "$detach" ]; then
       if [ -n "$(git -C "$(_col "$hit" 1)" status --porcelain 2>/dev/null)" ]; then
         say "create: review $key's workspace has uncommitted changes — not moving it to $detach"
+        return 1
+      fi
+      if ! _kept "$(_col "$hit" 4)" "$detach"; then
+        say "create: HEAD $(_col "$hit" 4 | cut -c1-8) of review $key's workspace is on no branch, and no pull request is known to hold it — not moving it to $detach. Keep it first: git -C $(_q "$(_col "$hit" 1)") branch <name>"
         return 1
       fi
       git -C "$(_col "$hit" 1)" switch --detach --quiet "$detach" || { say "create: could not move review $key's workspace to $detach"; return 1; }
@@ -1777,18 +1789,22 @@ _pr() {
   printf '%s\n' "$out"
 }
 
-# _terminal <wt> <name> <sel>: none | idle | busy (Orca) | open (a tmux window of that name).
+# _terminal <wt> <name> <sel>: none | idle | busy (Orca) | open (a tmux window of that name) | unknown: Orca
+# is on this machine and did not say (ORCA_DOWN: why it cannot be asked at all, set before `list --state` and
+# remove-if-safe). Silence is never `none`.
 # Orca agents are agent terminals and chats (orca.sh agents); a bare shell never counts. A
 # terminal Orca gave no status for is waited on (tui-idle, 2 s), as before #10.
 _terminal() {
-  local h kind v st=none busy=0 T
+  local h kind v ag st=none busy=0 T
+  [ -z "$ORCA_DOWN" ] || { echo unknown; return; }
   if [ -n "$3" ] && [ -n "$ORCA" ]; then
+    ag=$(HI_AGENTS_STRICT=1 bash "$ORCA_SH" agents "$1" 2>/dev/null </dev/null) || { echo unknown; return; }
     while IFS="$(printf '\t')" read -r h kind v; do
       [ -n "$h" ] || continue
       [ "$kind:$v" = terminal:unknown ] && { if _tui_idle "$h"; then v=idle; else v=busy; fi; }
       if [ "$v" = idle ]; then st=idle; else busy=1; fi
     done <<AGENTS
-$(bash "$ORCA_SH" agents "$1" 2>/dev/null </dev/null)
+$ag
 AGENTS
     [ "$busy" = 1 ] && st=busy
     printf '%s\n' "$st"; return
@@ -1870,6 +1886,20 @@ _in_trunk() {
     xargs -0 git --literal-pathspecs -C "$MAIN" diff --quiet "$t" "$1" -- 2>/dev/null
 }
 
+# _kept <sha> [<commit>…]: exit 0 when a removal, or a checkout, leaves <sha> with a name: it is on a ref (a HEAD
+# is none), its work is in trunk, or it is in one of the commits given or in a pull request's head that `create`
+# put a review on (a forced push leaves that one on no ref, and nobody here made it). What git cannot say is a no.
+_kept() {
+  local sha=$1 l c
+  shift
+  l=$(sw_git "$MAIN" rev-list -n 1 "$sha" --not --glob='refs/*' -- 2>/dev/null) || return 1
+  [ -n "$l" ] && ! _in_trunk "$sha" || return 0
+  for c in "$@" $(_rec_files | sed -n '/\/review-[0-9]*\.md$/p' | while IFS= read -r l; do sed -n 's/^head: \([0-9a-f]*\)$/\1/p' "$l"; done); do
+    [ -n "$c" ] && git -C "$MAIN" merge-base --is-ancestor "$sha" "$c" 2>/dev/null && return 0
+  done
+  return 1
+}
+
 # _landed <kind> <key> <branch> <head> [<path>]: exit 0 when the work landed in trunk with no PR (a personal
 # repo fast-forwards into main): HEAD is in origin/<trunk> AND moved past the commit the workspace
 # started at. That start is the record's `base`, else the branch's oldest reflog entry (trees made
@@ -1933,6 +1963,7 @@ _state() {
     elif [ "$pr" = landed ] || _in_trunk "$h"; then pushed=yes   # its work is in trunk: nothing to lose
     elif _behind_pr "$oid" "$h" || _merged_back "$oid" "$h"; then pushed=yes   # in the PR head, or in trunk
     else pushed=no; fi
+  elif ! _kept "$h" "$oid"; then pushed=no   # a commit made in the review, on no branch
   fi
   term=$(_terminal "$p" "$name" "$sel")
   now=$(date +%s); ct=$(git -C "$p" log -1 --format=%ct HEAD 2>/dev/null) || ct=$now
@@ -1965,7 +1996,7 @@ _state() {
   esac
   if [ -n "$away" ] && _nested_work "$p" >/dev/null; then reasons="$reasons;nested"
   elif [ "$ignored" = unknown ]; then reasons="$reasons;ignored"; fi
-  case "$term" in busy) reasons="$reasons;busy" ;; open) reasons="$reasons;open-window" ;; esac
+  case "$term" in busy) reasons="$reasons;busy" ;; unknown) reasons="$reasons;agent-unknown" ;; open) reasons="$reasons;open-window" ;; esac
   reasons=${reasons#;}
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$dirty" "$pushed" "$ignored" "$pr" "$term" "$age" \
     "$([ -z "$reasons" ] && echo yes || echo no)" "$reasons"
@@ -1997,6 +2028,7 @@ _reason_text() {
     ignored)     echo "git ignores a file in it that nothing says can be made again: $(ws_unknown "$(_col "$2" 1)" "$MAIN")" ;;
     nested)      echo "$(_nested_work "$(_col "$2" 1)") inside it has uncommitted changes or commits on no remote" ;;
     busy)        echo 'an agent here is busy (a terminal or a chat)' ;;
+    agent-unknown) echo "${ORCA_DOWN:-Orca did not say who is in it}" ;;
     open-window) echo "its tmux window (hi:$(_col "$2" 7)) is still open" ;;
     *)           echo "$1" ;;
   esac
@@ -2008,11 +2040,11 @@ _reason_text() {
 _guard_target() {
   local p="${1:-}" pp
   [ -n "$p" ] || { say 'refusing an empty path'; return 2; }
-  # A tree whose directory is gone is still listed until a prune: drop it first, so a path
-  # removed by hand or by Orca reads as gone, not as a workspace to remove.
-  _prune_missing
+  # A tree whose directory is gone is still listed until a prune: drop the asked one first, so a path
+  # removed by hand or by Orca reads as gone, not as a workspace to remove. A name finds no such tree.
   case "$p" in
-    */*) TROW=$(_find --path "$p" 2>/dev/null) || TROW='' ;;
+    */*) _prune_missing "$(hi_path "$p")"
+         TROW=$(_find --path "$p" 2>/dev/null) || TROW='' ;;
     *)   TROW=$(_find_name "$p") || return 2 ;;
   esac
   # A path that no longer exists was removed already (by another caller, a sweep, Orca's UI):
@@ -2123,9 +2155,11 @@ _teardown() {
 # _do_remove: removes TROW's workspace. 0 removed (a broken one: its record cleared, the folder
 # kept), 1 failed (nothing removed), 4 leaked. GENTLE (the sweep): without --force, so git and Orca
 # refuse what they would lose, and asked once more after the teardown, which may run for minutes.
-GENTLE=''
+# UNFORCED (remove-if-safe): only without --force.
+GENTLE='' UNFORCED=''
 _do_remove() {
-  local p sel b h kind key name session js code out n bnote wait rc=0
+  local p sel b h kind key name session js code out n bnote wait force=--force rc=0
+  [ -z "$GENTLE$UNFORCED" ] || force=''
   p=$(_col "$TROW" 1); sel=$(_col "$TROW" 2); b=$(_col "$TROW" 3); h=$(_col "$TROW" 4); kind=$(_col "$TROW" 5)
   key=$(_col "$TROW" 6); name=$(_col "$TROW" 7); session=$(_col "$TROW" 9)
   [ -n "$p" ] || { say 'refusing an empty path'; return 1; }
@@ -2145,7 +2179,7 @@ _do_remove() {
     # --run-hooks: without it the repo's archive hook (test-DB teardown) is skipped.
     # In the sweep with an end: a hook that hangs would hold its lock.
     js=$([ -z "$GENTLE" ] || { timed "${HI_SWEEP_TEARDOWN:-900}" "$ORCA" worktree rm --worktree "$(_osel "$sel" "$p")" --run-hooks --json 2>/dev/null; exit; }
-      "$ORCA" worktree rm --worktree "$(_osel "$sel" "$p")" --force --run-hooks --json 2>/dev/null)
+      "$ORCA" worktree rm --worktree "$(_osel "$sel" "$p")" $force --run-hooks --json 2>/dev/null)
     code=$(printf '%s' "$js" | jq -r '.error.code // empty' 2>/dev/null)
     if [ "$code" = worktree_archive_hook_failed ]; then
       say "the repo's archive hook failed, so Orca removed nothing: $(printf '%s' "$js" | jq -r '.error.message // "no message"' 2>/dev/null). Fix what it names and remove again; wt.sh never passes --allow-failed-archive-hook."
@@ -2153,7 +2187,7 @@ _do_remove() {
     fi
   else
     _teardown "$p" || return 1
-    out=$(git -C "$MAIN" worktree remove $([ -n "$GENTLE" ] || echo --force) "$p" 2>&1) || say "git worktree remove: $out"
+    out=$(git -C "$MAIN" worktree remove $force "$p" 2>&1) || say "git worktree remove: $out"
   fi
   # The filesystem decides, never `ok`: Orca has answered ok:false for a removal that
   # happened, and root-owned files a container wrote survive both git and Orca. Both
@@ -2205,21 +2239,35 @@ cmd_remove() {
   _do_remove
 }
 
+# remove-if-safe <path> [--no-pr]: what `list --state` calls safe, asked again for what the sweep asks and that
+# does not see (sw_unsaved), and nothing forced: what is written after the checks makes git or Orca refuse.
+# --no-pr: the caller knows its work ended with no pull request, so with all of it in trunk that is no reason to stay.
 cmd_remove_if_safe() {
-  local TROW st reasons
+  local TROW st reasons p g nopr=''
+  [ "${2:-}" != --no-pr ] || nopr=1
   _guard_target "${1:-}" || return 2
   [ -n "$TROW" ] || return 0   # already gone
   st=$(_state "$TROW"); reasons=$(_col "$st" 8)
+  [ -z "$nopr" ] || ! _in_trunk "$(_col "$TROW" 4)" || reasons=$(printf '%s' "$reasons" | tr ';' '\n' | grep -vx no-pr | paste -sd ';' -)
+  # Last, for the state above waits on the forge.
+  p=$(_col "$TROW" 1); SW_CODE='' SW_TEXT=''
+  if ! _broken "$p"; then
+    if ! g=$(sw_git "$p" rev-parse --absolute-git-dir 2>/dev/null); then sw_stay unknown 'git cannot read it'
+    elif [ "$(sw_git "$p" rev-parse --verify -q HEAD 2>/dev/null)" != "$(_col "$TROW" 4)" ]; then sw_stay moved 'its HEAD moved just now'
+    else sw_unsaved "$p" "$g" "$([ -n "$(_col "$TROW" 2)" ] && [ -n "$ORCA" ] && echo orca || echo git)" || SW_CODE=''; fi
+    case ";$reasons;" in *";$SW_CODE;"*) SW_CODE='' ;; *) [ -z "$SW_CODE" ] || reasons="${reasons:+$reasons;}$SW_CODE" ;; esac
+  fi
   _remove_unless "$reasons" "$st"
 }
 
-# _remove_unless <reasons> <state>: TROW's workspace is removed when <reasons> is empty; else
-# one `unsafe` line per reason, exit 3.
+# _remove_unless <reasons> <state>: TROW's workspace is removed, never by force, when <reasons> is empty; else
+# one `unsafe` line per reason (SW_CODE's text is SW_TEXT), exit 3.
 _remove_unless() {
-  local reasons=$1 st=$2 code
+  local reasons=$1 st=$2 code UNFORCED=1
   if [ -n "$reasons" ]; then
     for code in $(printf '%s' "$reasons" | tr ';' ' '); do
-      printf 'unsafe\t%s\t%s\n' "$code" "$(_reason_text "$code" "$TROW" "$st")"
+      if [ "$code" = "$SW_CODE" ]; then printf 'unsafe\t%s\t%s\n' "$code" "$SW_TEXT"
+      else printf 'unsafe\t%s\t%s\n' "$code" "$(_reason_text "$code" "$TROW" "$st")"; fi
     done
     return 3
   fi
@@ -2230,6 +2278,29 @@ _remove_unless() {
 # _tracked_dirty <path>: exit 0 when <path> has uncommitted changes to tracked files. Untracked
 # files do not count: a fast-forward that would overwrite one fails on its own, loudly.
 _tracked_dirty() { [ -n "$(git -C "$1" status --porcelain --untracked-files=no 2>/dev/null)" ]; }
+
+# _land_allowed <workspace> <branch>: the settings let <branch> go straight to the trunk. Exit 3 or 2 with the reason
+# said. config.sh takes a file it cannot read for one that sets nothing, and here that would lift a ban, so each
+# is read first: those it lists, and an umbrella's above, which it may not find when it is damaged.
+_land_allowed() {
+  local f d via
+  d=$MAIN
+  while IFS= read -r f; do
+    [ -n "$f" ] && ! jq -e 'type == "object" and ((.land // {}) | type == "object")' "$f" >/dev/null 2>&1 || continue
+    say "land: the settings in $f cannot be read (not valid JSON, or no jq here), so whether $2 may go straight to the trunk is not known: nothing landed"
+    return 3
+  done <<EOF
+$(cd "$1" && bash "$HERE/config.sh" files 2>/dev/null)
+$(while [ -n "${d%/*}" ] && [ "$d" != "${d%/*}" ]; do d=${d%/*}; [ ! -f "$d/repos.txt" ] || [ ! -f "$d/.claude/highness.json" ] || printf '%s\n' "$d/.claude/highness.json"; done)
+EOF
+  via=$(cd "$1" && bash "$HERE/config.sh" get .land.via 2>/dev/null) || via=push
+  case "$via" in
+    push) return 0 ;;
+    pr) say "land: this trunk is changed only through pull requests (land.via in the highness config): nothing landed. Push $2 and open a pull request: git -C $(_q "$1") push -u origin $(_q "$2")"
+        return 3 ;;
+    *) say "land: land.via must be push or pr (got [$via]): nothing landed"; return 2 ;;
+  esac
+}
 
 # land [<path>] [--test CMD]: lands a workspace's branch on the trunk while other agents move it.
 # Loop: fetch; merge origin/<trunk> into the branch; run the test command in the workspace; fetch
@@ -2242,10 +2313,11 @@ _tracked_dirty() { [ -n "$(git -C "$1" status --porcelain --untracked-files=no 2
 # `land.via: pr` (any source, an umbrella's file too: it only restricts) says the trunk is changed
 # only through pull requests: refused before anything runs, --test or not.
 # Stdout: path<TAB>branch<TAB>sha. Exit 1: a conflict (the merge is aborted), failing tests, the
-# loop ran out, or git failed. Exit 3 refused: land.via, a broken workspace, a review workspace or a detached HEAD, no
+# loop ran out, or git failed. Exit 3 refused: land.via, a settings file that cannot be read, a broken workspace, a review workspace or a detached HEAD, no
 # test command, a dirty workspace, or a main checkout that is dirty or not on <trunk>.
+# What is pushed is the commit the tests ran on: one made meanwhile, by an agent or by the tests, is tested first.
 cmd_land() {
-  local p='' tcmd='' row b kind t tb sha was out via cr n=0 max=${HI_WT_LAND_TRIES:-5}
+  local p='' tcmd='' row b kind t tb sha was out cr why='' n=0 max=${HI_WT_LAND_TRIES:-5}
   while [ $# -gt 0 ]; do
     case "$1" in
       --test) [ $# -ge 2 ] || usage; tcmd=$2; shift 2 ;;
@@ -2273,13 +2345,7 @@ cmd_land() {
     say "land: $p is a review workspace (a detached PR head): nothing of its own to land"; return 3
   fi
   [ -n "$b" ] || { say "land: $p has a detached HEAD: land needs a branch"; return 3; }
-  via=$(cd "$p" && bash "$HERE/config.sh" get .land.via 2>/dev/null) || via=push
-  case "$via" in
-    push) ;;
-    pr) say "land: this trunk is changed only through pull requests (land.via in the highness config): nothing run, nothing landed. Push $b and open a pull request: git -C $(_q "$p") push -u origin $(_q "$b")"
-        return 3 ;;
-    *) say "land: land.via must be push or pr (got [$via]): nothing landed"; return 2 ;;
-  esac
+  _land_allowed "$p" "$b" || return
   if [ -z "$tcmd" ]; then
     cr=$(cd "$p" && bash "$HERE/config.sh" root 2>/dev/null) && cr=$(hi_path "$cr") || cr=''
     if [ "$cr" = "$p" ]; then tcmd=$(cd "$p" && bash "$HERE/config.sh" get .land.test 2>/dev/null) || tcmd=''
@@ -2299,7 +2365,7 @@ cmd_land() {
   while :; do
     n=$((n + 1))
     if [ "$n" -gt "$max" ]; then
-      say "land: gave up after $max tries: $t kept moving (raise HI_WT_LAND_TRIES, or try again)"
+      say "land: gave up after $max tries: ${why:-$t} kept moving (raise HI_WT_LAND_TRIES, or try again)"
       [ -n "$(git -C "$MAIN" rev-list "$t..$tb" 2>/dev/null)" ] &&
         say "land: $tb in the main checkout holds commits not on $t yet; the next land pushes them"
       return 1
@@ -2311,19 +2377,26 @@ cmd_land() {
         say "land: merging $t into $b conflicts; the merge is aborted — resolve it by hand, then land again"
         return 1; }
     fi
+    sha=$(git -C "$p" rev-parse HEAD)
     say "land: try $n — running the tests in $p: $tcmd"
     (cd "$p" && bash -c "$tcmd") >&2 || { say 'land: the tests failed: nothing landed'; return 1; }
-    git -C "$p" fetch -q origin || { say 'land: git fetch failed'; return 1; }
-    if ! git -C "$p" merge-base --is-ancestor "$t" HEAD; then
-      say "land: $t moved during the tests: merging it again"; continue
+    [ "$(git -C "$p" symbolic-ref -q --short HEAD 2>/dev/null)" = "$b" ] || {
+      say "land: $p left $b during the tests: nothing landed"; return 1; }
+    if [ "$(git -C "$p" rev-parse HEAD)" != "$sha" ]; then
+      _tracked_dirty "$p" && { say "land: $p got a commit and uncommitted changes during the tests: commit them first; nothing landed"; return 3; }
+      say "land: $b moved during the tests: testing it again"; why=$b; continue
     fi
-    sha=$(git -C "$p" rev-parse HEAD)
+    git -C "$p" fetch -q origin || { say 'land: git fetch failed'; return 1; }
+    if ! git -C "$p" merge-base --is-ancestor "$t" "$sha"; then
+      say "land: $t moved during the tests: merging it again"; why=$t; continue
+    fi
+    _land_allowed "$p" "$b" || return   # the trunk merged in may have brought the ban
     # The tests took a while: another session may have started editing the main checkout.
     _tracked_dirty "$MAIN" && { say "land: the main checkout $MAIN got uncommitted changes during the tests: nothing landed"; return 3; }
     git -C "$MAIN" merge -q --ff-only "$sha" >&2 || {
       say "land: $tb in the main checkout cannot fast-forward to $sha (commits of its own?): nothing pushed"; return 1; }
     # LC_ALL=C: git translates the marker of a push the server refused.
-    out=$(LC_ALL=C git -C "$MAIN" push -q origin "$tb" 2>&1) && break
+    out=$(LC_ALL=C git -C "$MAIN" push -q origin "$sha:refs/heads/$tb" 2>&1) && break
     [ -z "$out" ] || printf '%s\n' "$out" >&2
     git -C "$p" fetch -q origin && ! git -C "$p" merge-base --is-ancestor "$t" "$sha" || {
       case "$out" in *'[remote rejected]'*)
@@ -2331,7 +2404,7 @@ cmd_land() {
         return 1 ;;
       esac
       say "land: pushing $tb failed, and not because $t moved: $tb in the main checkout is ahead of $t"; return 1; }
-    say "land: pushing $tb was refused: $t moved, merging it again"
+    say "land: pushing $tb was refused: $t moved, merging it again"; why=$t
   done
   printf '%s\t%s\t%s\n' "$p" "$b" "$sha"
   say "landed $b on $tb at $(git -C "$MAIN" rev-parse --short "$sha") (try $n)"
@@ -2425,6 +2498,7 @@ if [ "$verb" = list ] && U=$(bash "$UMBRELLA_SH" root 2>/dev/null); then
 fi
 case "$verb" in rec|trust|begun) ;; *) _backend || exit 1 ;; esac
 case "$verb $*" in remove*|sweep*|'list --state') _facts_load ;; esac
+case "$verb $*" in remove-if-safe*|'list --state') sw_orca || ORCA_DOWN=$SW_TEXT ;; esac
 case "$verb" in
   rec) cmd_rec "$@" ;;
   list) cmd_list "$@" ;;

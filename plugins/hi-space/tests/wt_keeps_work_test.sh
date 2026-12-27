@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# lib/wt.sh remove-if-safe: a workspace whose branch has landed and whose status is clean stays while something
+# in it is nowhere else, or an agent may be in it (highness#728).
+. "$(cd "$(dirname "$0")" && pwd)/_wt_sweep.sh"
+ris() { out=$(bash "$WT" remove-if-safe "$@" 2>"$SANDBOX/err" </dev/null); rc=$?; }
+# keeps <what> <workspace> <code> <words of the reason>
+keeps() {
+  ris "$2"
+  assert_eq "$1: refused, still there" "3 yes" "$rc $(there "$2")"
+  assert_eq "$1: the one reason" "$3" "$(printf '%s\n' "$out" | awk -F'\t' '$1 == "unsafe" { print $2 }')"
+  assert_contains "$1: says why" "$out" "$4"
+}
+goes() { ris "$2"; assert_eq "$1: removed" "0 no" "$rc $(there "$2")"; }
+
+# --- what git's status does not show ---------------------------------------------------------
+P=$(landed hidden); echo mine >> "$P/hidden.txt"; git -C "$P" update-index --skip-worktree hidden.txt
+keeps "an edit under skip-worktree" "$P" hidden "overlook changes in hidden.txt"
+git -C "$P" update-index --no-skip-worktree hidden.txt; git -C "$P" checkout -q -- hidden.txt
+git -C "$P" update-index --assume-unchanged hidden.txt; echo mine >> "$P/hidden.txt"
+keeps "an edit under assume-unchanged" "$P" hidden "overlook changes in hidden.txt"
+echo x > "$P/hidden.txt"; goes "the same flag on a file nobody changed" "$P"
+
+P=$(mkw utf); land "$P" 'заметка один.txt'; git -C "$P" update-index --skip-worktree 'заметка один.txt'; echo mine >> "$P/заметка один.txt"
+keeps "the same in a file whose name is not ASCII" "$P" hidden "заметка один.txt"; drop "$P"
+
+P=$(landed left); (cd "$P" && git switch -q --detach && echo idea > idea.txt && git add idea.txt && git commit -qm idea && git switch -q work/left)
+keeps "a commit left on no branch" "$P" left "is on no branch"
+git -C "$P" branch kept "$(sed -n 's/ .*	checkout: moving from [0-9a-f]* to work.*//p' "$R/.git/worktrees/left/logs/HEAD" | tail -1)"
+goes "the same commit, on a branch now" "$P"
+
+P=$(landed midway); git -C "$P" rev-parse HEAD > "$R/.git/worktrees/midway/MERGE_HEAD"
+keeps "a merge under way" "$P" midway "MERGE_HEAD"
+drop "$P"
+
+# files another user owns cannot be lost by a removal that cannot delete them: no reason to stay
+P=$(landed locked); mkdir -p "$P/node_modules/x"; chmod 500 "$P/node_modules/x"
+goes "a folder this user may not write to, with nothing in it" "$P"
+
+# --- submodules: git keeps their repositories in the workspace's record --------------------------
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always
+SUB="$SANDBOX/sub"; git init -q -b main "$SUB"; git -C "$SUB" commit -q --allow-empty -m s
+git pull -q --ff-only origin main
+git submodule add -q "$SUB" sm 2>/dev/null; git commit -qm sm; git push -q origin main
+P=$(landed subnone); goes "a submodule nobody checked out" "$P"
+P=$(landed subwork); git -C "$P" submodule update -q --init 2>/dev/null
+(cd "$P/sm" && git switch -q -c local && git commit -q --allow-empty -m only-here && git switch -q --detach main)
+keeps "a submodule with a branch never pushed" "$P" submodule "has a submodule"
+c=$(git -C "$P/sm" rev-parse local); assert_eq "… its commit is still there" yes "$(git -C "$P/sm" cat-file -e "$c" && echo yes)"
+# in Orca, which looks into submodules itself, it is Orca's refusal that keeps it: never forced
+orca_on; printf '%s\n' '{"ok":false,"error":{"code":"weird","message":"submodule work would be lost"}}' > "$FX/rm.json"; echo 1 > "$FX/rm.rc"
+reset_log; export FX_RM_KEEP=1; ris "$P"; unset FX_RM_KEEP
+assert_eq "orca, a submodule: Orca is asked, and its refusal holds" "1 yes" "$rc $(there "$P")"
+assert_contains "orca, a submodule: its words are said" "$(cat "$SANDBOX/err")" "submodule work would be lost"
+assert_contains "orca: asked" "$(logged)" "worktree rm"
+assert_not_contains "orca: never by force" "$(logged)" "--force"
+rm -f "$FX/rm.json" "$FX/rm.rc"; orca_off; drop "$P"
+
+# --- written after the checks: git refuses, for nothing is forced ----------------------------------
+P=$(landed late); printf '#!/bin/sh\necho late > late.txt\n' > "$SANDBOX/td"
+export HI_WT_TEARDOWN="$SANDBOX/td"; ris "$P"; export HI_WT_TEARDOWN="$STUB/teardown"
+assert_eq "a file written after the checks: not removed" "1 late" "$rc $(cat "$P/late.txt" 2>/dev/null)"; drop "$P"
+
+# --- an agent that may be there -----------------------------------------------------------------------
+P=$(landed silent); orca_on; export FX_RM_PATH="$P"
+printf '{"ok":false}\n' > "$FX/terms.json"
+keeps "Orca does not list its terminals" "$P" agent-unknown "Orca did not say"
+rm "$FX/terms.json"; printf '{"ok":false}\n' > "$FX/ps.json"
+keeps "Orca does not list its chats" "$P" agent-unknown "Orca did not say"
+rm "$FX/ps.json"; rm "$FX/status.json"
+keeps "Orca is installed and does not answer" "$P" agent-unknown "Orca"
+assert_eq "list --state says the same" "no agent-unknown" "$(bash "$WT" list --state 2>/dev/null | awk -F'\t' -v p="$P" '$1 == p { print $17, $18 }')"
+orca_on; goes "Orca answers and nobody is there" "$P"
+unset FX_RM_PATH; orca_off
+
+# --- a review workspace ----------------------------------------------------------------------------------
+view() { printf '{"state":"%s","number":%s,"headRefOid":"%s"}\n' "$2" "$1" "$3" > "$FX/prs/view-$1.json"; }
+prhead() { # <n> <file>: a new head of pull request n, off the trunk (forced); prints it
+  git fetch -q origin; git switch -q --detach origin/main 2>/dev/null; echo "$2" > "$2"; git add "$2"; git commit -qm "$2"
+  git push -q -f origin "HEAD:refs/pull/$1/head"; git rev-parse HEAD; git switch -q main; }
+review() { bash "$WT" review-head --pr "$1" --base-ref main >/dev/null 2>&1
+  bash "$WT" create --kind review --key "$1" --name "review #$1" --detach "$2" 2>"$SANDBOX/err" | cut -f1; }
+H=$(prhead 7 r7); P=$(review 7 "$H"); view 7 MERGED "$H"
+git -C "$P" commit -q --allow-empty -m 'my fix'; mine=$(git -C "$P" rev-parse HEAD)
+keeps "a commit made in a review" "$P" unpushed "$(printf '%s' "$mine" | cut -c1-8)"
+H2=$(prhead 7 r7b); q=$(review 7 "$H2")
+assert_eq "create does not move a review off its own commit" " $mine" "$q $(git -C "$P" rev-parse HEAD)"
+assert_contains "… and says why" "$(cat "$SANDBOX/err")" "on no branch"
+git -C "$P" branch my-fix; assert_eq "on a branch now: moved" "$P $H2" "$(review 7 "$H2") $(git -C "$P" rev-parse HEAD)"
+view 7 MERGED "$H2"; goes "a review with the commit on a branch" "$P"
+# the pull request was pushed over: the old head is nobody's work here
+H=$(prhead 8 r8); P=$(review 8 "$H"); H2=$(prhead 8 r8b)
+assert_eq "create moves an untouched review to a forced head" "$P $H2" "$(review 8 "$H2") $(git -C "$P" rev-parse HEAD)"
+H3=$(prhead 8 r8c); bash "$WT" review-head --pr 8 --base-ref main >/dev/null 2>&1; view 8 CLOSED "$H3"
+goes "an untouched review, its pull request forced twice since" "$P"
+
+# --- another workspace whose folder is not there right now ---------------------------------------------
+A=$(landed away); (cd "$A" && echo staged > s.txt && git add s.txt); mv "$A" "$SANDBOX/unmounted"
+P=$(landed asked); echo x > "$P/new.txt"; keeps "a dirty one" "$P" dirty "uncommitted"
+rm "$P/new.txt"; goes "the asked one" "$P"
+bash "$WT" remove no-such-name >/dev/null 2>&1
+mv "$SANDBOX/unmounted" "$A"
+assert_eq "the other's record is kept, its staged file too" s.txt "$(git -C "$A" diff --cached --name-only 2>&1)"
+mv "$A" "$SANDBOX/unmounted"; ln -s "${A%/*}" "$SANDBOX/ws-link"; ris "$SANDBOX/ws-link/${A##*/}"
+assert_eq "asked for itself by another spelling: gone, and its record with it" "0 " "$rc $(git worktree list | grep -F "/${A##*/} ")"
+
+assert_summary

@@ -135,6 +135,53 @@ back=$(printf '%s\n' "$out" | sed -n 's/.*put it back with: //p'); eval "$back"
 assert_eq       "push refused by the server: the named command puts main back" "$was" "$(git -C "$R" rev-parse HEAD)"
 rm "$UP/hooks/pre-receive"
 
+# --- a settings file that cannot be read may hold the ban: nothing lands -----------------------
+P=$(mk AB-8); work "$P" w8; mkdir -p "$P/.claude"; before=$(origin_main); : > "$RUNS"
+for bad in '{"land":{"via":"pr",}}' '<<<<<<< HEAD' '[]' '{"land":"pr"}' ''; do
+  printf '%s' "$bad" > "$P/.claude/highness.json"; (cd "$P" && git add -f .claude/highness.json && git commit -q -m "cfg $bad")
+  out=$(bash "$WT" land "$P" --test "$TEST_OK" 2>&1); rc=$?
+  assert_eq       "settings [$bad]: exit 3, no test run, nothing pushed" "3 0 $before" "$rc $(runs) $(origin_main)"
+  assert_contains "settings [$bad]: names the file" "$out" "$P/.claude/highness.json cannot be read"
+done
+(cd "$P" && git rm -q .claude/highness.json && git commit -q -m nocfg)
+export HIGHNESS_CONFIG="$SANDBOX/user.json"; echo '{"land":' > "$HIGHNESS_CONFIG"
+out=$(bash "$WT" land "$P" --test "$TEST_OK" 2>&1); rc=$?
+assert_eq       "the person's own file: the same" "3 $before" "$rc $(origin_main)"
+assert_contains "the person's own file: named" "$out" "$HIGHNESS_CONFIG cannot be read"; unset HIGHNESS_CONFIG
+# an umbrella's, whose clones it can no longer tell
+mkdir -p "$SANDBOX/.claude"; echo app > "$SANDBOX/repos.txt"; echo '{"umbrella":{"dir":"x"},"land":{"via":"pr"},}' > "$SANDBOX/.claude/highness.json"
+out=$(bash "$WT" land "$P" --test "$TEST_OK" 2>&1); rc=$?
+assert_eq       "an umbrella's file: the same" "3 $before" "$rc $(origin_main)"
+rm -r "$SANDBOX/.claude" "$SANDBOX/repos.txt"
+# the ban comes with the trunk merged in
+P=$(mk AB-11); work "$P" w11
+(cd "$OTHER" && git pull -q --no-rebase origin main && mkdir -p .claude && echo '{"land":{"via":"pr"}}' > .claude/highness.json && git add -f .claude && git commit -q -m ban && git push -q origin main)
+before=$(origin_main); out=$(bash "$WT" land "$P" --test "$TEST_OK" 2>&1); rc=$?
+assert_eq       "the trunk itself brings the ban: nothing pushed" "3 $before" "$rc $(origin_main)"
+(cd "$OTHER" && git rm -q -r .claude && git commit -q -m unban && git push -q origin main)
+
+# --- what is pushed is what was tested ------------------------------------------------------------
+git -C "$R" fetch -q origin; git -C "$R" merge -q --ff-only origin/main
+P=$(mk AB-9); work "$P" w9; : > "$RUNS"
+ONCE="echo run >> '$RUNS'; [ \$(wc -l < '$RUNS') -gt 1 ] || { echo l > late && git add late && git commit -q -m late; }"
+out=$(bash "$WT" land "$P" --test "$ONCE" 2>&1); rc=$?
+assert_eq       "a commit made during the tests: tested before it lands" "0 2" "$rc $(runs)"
+assert_contains "a commit made during the tests: said" "$out" "task/AB-9 moved during the tests"
+assert_eq       "a commit made during the tests: landed then" "$(git -C "$P" rev-parse HEAD)" "$(origin_main)"
+before=$(origin_main); : > "$RUNS"; work "$P" w9b
+out=$(HI_WT_LAND_TRIES=2 bash "$WT" land "$P" --test "echo run >> '$RUNS'; git commit -q --allow-empty -m again" 2>&1); rc=$?
+assert_eq       "tests that commit each time: given up, nothing pushed" "1 2 $before" "$rc $(runs) $(origin_main)"
+assert_contains "tests that commit each time: says what moved" "$out" "task/AB-9 kept moving"
+out=$(bash "$WT" land "$P" --test "git commit -q --allow-empty -m more; echo half >> w9" 2>&1); rc=$?
+assert_eq       "a commit and an edit during the tests: refused" "3 $before" "$rc $(origin_main)"; git -C "$P" checkout -q -- w9
+out=$(bash "$WT" land "$P" --test "git switch -q -c elsewhere" 2>&1); rc=$?
+assert_eq       "the workspace left its branch during the tests: nothing pushed" "1 $before" "$rc $(origin_main)"
+# commits of the main checkout itself are nobody's tested work
+P=$(mk AB-10); git -C "$R" commit -q --allow-empty -m 'local only'; before=$(origin_main)
+bash "$WT" land "$P" --test true >/dev/null 2>&1
+assert_eq       "the main checkout's own commit is not pushed along" "$before" "$(origin_main)"
+git -C "$R" reset -q --keep origin/main
+
 # --- a review workspace and the main checkout are refused ------------------------------------
 SHA=$(git -C "$R" rev-parse HEAD)
 RV=$(bash "$WT" create --kind review --key 7 --name 'review #7 · x' --detach "$SHA" 2>/dev/null | cut -f1)

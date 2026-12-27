@@ -478,7 +478,7 @@ pass_release() {
     if git -C "$ws" fetch -q origin 2>/dev/null </dev/null \
       && [ "$(git -C "$ws" rev-list --count HEAD --not refs/remotes/origin/HEAD 2>/dev/null)" = 0 ] \
       && [ -z "$(git -C "$ws" status --porcelain 2>&1)" ]; then
-      out=$(bash "$WT_SH" --repo "$ws" remove "$ws" 2>&1 </dev/null); rc=$?
+      out=$(bash "$WT_SH" --repo "$ws" remove-if-safe "$ws" --no-pr 2>&1 </dev/null); rc=$?
     else out="unsafe${TAB}no-pr${TAB}it has commits the trunk does not, and no pull request"; fi
   fi
   printf '%s\n' "$out"

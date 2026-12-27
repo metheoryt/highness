@@ -154,7 +154,10 @@ sw_people() {
   esac
 }
 
-# sw_unsaved <workspace> <its git dir>: exit 0 with the reason when a removal could lose something in it.
+# sw_unsaved <workspace> <its git dir> [orca|git]: exit 0 with the reason when a removal could lose something in it.
+# The third says who removes it, for remove-if-safe: a workspace somebody asked to remove stays only for what
+# would be lost: a hidden file only when it was changed. Orca looks into submodules itself and refuses (1.4.324;
+# an older one, as git, refuses them all); what this user cannot delete is left behind and named.
 sw_unsaved() {
   local p=$1 g=$2 l f sha rc
   for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply sequencer; do
@@ -163,14 +166,17 @@ sw_unsaved() {
   l=$(sw_status "$p") || { sw_stay unknown 'git could not say whether it is clean'; return; }
   [ -z "$l" ] || { sw_stay dirty "uncommitted: $(printf '%s\n' "$l" | sed -n 1p | cut -c4-)"; return; }
   # assume-unchanged and skip-worktree: status says nothing of a change in these.
-  l=$(sw_git "$p" ls-files -v 2>/dev/null) || { sw_stay unknown 'git could not list its files'; return; }
+  # -z: without it git spells a name that is not ASCII its own way, and no such file is found.
+  l=$(sw_git "$p" ls-files -v -z 2>/dev/null | tr '\012\000' '?\012') || { sw_stay unknown 'git could not list its files'; return; }
   while IFS= read -r f; do
-    [ -z "$f" ] || [ ! -e "$p/$f" ] || { sw_stay hidden "git is told to overlook changes in $f"; return; }
+    [ -n "$f" ] && [ -e "$p/$f" ] || continue
+    [ -z "${3:-}" ] || [ -L "$p/$f" ] || [ "$(sw_git "$p" hash-object -- "$f" 2>/dev/null)" != "$(sw_git "$p" ls-files -s -- ":(literal)$f" 2>/dev/null | cut -d' ' -f2)" ] || continue
+    { sw_stay hidden "git is told to overlook changes in $f"; return; }
   done <<EOF
 $(printf '%s\n' "$l" | sed -n 's/^[a-zS] //p')
 EOF
   l=$(sw_git "$p" ls-files -s 2>/dev/null) || { sw_stay unknown 'git could not list its files'; return; }
-  if [ -d "$g/modules" ] || printf '%s\n' "$l" | grep '^160000 ' >/dev/null; then
+  if [ "${3:-}" != orca ] && { [ -d "$g/modules" ] || { [ -z "${3:-}" ] && printf '%s\n' "$l" | grep '^160000 ' >/dev/null; }; }; then
     sw_stay submodule 'it has a submodule, and git removes such a worktree only by force'; return
   fi
   l=$(ws_unknown "$p" "$MAIN"); rc=$?
@@ -183,20 +189,22 @@ EOF
   # still has it. One replaced by an amend or a rebase does not count: its work went on in the next.
   while IFS= read -r sha; do
     [ -n "$sha" ] && sw_git "$p" cat-file -e "$sha^{commit}" 2>/dev/null || continue
-    l=$(sw_git "$p" rev-list -n 1 "$sha" --not --all 2>/dev/null) || { sw_stay unknown "git could not say whether the commit $sha is kept"; return; }
-    [ -z "$l" ] || _in_trunk "$sha" || { sw_stay left "the commit ${sha%"${sha#????????}"} made in it is on no branch"; return; }
+    _kept "$sha" "$(sw_git "$p" rev-parse HEAD 2>/dev/null)" || { sw_stay left "the commit ${sha%"${sha#????????}"} made in it is on no branch"; return; }
   done <<EOF
 $(awk '/\treset: moving to / { print $1; next }
        /\tcheckout: moving from [0-9a-f]+ to / { s = $0; sub(/^.*\tcheckout: moving from /, "", s); sub(/ .*$/, "", s); if (length(s) >= 40) print $1 }' "$g/logs/HEAD" 2>/dev/null)
 EOF
   mount 2>/dev/null | grep -F " on $p/" >/dev/null && { sw_stay mount 'something is mounted inside it'; return; }
-  l=$(find "$p" \( ! -user "$(id -u)" -o -type d ! -perm -200 \) -print 2>/dev/null) || { sw_stay unknown 'not all of its files can be read'; return; }
-  [ -z "$l" ] || { sw_stay undeletable "$(printf '%s\n' "$l" | sed -n 1p) cannot be deleted by this user"; return; }
+  l=$(find "$p" \( ! -user "$(id -u)" -o -type d ! -perm -200 \) -print 2>/dev/null) || [ -n "${3:-}" ] || { sw_stay unknown 'not all of its files can be read'; return; }
+  [ -z "$l" ] || [ -n "${3:-}" ] || { sw_stay undeletable "$(printf '%s\n' "$l" | sed -n 1p) cannot be deleted by this user"; return; }
   # What an ignored folder of dependencies may hold: a clone somebody works in.
-  l=$(find "$p" -mindepth 2 -name .git -prune -print 2>/dev/null) || { sw_stay unknown 'not all of its files can be read'; return; }
+  l=$(find "$p" -mindepth 2 -name .git -prune -print 2>/dev/null) || [ -n "${3:-}" ] || { sw_stay unknown 'not all of its files can be read'; return; }
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     f=${f%/.git}
+    if [ "${3:-}" = orca ] && [ -f "$f/.git" ]; then   # a submodule: Orca's to judge
+      case "$(sw_git "$f" rev-parse --absolute-git-dir 2>/dev/null)/" in "$g/modules/"*) continue ;; esac
+    fi
     ws_repo_saved "$f" "$MAIN${f#"$p"}" || { sw_stay nested "the repository $f inside it has something that is nowhere else"; return; }
   done <<EOF
 $l

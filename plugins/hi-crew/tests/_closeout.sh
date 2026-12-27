@@ -43,10 +43,9 @@ SH
 # wt.sh: `unsafe` holds the code it refuses with.
 cat >"$T/bin/wt.sh" <<'SH'
 #!/bin/sh
-[ "$3" != remove ] || { rm -rf "$4"; exit; }
 [ "$3" = remove-if-safe ] || exit 0
 echo "$4" >>"$FAKE/wt.log"
-[ ! -s "$FAKE/unsafe" ] || { printf 'unsafe\t%s\twhy %s\n' "$(cat "$FAKE/unsafe")" "$(cat "$FAKE/unsafe")"; exit 3; }
+[ ! -s "$FAKE/unsafe" ] || [ "$(cat "$FAKE/unsafe") ${5:-}" = "no-pr --no-pr" ] || { printf 'unsafe\t%s\twhy %s\n' "$(cat "$FAKE/unsafe")" "$(cat "$FAKE/unsafe")"; exit 3; }
 rm -rf "$4"
 [ ! -e "$FAKE/restart" ] || sh "$FAKE/restart"
 [ ! -e "$FAKE/kill.wt" ] || { rm "$FAKE/kill.wt"; "$FAKE/bin/die-now"; }

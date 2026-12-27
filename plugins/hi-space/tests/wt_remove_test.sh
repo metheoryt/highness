@@ -94,7 +94,8 @@ export FX_RM_PATH="$P"; reset_log
 bash "$WT" remove-if-safe "$P" 2>/dev/null; rc=$?
 assert_status "orca: exit 0" 0 "$rc"
 assert_contains "orca: rm argv" "$(logged)" "orca worktree rm --worktree id:R::"
-assert_contains "orca: --run-hooks" "$(logged)" "--force --run-hooks --json"
+assert_contains "orca: --run-hooks" "$(logged)" " --run-hooks --json"
+assert_not_contains "orca: remove-if-safe never forces" "$(logged)" "--force"
 assert_not_contains "orca: never waives the archive hook" "$(logged)" "allow-failed-archive-hook"
 assert_not_contains "orca: no teardown dispatcher (Orca's hook runs it)" "$(logged)" "teardown "
 
