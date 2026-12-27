@@ -31,7 +31,8 @@ less="{\"found\": [{\"change\": \"${bad:0:12}\", \"known\": 1, \"by\": \"d1\"}]}
 quiet='{"questions": [], "defects": []}'
 wrong='{"questions": [], "defects": [{"where": "good.sh:1", "text": "a"}, {"where": "good.sh:2", "text": "b"}, {"where": "good.sh:3", "text": "c"}]}'
 echo claude-opus-5-6 >"$T/model"; echo "$both" >"$T/judged"; echo "$quiet" >"$T/alarms"
-trials() { (cd "$W" && bash "$C" look-trials "$W/set/cases.json" 2>&1); }
+clock() { [ -z "${HI_NOW:-}" ] || export HI_NOW HIGHNESS_NOW="$(jq -nr --argjson t "$HI_NOW" '$t | todate')"; }   # the log's clock too
+trials() { (cd "$W" && clock && bash "$C" look-trials "$W/set/cases.json" 2>&1); }
 score() { bash "$R" log read --kind report | jq -c 'select(.crew == "look-score")' | tail -1 | jq -c "$1"; }
 offers() { bash "$R" log read --kind report | jq -c 'select(.crew == "weekly-line")' | jq -rs "$1"; }
 fresh() { rm -f "$T/called"; }
@@ -57,8 +58,8 @@ echo claude-last >"$T/model"; jq -nc '{kind: "report", crew: "look", look: "l2",
 echo '{"found": []}' >"$T/judged"; fresh; out=$(trials)
 check 'a fall: the set runs once more before it counts' "$(calls) $(score '[.found, .settled, .fell]')" '10 [0,true,true]'
 check '…and is one line for the weekly sheet' "$(offers 'map(.type) | join(" ")')" look
-has '…with the score before it' "$(offers '.[0].text')" 'of 3 known defects in past changes it named 0, 3 before'
-has '…and what changed' "$(offers '.[0].text')" 'Its instructions changed. Its model changed: claude-next to claude-last.'
+has '…with the score before it' "$(offers '.[0].text')" 'of 3 known defects it named 0, on average 3 before'
+has '…and what changed' "$(offers '.[0].text')" 'its instructions changed, its model went from claude-next to claude-last.'
 fresh; check 'told once: not due again' "$(trials) $(calls)" 'not due 0'
 has 'the scores stand side by side' "$(bash "$C" look-trials show | tail -1)" 'named 0 of 3 known defects'
 
@@ -73,11 +74,17 @@ later=$(($(date +%s) + 29 * 86400))
 
 # A slow slide: 6, 4 and 2 of 6, each within the noise of the one before.
 rm -rf "$T/state"; jq '.cases[0].known += ["4", "5", "6"]' "$W/set/cases.json" >"$W/set/six.json"
-six() { (cd "$W" && HI_NOW=$later bash "$C" look-trials "$W/set/six.json" >/dev/null 2>&1); }
+six() { later=$((later + 29 * 86400)); (cd "$W" && export HI_NOW=$later && clock && bash "$C" look-trials "$W/set/six.json" >/dev/null 2>&1); }
 named() { jq -nc --arg c "${bad:0:12}" --argjson n "$1" '{found: [range(1; $n + 1) | {change: $c, known: ., by: "d1"}]}' >"$T/judged"; }
 for n in 6 4 2; do named $n; six; done
-check 'a slow slide is held against the best score: a fall' "$(score '[.found, .fell]') $(offers length)" '[2,true] 1'
-named 6; six; named 5; six; check '…and once told, it is not told again' "$(score .fell) $(offers length)" 'false 1'
+check 'a slow slide is held against the average: a fall' "$(score '[.found, .fell]') $(offers length)" '[2,true] 1'
+named 3; six; named 2; six; check '…and once told, it is not told again' "$(score .fell) $(offers length)" 'false 1'
+
+# Two models in turn: each is tried once, not at every turn.
+rm -rf "$T/state"; echo "$both" >"$T/judged"
+turn() { echo "$1" >"$T/model"; jq -nc --arg m "$1" '{kind: "report", crew: "look", look: $m, key: "k", status: "looked", model: $m, prompt: "1", items: []}' | bash "$R" log append -; trials | sed -n 1p; }
+turn claude-a >/dev/null; turn claude-b >/dev/null; check 'two models in turn: each is tried once' "$(turn claude-a) $(turn claude-b)" 'not due not due'
+echo claude-opus-5-6 >"$T/model"
 
 # An edited ticket.
 rm -rf "$T/state"; trials >/dev/null; fresh; echo 'In another way.' >>"$W/set/1.md"; trials >/dev/null
@@ -116,6 +123,8 @@ echo claude-opus-5-6 >"$T/model"; echo "$both" >"$T/judged"
 # --- what fails is not a miss
 rm -rf "$T/state"; fresh; out=$(HI_BUDGET_RESPONSE=fail trials); rc=$?
 check 'the room in the plan is not known: asked again later, no change is tried' "$rc $(calls)" "75 0"; has '…and said' "$out" 'not now:'
+jq -nc '{five_hour: {utilization: 7, resets_at: null}, seven_day: {utilization: 30, resets_at: null}, limits: [{kind: "weekly_scoped", percent: 100, scope: {surface: null}, scope_key: "opus"}]}' >"$T/usage"
+out=$(trials); rc=$?; usage 30; check 'its window is spent: a failure, so the queue waits longer' "$rc $(calls)" '1 0'
 rm -rf "$T/state"; : >"$T/broken-two"; out=$(trials); rc=$?; rm -f "$T/broken-two"
 check 'a trial cut short: no score' "$rc $(score .)" '1 '; has '…and named' "$out" "${bad:0:12} was not tried"
 echo "{\"found\": [{\"change\": \"${bad:0:12}\", \"known\": 1, \"by\": \"d9\"}, {\"change\": \"${bad:0:12}\", \"known\": 7, \"by\": \"d1\"}]}" >"$T/judged"

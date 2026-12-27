@@ -717,7 +717,7 @@ bash lib/jobs.sh add look-trials '{"run": "\"${HIGHNESS_BIN_DIR:-$HOME/.local/bi
   once your plan is past the budget line.
 - **The score** is how many of the known defects were named, and how many defects were named in changes that have none (false alarms). `crew.sh look-trials show` lists every score, and beside each
   how many of the reader's remarks on real changes workers fixed or made a ticket of.
-- **A fall** is three known defects fewer than the best score since the last fall, or none named at all, or three false alarms more: two runs of the same reader have differed by two. The set then runs once more; when that is a fall too, the weekly sheet gets one line.
+- **A fall** is three known defects fewer than the average since the last fall, or none named at all, or three false alarms more: four runs of the same reader named 10 to 13 of 13. The set then runs once more; when that is a fall too, the weekly sheet gets one line.
 - **The set** here is past changes of highness, in `tests/look-trials/`. Another repo can carry its own, a `cases.json` with the text of each ticket in a file beside it:
   `{"cases": [{"commit": "<all 40 digits>", "ticket": "12.md", "known": ["<a defect of it, in a sentence>"]}]}`, with `"known": []` for a clean change. The commit is the whole change, as a squash merge leaves it.
   After any edit the scores start anew: two sets are not compared.

@@ -18,17 +18,19 @@
 # more, and only a second fall, of the same model and prompts, is offered to the weekly sheet.
 #
 # Record: {kind: report, crew: look-score, score: <id>, set, model, prompt, known, found, clean, flagged (clean
-# changes with a defect named), alarms (defects named on them), settled, fell, against: <id>, runs: [{head,
+# changes with a defect named), alarms (defects named on them), settled, fell, against: {found, alarms}, runs: [{head,
 # look, known, found: [<its number>], defects}]}. A trial counts for the first score logged after it, so a run
-# cut off goes on where it was. Exit 0: scored or not due; 75: the budget line, or the plan's room is not known; 1: a trial or the scoring
+# cut off goes on where it was. Exit 0: scored or not due; 75: the budget line, or the plan's figures cannot be read; 1: no room in the plan, a trial or the scoring
 # failed, what was done is kept; 2: refused.
-# More than two runs of the same reader differed by (13 defects and 11, 2026-12-27).
+# From the average so far. Four runs of the same reader named 11, 13, 11 and 10 of 13 defects, and 0, 0, 1 and 2
+# on the clean changes (2026-12-27).
 LOOK_FELL=3
 LOOK_AGAIN=28
 
 # lt_state <set> <prompt> <{<head>: <its ticket's checksum>}>: {why (null: not due), confirm, model, prev, done: {<head>:
-# its trial}}. prev, what a score is held against, is the best one since the last fall that was told: held against the
-# last one alone, a slow slide would never be a fall.
+# its trial}}. prev, what a score is held against, is the average since the last fall that was told: against the last
+# one alone a slow slide would never be a fall, against the best one a lucky run would make falls of ordinary ones.
+# last: the newest score, for what has changed since.
 lt_state() {
   reg log read --kind report | jq -cs --arg set "$1" --arg p "$2" --argjson heads "$3" --argjson now "${HI_NOW:-$(date +%s)}" --argjson days "$LOOK_AGAIN" '
     ([.[] | select((.crew == "look" or .crew == "look-trial") and .status == "looked" and .model != "unknown") | .model] | last) as $m
@@ -36,14 +38,17 @@ lt_state() {
     | [$s[] | select(.settled)] as $ok | ($ok | last) as $new
     | ($last != null and $last.settled == false and $last.prompt == $p and $last.model == $m) as $confirm
     | {model: $m, confirm: (if $confirm then $last.score else null end),
-       prev: ($ok[(($ok | map(.fell) | rindex(true)) // 0):] | if . == [] then null else max_by(.found - .alarms) end),
+       last: $new, prev: ($ok[(($ok | map(.fell) | rindex(true)) // 0):]
+         | if . == [] then null else {found: (map(.found) | add / length), alarms: (map(.alarms) | add / length)} end),
        why: (if $confirm then "to see whether its fall repeats" elif $new == null then "this set has no score yet"
          elif $new.prompt != $p then "its instructions changed"
-         elif $m != null and $new.model != $m then "the model behind it is now \($m)"
+         # One tried lately with these prompts is not tried again at each turn between two models.
+         elif $m != null and all($ok[(($ok | map(.prompt != $p) | rindex(true)) // -1) + 1:][]; .model != $m or .at <= ($now - $days * 86400 | todate)) then "the model behind it is now \($m)"
          elif $new.at > ($now - $days * 86400 | todate) then null
          else "the last score is \($days) days old" end),
        done: (.[((map(.score == $last.score and .crew == "look-score") | rindex(true)) // -1) + 1:]
-         | map(select(.crew == "look-trial" and .status == "looked" and .second == null and .prompt == $p and .model == $m and .ticket != null and .ticket == $heads[.head])
+         | map(select(.crew == "look-trial" and .status == "looked" and .second == null and .prompt == $p and .model == $m and .ticket != null and .ticket == $heads[.head]
+             and .at > ($now - 7 * 86400 | todate))
            | {(.head): .}) | add // {})}'
 }
 
@@ -86,7 +91,11 @@ cmd_look_trials() {
     [ "$(printf '%s' "$st" | jq -r '.why // empty')" ] || { echo 'not due'; return 0; }
     printf 'the look is tried on past changes: %s\n' "$(printf '%s' "$st" | jq -r .why)"
     lt_room || { echo 'stopped at the budget line'; exit 75; }
-    bad=$(look_room opus) || { echo "not now: $bad"; exit 75; }
+    bad=$(look_room opus); case $? in
+      0) ;;
+      3) echo "not now: $bad"; exit 75 ;;
+      *) echo "crew: look-trials: $bad" >&2; exit 1 ;;   # not over at the next tick: the queue waits its `retry`
+    esac
     while IFS= read -r c <&3; do
       k=$(printf '%s' "$c" | jq -r .commit); t=$(printf '%s' "$c" | jq -r .ticket)
       [ "$(printf '%s' "$st" | jq --arg h "$k" '.done | has($h)')" = false ] || continue
@@ -113,16 +122,16 @@ cmd_look_trials() {
         found: [$f[0][] | select(.change == $c.commit[:12]) | .known], defects: ([$t.items[] | select(.kind == "defect")] | length)}) as $r
       | {kind: "report", crew: "look-score", score: $id, set: $set, model: $s.model, prompt: $p, known: ($r | map(.known) | add), found: ($r | map(.found | length) | add),
          clean: ([$r[] | select(.known == 0)] | length), flagged: ([$r[] | select(.known == 0 and .defects > 0)] | length),
-         alarms: ([$r[] | select(.known == 0) | .defects] | add // 0), against: $s.prev.score, runs: $r}
+         alarms: ([$r[] | select(.known == 0) | .defects] | add // 0), against: $s.prev, runs: $r}
       | .fell = ($s.prev != null and ((.found == 0 and $s.prev.found > 0) or .found <= $s.prev.found - $by or .alarms >= $s.prev.alarms + $by))
       | .settled = (.fell == false or $s.confirm != null)' "$w/cases") || die 'look-trials: the score could not be counted'
     if [ "$(printf '%s' "$score" | jq '.fell and .settled')" = true ]; then
       # Offered before it is logged: a line that could not be kept is tried again, and its key brings it once.
-      line=$(printf '%s' "$score" | jq -c --argjson s "$st" '$s.prev as $p | {type: "look", key: $s.confirm,
-        text: ("The fresh agent that reads a worker\u0027s change before its merge got worse, seen twice: of \(.known) known defects in past changes it named \(.found), \($p.found) before; on \(.clean) clean ones it named \(.alarms) false, \($p.alarms) before. "
-          + ([(select(.prompt != $p.prompt) | "Its instructions changed."), (select(.model != $p.model) | "Its model changed: \($p.model) to \(.model).")]
-            | if . == [] then "Neither its instructions nor the name of its model changed." else join(" ") end)),
-        do: ("File a ticket to repair it: " + (if .prompt != $p.prompt then "go through what changed in lib/look-prompt.md and lib/look-again.md since \($p.at[:10]), or put it back"
+      line=$(printf '%s' "$score" | jq -c --argjson s "$st" '$s.prev as $p | $s.last as $l | {type: "look", key: $s.confirm,
+        text: ("The fresh agent that reads a change before its merge got worse, twice: of \(.known) known defects it named \(.found), on average \($p.found | . * 10 | round / 10) before; false ones on clean changes \(.alarms), \($p.alarms | . * 10 | round / 10) before. Since the last score "
+          + ([(select(.prompt != $l.prompt) | "its instructions changed"), (select(.model != $l.model) | "its model went from \($l.model) to \(.model)")]
+            | if . == [] then "neither its instructions nor the name of its model changed" else join(", ") end) + "."),
+        do: ("File a ticket to repair it: " + (if .prompt != $l.prompt then "go through what changed in lib/look-prompt.md and lib/look-again.md since \($l.at[:10]), or put it back"
           else "pin the earlier model in lib/look.sh while there is one, or fit its instructions to the new one" end) + ". The scores: crew.sh look-trials show")}')
       bash "$HERE/weekly.sh" offer "$line" >/dev/null || { echo 'crew: look-trials: the line for the weekly sheet could not be kept' >&2; exit 1; }
     fi

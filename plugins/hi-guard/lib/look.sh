@@ -109,25 +109,25 @@ look_stat() {
     END { print n + 0; for (p in dup) if (!(p in own)) print "copy\t" p }'
 }
 
-# look_room <model>: whether the plan has room for it; prints why not. HI_LOOK_ROOM=1: the caller has asked, once for
+# look_room <model>: whether the plan has room for it; prints why not and exits 1, or 3 when that is not known. HI_LOOK_ROOM=1: the caller has asked, once for
 # many looks (look-trials): the endpoint refuses many questions at a time.
 look_room() (
   [ -z "${HI_LOOK_ROOM:-}" ] || exit 0
-  no() { echo "$1"; exit 1; }
+  no() { echo "$1"; exit "${2:-1}"; }
   . "$HERE/account-health.sh"
   ah_plan_only
   d=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
   account_health "$d"
   case "$AH_STATE" in
     ok) ;;
-    unknown) no "the Claude plan's usage figures could not be read ($AH_DETAIL)" ;;
+    unknown) no "the Claude plan's usage figures could not be read ($AH_DETAIL)" 3 ;;
     *) no "the Claude account cannot run it now: $AH_STATE ($AH_DETAIL)" ;;
   esac
   ah_limits "$d" "$1"
   case "$AH_LIMIT" in
     room|none) ;;
     spent) no "the Claude plan's weekly window for $1 is spent" ;;
-    *) no "the room left for $1 in the Claude plan could not be read" ;;
+    *) no "the room left for $1 in the Claude plan could not be read" 3 ;;
   esac
 )
 
