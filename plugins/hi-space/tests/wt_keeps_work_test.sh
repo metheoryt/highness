@@ -84,7 +84,7 @@ given two 'echo A > A.txt && git add A.txt && git commit -qm A && echo B > B.txt
 (cd "$P" && c=$(git reflog --format='%H %gs' | sed -n 's/ commit (amend): B$//p' | sed -n 1p) && git switch -q --detach origin/main && git cherry-pick "$c" && git push -q origin HEAD:main && git switch -q work/two) >/dev/null 2>&1
 keeps "the commit below an amended one, in a rebase given up" "$P" left "is on no branch"; drop "$P"
 P=$(landed edited); (cd "$P" && echo 1 > e.a && git add . && git commit -qm "a e" && echo 1 > e.b && git add . && git commit -qm "b e" && git switch -q --detach HEAD~2 && echo 2 > e.b && git add . && git commit -qm "c e" && c=$(git rev-parse HEAD) && git switch -q work/edited
-  GIT_SEQUENCE_EDITOR="$SANDBOX/ed" git rebase -q -i "$c"; echo more > more.txt; git add more.txt; GIT_EDITOR=: git rebase --continue; git rebase --abort; git push -q origin HEAD:main "$c:refs/heads/c-edited"; git fetch -q) >/dev/null 2>&1
+  GIT_SEQUENCE_EDITOR="'$SANDBOX/ed'" git rebase -q -i "$c"; echo more > more.txt; git add more.txt; GIT_EDITOR=: git rebase --continue; git rebase --abort; git push -q origin HEAD:main "$c:refs/heads/c-edited"; git fetch -q) >/dev/null 2>&1
 keeps "work taken into a pick by rebase --continue, then given up" "$P" left "is on no branch"; drop "$P"
 P=$(landed byurl); (cd "$P" && echo 1 > u.b && git add . && git commit -qm "b u" && git switch -q --detach HEAD~1 && echo 2 > u.b && git add . && git commit -qm "c u" && git push -q origin HEAD:refs/heads/c-byurl && git switch -q work/byurl
   git pull -q --rebase "file://$UP" c-byurl; git checkout -q -f; echo n > n2.txt; git add n2.txt; git commit -qm meanwhile; git rebase --abort; git push -q origin HEAD:main; git fetch -q) >/dev/null 2>&1
