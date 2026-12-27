@@ -3227,7 +3227,9 @@ bots_held() {
            elif $quiet then .bots_new[$n] = $more
            # Still moving: the count sent stays (lowered to a count that fell), so nothing fires.
            elif has($n) then .[$n] = ([$a[$n], $b[$n]] | min)
-           else . end)) as $out
+           else . end
+         # A look that brought no list goes by the count, and what was sent stays known.
+         | if $sent and ($now | not) then .[$i] = $sent else . end)) as $out
     | {before: $a, after: $out, note: ($out + {v: 2, fp: $fp, ip: $ip, bots_seen: $seen, bots_at: $at} | del(.bots_new))}'
 }
 

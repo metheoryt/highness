@@ -46,6 +46,11 @@ told 'a new one beside a low read is told' '1 new finding(s) and 1 new comment(s
 see 1 4; see 1 4
 told 'and once'
 
+fresh
+see 1 18; see 1 18; see 1 18
+counts 0; see 1 18; see 1 18; see 1 18
+told 'a look that brought no list forgets nothing'
+
 # A note an older highness wrote has counts alone.
 fresh
 counts 18; counts 18; counts 18
