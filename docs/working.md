@@ -282,7 +282,7 @@ they stay English. Tickets, pull requests and messages between agents are not to
 
 Each item opens, under its title, with one plain sentence: what it is, and what your answer or the news changes. An agent that
 leaves it out is refused and told what to add; what the watch writes gets it from the script. With
-`--for-person` the list has it under each item too. An item kept before 0.1.174 has none.
+`--for-person` the list has it under each item too. An item kept before 0.1.175 has none.
 
 `/hi-crew:inbox` ("what waits for me") goes through them in any session: it reads the ticket, says first where it
 disagrees with the recommendation, and takes your word. The answer is kept, then mailed to the ticket's current worker,
