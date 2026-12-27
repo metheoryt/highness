@@ -9,6 +9,7 @@ branch old; begun 4 >/dev/null
 branch dark; echo 1 >"$FX/gh.rc"; out=$(begun 4)
 assert_eq "the forge is silent: nothing is added" "" "$(of dark .id)"
 assert_contains "and that is said" "$out" "whether branch dark has landed could not be told"
+assert_contains "and of the clone, so the pulse names it" "$out" "its forge did not answer about every branch"
 assert_contains "the open pull requests too" "$out" "its open pull requests could not be read"
 git -C "$R" branch -qD old; begun 4 >/dev/null; assert_eq "nor is what is known finished" "yes" "$([ -n "$(of old .id)" ] && echo yes)"
 rm "$FX/gh.rc"; begun 4 >/dev/null; assert_eq "it answers: finished" "dropped deleted" "$(ended old)"
@@ -52,7 +53,9 @@ branch near; git -C "$R" push -q origin near:other; git -C "$R" fetch -q
 mine other 11 0 "$(git -C "$R" rev-parse near)"; begun 4 >/dev/null
 prs() { found | jq -r 'select(.branch == "near" or .branch == "other") | "\(.branch) \(.pr // "" | sub(".*/"; "") | if . == "" then "-" else . end)"' | sort | tr '\n' ' '; }
 assert_eq "tracking nothing: the branch and the pull request are two" "near - other 11 " "$(prs)"
-git -C "$R" branch -q -u origin/other near; out=$(begun 4)
+git -C "$R" branch -q -u origin/other near
+# Its head moved on the forge since, to a commit this clone does not have.
+mine other 11 0 1234567890123456789012345678901234567890; out=$(begun 4)
 assert_eq "one entry, with the pull request of the branch it tracks" "near 11 " "$(prs)"
 assert_eq "the pull request's own one went over to it" "joined carried" "$(ended other)"
 git -C "$R" checkout -q near; echo more >"$R/more.txt"; git -C "$R" add .; git -C "$R" commit -qm more; git -C "$R" checkout -q main
@@ -61,6 +64,20 @@ assert_eq "commits of its own beside that pull request, which a worker holds: st
 assert_eq "what is gone from an entry does not make it change each time" keep "$(did "$(begun 4)" "branch near")"
 reg finish W-1 '{"state":"done"}'
 echo '[]' >"$FX/prs/.json"; git -C "$R" branch -qD near; begun 4 >/dev/null
+
+# a pull request known from this clone, then its branch found in another clone of the same repo
+mine twin 14 0; begun 4 >/dev/null; git clone -q "$(git -C "$R" config remote.origin.url | sed "s|^https.*|$UP|")" "$SANDBOX/two" 2>/dev/null
+git -C "$SANDBOX/two" config user.email t@t; git -C "$SANDBOX/two" config remote.origin.url "$(git -C "$R" config remote.origin.url)"
+git -C "$SANDBOX/two" checkout -q -b twin; echo w >"$SANDBOX/two/w.txt"; git -C "$SANDBOX/two" add .; git -C "$SANDBOX/two" commit -qm w
+mkdir -p "$ST/workspaces"; printf '%s\n' "$R" "$SANDBOX/two" >"$ST/workspaces/repos"; begun 4 --all >/dev/null
+assert_eq "one entry for it, where the branch is" "$SANDBOX/two" "$(of twin .clone)"
+rm -rf "$SANDBOX/two"; reg remove "$(of twin .id)"; echo '[]' >"$FX/prs/.json"; rm -r "$ST/begun"
+
+# commits and changes on no branch, while origin/HEAD is not set
+git -C "$R" worktree add -q --detach "$SANDBOX/loose" origin/main; echo l >"$SANDBOX/loose/l.txt"; git -C "$SANDBOX/loose" add .; git -C "$SANDBOX/loose" commit -qm l; echo c >"$SANDBOX/loose/c.txt"; begun 4 >/dev/null
+git -C "$R" remote set-head origin -d; begun 4 >/dev/null; git -C "$R" remote set-head origin main
+assert_eq "its commits are not forgotten" yes "$(found | jq -r --arg p "$SANDBOX/loose" 'select(.path == $p and (.tip // "") != "") | "yes"')"
+git -C "$R" worktree remove --force "$SANDBOX/loose"; begun 4 >/dev/null
 
 # ── what the forge is asked ──────────────────────────────────────────────────
 branch elsewhere; pr elsewhere MERGED 12 1234567890123456789012345678901234567890
@@ -96,6 +113,7 @@ timer 5 >/dev/null; assert_eq "off, though a repo's file says on: nothing" "no n
 rm -r "$R/.claude"; echo '{"begun":{"enabled":true}}' >"$HIGHNESS_CONFIG"
 mkdir -p "$HOME/.config/orca/profiles" "$ST/begun"; echo $((NOW + 3 * DAY)) >"$ST/begun/tried"
 blind() { (orca_on; HI_ORCA="$SANDBOX/none" timer "$1" >/dev/null); }
+rm "$ST/begun/tried"; blind 4; assert_eq "the first of all: not a search by the one that cannot reach it, and the other's turn is now" "$((NOW + 3 * DAY)) no" "$(cat "$ST/begun/tried") $([ -e "$ST/begun/last.json" ] && echo yes || echo no)"
 blind 4; assert_eq "a timer that cannot reach this machine's Orca leaves the day to one that can" $((NOW + 3 * DAY)) "$(cat "$ST/begun/tried")"
 blind 5; assert_eq "nobody took it for a day more: it runs, and says what it could not read" Orca "$(jq -r '.unread[0].repo' "$ST/begun/last.json")"
 rm -r "$HOME/.config/orca" "$ST/begun/tried"

@@ -26,7 +26,7 @@
 #   dropped   its branch or checkout was deleted, or its pull request closed: the log keeps the tip
 #   dropped   on the person's word (--drop). The same tip and changes are not brought again; anything new on it is
 #
-#   $STATE/begun/last.json   the last whole pass: at, repos, read, unread [{repo, why}] (clones), unsure [{repo, why}]
+#   $STATE/begun/last.json   the last whole pass: at, repos, read, unread [{repo, why}] (clones), unsure [{id, repo, why}]
 #                            (single branches or checkouts it cannot tell of), open, added, finished
 #   $STATE/begun/landed      branches whose merged pull request holds their tip, TSV: clone, branch, tip
 #   $STATE/begun/asked       where the asking stopped in a clone with too many branches, TSV: clone, branch
@@ -105,7 +105,7 @@ bg_landed() {
     closed) BG_PR="#$(_col "$pr" 2) was closed without a merge" ;;
     open) BG_PR="#$(_col "$pr" 2) is open" ;;
     none) ;;
-    *) return 2 ;;
+    *) bg_note 'its forge did not answer about every branch'; return 2 ;;
   esac
   return 1
 }
@@ -177,6 +177,7 @@ bg_scan() {
     if [ -n "$BG_T" ]; then
       l=$(sw_git "$MAIN" rev-list --count "$h" --not --branches --remotes 2>/dev/null) || { bg_unsure "$unit" "git could not say whether the commits of $p are kept"; continue; }
       [ "$l" = 0 ] || _in_trunk "$h" || ! bg_mine "$h" HEAD "$p" || ahead=$l
+    elif bg_known "$unit"; then bg_unsure "$unit" "whether the commits of $p have landed could not be told"; continue
     fi
     [ -n "$c$ahead" ] || continue
     if [ -n "$ahead" ]; then
@@ -199,7 +200,9 @@ EOF
       up=$(sw_git "$MAIN" for-each-ref --format='%(upstream:lstrip=3)' "refs/heads/$b" 2>/dev/null)
       if [ -z "$pr" ] && [ -n "$up" ] && [ "$up" != "${BG_T#origin/}" ]; then
         pr=$(printf '%s' "$prs" | jq -c --arg b "$up" '[.[] | select((.fork | not) and .branch == $b)] | max_by(.number) // empty')
-        [ -z "$pr" ] || sw_git "$MAIN" merge-base --is-ancestor "$sha" "$(printf '%s' "$pr" | jq -r .head)" 2>/dev/null || pr=''
+        # Its head may never have been fetched; what was last fetched of the tracked branch says as much.
+        [ -z "$pr" ] || sw_git "$MAIN" merge-base --is-ancestor "$sha" "$(printf '%s' "$pr" | jq -r .head)" 2>/dev/null ||
+          sw_git "$MAIN" merge-base --is-ancestor "$sha" "$b@{upstream}" 2>/dev/null || pr=''
       fi
       [ -z "$pr" ] || printf '%s' "$pr" | jq -r .url >>"$BG_W/claimed"
     fi
@@ -308,9 +311,11 @@ BG_PLAN='
   # A pull request with no branch here, seen from a second clone of its repo, or beside the branch in another: once.
   | def bare: .is == "begun" and (.entry | .path == null and .tip == null);
     ([$scan[] | select(.is == "begun" and .entry.pr != null)] | group_by(.entry.pr) | map({key: .[0].entry.pr, value: ((map(select(bare | not)) + sort_by(.id))[0].id)}) | from_entries) as $first
-  | $scan[] | select(.id) | select((bare and $first[.entry.pr] != .id) | not) | . as $s
+  | $scan[] | select(.id) | . as $s
   | $mine[$s.id] as $old | $s.entry as $e
-  | (if $s.is == "unknown" then (if $old then {do: "keep", id: $s.id, title: $old.title} else empty end)
+  | (if (bare and $first[$e.pr] != $s.id) then
+            (if $old then {do: "finish", id: $s.id, title: $old.title, state: "joined", why: "held by \($first[$e.pr])"} else empty end)
+          elif $s.is == "unknown" then (if $old then {do: "keep", id: $s.id, title: $old.title} else empty end)
           elif $s.is == "over" then
             (if $old then {do: "finish", id: $s.id, title: $old.title, why: $s.how, state: ({deleted: "dropped", closed: "dropped", carried: "joined"}[$s.how] // "done")} else empty end)
           else
@@ -375,13 +380,14 @@ bg_section() {
   age=$((($(bg_now) - ${at:-0}) / 86400))
   bg_reg list --kind pointer | jq -cs --slurpfile l <(cat "$BG_DIR/last.json" 2>/dev/null || echo '{}') --argjson at "${at:-0}" --argjson age "$age" '
     # What it is not sure of is said beside the rest and never brings the line by itself: some of it can never be told.
-    (map(select(.source == "trace")) | length) as $n | ($l[0].unread // []) as $u | ($l[0].unsure // [] | length) as $q
+    map(select(.source == "trace") | .id) as $ids | ($ids | length) as $n | ($l[0].unread // []) as $u
+    | ([$l[0].unsure[]?.id] - $ids | length) as $q
     | (if $at == 0 then "no whole search has ended yet" elif $age >= 3 then "the last search ended \($age) days ago: it has stopped" else null end) as $stale
     | select($n > 0 or $stale or ($u | length) > 0)
     | {section: "begun work", group: (if $stale then "you" else "later" end), id: "begun-work",
        title: "\($n) pieces of begun work lie in the clones, held by no ticket",
        next: ([$stale, (if ($u | length) > 0 then "not all could be read: \($u | map(.repo | split("/") | last) | unique | join(", "))" else null end),
-         (if $q > 0 then "of \($q) more it cannot tell whether they landed (highness wt begun --all --dry-run names them)" else null end), "highness wt begun --list"] | map(values) | join("; "))}'
+         (if $q > 0 then "\($q) more it is not sure of (highness wt begun --all --dry-run says why)" else null end), "highness wt begun --list"] | map(values) | join("; "))}'
 }
 
 cmd_begun() {
@@ -408,12 +414,16 @@ cmd_begun() {
     [ $(($(bg_now) - last)) -ge "${HI_BEGUN_EVERY:-86400}" ] || return 0
     # Two timers may call this, the watch and a unit whose PATH lacks Orca or gh. That one leaves the day to the
     # other; when nobody took it for a day more, it runs, and names what it could not read.
-    if [ $(($(bg_now) - last)) -lt $((2 * ${HI_BEGUN_EVERY:-86400})) ]; then
-      if [ "${HI_WT_BACKEND:-}" != git ] && sw_orca_here; then
-        r=$(bash "$ORCA_SH" resolve 2>/dev/null) && command -v "$r" >/dev/null 2>&1 || return 0
-      fi
-      command -v gh >/dev/null 2>&1 || [ ! -d "${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}" ] || return 0
+    r=''
+    if [ "${HI_WT_BACKEND:-}" != git ] && sw_orca_here; then
+      i=$(bash "$ORCA_SH" resolve 2>/dev/null) && command -v "$i" >/dev/null 2>&1 || r=blind
     fi
+    command -v gh >/dev/null 2>&1 || [ ! -d "${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}" ] || r=blind
+    if [ -n "$r" ] && [ "$last" = 0 ]; then
+      # The very first: the other's turn is now, and this one's in a day.
+      mkdir -p "$BG_DIR" && echo $(($(bg_now) - ${HI_BEGUN_EVERY:-86400})) >"$BG_DIR/tried"; return
+    fi
+    [ -z "$r" ] || [ $(($(bg_now) - last)) -ge $((2 * ${HI_BEGUN_EVERY:-86400})) ] || return 0
   fi
   W=$(mktemp -d "${TMPDIR:-/tmp}/hi-begun.XXXXXX") || return 1
   trap 'rm -rf "$W"' EXIT
@@ -461,7 +471,7 @@ EOF
     jq -nc --argjson at "$(bg_now)" --argjson n "$n" --slurpfile scan "$W/scan" --arg u "$(cat "$W/unread")" --arg open "$(bg_reg list --kind pointer | jq -c 'select(.source == "trace")' | grep -c .)" \
       --arg added "$(grep -c '^add' "$W/rows")" --arg fin "$(grep -c '^finish' "$W/rows")" '
       ($u | split("\n") | map(select(. != "") | split("\t") | {repo: .[0], why: .[1]})) as $u
-      | {at: ($at | todate), repos: $n, read: ($n - ([$u[].repo | select(startswith("/"))] | unique | length)), unread: $u, unsure: [$scan[] | select(.is == "unknown") | {repo: .clone, why}], open: ($open | tonumber), added: ($added | tonumber), finished: ($fin | tonumber)}' \
+      | {at: ($at | todate), repos: $n, read: ($n - ([$u[].repo | select(startswith("/"))] | unique | length)), unread: $u, unsure: [$scan[] | select(.is == "unknown") | {id, repo: .clone, why}], open: ($open | tonumber), added: ($added | tonumber), finished: ($fin | tonumber)}' \
       >"$BG_DIR/last.json.tmp" && mv "$BG_DIR/last.json.tmp" "$BG_DIR/last.json" || rc=1
   fi
   return "$rc"
