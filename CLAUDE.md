@@ -16,7 +16,7 @@ Public Claude Code plugin marketplace of five plugins, each self-sufficient and 
 - A plugin works alone (highness#457). It may use another only when that one is enabled
   (`hi_plugin_enabled` in a script; in skill text, the paragraph names the check: enabled, or the
   command among the session's skills), never require it. A plugin with an every-turn or
-  every-tool-call hook (hi-guard, hi-crew, hi-threads) carries nothing beyond its own direction.
+  every-tool-call hook (hi-guard, hi-crew, hi-threads, hi-space) carries nothing beyond its own direction.
   Each `plugin.json` description ends with `Install it … . Hooks: … .`, its install reason and what
   its hooks cost. `tests/conventions_test.sh` holds all three.
 - Each plugin is self-contained (installed on its own), and a script reaches only files inside its
