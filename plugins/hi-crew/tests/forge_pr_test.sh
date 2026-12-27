@@ -120,6 +120,11 @@ team '{"forge":{"commands":{"pr_view":"echo no {{PR}}"}}}'
 check 'github number: the PR of the origin, past a command that takes a url' "$(run --root "$T/root" pr view --number 9 | jq .number)" 9
 has 'github number: asked by its url' "$(cat "$FAKE/gh")" 'pr view https://github.com/acme/widgets/pull/9 --json'
 team '{}'; run pr view --number x >/dev/null; check 'number: digits only → exit 3' "$?" 3
+reset; gh_says "[$(ghpr 9 OPEN true | jq -c '.updatedAt = "2026-01-05T00:00:00Z"')]"
+check 'github mine: the contract, with when it moved' "$(run pr mine | jq -c '.[0] | [.number, .state, .fork, .updated]')" '[9,"open",true,"2026-01-05T00:00:00Z"]'
+has 'github mine: the open ones of the login' "$(cat "$FAKE/gh")" 'pr list -R github.com/acme/widgets --author @me --state open'
+reset; gh_says '[]'; check 'github mine: none' "$(run pr mine)" '[]'
+reset; gh_fails 1 'HTTP 502'; out=$(run pr mine); check 'github mine: no answer is a failure, never none' "$out|$?" '|5'
 reset; gh_says ada
 check 'github status: who' "$(run status)" '{"kind":"github","host":"github.com","user":"ada"}'
 
@@ -179,6 +184,15 @@ out=$(run pr view --head fix/y); check 'forgejo head: a repo it cannot see is a 
 echo '{"login":"ada","full_name":"Ada"}' >"$FAKE/user.json"
 reset; route /api/v1/user - 200 user.json
 check 'forgejo status: who' "$(run status)" '{"kind":"forgejo","host":"git.example.com","user":"ada"}'
+
+by() { jq -c --arg u "$1" '.user = {login: $u} | .updated_at = "2026-01-05T00:00:00Z"'; }
+{ fj 31 open false other other acme/widgets | by bob; fj 30 open false fix/y fix/y acme/widgets | by ada; } | list >"$FAKE/p1.json"
+reset; route /api/v1/user - 200 user.json; route "/$P" '&page=1&' 200 p1.json; route "/$P" - 200 empty.json
+check 'forgejo mine: only what the login opened' "$(run pr mine | jq -c 'map([.number, .branch, .updated])')" '[[30,"fix/y","2026-01-05T00:00:00Z"]]'
+reset; route /api/v1/user - 200 user.json; route "/$P" - 200 p1.json
+out=$(run pr mine); check 'forgejo mine: more pages than it reads is a failure' "$out|$?" '|5'
+reset; route "/$P" - 200 empty.json
+out=$(run pr mine); check 'forgejo mine: whose token it is cannot be told: a failure' "$out|$?" '|5'
 
 # ---------------------------------------------------------------- the host decides
 origin https://github.com/acme/widgets.git
