@@ -103,7 +103,8 @@ ask_drop() {
   done
 }
 
-# answers_again: the watch sends what was kept for a worker that lives, which Orca did not take at the time.
+# answers_again: the watch sends what was kept for a worker that lives, which Orca did not take at the time, or of which
+# it could not say whether a worker lost since had heard it. Orca is asked about no other answer.
 answers_again() {
   local f key
   for f in "$DIR"/answers/*.jsonl; do

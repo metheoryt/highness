@@ -95,7 +95,7 @@ case "$1 $2" in
     new=''; [ -z "${FAKE_NEWEST:-}" ] || new=$(printf '{"dispatchId":"%s","liveness":"exited","workspace":"repo1::%s"},' "$FAKE_NEWEST" "$FAKE_WS")
     [ -s "$FAKE_LOG" ] && new=$(printf '{"dispatchId":"ctx_new","liveness":"exited","workspace":"repo1::%s"},' "$FAKE_WS")
     printf '{"ok":true,"result":{"workers":[%s{"dispatchId":"ctx_old","liveness":"exited","workspace":"repo1::%s"}]}}\n' "$new" "$FAKE_WS" ;;
-  "orchestration inbox")
+  "orchestration inbox") [ -z "${FAKE_DOWN:-}" ] || exit 1
     cat <<'JSON'
 {"ok":true,"result":{"messages":[
  {"id":"q_heard","run_id":"run_aaa111","type":"question","thread_id":"q_heard","created_at":"2026-01-01T01:00:00Z","body":"Which flag?\nmore","payload":"{\"dispatchId\":\"ctx_old\"}"},
@@ -189,6 +189,12 @@ bash "$C" record AB-1 '{"dispatch":"ctx_new","task":"task_new"}'
 bash "$C" resume AB-1 >/dev/null 2>&1
 check 'resume again: both replaced dispatches kept' "$(bash "$C" get AB-1 | jq -r '.resumed | join(",")')" 'ctx_old,ctx_new'
 check 'resume again: one note, on the original copy' "$(grep -c '^## Resuming AB-1' "$S/specs/AB-1.resumed.md")" 1
+
+# --- Orca's inbox cannot be read: the note is not silent on what was asked, nor is the command (highness#701)
+hasnt 'read: no word of what may be missing' "$spec" 'may be missing here'
+fresh; err=$(FAKE_DOWN=1 bash "$C" resume AB-1 2>&1 >/dev/null)
+has 'unread: whoever resumes it is told' "$err" 'what its earlier worker asked may be missing'
+has 'unread: and so is the new worker' "$(cat "$FAKE_LOG.spec")" 'What was asked may be missing here: Orca could not be read'
 
 # --- the coordinator's own terminal wins over the kept handle
 fresh

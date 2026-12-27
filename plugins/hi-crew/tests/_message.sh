@@ -3,12 +3,13 @@
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_inbox.sh"
 # Orca: a Dispatch's state is in $T/d/<id> (running; done; dead), what is sent to one in $T/messages, as Orca keeps it.
 # $T/cut: it takes the message and its answer is lost (with "down" in it, its inbox too from then on; with "silent", a round began without it); $T/refuse: it does not take it; $T/down: its inbox is not read;
-# $T/replycut: it takes a reply to a question and does not say so (with "down", its inbox too from then on). $T/round: the workspace's newest Dispatch is ctx_f. $T/unseen: the follow-up's turn is not seen to start; $T/dialog: a question on the pane only the person may answer.
+# $T/replycut: it takes a reply to a question and does not say so (with "down", its inbox too from then on). $T/round: the workspace's newest Dispatch is ctx_f. $T/unseen: the follow-up's turn is not seen to start; $T/silent.<id>: it does not answer about that Dispatch; $T/calls: all it was asked; $T/dialog: a question on the pane only the person may answer.
 cat >"$T/bin/orca" <<'SH'
 #!/bin/sh
+echo "$*" >>"$FAKE/calls"
 case "$1 $2" in
   "orchestration inbox") [ ! -e "$FAKE/down" ] || exit 1; jq -c '{ok: true, result: {messages: .}}' "$FAKE/messages" ;;
-  "orchestration worker-show")
+  "orchestration worker-show") [ ! -e "$FAKE/silent.$4" ] || exit 1
     case "$(cat "$FAKE/d/$4" 2>/dev/null)" in
       running) echo '{"ok":true,"result":{"state":"running","stage":"input_accepted","terminal":"term_w"}}' ;;
       done) echo '{"ok":true,"result":{"state":"succeeded","stage":"settled","terminal":"term_w"}}' ;;
@@ -43,7 +44,7 @@ case "$1 $2" in
 esac
 SH
 S="$T/state/crew"; A="$S/answers/K-1.jsonl"
-new() { fresh; rm -rf "$T/d" "$T/cut" "$T/refuse" "$T/down" "$T/unseen" "$T/dialog" "$T/round" "$T/replied" "$T/replycut"; mkdir -p "$T/d" "$S/handles"; echo running >"$T/d/ctx_a"; : >"$T/before"
+new() { fresh; rm -rf "$T/d" "$T/cut" "$T/refuse" "$T/down" "$T/unseen" "$T/dialog" "$T/round" "$T/replied" "$T/replycut" "$T"/silent.*; mkdir -p "$T/d" "$S/handles"; echo running >"$T/d/ctx_a"; : >"$T/before"
   echo term_coord >"$S/handles/run_a"; bash "$C" record K-1 '{"asks":"file"}'; }
 ask() { bash "$C" ask K-1 "$T/q.json" >/dev/null 2>&1; id=$(id_of question); }
 report() { id=$(box report K-1 "$T/r.json" | awk '{ print $2 }'); }
