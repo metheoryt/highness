@@ -22,7 +22,8 @@
 # look, known, found: [<its number>], defects}]}. A trial counts for the first score logged after it, so a run
 # cut off goes on where it was. Exit 0: scored or not due; 75: the budget line; 1: a trial or the scoring
 # failed, what was done is kept; 2: refused.
-LOOK_FELL=2
+# More than two runs of the same reader differed by (13 defects and 11, 2026-12-27).
+LOOK_FELL=3
 LOOK_AGAIN=28
 
 # lt_state <set> <prompt> <heads json>: {why (null: not due), confirm, model, prev, done: {<head>: its trial}}

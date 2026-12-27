@@ -627,7 +627,7 @@ Makes up for: an agent anchors on its own work and states what it has not checke
 Leans on: Claude Code, the forge.
 
 Fact: on 14 past changes two fresh agents, one asking and one reviewing, found about 29 distinct live defects in 12 of them (measured 2026-12-23, judged by reading).
-Fact: on 8 past changes it named 11 of 13 defects reproduced later, and no defect on the three clean ones (measured 2026-12-27, one run, `tests/look-trials`).
+Fact: on 8 past changes it named 11 and then 13 of 13 defects reproduced later, and no defect on the three clean ones (measured 2026-12-27, two runs, `tests/look-trials`).
 Fact: one agent doing both found 10 live defects on four of those changes where the two had found 14, at about half the cost, and its second pass 9 more (measured 2026-12-24, one run each, judged by a fresh agent), so one agent looks.
 
 - A substantial change is looked at before its worker merges it, in two passes of at most three remarks a kind. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/look_test.sh::a substantial change: looked at, twice in one session`, `plugins/hi-crew/tests/look_test.sh::spec: a worker that merges is told to have it looked at` (in part: that the worker runs it is the worker spec's text)

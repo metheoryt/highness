@@ -675,20 +675,27 @@ and goes on from there.
 
 ## The look, measured
 
-The fresh agent that reads a worker's change before its merge (`crew.sh look`) can get worse unseen: its instructions change, or the model
-behind the name does. `crew.sh look-trials <cases.json>` shows it a fixed set of past changes, some with known defects among clean ones, and scores it: known defects
-named, clean changes flagged. It runs when the instructions or the model changed since the last score, or 28 days passed; otherwise it calls no model. As a job:
+Before a worker merges its own change, a fresh agent reads it and names defects (`crew.sh look`, [configuration.md](configuration.md)). That reader can get worse
+unseen, when its instructions change or the model behind the name does: it then finds nothing, which looks the same as a change with nothing wrong. `look-trials` shows it past
+changes whose defects are known, and counts how many it names. Without this job looks go on as before, and nobody hears of a decline.
+
+It is a job of the queue above (`lib/jobs.sh`), off until you add it. From a clone of highness:
 
 ```
-bash lib/jobs.sh add look-trials '{"run": "\"${HIGHNESS_BIN_DIR:-$HOME/.local/bin}/highness\" look-trials <highness clone>/tests/look-trials/cases.json", "every": "daily", "size": "short", "retry": "12h", "dir": "<the weekly look's project dir>"}'
+bash lib/jobs.sh add look-trials '{"run": "\"${HIGHNESS_BIN_DIR:-$HOME/.local/bin}/highness\" look-trials <clone>/tests/look-trials/cases.json", "every": "daily", "size": "short", "retry": "12h", "dir": "<project dir>"}'
 ```
 
-- **The set** is `tests/look-trials/`: the commits, their known defects, and each ticket's text. Your own repo can carry one of the same form.
-  Editing it starts the scores anew: two sets are not compared.
-- **The scores**: `crew.sh look-trials show`, each with the share of remarks workers fixed or ticketed on the same model and instructions.
-- **A fall** of two or more, in defects named or in false ones, makes the set run once more; when that falls too, it is one line of the weekly sheet.
+`<clone>` is that clone's full path. `<project dir>` is the same directory as in the job of the weekly look (above): its sheet is where a fall is told.
 
-A run is two model calls a change and one for the score, all changes at once: about three minutes for the eight here. Under the queue it does not start past the plan's budget line.
+- **When it spends:** the job asks every day, and calls a model only when the reader's instructions or model changed since the last score, or that score is 28 days old.
+  A run is two calls for each change of the set and one for the score: 17 for the eight changes here, all changes at once, about three minutes. It does not start
+  once your plan is past the budget line.
+- **The score** is how many of the known defects were named, and how many defects were named in changes that have none (false alarms). `crew.sh look-trials show` lists every score, and beside each
+  how many of the reader's remarks on real changes workers fixed or made a ticket of.
+- **A fall** is three known defects fewer than the last score, or three false alarms more: two runs of the same reader have differed by two. The set then runs once more; when that is a fall too, the weekly sheet gets one line.
+- **The set** here is past changes of highness, in `tests/look-trials/`. Another repo can carry its own, a `cases.json` with the text of each ticket in a file beside it:
+  `{"cases": [{"commit": "<all 40 digits>", "ticket": "12.md", "known": ["<a defect of it, in a sentence>"]}]}`, with `"known": []` for a clean change. The commit is the whole change, as a squash merge leaves it.
+  After any edit the scores start anew: two sets are not compared.
 
 ## A ticket's close
 

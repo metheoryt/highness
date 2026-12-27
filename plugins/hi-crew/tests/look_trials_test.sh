@@ -10,7 +10,7 @@ R="$HERE/../lib/register.sh"
 lines 30 bad >"$W/bad.sh"; push bad; bad=$(git -C "$W" rev-parse HEAD)
 lines 30 good >"$W/good.sh"; push good; good=$(git -C "$W" rev-parse HEAD)
 mkdir "$W/set"; echo 'Make it.' >"$W/set/1.md"; echo 'Make another.' >"$W/set/2.md"
-jq -n --arg b "$bad" --arg g "$good" '{cases: [{commit: $b, ticket: "1.md", known: ["empty is lost", "the caller is missed"]}, {commit: $g, ticket: "2.md", known: []}]}' >"$W/set/cases.json"
+jq -n --arg b "$bad" --arg g "$good" '{cases: [{commit: $b, ticket: "1.md", known: ["empty is lost", "the caller is missed", "a third"]}, {commit: $g, ticket: "2.md", known: []}]}' >"$W/set/cases.json"
 
 # claude: the look of the bad change names two defects, that of the good one what $T/alarms says; the scorer
 # (it has no session) answers $T/judged. Every call is a line of $T/called. $T/model names the model.
@@ -26,9 +26,10 @@ elif [ -e good.sh ]; then says=$(cat "$FAKE_T/alarms")
 else says='{"questions": [], "defects": [{"where": "bad.sh:1", "text": "Empty input is lost."}, {"where": "bad.sh:2", "text": "The caller."}]}'; fi
 printf '%s' "$says" | jq -Rs --arg m "$(cat "$FAKE_T/model")" '{type: "result", is_error: false, result: ., modelUsage: {($m): {}}}'
 SH
-both="{\"found\": [{\"change\": \"${bad:0:12}\", \"known\": 1, \"by\": \"d1\"}, {\"change\": \"${bad:0:12}\", \"known\": 2, \"by\": \"d2\"}]}"
+both="{\"found\": [{\"change\": \"${bad:0:12}\", \"known\": 1, \"by\": \"d1\"}, {\"change\": \"${bad:0:12}\", \"known\": 2, \"by\": \"d2\"}, {\"change\": \"${bad:0:12}\", \"known\": 3, \"by\": \"d2\"}]}"
+less="{\"found\": [{\"change\": \"${bad:0:12}\", \"known\": 1, \"by\": \"d1\"}]}"
 quiet='{"questions": [], "defects": []}'
-wrong='{"questions": [], "defects": [{"where": "good.sh:1", "text": "a"}, {"where": "good.sh:2", "text": "b"}]}'
+wrong='{"questions": [], "defects": [{"where": "good.sh:1", "text": "a"}, {"where": "good.sh:2", "text": "b"}, {"where": "good.sh:3", "text": "c"}]}'
 echo claude-opus-5-6 >"$T/model"; echo "$both" >"$T/judged"; echo "$quiet" >"$T/alarms"
 trials() { (cd "$W" && bash "$C" look-trials "$W/set/cases.json" 2>&1); }
 score() { bash "$R" log read --kind report | jq -c 'select(.crew == "look-score")' | tail -1 | jq -c "$1"; }
@@ -38,7 +39,7 @@ fresh() { rm -f "$T/called"; }
 # --- the first score
 out=$(trials); rc=$?
 check 'no score yet: each change looked at, then one scoring' "$rc $(sort "$T/called" | uniq -c | awk '{ printf "%s%s ", $1, $2 }')" '0 2one 1score 2two '
-check 'the score: defects named, clean changes flagged' "$(score '[.known, .found, .clean, .flagged, .alarms, .settled, .fell]')" '[2,2,1,0,0,true,false]'
+check 'the score: defects named, clean changes flagged' "$(score '[.known, .found, .clean, .flagged, .alarms, .settled, .fell]')" '[3,3,1,0,0,true,false]'
 has 'the scorer is given the known defects' "$(cat "$T/scored")" 'empty is lost'
 hasnt '…and no clean change' "$(cat "$T/scored")" "${good:0:12}"
 fresh; out=$(trials); check 'nothing changed: not due, no call' "$out $(calls)" 'not due 0'
@@ -56,14 +57,17 @@ echo claude-last >"$T/model"; jq -nc '{kind: "report", crew: "look", look: "l2",
 echo '{"found": []}' >"$T/judged"; fresh; out=$(trials)
 check 'a fall: the set runs once more before it counts' "$(calls) $(score '[.found, .settled, .fell]')" '10 [0,true,true]'
 check '…and is one line for the weekly sheet' "$(offers 'map(.type) | join(" ")')" look
-has '…with the score before it' "$(offers '.[0].text')" 'of 2 known defects in past changes it named 0, 2 before'
+has '…with the score before it' "$(offers '.[0].text')" 'of 3 known defects in past changes it named 0, 3 before'
 has '…and what changed' "$(offers '.[0].text')" 'Its instructions changed. Its model changed: claude-next to claude-last.'
 fresh; check 'told once: not due again' "$(trials) $(calls)" 'not due 0'
-has 'the scores stand side by side' "$(bash "$C" look-trials show | tail -1)" 'named 0 of 2 known defects'
+has 'the scores stand side by side' "$(bash "$C" look-trials show | tail -1)" 'named 0 of 3 known defects'
 
 rm -rf "$T/state"; echo claude-opus-5-6 >"$T/model"; echo "$both" >"$T/judged"; trials >/dev/null
 echo "$wrong" >"$T/alarms"; HI_NOW=$(($(date +%s) + 29 * 86400)) trials >/dev/null
-check 'false alarms on a clean change: a fall too' "$(score '[.found, .flagged, .alarms, .fell]') $(offers length)" '[2,1,2,true] 1'
+check 'false alarms on a clean change: a fall too' "$(score '[.found, .flagged, .alarms, .fell]') $(offers length)" '[3,1,3,true] 1'
+
+rm -rf "$T/state"; echo "$quiet" >"$T/alarms"; trials >/dev/null; echo "$less" >"$T/judged"; HI_NOW=$(($(date +%s) + 29 * 86400)) trials >/dev/null
+check 'two fewer is what runs of one reader differ by: no fall' "$(score '[.found, .fell]') $(offers length)" '[1,false] 0'; echo "$both" >"$T/judged"
 
 # A fall that does not repeat. The first run stops at the scoring of the second.
 rm -rf "$T/state"; echo "$quiet" >"$T/alarms"; trials >/dev/null; later=$(($(date +%s) + 29 * 86400))
