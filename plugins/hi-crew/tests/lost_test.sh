@@ -41,7 +41,7 @@ lose; mv "$WS" "$WS.away"; two; check 'its workspace gone: told once' "$(state)"
 lose; mkdir -p "$W/AB-1.lost/ctx_old/claimed"; two; check 'its runner died in the try: told once, not tried again' "$(state)" '0|1'
 # A resume that died before it asked Orca: its own (claimed, not told) is told by lost.sh alone; one run by
 # hand after the watch's was told is start_mend's to tell. Either way one event.
-dead() { bash "$HERE/../lib/register.sh" add AB-1 '{"starting":{"id":"x","pid":999999,"at":"2026-01-01T00:00:00Z","prev":"ctx_old"}}'; }
+dead() { bash "$HERE/../lib/register.sh" add AB-1 '{"starting":{"id":"x","pid":999999999,"at":"2026-01-01T00:00:00Z","prev":"ctx_old"}}'; }
 lose; mkdir -p "$W/AB-1.lost/ctx_old/claimed"; dead; bash "$C" watch; bash "$C" watch
 check "the watch's own resume cut off: told once" "$(state)|$(told | grep -c 'the watch was cut off')" '0|1|1'
 lose; mkdir -p "$W/AB-1.lost/ctx_old/claimed"; : >"$W/AB-1.lost/ctx_old/told"; dead; bash "$C" watch; bash "$C" watch

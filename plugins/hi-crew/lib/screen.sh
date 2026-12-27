@@ -42,6 +42,7 @@ screen_question() {
       take("account", "this session belongs to another account")
       take("copy", "copy this session to")
       take("trust", "a project you created or one you trust")
+      take("trust", "files here can run code without asking")   # 2.1.358: under each of its headings
       take("imports", "allow external claude.md file imports")
       print kind
     }'
