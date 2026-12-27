@@ -315,7 +315,7 @@ read_session() {
       + (if .state != "parked" and (.plan // "") != "" then {plan: (.plan | tostring | .[:12000])} else {} end)' "$W/g" >"$W/goals" \
     && bash "$HERE/findings.sh" decisions >"$W/d" && jq -cn '[inputs] | to_entries[] | {n: "D\(.key + 1)"} + .value | .text |= .[:1500]' "$W/d" >"$W/decisions" \
     && bash "$HERE/findings.sh" list >"$W/f" && jq -cn '[inputs | select(.status != "gone")] | .[-30:][] | {what, stands, said, answer: ({accepted: "yes", done: "yes", declined: "no"}[.status])}' "$W/f" >"$W/known" \
-    && reg list --kind pointer >"$W/o" && jq -c 'select(.title) | {title, goal: .parent}' "$W/o" >"$W/open" \
+    && reg list --kind pointer >"$W/o" && jq -c 'select(.title and .source != "trace") | {title, goal: .parent}' "$W/o" >"$W/open" \
     || { echo 'could not read the register' >"$W/err"; return 1; }
   { printf 'GOALS:\n'; cat "$W/goals"; printf '\nOPEN:\n'; cat "$W/open"
     printf '\nDECISIONS:\n'; jq -c '{n, at, text}' "$W/decisions"; printf '\nFINDINGS:\n'; cat "$W/known"

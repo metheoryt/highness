@@ -48,6 +48,7 @@ ORCA_SH="$HERE/orca.sh"
 . "$HERE/hi-lib.sh"   # timed
 . "$HERE/ignored.sh"  # ws_unknown: an ignored file that would be lost with the workspace
 . "$HERE/wt-sweep.sh" # cmd_sweep: the workspaces whose work has landed go
+. "$HERE/wt-begun.sh" # cmd_begun: begun work left lying gets an entry of the register
 SS_SH="$HERE/session-state.sh"
 NL='
 '
@@ -80,6 +81,9 @@ U
        wt.sh sweep [--all] [--dry-run]   (every workspace whose work has landed goes, never by force; the
                     rest stays, each with its reason. --all: of every repo known on this machine.
                     --dry-run: only says what would go and why. One row each; see wt-sweep.sh)
+       wt.sh begun [--all] [--dry-run] | --list | --drop <id>   (begun work that went quiet: uncommitted
+                    changes, unlanded commits, your open pull requests. Each gets an entry of the register;
+                    nothing else is touched. --list: the open ones; --drop: you give one up. See wt-begun.sh)
        wt.sh remove-if-safe <path> | remove <path>
                 (remove* take a workspace's path, or its folder or name when that names one;
                     a broken one, its `.git` gone: remove clears git's record and keeps the
@@ -2424,7 +2428,7 @@ if [ "${1:-}" = --repo ]; then
 fi
 verb="${1:-}"; [ $# -gt 0 ] && shift
 case "$verb" in
-  rec|list|find|create|dispatch|land|remove-if-safe|remove|sweep|review-head|waiting|trust) ;;
+  rec|list|find|create|dispatch|land|remove-if-safe|remove|sweep|begun|review-head|waiting|trust) ;;
   *) usage ;;
 esac
 # Every command below reads /dev/null: the orca CLI (and gh) behind the verbs may drain stdin,
@@ -2443,6 +2447,7 @@ if [ -n "$own" ] && [ -z "$REPO_FLAG" ] && [ -d "${1:-}" ] && ! _broken "$1"; th
     [ -n "$dm" ] && cd "$dm" 2>/dev/null && { shift; set -- "$dp" "$@"; }
 fi
 case "$verb $* " in 'sweep '*'--all '*|'sweep '*'--timer '*) cmd_sweep "$@"; exit ;; esac
+case "$verb $* " in 'begun '*'--all '*|'begun '*'--timer '*|'begun --list '*|'begun --drop '*|'begun --section '*) cmd_begun "$@"; exit ;; esac
 if ! _repo; then
   # A session runs in a plain directory too; its folder trust is still the person's answer.
   case "$verb $*" in (trust\ *--here*) MAINP='' ;; (*) say 'not inside a git work tree'; exit 2 ;; esac
@@ -2460,7 +2465,7 @@ if [ "$verb" = list ] && U=$(bash "$UMBRELLA_SH" root 2>/dev/null); then
   clones=$(bash "$UMBRELLA_SH" repos 2>/dev/null | cut -f1 | sed 's|.*/||' | tr '\n' ' ')
   [ -n "$clones" ] && say "list: $U is an umbrella — this lists only its own workspaces; each nested clone's: wt.sh --repo <clone> list (clones: ${clones% })"
 fi
-case "$verb" in rec|trust) ;; *) _backend || exit 1 ;; esac
+case "$verb" in rec|trust|begun) ;; *) _backend || exit 1 ;; esac
 case "$verb $*" in remove*|sweep*|'list --state') _facts_load ;; esac
 case "$verb" in
   rec) cmd_rec "$@" ;;
@@ -2472,6 +2477,7 @@ case "$verb" in
   remove) cmd_remove "$@" ;;
   remove-if-safe) cmd_remove_if_safe "$@" ;;
   sweep) cmd_sweep "$@" ;;
+  begun) cmd_begun "$@" ;;
   review-head) cmd_review_head "$@" ;;
   waiting) cmd_waiting ;;
   trust) cmd_trust "$@" ;;

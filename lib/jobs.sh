@@ -7,7 +7,8 @@
 #                                 one line per job says why it runs or waits. The watch runs it
 #                                 (crew.sh watch); a box without the watch runs it from one timer.
 #                                 Beside the queue it starts `wt.sh sweep --timer`, when the person's
-#                                 own file sets `workspaces.auto_remove` (see wt-sweep.sh)
+#                                 own file sets `workspaces.auto_remove` (see wt-sweep.sh), and
+#                                 `wt.sh begun --timer`, when it sets `begun.enabled` (wt-begun.sh)
 #   jobs.sh list                  TSV: name, state, last done (epoch or -), due at (epoch), size,
 #                                 priority, the last run's 7-day spend (points or -)
 #   jobs.sh add <name> <json>     declare or replace a job in the person's own file
@@ -330,6 +331,14 @@ sweep_workspaces() {
   cd "$d" 2>/dev/null || :
 }
 
+# Begun work left lying gets an entry of the register (wt-begun.sh, highness#595), only when the person's own
+# file says so. No job of the queue either: it asks no model.
+find_begun() {
+  [ "$(bash "$HERE/config.sh" get --user .begun.enabled 2>/dev/null)" = true ] || return 0
+  if [ "${HI_JOBS_FOREGROUND:-}" = 1 ]; then bash "$HERE/wt.sh" begun --timer </dev/null >/dev/null 2>&1; return 0; fi
+  detach "$HERE/wt.sh" begun --timer
+}
+
 # ── the tick ─────────────────────────────────────────────────────────────────
 
 names() { jobs_json | jq -r 'keys[] | select(test("^[A-Za-z0-9_.-]+$"))'; }
@@ -353,7 +362,7 @@ cmd_tick() {
   local dry='' e n h d due late when rows lwl left T lock="$J/tick.lock" prio
   T=$(printf '\t')
   [ "${1:-}" = --dry-run ] && dry=1
-  [ -n "$dry" ] || sweep_workspaces
+  [ -n "$dry" ] || { sweep_workspaces; find_begun; }
   [ -n "$(names)" ] || return 0
   mkdir -p "$J"
   if ! mkdir "$lock" 2>/dev/null; then
