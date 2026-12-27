@@ -280,7 +280,7 @@ JSON
 EOF
 gs3() { RR=$1 PATH="$W/bin:$PATH" bash -c 'eval "$(sed -n "/^gh_state()/,/^}/p" "$1")"; gh_state https://github.com/o/r/pull/3 "(agent)" "[\"forgejo-actions\",\"gatekeeper\",\"reviewer-x\"]"' _ "$C"; }
 GS=$(gs3 '[]')
-check 'gh_state: bots, findings, approvals' "$GS" '{"state":"open","draft":true,"head":"abc","ci":"","people_at":"2026-01-03T12:00:00Z","people":3,"findings":2,"bot_comments":1,"finding_ids":["31","R9"],"bot_comment_ids":["C7"],"approvals":["lead","rev"],"rerequested":[]}'
+check 'gh_state: bots, findings, approvals' "$GS" '{"state":"open","draft":true,"head":"abc","ci":"","people_at":"2026-01-03T12:00:00Z","people":3,"findings":2,"bot_comments":1,"finding_ids":["R9","31"],"bot_comment_ids":["C7"],"approvals":["lead","rev"],"rerequested":[]}'
 # Asked again: lead, who approved (no longer counted), and ops, whose approval GitHub already
 # dropped from latestReviews; a first request (new), a team and a bot are not re-requests.
 GS=$(gs3 '[{"__typename":"User","login":"lead"},{"__typename":"User","login":"ops"},{"__typename":"User","login":"new"},{"__typename":"Team","name":"Devs","slug":"devs"},{"__typename":"User","login":"gatekeeper"}]')
