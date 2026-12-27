@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # lib/screen.sh: which Claude Code question waits on a rendered screen. The screens are real ones
-# (Claude Code 2.1.348), with the names changed. A question that is only quoted in a chat, or left
+# (Claude Code 2.1.348; the folder-trust ones of 2.1.358 too), with the names changed. A question that is only quoted in a chat, or left
 # above a shell prompt, is not one that waits.
 set -u
 HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -41,6 +41,56 @@ TRUST="$RULE
    Yes, I trust this folder
 
  enter to confirm · esc to cancel"
+# Since 2.1.358 the heading names what is trusted; the warning under it is the same (highness#624).
+TRUST_FOLDER="$RULE
+ Trust this folder?
+
+ /w/plain
+
+ Files here can run code without asking. Learn more
+
+ ❯ No, exit
+   Yes, I trust this folder
+
+ enter to confirm · esc to cancel"
+TRUST_NARROW="$RULE
+ Trust this folder?
+
+ │ /w/a-long-name/pla
+ │ in
+
+ Files here can run code
+ without asking.
+ Learn more
+
+ ❯ No, exit
+   Yes, I trust this folder
+
+ enter to confirm · esc to cancel"
+TRUST_REPO="$RULE
+ Trust this repository?
+
+ /w/repo
+
+ Files here can run code without asking. Learn more
+
+ ❯ No, exit
+   Yes, I trust this repository
+
+ enter to confirm · esc to cancel"
+TRUST_HOME="$RULE
+ Trust this repository and your home folder?
+
+ /home/x
+
+ Opened from /home/x/sub
+
+ Files here can run code without asking. Learn more
+
+ ❯ No, exit
+   Yes, I trust this repository and my home folder
+
+ enter to confirm · esc to cancel"
 IMPORTS="$RULE
   Allow external CLAUDE.md file imports?
   External imports:
@@ -56,7 +106,11 @@ $RULE
 q() { printf '%s\n' "$1" | screen_question; }
 assert_eq 'the account question' account "$(q "$ACCOUNT")"
 assert_eq 'the copy question' copy "$(q "$COPY")"
-assert_eq 'folder trust' trust "$(q "$TRUST")"
+assert_eq 'folder trust, as worded before 2.1.358' trust "$(q "$TRUST")"
+assert_eq 'folder trust' trust "$(q "$TRUST_FOLDER")"
+assert_eq 'folder trust in a narrow pane' trust "$(q "$TRUST_NARROW")"
+assert_eq 'folder trust, for a repository' trust "$(q "$TRUST_REPO")"
+assert_eq 'folder trust, for a repository that is the home folder' trust "$(q "$TRUST_HOME")"
 assert_eq 'external imports' imports "$(q "$IMPORTS")"
 assert_eq 'another confirm form' dialog "$(q "$RULE
   Pick a theme
@@ -75,6 +129,9 @@ none 'an idle session' "● Done.
 $COMPOSER"
 none 'a chat that quotes the question' "● The screen says:
 $ACCOUNT
+$COMPOSER"
+none 'a chat that quotes folder trust' "● The screen says:
+$TRUST_FOLDER
 $COMPOSER"
 none 'a quote above a composer with no mode line' "$ACCOUNT
 $RULE
