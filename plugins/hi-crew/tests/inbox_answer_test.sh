@@ -63,6 +63,18 @@ jq '.points[0].options[0].undoable = false' "$T/q.json" >"$T/bad.json"
 has 'nor one of its options' "$(bash "$C" ask K-1 "$T/bad.json" 2>&1)" 'a step for it'; check 'nothing kept' "$(count)" ''
 has 'ask --help: the fields' "$(bash "$C" ask --help)" '"depends_on"'
 
+# Two points with the same options: a reply in the other order gave the no to the wrong one (highness#729).
+two() { new; jq '.points = [("Delete the old table?", "Send the mail?") as $q | .points[0] + {question: $q, recommended: "yes", options: [{name: "yes", loses: "a table", leans_on: "values.md, Small"}, {name: "no", loses: "speed", leans_on: "values.md, Small"}]}]' "$T/q.json" >"$T/two.json"
+  bash "$C" ask K-1 "$T/two.json" >/dev/null 2>&1; id=$(id_of question); : >"$T/sent"; }
+picked() { bash "$C" choices K-1 | jq -r '"\(.question) \(.picked)"' | paste -sd '|' -; }
+two; echo '{"body":"mail yes, table no","points":[{"question":"Send the mail?","picked":"yes","reply":"yes"},{"question":"Delete the old table?","picked":"no","reply":"no"}]}' >"$T/swapped"
+out=$(elsewhere answer "$id" "$T/swapped"); has 'points in another order: refused, naming both' "$out" 'point 1 answers "Send the mail?", and point 1 of the item is "Delete the old table?"'
+check 'nothing sent, nothing recorded' "$(cat "$T/sent")$(picked)" ''
+jq '.points |= reverse | .points[0].question = "  delete the  old table? "' "$T/swapped" >"$T/right"; elsewhere answer "$id" "$T/right" >/dev/null
+check 'in its order each answer reaches its question' "$(picked)" 'Delete the old table? no|Send the mail? yes'
+two; jq '.points |= (reverse | map(del(.question)))' "$T/swapped" >"$T/bare"; elsewhere answer "$id" "$T/bare" >/dev/null
+check 'points that name no question go by their place, as ever' "$(picked)" 'Delete the old table? no|Send the mail? yes'
+
 echo '--- its worker is gone'
 new; ask; echo ctx_a >"$T/dead"
 waits() { (cd "$T" && HIGHNESS_STATE="$T/state" bash "$C" stranded 2>/dev/null | jq -r .what); }

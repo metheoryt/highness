@@ -5,7 +5,7 @@
 #                           tab title, the Run's repos (comma-separated), open tickets, open asks,
 #                           and `autostart` for the Run crew.autostart.run names (listed with no open
 #                           ticket too): a pool of its own, taken only on the person's word. "-" for
-#                           what there is none of. holder (run_holder):
+#                           what there is none of, "?" for open asks that could not all be read. holder (run_holder):
 #                             self      this session
 #                             terminal  another live terminal
 #                             pass      the watch's own tab (pass.sh): no session, and none is missing
@@ -97,16 +97,17 @@ named_repos() {
 
 cmd_runs() {
   need_jq
-  local facts asks r pool mark
-  facts=$(cmd_list | named_repos)
-  asks=$(cmd_asks | cut -f3)
+  local facts asks r pool mark known=1
+  facts=$(cmd_list) || die 'runs: the tickets could not be read, so which Runs they are under is not known'
+  facts=$(printf '%s\n' "$facts" | named_repos)
+  asks=$(cmd_asks | cut -f3) || known=''
   pool=$(as_pool)
   for r in $({ run_ids; printf '%s\n' "$pool"; } | awk 'NF' | sort -u); do
     mark=-; [ "$r" != "$pool" ] || mark=autostart
     printf '%s\t%s\t%s\t%s\t%s\n' "$r" "$(run_holder "$r")" \
       "$(printf '%s\n' "$facts" | jq -rs --arg r "$r" 'map(select(.run == $r))
         | [(map(.repo | select(. != "")) | unique | join(",") | if . == "" then "-" else . end), length] | @tsv')" \
-      "$(printf '%s\n' "$asks" | grep -cxF -- "$r")" "$mark"
+      "$(if [ -n "$known" ]; then printf '%s\n' "$asks" | grep -cxF -- "$r"; else echo '?'; fi)" "$mark"
   done
 }
 
@@ -152,29 +153,35 @@ EOT
 
 cmd_take_run() { # <run>
   need_jq
-  local r left='' root who
+  local r left='' root='' who facts
   case "$1" in run_*) ;; *) die "not a Run id: '$1'" ;; esac
   { cat "$DIR/run" 2>/dev/null; run_ids; as_pool; } | grep -xF -- "$1" >/dev/null \
     || die "run --take: $1 is not a Run hi-crew knows (crew.sh runs lists those with open tickets)"
+  # Unread, its tickets would read as none, and the Run this session leaves would not be named.
+  facts=$(cmd_list) || die "run --take: $1 was not taken: the tickets could not be read"
   for r in $(run_ids); do
     [ "$r" != "$1" ] || continue
     who=$(run_holder "$r")
     [ "${who%%"$TAB"*}" != self ] || left="$left $r"
   done
+  # The root its tickets were started at, when none is pinned: the cwd of a fresh session is not it, nor is it
+  # taken for one when the entry that may name it cannot be read.
+  if [ ! -s "$DIR/roots/$1" ]; then
+    root=$(printf '%s' "$facts" | jq -rs --arg r "$1" 'map(select(.run == $r and (.root // "") != "")) | max_by(.created_at // "") | .root // empty')
+    [ -n "$root" ] || register_whole 'run --take' || die "run --take: $1 was not taken: whose rules apply to it is not known"
+  fi
   orca_call orchestration run-use --id "$1"
   oc_ok || die "run --take: $1 was not taken: $(oc_why)"
-  # The root its tickets were started at, when none is pinned: the cwd of a fresh session is not it.
-  if [ ! -s "$DIR/roots/$1" ]; then
-    root=$(cmd_list | jq -rs --arg r "$1" 'map(select(.run == $r and (.root // "") != "")) | max_by(.created_at // "") | .root // empty')
-    [ -z "$root" ] || [ ! -d "$root" ] || pin_root "$1" "$root"
-  fi
+  [ -z "$root" ] || [ ! -d "$root" ] || pin_root "$1" "$root"
   cmd_run "$1"
   printf 'hi-crew: this session coordinates the Run %s now: Orca wakes it for that Run'"'"'s workers.\n' "$1"
   for r in $left; do
     printf '%s has no session now: Orca binds a session to one Run, and this one held it. Take it from another session.\n' "$r"
   done
-  run_brief "$1" || printf 'It has no open tickets.\n'
-  r=$(cmd_asks | awk -F'\t' -v r="$1" '$3 == r')
+  run_brief "$1" || left=none
+  if ! register_whole 'run --take'; then printf 'A ticket whose entry cannot be read may be missing here, and so may the Run it is under.\n'
+  elif [ "$left" = none ]; then printf 'It has no open tickets.\n'; fi
+  r=$(cmd_asks | awk -F'\t' -v r="$1" '$3 == r') || printf 'Its open questions could not all be read: crew.sh asks says why.\n'
   [ -n "$r" ] || return 0
   printf 'Its open questions:\n%s\n' "$(printf '%s\n' "$r" | jq -rR --slurpfile t <(cmd_list) 'split("\t")
     | .[3] as $d | "- \(first($t[] | select($d != "" and .dispatch == $d) | .key) // $d) \(.[1]) \(.[0]): \(.[5])"')"

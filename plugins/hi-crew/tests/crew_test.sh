@@ -77,7 +77,7 @@ if [ "$1" = terminal ]; then
 fi
 if [ -n "${FAKE_INBOX:-}" ] && [ "$2" = inbox ]; then cat "$FAKE_INBOX"; exit 0; fi
 if [ "$2" = run-current ]; then
-  [ -n "${FAKE_CURRENT:-}" ] || { echo '{"ok":false}'; exit 1; }
+  [ -n "${FAKE_CURRENT:-}" ] || { echo '{"ok":true,"result":{"runId":null}}'; exit 0; }
   printf '{"ok":true,"result":{"runId":"%s"}}\n' "$FAKE_CURRENT"; exit 0
 fi
 cat <<'JSON'

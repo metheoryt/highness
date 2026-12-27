@@ -179,15 +179,16 @@ runs_unheld() {
 
 # unheld_tell <run> <the Run of the session told> <since>
 unheld_tell() {
-  local t q
+  local t q unread=''
   t=$(cmd_list --last | jq -r --arg r "$1" 'select(.run == $r)
     | "- \(.key)\(if .title then ": " + (.title | gsub("\\s+"; " ") | .[:120]) else "" end)\(if .pr then " — " + .pr else "" end); its worker: \(.worker_read.state? // "not known")"')
-  q=$(cmd_asks 2>/dev/null </dev/null | awk -F'\t' -v r="$1" '$3 == r { print "- " $6 }')
-  jq -cn --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg r "$1" --arg o "$2" --arg t "$t" --arg q "$q" --arg c "bash $(q "$HERE/crew.sh")" '
+  q=$(cmd_asks 2>/dev/null </dev/null | awk -F'\t' -v r="$1" '$3 == r { print "- " $6 }') || unread=1
+  jq -cn --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg r "$1" --arg o "$2" --arg t "$t" --arg q "$q" --arg unread "$unread" --arg c "bash $(q "$HERE/crew.sh")" '
     "no session has coordinated \($r) for half an hour" as $what
     | {at: $at, round: false, subject: $what, lines: [{key: $r, run: $o, pr: "", what: $what}],
        body: ("hi-crew watch: \($what). It is not your Run: its session ended and did not come back, so its workers are not resumed and their questions reach no one.\n\nIts open tickets:\n\($t)\n"
          + (if $q != "" then "\nIts open questions and losses:\n\($q)\n" else "" end)
+         + (if $unread != "" then "\nIts open questions could not all be read, so there may be more: `\($c) asks`.\n" else "" end)
          + "\nTell the person, and take nothing unasked. The simplest is that they open that session again. On their word a session with no Run of its own takes it: `\($c) run --take \($r)`. A session holds one Run, so taking it here would leave yours with none.")}' \
     | ev_new "$(event_id "unheld $1 $3")" ''
 }
