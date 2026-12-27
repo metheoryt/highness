@@ -12,7 +12,7 @@
 #
 # Options: --dry-run         say what would be done and change nothing (the model is asked)
 #          --model M         default sonnet
-#          --days N          the age at which an unclear loose end goes to the log (7)
+#          --days N          the age at which an unclear loose end goes to the person, or to the log (7)
 #          --public          may write text in public repos. Without it a pass files nothing there,
 #                            and closes a ticket there with a line that says only where the evidence is
 #          --label L         on each ticket filed; may repeat
@@ -40,7 +40,8 @@
 #   person, waiting   stays, with the reason on the entry (`sweep`), which the pulse shows. For
 #                     person, the open ticket that carries the same thing, if any, becomes its ref: the
 #                     live check finishes it with that ticket
-#   unclear           stays; unclear again at the next pass, and --days old, it goes to the log
+#   unclear           stays; unclear again at the next pass, and --days old, it is marked `aged` and comes to the
+#                     person's inbox (overdue.sh); with crew.inbox off, which has no such place, it goes to the log
 # An item that changed while the model read is left for the next pass, as is one with no verdict.
 # Tickets are gone through on GitHub Issues only. Real work is filed where the repo's team keeps its tickets
 # (`tracker`): on GitHub as the options say; in a Jira or YouTrack, which the whole team sees, only what the
@@ -97,7 +98,7 @@ loose_items() {
     since=$(reg state "$id" | jq -r .since)
     printf '%s' "$e" | jq -c --arg c "$c" --arg s "$since" --argjson now "$(now)" '
       {id, kind: "loose", title, said_at: $s, age_days: ((($now - ($s | fromdateiso8601)) / 86400) | floor),
-       in: $c, session, updated: .updated_at} + (if .sweep then {before: .sweep} else {} end)'
+       in: $c, session, updated: .updated_at} + with_entries(select(.key == "ends" or .key == "promised")) + (if .sweep then {before: .sweep} else {} end)'
   done <"$W/ends"
 }
 
@@ -344,14 +345,14 @@ file_team() {
   jq -nc --arg at "$there" --arg t "$title" --arg k "$TICKET" '{at: $at, title: $t, key: $k}' >>"$W/filed"
 }
 
-# note <verdict> <why>: the item stays; a loose end keeps why, for the pulse and the next pass. One
+# note <verdict> <why> [true: nobody could tell twice, and it is old]: the item stays; a loose end keeps why, for the pulse and the next pass. One
 # only the person can settle also keeps the open ticket that carries it, whose closing then finishes
 # it (the live check), not a pass. Never one that waits: its ticket may be what it waits for.
 note() {
   local t=''
   [ "$(f .item.kind)$(f .verdict)" != looseperson ] || [ -z "$(f .ticket)" ] || t=$(open_ticket "$(f .ticket)") || t=''
-  [ -n "$DRY" ] || [ "$(f .item.kind)" != loose ] || jq -nc --arg v "$1" --arg w "$2" --argjson t "$(now)" --arg r "$t" \
-    '{sweep: {at: ($t | todate), verdict: $v, why: $w}} + (if $r != "" then {refs: [$r]} else {} end)' \
+  [ -n "$DRY" ] || [ "$(f .item.kind)" != loose ] || jq -nc --arg v "$1" --arg w "$2" --argjson t "$(now)" --arg r "$t" --argjson aged "${3:-false}" \
+    '{sweep: ({at: ($t | todate), verdict: $v, why: $w} + (if $aged then {aged: true} else {} end))} + (if $r != "" then {refs: [$r]} else {} end)' \
     | reg add "$(f .item.id)" - || return 1
   say "$1" "$2${t:+ (lives with $t)}"
 }
@@ -409,7 +410,9 @@ act() {
       else note person "$WHY; to file: $(f .file.title) ($(f .why))"; fi ;;
     unclear:loose)
       age=$(f .item.age_days); seen=$(f .item.before.verdict)
-      if [ "$seen" = unclear ] && [ "$age" -ge "$DAYS" ]; then leave dropped aged; else note unclear "$(f .why)"; fi ;;
+      if [ "$seen" = unclear ] && [ "$age" -ge "$DAYS" ]; then
+        if [ "$INBOX" = true ]; then note unclear "$(f .why)" true; else leave dropped aged; fi
+      else note unclear "$(f .why)"; fi ;;
     *) note "$v" "$(f .why)" ;;
   esac
 }
@@ -487,6 +490,7 @@ case "$cmd" in
     W=$(mktemp -d "${TMPDIR:-/tmp}/hi-sweep.XXXXXX") || die 'no temp dir'
     trap 'rm -rf "$W"' EXIT; trap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP
     DRY='' MODEL=sonnet DAYS=7 PUBLIC='' BOARD='' at='' SKIP='' LOCK=''
+    INBOX=$(bash "$HERE/config.sh" get --user .crew.inbox 2>/dev/null)
     : >"$W/labels"; : >"$W/read"; : >"$W/filed"
     while [ $# -gt 0 ]; do
       case "$1" in

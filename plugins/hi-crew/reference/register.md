@@ -58,13 +58,15 @@ url on a host other than github.com cannot be read; a ticket key can, through `t
 | `kind` | `direction`, `goal`, `pointer` or `recurring-job`. Required. A `direction` is long-lived work held to a `bar`; a `goal` always has an end. Before state format 3 a direction was a `goal` with a `bar` and no `done_criterion` (a standing goal): every read gives such an entry, and such `facts` in the log, as `direction`, and a write stores it so. A `recurring-job` is a pointer whose source is the job's runs (reference/job.md): the kind is that source's name. A `pointer` is work that lives elsewhere, told apart by what it carries: a `key` (a worker's ticket), `refs` and no `key` (linked work), a `session` and `source: turns` (a loose end). Before state format 2 it was `small-item`: every read gives such an entry, and such `facts` in the log, as `pointer`; the file changes with its next `add`, and the old word is never stored. |
 | `parent` | `person` or another entry's id; never the entry itself or one below it. Required. |
 | `due` | how long after the last report the next one is owed: `<n>h`, `<n>d` or `<n>w`. Default `1d`. A period, not a time, so a report never edits an entry. |
+| `promised` | optional, a date (`2027-01-31`): when it was promised for. The entry is due on it, and by `due` from then on; any other text is refused. |
+| `ends` | optional: one line, what would show it is over. |
 | `done_criterion`, `appetite` | a goal only, which must carry `done_criterion`: a goal always has an end. |
 | `bar`, `budget` | a direction only, which must carry `bar`: the level it is held to. `budget` (what it may spend) is optional: `<n>/<period>` (`3/1d`, the period as in `due`) lets hi-crew's autostart start at most n tickets linked directly to it in any such rolling period; with none, or any other text, nothing limits them. |
 | `plan` | goals only: the path of steps and the decisions taken on it, rewritten in place. |
 | `refs` | on a `pointer`: what the work is called where it lives, a list of PR or issue urls, ticket or epic keys (`AB-3`), `owner/repo#12`. Kept as given; hi-crew's `crew.sh` compares them (its `REFS`). An entry with `refs` and no `key` is work linked to a goal with no worker (`crew.sh link`), or waiting for the merges its `waits_on` names (ticket keys, pull request urls; `waits_since`: when that was promised) before autostart starts it, with a `title` and, when known, the `session` and `cwd` it came from: never a status or a next step, which are read live. When a worker starts on that work, its ticket takes the goal and the refs, and the entry leaves with the state `joined`. |
 | `created_at`, `updated_at` | UTC times, set by `add`. |
 | `source` | `turns` on a loose end: a `pointer` hi-crew's reader over quiet sessions (`lib/turns.sh`) made, with no `key`, the `session` and `cwd` it came from, `refs`: the tickets and PRs its title names, or whose closing would settle it, in full and open when it was written; and `clone`, the main checkout it was said in. `trace` on begun work found lying in a clone (`lib/wt-begun.sh`), with no `key` and no `refs`: `clone`, `unit` (`b:<branch>`, `p:<checkout>` or `pr:<url>`), `branch`, `path`, `tip`, `dirty`, `pr`, `touched` (when it last moved) and `ends` (what would show it is over). One the search finished has `by: begun` on its decision. |
-| `sweep` | on a loose end: what the last sweep that left it here made of it (`lib/sweep.sh`): `at`, `verdict` (`person`, `waiting`, `unclear`) and `why`, for `person` what they have to do. One that leaves by a sweep has `by: sweep`, `how` (`done`, `superseded`, `held`, `filed`, `aged`), `why` and `evidence` on its decision; `sweep.sh back <id>` returns it, with an `open` decision its age counts from. |
+| `sweep` | on a loose end: what the last sweep that left it here made of it (`lib/sweep.sh`): `at`, `verdict` (`person`, `waiting`, `unclear`) and `why`, for `person` what they have to do; `aged: true` when nobody could tell twice and it is old, so it comes to the person's inbox (`lib/overdue.sh`). One that leaves by a sweep has `by: sweep`, `how` (`done`, `superseded`, `held`, `filed`, `aged`), `why` and `evidence` on its decision; `sweep.sh back <id>` returns it, with an `open` decision its age counts from. |
 | `starting`, `start_failed` | a ticket whose start is not finished, or failed for certain (`lib/start.sh`): `starting` holds the key from before Orca is asked until the ticket is taken; written by `crew.sh` alone |
 | anything else | kept as given (hi-crew's ticket facts: `title`, `pr`, `workspace`, `dispatch`…). A worker's `task`, `run`, `workspace` and `terminal` are Orca's: `crew.sh get` and `list` read them from Orca by the `dispatch` and lay them over the entry, with `worker_read` (`current`, `at`, `source`, `tried`; never written to the entry). The entry's own copy is the start's, the last known value until Orca is read; Orca's answers are kept in `crew/orca/<dispatch>.json` (`at`, `source`, `tried`, `r`). |
 
@@ -123,7 +125,7 @@ them):
 | Field | Is |
 |---|---|
 | `reported_at` | the `at` of the latest `report` about the entry, else its `created_at`; never before `created_at`, so an id used again does not inherit the reports of the entry it replaces. The latest by time, not the last line: a migrated record keeps its own older `at`. A report counts whether its result is confirmed or not; one of a failed run (a non-zero `exit`, 75 included, or a kill) does not, so a job that keeps failing is missed like one that stopped. |
-| `owed_at` | `reported_at` + `due` (`h` 3600 s, `d` 86400 s, `w` 604800 s). For the entry `coordinator`, the first batch after `reported_at` + `due`, and `null` (with `missed` 0) while there is none: it works only when woken. |
+| `owed_at` | `reported_at` + `due`, or the date in `promised` when no report is later than it (`h` 3600 s, `d` 86400 s, `w` 604800 s). For the entry `coordinator`, the first batch after `reported_at` + `due`, and `null` (with `missed` 0) while there is none: it works only when woken. |
 | `missed` | whole dues past `owed_at`: `floor((now − owed_at) / due)`, 0 before it. So it stays 0 until one full due after `owed_at`; a report late by less than a due shows only as `owed_at` behind now. |
 
 Times are UTC (`2026-03-02T00:00:00Z`). A time that does not parse makes that entry's three fields `null`,
@@ -152,7 +154,9 @@ nothing is stored, so the watch can run it as often as it likes and stamp the ti
 | `id`, `kind`, `parent`, `title`, `owed_at` | the entry's, `title` when it has one. |
 
 Begun work found in a clone (`source: trace`) never rises, neither `missed` nor `undecided`: the first search of a
-machine may find many, and the pulse shows them as one line.
+machine may find many, and the pulse shows them as one line. With `crew.inbox` on, what is past its due and no worker holds
+comes to the person's inbox a few at a time, a goal above it or not (`lib/overdue.sh`). A `decision` about an entry with
+`overdue` (`done`, `drop`, `keep`), `item` and `reply` is their answer there.
 
 So a pointer in the inbox reaches the person at level 2, a goal under the person at level 1, a ticket under a
 goal under the person at level 2. An entry whose times do not parse has `missed` 0 here, never a rise of its own.

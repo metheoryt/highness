@@ -3885,6 +3885,7 @@ cmd_watch() {
     step answers_again </dev/null || :
     step msg_overdue </dev/null || :
     step pass_sweep </dev/null || :
+    step overdue_pass </dev/null || :
   fi
   # The budget hold (lib/hold.sh): pause the autostarted workers of an account over the person's
   # reserve, resume them when it is back. Detached: a resume types into a worker or relaunches it, so
@@ -6156,6 +6157,7 @@ cmd_dispatch() {
 
 . "$HERE/action.sh"
 . "$HERE/inbox.sh"
+. "$HERE/overdue.sh"
 . "$HERE/message.sh"
 . "$HERE/look.sh"
 . "$HERE/answers.sh"
