@@ -40,7 +40,7 @@ inbox_files() {
 # questions kept as files with the answers mailed. Prints nothing when either cannot be read, so whoever acts on
 # "no open question" waits. `unsure`: Orca's mail does not reach back to that question or answer.
 inbox_merge() {
-  local f raw q='' a
+  local f raw q='' a t
   raw=$(cat)
   while IFS= read -r f; do
     case "$f" in
@@ -52,7 +52,8 @@ inbox_merge() {
   done <<EOT
 $2
 EOT
-  printf '%s' "$raw" | jq -c --slurpfile runs <(printf '%s' "$1") --slurpfile k <(printf '%s' "$q") --slurpfile t <(cmd_list --last) '
+  t=$(cmd_list --last) || return 1
+  printf '%s' "$raw" | jq -c --slurpfile runs <(printf '%s' "$1") --slurpfile k <(printf '%s' "$q") --slurpfile t <(printf '%s' "$t") '
     select(.ok != false) | (.result.messages // []) as $all | $runs[0] as $runs
     | ($t | map({(.key): .}) | add // {}) as $t | ([$k[] | select(.ask) | {(.ask): .}] | add // {}) as $sent
     | ([$all[].created_at | strings] | min) as $from
@@ -234,14 +235,19 @@ inbox_cmd_answer() {
 }
 
 # answer_points <reply json> <item file>: the reply with the item's own question, options and recommendation in each
-# point. Refused when a point is left out or takes what is no option.
+# point. Refused when a point is left out, names another question than the item's at its place, or takes what is no option.
 answer_points() {
   local out
   out=$(jq -nc --slurpfile r <(printf '%s' "$1") --slurpfile i "$2" "$JQ_LOWER"'def nm: tostring | lower | gsub("^\\s+|\\s+$"; "");
+    def sq: nm | gsub("\\s+"; " ");
+    def stray($g; $p): first(range($g | length) as $n | ($g[$n].question // "" | sq) as $s | select($s != "" and $s != ($p[$n].question | sq)) | $n) // null;
     $r[0] as $r | ($i[0].points // []) as $p | ($r.points // []) as $g
     | if $p == [] then $r
       elif ($g | type) != "array" or ($g != [] and ($g | length) != ($p | length)) then {no: "it has \($p | length) points, in this order: \([$p[].question] | join(" | ")). Give each its own"}
       elif $g == [] and ($r.reply // "") == "" then {no: "no points, and no reply that takes every recommendation"}
+      # Points are taken by position, so one that names another question would be recorded against this one (highness#729).
+      elif stray($g; $p) != null then stray($g; $p) as $n
+        | {no: "point \($n + 1) answers \"\($g[$n].question)\", and point \($n + 1) of the item is \"\($p[$n].question)\". Its points, in this order: \([$p[].question] | join(" | ")). Put each answer to its own, the question word for word"}
       else [range($p | length) as $n | $p[$n] as $q | ($g[$n] // {}) as $a
           | $a + (if $a.took == null and $a.picked != null then {took: "option"} else {} end) + {question: $q.question, options: $q.options, recommended: $q.recommended} + (if $q.rung then {rung: $q.rung} else {} end)] as $all
         | ([$all[] | select((.took // "option") == "option") | . as $a | (.picked // .recommended) as $k | select(any($a.options[]; (.name | nm) == ($k | nm)) | not) | "\"\($k)\" is no option of \"\(.question)\""][0]) as $bad

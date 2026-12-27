@@ -20,6 +20,7 @@ check 'asked again for its next pull request: told again' "$(sent run:run_a | gr
 ticket T-4; bash "$C" record T-4 '{"pr":""}'; as_a tell T-4 merged >/dev/null; bash "$C" close T-4 >/dev/null 2>&1; look
 check 'closed with no pull request: so too' "$(sent run:run_a | grep -c 'closed with no merge')" 1
 ticket T-5; look
+mkdir -p "$T/live"; : >"$T/live/term_z"
 has 'a session with no Run is refused' "$(ORCA_TERMINAL_HANDLE=term_z bash "$C" tell T-5 merged 2>&1)" 'no hi-crew Run'
 as_a run --take "$(prun)" >/dev/null 2>&1; R=$(prun); : >"$T/sent"; pr T-5 merged; look
 check 'a chat that took the Run itself hears as before' "$(sent "run:$R" | grep -c 'PR merged')" 1
