@@ -366,7 +366,9 @@ A team whose own script already talks to its forge can have it answer instead, i
 The verbs are `pr_view`, `status` and `sections`. `{{PR}}` is the PR's url (empty when asked by
 branch), `{{BRANCH}}` the branch (empty when asked by url), `{{ROOT}}` the directory it runs in, each
 filled in quoted. The command prints what the verb prints. A `pr_view` command without `{{BRANCH}}`
-leaves questions by branch to the backend, and one without `{{PR}}` questions by url. The command is
+leaves questions by branch to the backend, and one without `{{PR}}` questions by url. It may add
+`ended`, when a merged or closed PR ended (`2026-05-01T10:00:00Z`): a ticket worked a second time on a
+branch of the same name then does not take the earlier PR for its own. The command is
 taken from the config at the directory it runs in; from a repo's shared file it runs once you have
 accepted it (Configuration).
 
