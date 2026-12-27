@@ -65,12 +65,27 @@ check 'a plan corrected since is not blamed for what it was' "$(sec)" ''
 rm -f "$T/gh/acme_app_2"; O=$(plan check g); has 'a ticket that is not there is said, the others are read' "$O" 'or placed: acme/app#2'; has 'and only that goal is read' "$O" 'g:'
 is 2 OPEN; is 3 OPEN; is 8 CLOSED; plan check >/dev/null; check 'all agrees: nothing' "$(sec)" ''
 
+goal s 'First #2 -> #5 and #4 -> #6 (with #9) -> https://forge.example/a/b/issues/12, XY-7. See https://example.com/x'; is 4 OPEN; is 5 OPEN '**After** #4.'; is 6 OPEN '**After** #4 and #9.'; is 9 OPEN
+under s x9 '{"key":"XY-9","url":"https://forge.example/a/b/issues/12"}'; under s x8 '{"refs":["what-8"]}'
+has 'a plan of which nothing can be read is no lost connection' "$(plan check s)" 'or placed: #2, #4, #5, #6, #9, https://forge.example/a/b/issues/12, what-8, xy-7'
+under s x6 '{"refs":["acme/app#6"]}'; O=$(plan check s)
+hasnt 'those of one step have no order between them, and one in parentheses has no place' "$O" 'out of order'
+has 'another forge, and a key nobody knows, are said and not dropped' "$O" 'or placed: https://forge.example/a/b/issues/12, what-8, xy-7'
+hasnt 'an entry the plan names by its link is in the list' "$O" 'xy-9'
+bash "$L/register.sh" remove x9; bash "$L/register.sh" remove x8; bash "$L/register.sh" remove x6; bash "$L/goal.sh" drop s 'over' >/dev/null 2>&1 || bash "$L/register.sh" remove s
+
 echo '--- silence is no agreement'
 at 3.1; has 'a check that stopped says so, though all agreed' "$(sec)" 'STOPPED, last on 2026-01-01'
 touch "$T/offline"; has 'nothing could be read: said' "$(plan check; echo "exit $?")" 'exit 1'; has 'and the last check stands' "$(sec)" 'last on 2026-01-01'
 : >"$T/asked"; plan check --timer >/dev/null; plan check --timer >/dev/null; check 'the watch asks once' "$(grep -c graphql "$T/asked")" 1
 rm "$T/offline"; at 3.2; plan check --timer; check 'and again in an hour, not a day' "$(sec)" ''
 : >"$T/asked"; at 3.9; plan check --timer; check 'then once a day' "$(cat "$T/asked")" ''; at 4.3; plan check --timer >/dev/null; check 'the day after it does' "$(grep -c graphql "$T/asked")" 1
+
+at 4.32; bash "$L/register.sh" add g '{"plan":"#3 -> #2, #1"}'; plan check --timer >/dev/null; check 'a plan corrected since is not read at once' "$(sec)" ''
+at 4.4; plan check --timer >/dev/null; has 'but within the hour' "$(sec)" 'still in the list: acme/app#1'
+: >"$T/asked"; at 4.5; plan check --timer >/dev/null; check 'and then no more' "$(cat "$T/asked")" ''
+bash "$L/goal.sh" park g >/dev/null; for d in 6 8 10; do at $d; plan check --timer >/dev/null; done; bash "$L/goal.sh" drive g >/dev/null
+hasnt 'all parked meanwhile: it did not stop' "$(sec)" STOPPED
 
 echo '--- a tracker with keys'
 mkdir -p "$T/repo"; mkdir "$T/lib2"; cp "$L"/* "$T/lib2/" 2>/dev/null

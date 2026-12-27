@@ -117,6 +117,8 @@ jq -c '.unsure = [{"id": "p1"}, {"id": "begun-x-1"}, {"id": "begun-x-2"}]' "$T/s
 has 'what the search could not tell of, beside what is on the list' "$(line)" '; 2 more it could not tell of'
 has 'loose ends no sweep covers' "$(line)" '; 1 loose ends lie where no sweep goes'
 jq -c --arg d "$T/root" '.crew.jobs.mondays.dir = $d' "$HIGHNESS_CONFIG" >"$T/u" && mv "$T/u" "$HIGHNESS_CONFIG"; hasnt 'covered: not said' "$(line)" 'where no sweep goes'
+jq -c --arg d "$T" '.crew.jobs.mondays.dir = $d' "$HIGHNESS_CONFIG" >"$T/u" && mv "$T/u" "$HIGHNESS_CONFIG"; has 'a folder above is no umbrella' "$(line)" 'where no sweep goes'
+: >"$T/repos.txt"; hasnt 'an umbrella covers any checkout under it, as its sweep does' "$(line)" 'where no sweep goes'; rm "$T/repos.txt"
 has 'another that never ran hides it not' "$(line)" 'loose ends has STOPPED'; has 'and is said too' "$(line)" 'has NOT RUN yet'
 
 echo '--- a register that does not read'

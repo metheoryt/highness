@@ -245,11 +245,13 @@ od_unswept() {
     | while IFS= read -r d; do
         case "$d" in ("~"|"~/"*) d="$HOME${d#\~}" ;; esac
         d=$(cd "$d" 2>/dev/null && pwd -P) || continue
-        printf '%s\n' "$d"; bash "$HERE/umbrella.sh" project "$d" 2>/dev/null </dev/null | cut -f1
+        # As sweep.sh, loose_items, has it: an umbrella's sweep goes through any checkout under it as well.
+        printf '%s\n' "$d"; [ ! -f "$d/repos.txt" ] || printf '%s/\n' "$d"
+        bash "$HERE/umbrella.sh" project "$d" 2>/dev/null </dev/null | cut -f1
       done)
   printf '%s\n' "$ends" | jq -r .d | sort | uniq -c | while read -r c d; do
     if [ -d "$d" ]; then d=$( . "$HERE/threads-read.sh"; r=$(_repo "$d"); cd "${r:-$d}" 2>/dev/null && pwd -P); fi
-    printf '%s\n' "$in" | grep -Fx -- "${d:-?}" >/dev/null || echo "$c"
+    printf '%s\n' "$in" | D=${d:-?} awk '$0 == ENVIRON["D"] || (/\/$/ && index(ENVIRON["D"], $0) == 1) { ok = 1 } END { exit !ok }' || echo "$c"
   done | awk '{ n += $1 } END { print n + 0 }'
 }
 
