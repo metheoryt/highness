@@ -67,8 +67,10 @@ bash "$L/goal.sh" open docs '{"title":"Better docs","done_criterion":"read once"
 reply 'Here: {"feedback":[{"n":1,"quote":"never push to main","tag":"working-with-him"},{"n":2,"quote":"use the Edit tool","tag":"highness"},
  {"n":3,"quote":"always use tabs","tag":"highness"},{"n":9,"quote":"orchestration message","tag":"highness"},{"n":1,"quote":"never push","tag":"other"}],
  "loose_ends":[{"title":"Add the login test","goal":null,"refs":["acme/app#12","not a ref"]},{"title":"Rewrite the intro","goal":"docs","refs":[]},{"title":"Lost","goal":"nope"}],"refs":["acme/app#12"]}'
-bash "$TU" run
+bash "$R" add begun-app-1 '{"kind":"pointer","parent":"inbox","source":"trace","title":"app, branch zebra"}'
+bash "$TU" run; bash "$R" remove begun-app-1
 check 'one model call' "$(calls)" 1
+check 'begun work found in the clones is not among the open work it reads' "$(last | grep -c zebra)" 0
 check 'the person'"'"'s turn is numbered' "$(last | grep -c '^\[USER #1\] no, never push to main$')" 1
 check 'a typed relay is a program'"'"'s' "$(last | grep -c '^\[PROGRAM\] You have 1 orch')" 1
 check 'pasted text is not the person'"'"'s' "$(last | grep '^\[USER #3\]')" '[USER #3] see ok'
