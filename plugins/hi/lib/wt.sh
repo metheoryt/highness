@@ -654,14 +654,13 @@ _create_orca() {
     fi
     # List before any retry: the create may have landed before the runtime dropped, and a
     # blind retry makes a second tree. One that was there before is another's, whatever its name.
-    new=$(_siblings | HAD=$had awk -F'\t' '
-      BEGIN { n = split(ENVIRON["HAD"], a, "\n"); for (i = 1; i <= n; i++) had[a[i]] = 1 }
-      !($1 in had)')
-    line=$(printf '%s\n' "$new" | awk -F'\t' -v s="/$slug" 'substr($1, length($1) - length(s) + 1) == s { if (!f++) print }')
+    # What is new is asked of git, for Orca may still be down.
+    new=$(git -C "$MAIN" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | _norm1 | grep -vxF -- "$had")
+    line=$(_siblings | NEW=$new awk -F'\t' 'BEGIN { n = split(ENVIRON["NEW"], a, "\n"); for (i = 1; i <= n; i++) new[a[i]] = 1 } $1 in new' | awk -F'\t' -v s="/$slug" 'substr($1, length($1) - length(s) + 1) == s { if (!f++) print }')
     WT=$(_col "$line" 1); SEL=$(_col "$line" 3)
     if [ -z "$WT" ] || [ ! -d "$WT" ]; then
-      if [ -z "$new" ]; then say 'Orca answered runtime_unavailable; the list shows no new tree, so nothing was created (not retried)'
-      else say "Orca answered runtime_unavailable; no new tree is named $slug, so none is used (not retried). New since, and maybe this one under another name: $(_col "$new" 1 | tr '\n' ' ')"; fi
+      if [ -z "$new" ]; then say 'Orca answered runtime_unavailable; git lists no new tree, so nothing was created (not retried)'
+      else say "Orca answered runtime_unavailable; Orca names no new tree $slug, so none is used (not retried). New since, and maybe this one: $(printf '%s' "$new" | tr '\n' ' ')"; fi
       WT=''; return 1
     fi
     say "Orca answered runtime_unavailable, but $WT exists — using it"
@@ -1798,6 +1797,9 @@ _pr() {
 # terminal Orca gave no status for is waited on (tui-idle, 2 s), as before #10.
 _terminal() {
   local h kind v ag st=none busy=0 T
+  # A Claude session in its turn here, whatever it runs in: its own hooks say so (session-state.sh).
+  ag=$(bash "$SS_SH" list 2>/dev/null </dev/null | P=$1 awk -F'\t' '($1 == "working" || $1 == "blocked") && ($8 == ENVIRON["P"] || index($8, ENVIRON["P"] "/") == 1)')
+  [ -z "$ag" ] || { echo busy; return; }
   [ -z "$ORCA_DOWN" ] || { echo unknown; return; }
   # Asked with no Orca id too: a list that failed a moment ago leaves it empty.
   if [ -n "$ORCA" ]; then
@@ -2185,6 +2187,7 @@ _do_remove() {
     _teardown "$p" || return 1
     # It may have run for minutes, and git does not refuse over an ignored file, a hidden change or a lost commit.
     [ -z "$UNFORCED" ] || ! _unsaved_now || { say "kept after its teardown: $SW_TEXT"; return 1; }
+    [ -z "$UNFORCED" ] || case "$(_terminal "$p" "$name" "$sel")" in busy|unknown) say 'kept after its teardown: an agent may be at work in it now'; return 1 ;; esac
     out=$(git -C "$MAIN" worktree remove $force "$p" 2>&1) || say "git worktree remove: $out"
   fi
   # The filesystem decides, never `ok`: Orca has answered ok:false for a removal that
@@ -2391,6 +2394,8 @@ cmd_land() {
     if [ "$(git -C "$p" rev-parse HEAD)" != "$sha" ]; then
       say "land: $b moved during the tests: testing it again"; why=$b; continue
     fi
+    out=$(git -C "$p" ls-files -o --exclude-standard | sed -n 1,5p | tr '\n' ' ')
+    [ -z "$out" ] || say "land: the tests saw files no commit holds, and they do not land: $out"
     git -C "$p" fetch -q origin || { say 'land: git fetch failed'; return 1; }
     if ! git -C "$p" merge-base --is-ancestor "$t" "$sha"; then
       say "land: $t moved during the tests: merging it again"; why=$t; continue

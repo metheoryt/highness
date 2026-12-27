@@ -179,6 +179,9 @@ assert_eq       "the workspace left its branch during the tests: nothing pushed"
 git -C "$P" switch -q task/AB-9
 out=$(bash "$WT" land "$P" --test "echo half >> w9" 2>&1); rc=$?
 assert_eq       "an edit during the tests, no commit: refused, the file named" "3 $before w9" "$rc $(origin_main) $(printf '%s' "$out" | sed -n 's/.*undo: \(w9\).*/\1/p')"
+git -C "$P" checkout -q -- w9; echo n > "$P/forgotten"
+out=$(bash "$WT" land "$P" --test 'test -e forgotten' 2>&1); rc=$?
+assert_contains "a file nobody added: said aloud" "$out" "do not land: forgotten"
 # commits of the main checkout itself are nobody's tested work
 P=$(mk AB-10); git -C "$R" commit -q --allow-empty -m 'local only'; before=$(origin_main)
 bash "$WT" land "$P" --test true >/dev/null 2>&1

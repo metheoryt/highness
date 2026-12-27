@@ -186,13 +186,17 @@ EOF
     *) sw_stay unknown 'git could not list the files it ignores'; return ;;
   esac
   # A commit made on no branch and then left by a checkout, or dropped by a reset: only this worktree's own log
-  # still has it. One replaced by an amend or a rebase does not count: its work went on in the next.
-  while IFS= read -r sha; do
+  # still has it; a branch deleted since, or started over by `switch -C`, held it no longer.
+  # One replaced by an amend or a rebase does not count: its work went on in the next.
+  while IFS=' ' read -r sha f; do
+    [ -z "$f" ] || ! sw_git "$MAIN" show-ref --verify --quiet "refs/heads/$f" || continue
     [ -n "$sha" ] && sw_git "$p" cat-file -e "$sha^{commit}" 2>/dev/null || continue
     _kept "$sha" "$(sw_git "$p" rev-parse HEAD 2>/dev/null)" || { sw_stay left "the commit ${sha%"${sha#????????}"} made in it is on no branch"; return; }
   done <<EOF
-$(awk '/\treset: moving to / { print $1; next }
-       /\tcheckout: moving from [0-9a-f]+ to / { s = $0; sub(/^.*\tcheckout: moving from /, "", s); sub(/ .*$/, "", s); if (length(s) >= 40) print $1 }' "$g/logs/HEAD" 2>/dev/null)
+$(awk '/\t(reset: moving|branch: Reset) to / { print $1; next }
+       /\tcheckout: moving from [0-9a-f]+ to / { s = $0; sub(/^.*\tcheckout: moving from /, "", s); sub(/ .*$/, "", s);
+         if (length(s) >= 40) { print $1; next } }
+       /\tcheckout: moving from / { s = $0; sub(/^.*\tcheckout: moving from /, "", s); sub(/ .*$/, "", s); print $1, s }' "$g/logs/HEAD" 2>/dev/null)
 EOF
   mount 2>/dev/null | grep -F " on $p/" >/dev/null && { sw_stay mount 'something is mounted inside it'; return; }
   l=$(find "$p" \( ! -user "$(id -u)" -o -type d ! -perm -200 \) -print 2>/dev/null) || [ -n "${3:-}" ] || { sw_stay unknown 'not all of its files can be read'; return; }

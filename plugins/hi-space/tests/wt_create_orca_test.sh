@@ -98,6 +98,11 @@ assert_eq "runtime_unavailable + an older tree of that name: nothing made, exit 
 assert_contains "runtime_unavailable + an older tree of that name: says so" "$err" "nothing was created"
 assert_not_contains "runtime_unavailable + an older tree of that name: no removal asked" "$(logged)" "worktree rm"
 
+# … and Orca made it, but is still down when asked for its list: git knows of it, and it is named, not used
+err=$(FX_CREATE_LANDS=1 FX_ORCA_ONLY="$R" bash "$WT" create --kind work --key unseen --name unseen --base main --branch work/unseen 2>&1 >/dev/null); rc=$?
+assert_eq "runtime_unavailable + a tree Orca does not list: exit 1, the tree stays" "1 yes" "$rc $([ -d "$O/unseen" ] && echo yes)"
+assert_contains "runtime_unavailable + a tree Orca does not list: named" "$err" "maybe this one: $O/unseen"
+
 # ok, but a path this machine cannot reach: exit 1, and the Orca tree is removed
 printf '%s\n' '{"ok":true,"result":{"worktree":{"path":"\\\\wsl.localhost\\d\\nowhere\\x","id":"R::\\\\wsl.localhost\\d\\nowhere\\x"}}}' > "$FX/create.json"
 echo 0 > "$FX/create.rc"; reset_log

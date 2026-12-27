@@ -28,6 +28,11 @@ keeps "a commit left on no branch" "$P" left "is on no branch"
 git -C "$P" branch kept "$(sed -n 's/ .*	checkout: moving from [0-9a-f]* to work.*//p' "$R/.git/worktrees/left/logs/HEAD" | tail -1)"
 goes "the same commit, on a branch now" "$P"
 
+P=$(landed again); (cd "$P" && echo idea > i.txt && git add i.txt && git commit -qm i && git switch -q -C work/again origin/main)
+keeps "a commit on a branch that was started over" "$P" left "is on no branch"; drop "$P"
+P=$(landed side); (cd "$P" && git switch -q -c aside && echo idea > i.txt && git add i.txt && git commit -qm i && git switch -q work/side && git branch -q -D aside)
+keeps "a commit on a branch deleted since" "$P" left "is on no branch"; drop "$P"
+
 P=$(landed midway); git -C "$P" rev-parse HEAD > "$R/.git/worktrees/midway/MERGE_HEAD"
 keeps "a merge under way" "$P" midway "MERGE_HEAD"
 drop "$P"
@@ -62,6 +67,13 @@ assert_eq "a file written after the checks: not removed" "1 late" "$rc $(cat "$P
 P=$(landed lateign); printf '#!/bin/sh\necho late > .env\n' > "$SANDBOX/td"
 export HI_WT_TEARDOWN="$SANDBOX/td"; ris "$P"; export HI_WT_TEARDOWN="$STUB/teardown"
 assert_eq "an ignored file written during the teardown: not removed" "1 late" "$rc $(cat "$P/.env" 2>/dev/null)"; drop "$P"
+
+P=$(landed joined); mkdir -p "$ST/sessions"; now=$(date +%s)
+busy() { printf 'working\t%s\t-\t%s\t-\t-\t%s\t%s\t-\ts-1\t-\n' "$now" "$now" "$$" "$1"; }
+busy "$P" > "$ST/sessions/s-1"; keeps "a Claude session at work there, in no Orca" "$P" busy "busy"; rm "$ST/sessions/s-1"
+printf '#!/bin/sh\ncp "%s" "%s"\n' "$SANDBOX/s-1" "$ST/sessions/s-1" > "$SANDBOX/td"; busy "$P" > "$SANDBOX/s-1"
+export HI_WT_TEARDOWN="$SANDBOX/td"; ris "$P"; export HI_WT_TEARDOWN="$STUB/teardown"
+assert_eq "a session that begins during the teardown: not removed" "1 yes" "$rc $(there "$P")"; rm "$ST/sessions/s-1"; goes "nobody there any more" "$P"
 
 # --- an agent that may be there -----------------------------------------------------------------------
 P=$(landed silent); orca_on; export FX_RM_PATH="$P"
