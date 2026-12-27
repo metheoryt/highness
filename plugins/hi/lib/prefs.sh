@@ -89,9 +89,12 @@ command -v jq >/dev/null 2>&1 || die 'jq is required'
 ROOT=''
 if [ "${1:-}" = --root ]; then ROOT=${2:-}; shift 2; [ -n "$ROOT" ] || die '--root wants a directory'; fi
 
-# The context's root, physical: --root, else the coordinator root (crew.sh root), else the cwd.
+# The context's root, physical: --root, else the coordinator root (crew.sh root), else the cwd. Exit 2: crew.sh
+# refused to name one, so whose preferences these are is not known, and the cwd is no stand-in (highness#729).
 root() {
-  [ -n "$ROOT" ] || ROOT=$(bash "$CREW" root 2>/dev/null) || ROOT=''
+  local rc=0
+  [ -n "$ROOT" ] || ROOT=$(bash "$CREW" root) || { rc=$?; ROOT=''; }
+  [ "$rc" -ne 2 ] || exit 2
   [ -n "$ROOT" ] || ROOT=$(pwd -P)
   (cd "$ROOT" 2>/dev/null && pwd -P) || printf '%s\n' "$ROOT"
 }
@@ -451,7 +454,7 @@ cmd_draft_rule() {
     esac
   done
   [ -n "$basis" ] && [ -n "$value" ] || die 'usage: draft-rule <basis> <value> [--root R]'
-  ROOT=$(root)
+  ROOT=$(root) || exit 2
   case "$basis" in picked|leans_on|trade_off) ;; *) die "draft-rule: basis is picked, leans_on or trade_off, not '$basis'" ;; esac
   a=$(authority) || exit 2
   [ "$a" != write ] || die "draft-rule: your authority in this context is write: you are the team, so there is nothing to promote; confirm it as a line of your own (prefs.sh layers)"
@@ -481,7 +484,7 @@ cmd_draft_rule() {
 
 # The root once, here: root() runs in subshells below, where what it sets is lost, and each
 # `crew.sh root` asks Orca. draft-rule takes its own --root and resolves it then.
-case "${1:-}" in paths|targets|propose|diff|write|repeats|layers|pending) ROOT=$(root) ;; esac
+case "${1:-}" in paths|targets|propose|diff|write|repeats|layers|pending) ROOT=$(root) || exit 2 ;; esac
 
 case "${1:-}" in
   paths) cmd_paths ;;

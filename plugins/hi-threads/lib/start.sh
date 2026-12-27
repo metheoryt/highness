@@ -565,7 +565,7 @@ cmd_start() {
   [ -z "$ws" ] || { [ -d "$ws" ] && ws=$(cd "$ws" && pwd -P); } || die "start: the workspace is not a directory: '$ws'"
   fold_old
   start_guard start "$key"
-  [ -n "$root" ] || { root=$(cmd_root); named=$(root_pinned); }
+  [ -n "$root" ] || { root=$(cmd_root) || exit 2; named=$(root_pinned); }
   [ -d "$root" ] || die "start: the root is not a directory: '$root'"
   if [ -z "$run" ]; then
     # The watch's own Run, when it holds one (pass.sh): this session is sent nothing of the ticket.

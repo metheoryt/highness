@@ -154,12 +154,12 @@ this skill" printed above, two levels up.
    No open tickets: skip steps 2–6. No tickets, no sections, no setup row to show,
    nothing in any goal's `risen` and no held autostart: say there is nothing on the person and stop.
 2. **Who coordinates what**: `bash "$C" runs` (TSV: run, holder, its terminal, its tab title, repos,
-   open tickets, open asks, `autostart` or `-`). holder: `self` this session, `terminal` another live session, `none` no
+   open tickets, open asks (`?`: they could not all be read, never none), `autostart` or `-`). holder: `self` this session, `terminal` another live session, `none` no
    session (it closed), `pass` the watch itself (`crew.unattended`: leave it, its work needs no session and sends none any news), `unknown` a chat or a
    bot may hold it, or Orca did not say, `gone` Orca no
    longer has the Run. A fresh session takes over here, with `bash "$C" run --take <run>`, the only
    way to take a Run (never `run-use`); it prints the Run's open tickets, goals and questions:
-   - **unasked**, only when this session has no Run (`bash "$C" run` prints nothing) and exactly one
+   - **unasked**, only when this session has no Run (`bash "$C" run` prints nothing and exits 1; exit 3 is Orca not answering, so take nothing) and exactly one
      row not marked `autostart` is `none`. Say in one line what this session coordinates now.
    - A row marked `autostart` is the Run autostart starts its workers under, a pool with a tab of its
      own: never take it unasked, even when it is the only one with no session. Name it so in the

@@ -559,7 +559,7 @@ act_wait() {
 cmd_stranded() {
   need_jq
   local m t key d ws sess f kept mine
-  m=$(inbox) || exit $?
+  m=$(inbox) && [ -n "$m" ] || die 'stranded: the register or Orca'"'"'s inbox could not be read, so what waits is not known'
   cmd_list | while IFS= read -r t; do
     key=$(printf '%s' "$t" | jq -r .key); d=$(printf '%s' "$t" | jq -r '.dispatch // empty')
     ws=$(printf '%s' "$t" | jq -r "$WS_PATH")
