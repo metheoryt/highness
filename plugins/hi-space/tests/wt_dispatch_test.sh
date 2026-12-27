@@ -328,7 +328,7 @@ assert_status "hook line blocked: refused with 3" 3 "$?"
 assert_contains "hook line blocked: says it is on a dialog" "$(cat "$SANDBOX/err")" "is on a dialog (its hooks say so)"
 # a line whose agent is gone is not believed: the screen decides again
 reads_reset; pre screen "earlier output" "$RULE" "❯ " "$RULE"
-hookline working; sed "s/	$LIVE	/	999999	/" "$SD/$SID" > "$SD/x" && mv "$SD/x" "$SD/$SID"; reset_log
+hookline working; sed "s/	$LIVE	/	999999999	/" "$SD/$SID" > "$SD/x" && mv "$SD/x" "$SD/$SID"; reset_log
 bash "$WT" dispatch "$OP" --brief "$SANDBOX/brief.md" >/dev/null 2>&1
 assert_contains "hook line of a dead agent: ignored, typed" "$(logged)" "terminal send"
 assert_eq "hook line of a dead agent: removed" no "$([ -f "$SD/$SID" ] && echo yes || echo no)"
