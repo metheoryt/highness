@@ -34,6 +34,9 @@
         { "type": "command", "command": "HI_AGENT_PID=$PPID bash \"${CLAUDE_PLUGIN_ROOT}/lib/session-state.sh\" hook" }
       ] }
     ],
+    "PermissionRequest": [
+      { "matcher": "Bash", "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/lib/held-rm.sh\" hook" } ] }
+    ],
     "PostToolUse": [
       { "hooks": [ { "type": "command", "command": "HI_AGENT_PID=$PPID bash \"${CLAUDE_PLUGIN_ROOT}/lib/session-state.sh\" hook" } ] }
     ],
