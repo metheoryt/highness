@@ -177,9 +177,9 @@ inbox_cmd_answer() {
   case $# in 2) file=$2 ;; 3) case "$2" in --again) again=$2 ;; --add) add=1 ;; *) die "$usage" ;; esac; file=$3 ;; 4) [ "$2" = --head ] && [ -n "$3" ] || die "$usage"; head=$3 file=$4 ;; *) die "$usage" ;; esac
   [ -f "$file" ] && it=$(jq -ce 'select(type == "object")' "$file" 2>/dev/null) || die "inbox answer: the reply file is not a JSON object: $file"
   ! own_worker || die "inbox answer: this session is a worker's, and an answer is the person's own. If they answered here: crew.sh inbox settled $id '<how>'"
-  # An answered finding has no file any more.
+  # An answered finding or entry has no file any more.
   if ! f=$(inbox_file 'inbox answer' "$id" 2>/dev/null); then
-    said=$(finding_said "$id"); [ -z "$said" ] || answer_twice "$said"
+    said=$(finding_said "$id"); [ -n "$said" ] || said=$(od_said "$id"); [ -z "$said" ] || answer_twice "$said"
     inbox_file 'inbox answer' "$id" >/dev/null || exit 2
   fi
   # From here on nothing takes a Run: the one this session holds would be lost.
@@ -191,6 +191,7 @@ inbox_cmd_answer() {
   [ -z "$add" ] || { inbox_add "$id" "$it" "$f" "$kind" "$key"; return; }
   case "$kind" in
     finding) answer_finding "$id" "$it"; return ;;
+    entry) answer_entry "$id" "$it"; return ;;
     sheet) die "inbox answer: $id is the weekly sheet: each line has its own yes or no, crew.sh weekly answer <line> yes|no '<their words>' (crew.sh inbox show $id)" ;;
     stand) die "inbox answer: $id is what stands still, no question: act on what it names. It goes away with its cause; once in hand: crew.sh inbox seen $id" ;;
   esac

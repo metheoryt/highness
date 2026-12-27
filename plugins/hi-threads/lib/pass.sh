@@ -458,6 +458,9 @@ pass_no_pr() {
     ! grep -xF -- "none $d0" "$note" >/dev/null 2>&1 || return 0
     WHY="its workspace is gone, so whether it had a pull request cannot be asked (crew.sh close $key settles it)"; return 1
   fi
+  # Broken: git run there would answer for a checkout around it, or for none. An earlier look may have asked.
+  [ -e "$ws/.git" ] || ! grep -xF -- "none $d0" "$note" >/dev/null 2>&1 || return 0
+  [ -e "$ws/.git" ] || { WHY="its workspace is broken (its .git is gone), so whether it had a pull request cannot be asked (crew.sh close $key settles it)"; return 1; }
   b=$(git -C "$ws" branch --show-current 2>/dev/null); [ -n "$b" ] || b=$(fact "$1" branch)
   [ -n "$b" ] || { WHY='its branch is not known, so whether it had a pull request cannot be asked'; return 1; }
   if out=$(find_pr "$1") && [ -n "$out" ]; then

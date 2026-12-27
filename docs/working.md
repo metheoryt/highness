@@ -268,8 +268,8 @@ your own config, what waits for you is also kept as files, listed in one place:
 {"crew": {"inbox": true}}
 ```
 
-Four things become items: a worker's question, a step prepared for your yes, what a final report leaves
-you, and a finding about the work. Each is written before anyone is told of it, reads without the chat it came from, says
+Five things become items: a worker's question, a step prepared for your yes, what a final report leaves
+you, a finding about the work, and begun work past its due (below). Each is written before anyone is told of it, reads without the chat it came from, says
 whether it can be undone and what it rests on; one that lacks this is turned back to the worker with what is
 missing. No item brings a desktop notification: the count in your status line (below) is what tells you.
 
@@ -293,7 +293,7 @@ they stay English. Tickets, pull requests and messages between agents are not to
 
 Each item opens, under its title, with one plain sentence: what it is, and what your answer or the news changes. An agent that
 leaves it out is refused and told what to add; what the watch writes gets it from the script. With
-`--for-person` the list has it under each item too. An item kept before 0.1.180 has none.
+`--for-person` the list has it under each item too. An item kept before 0.1.182 has none.
 
 `/hi-crew:inbox` ("what waits for me") goes through them in any session: it reads the ticket, says first where it
 disagrees with the recommendation, and takes your word. The answer is kept, then mailed to the ticket's current worker,
@@ -317,6 +317,14 @@ changed outside a pull request, then the merges counted by goal, with the link o
 and nobody wrote a line about. It shows ten changes at most; when there are more, its first lines say so and how to have agents ask first
 (Authority, below). `--all` lists every one. It sees only the pull requests of hi-crew's tickets, and only what
 the worker wrote. A worker started before this keeps asking the way it began.
+
+**Begun work past its due** comes by itself: what the search found in a clone, a loose end only you can settle or nobody could
+tell about, a reminder put on the register by hand. Each has a recommendation; your answer is that it is over (`done`),
+given up (`drop`) or still wanted (`keep`). Several that look given up are one question, and you name those that stay.
+At most three are open for a place of work, and three are raised in a day. What you leave unanswered for a week goes and may
+come back after a week, then two, four and eight; it is never closed for you. What a worker's open question is about
+already does not come. Under the list one line, for the whole machine, says how much is open, how much is overdue and
+held back, when the clones and the loose ends were last gone through, and what could not be read. No goal is needed for any of it.
 
 An item leaves the list once it is answered, its step has run,
 its report is seen or its finding is answered. A closed ticket takes its questions and steps with it; what its report
@@ -590,7 +598,7 @@ an umbrella it covers every clone, less those with a sweep of their own.
 | an open ticket covers it | the loose end leaves for that ticket |
 | only you can settle it | it stays on the register, with what you have to do; when an open ticket carries it, it leaves once that ticket closes |
 | not happened yet | it stays for the next pass |
-| it cannot tell | it stays; when the next pass cannot tell either and it is 7 days old (`--days`), it goes to the log |
+| it cannot tell | it stays; when the next pass cannot tell either and it is 7 days old (`--days`), it comes to your inbox, or, with `crew.inbox` off, goes to the log |
 
 `sweep.sh left` lists what went to the log and why, and `sweep.sh back <id>` returns one, its 7 days
 starting again. `highness sweep run --dry-run` in a project says what a pass would do and changes nothing.

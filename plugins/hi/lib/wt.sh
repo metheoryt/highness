@@ -343,18 +343,57 @@ EOF
 }
 
 # _drop_record <path>: delete git's record of the worktree at <path> and nothing else (git has no
-# verb for one broken tree). Exit 1: no record names it, or it could not be deleted; 2: locked.
+# verb for one broken tree). Exit 1: no record names it, or it could not be deleted; 2: locked; 3: a
+# submodule's repository in it holds work that is nowhere else, or cannot be read (DROP_KEPT says which).
+DROP_KEPT=''
 _drop_record() {
   local e g d
+  DROP_KEPT=''   # of an earlier look
   for e in "$COMMON"/worktrees/*; do
     [ -f "$e/gitdir" ] || continue
     g=$(sed -n 1p "$e/gitdir"); case "$g" in /*|?:*) ;; *) g="$e/$g" ;; esac
     d=${g%/.git}
     [ -d "$d" ] && [ "$(hi_path "$d")" = "$1" ] || continue
     [ ! -e "$e/locked" ] || return 2
+    DROP_KEPT=$(_sub_unpushed "$e/modules"); [ -z "$DROP_KEPT" ] || return 3
     rm -rf "$e"; [ ! -e "$e" ]; return
   done
   return 1
+}
+
+# _sub_unpushed <a worktree record's modules dir>: what keeps it: the first submodule whose repository
+# there has work no remote has (_only_here), or cannot be read. git keeps a worktree's submodule
+# repositories in its record, so they go with it (highness#613).
+_sub_unpushed() {
+  local h m out
+  [ -d "$1" ] || return 0
+  find "$1" -type f -name HEAD 2>/dev/null | sort | while IFS= read -r h; do
+    m=${h%/HEAD}
+    [ -d "$m/objects" ] || continue
+    out=$(_only_here "$m") || { printf 'the repository of its submodule %s cannot be read (%s)\n' "${m#"$1/"}" "$m"; break; }
+    [ -z "$out" ] || { printf 'its submodule %s has commits, a tag or a stash that no remote has, kept only in %s\n' "${m#"$1/"}" "$m"; break; }
+  done
+}
+
+# _only_here <git dir>: a commit of that repository no remote branch has, on its HEAD, a branch, the stash
+# or a tag origin does not have the same. Exit 1: it cannot be read.
+_only_here() {
+  local g st out has
+  g=(git --git-dir="$1" --work-tree="$1")   # the work tree its config names may be gone by now
+  st="$("${g[@]}" rev-parse --verify --quiet HEAD 2>/dev/null) $("${g[@]}" rev-parse --verify --quiet refs/stash 2>/dev/null)"   # no HEAD when unborn
+  # git only warns of a damaged ref and leaves it out, so any other word than a commit is "cannot be read".
+  out=$("${g[@]}" rev-list -n 1 $st --branches --tags --not --remotes 2>&1) || return 1
+  case "$out" in *[!0-9a-f]*) return 1 ;; '') return 0 ;; esac
+  out=$("${g[@]}" rev-list -n 1 $st --branches --not --remotes 2>/dev/null) || return 1
+  [ -z "$out" ] || { printf '%s\n' "$out"; return 0; }
+  # A fetched tag may point at a commit no remote branch has. With no answer, it counts as only here.
+  has=$(GIT_TERMINAL_PROMPT=0 timed 60 "${g[@]}" ls-remote --tags origin 2>/dev/null </dev/null) || has=''
+  st=$({ printf '%s\n\n' "$has"; "${g[@]}" for-each-ref --format='%(objectname)%09%(refname)' refs/tags 2>/dev/null; } \
+    | awk '!mine && $0 == "" { mine = 1; next } !mine { has[$0] = 1; next } !($0 in has) { print $1 }')
+  for st in $st; do
+    out=$("${g[@]}" rev-list -n 1 "$st" --not --remotes 2>/dev/null) || return 1
+    [ -z "$out" ] || { printf '%s\n' "$out"; return 0; }
+  done
 }
 
 # _norm1: the first tab-separated column of each line on stdin, as hi_path spells it.
@@ -2092,6 +2131,7 @@ _remove_broken() {
   _drop_record "$1" || rc=$?
   case "$rc" in
     2) say "$1 is broken and locked: \`git worktree unlock $(_q "$1")\`, then remove again — nothing removed"; return 1 ;;
+    3) say "$1 is broken, and $DROP_KEPT. \`git worktree repair $(_q "$1")\` in the main checkout brings the workspace back; save what is there, then remove again — nothing removed"; return 1 ;;
     1) say "$1 is broken, but git's record of it could not be deleted — nothing removed"; return 1 ;;
   esac
   _forget_record "$4" "$5" "$1"
@@ -2160,8 +2200,10 @@ _do_remove() {
   # backends answer once the tree is gone (Orca 1.4.245+, measured ~2.5 s on 1.4.252); the
   # short wait only covers a slow filesystem and ends as soon as the tree is gone.
   wait=${HI_WT_RM_WAIT:-15}
+  DROP_KEPT=''
   _gone "$p" "$wait"
   if [ -d "$p" ]; then
+    [ -z "$DROP_KEPT" ] || { say "removal stopped halfway: $p is broken now, and $DROP_KEPT. \`git worktree repair $(_q "$p")\` in the main checkout brings the workspace back"; return 1; }
     if _is_wt "$p"; then
       say "removal failed: $p is still a worktree after ${wait}s${code:+ (orca: $code $(printf '%s' "$js" | jq -r '.error.message // empty' 2>/dev/null))}"
       return 1
@@ -2239,8 +2281,8 @@ _twice() { "$@" 2>/dev/null || { sleep 1; "$@"; }; }
 # again; when origin/<trunk> is no longer an ancestor of HEAD (it moved during the tests), loop
 # from the merge. Then fast-forward <trunk> in the main checkout and push it; a push refused
 # because the trunk moved again loops too. HI_WT_LAND_TRIES (default 5) caps the loop.
-# The test command: --test, else `land.test` from the workspace's own .claude/highness.json, else
-# from the person's file: a shell string run with bash in the workspace. None: refused. An
+# The test command: --test, else `land.test` from the workspace's own .claude/highness.json or the
+# person's local file in this repo, else from the person's file: a shell string run with bash in the workspace. None: refused. An
 # umbrella's land.test tests the umbrella, so its clones do not take it (highness#190).
 # `land.via: pr` (any source, an umbrella's file too: it only restricts) says the trunk is changed
 # only through pull requests: refused before anything runs, --test or not.
@@ -2248,7 +2290,7 @@ _twice() { "$@" 2>/dev/null || { sleep 1; "$@"; }; }
 # loop ran out, or git failed. Exit 3 refused: land.via, a broken workspace, a review workspace or a detached HEAD, no
 # test command, a dirty workspace, or a main checkout that is dirty or not on <trunk>.
 cmd_land() {
-  local p='' tcmd='' row b kind t tb sha was out via cr n=0 max=${HI_WT_LAND_TRIES:-5}
+  local p='' tcmd='' row b kind t tb sha was out via cr lf n=0 max=${HI_WT_LAND_TRIES:-5}
   while [ $# -gt 0 ]; do
     case "$1" in
       --test) [ $# -ge 2 ] || usage; tcmd=$2; shift 2 ;;
@@ -2286,7 +2328,12 @@ cmd_land() {
   if [ -z "$tcmd" ]; then
     cr=$(cd "$p" && bash "$HERE/config.sh" root 2>/dev/null) && cr=$(hi_path "$cr") || cr=''
     if [ "$cr" = "$p" ]; then tcmd=$(cd "$p" && bash "$HERE/config.sh" get .land.test 2>/dev/null) || tcmd=''
-    else tcmd=$(cd "$p" && bash "$HERE/config.sh" get --personal .land.test 2>/dev/null) || tcmd=''; fi
+    else
+      # Not one beside an umbrella's file: its test is the umbrella's.
+      lf=$(cd "$p" && bash "$HERE/config.sh" local 2>/dev/null) || lf=''
+      case "$(hi_path "${lf%/.claude/*}")" in "$p"|"$MAIN") tcmd=$(jq -r '.land.test // empty | strings' "$lf" 2>/dev/null) || tcmd='' ;; esac
+      [ -n "$tcmd" ] || tcmd=$(cd "$p" && bash "$HERE/config.sh" get --personal .land.test 2>/dev/null) || tcmd=''
+    fi
   fi
   [ -n "$tcmd" ] || {
     say "land: no test command — set land.test in this repo's .claude/highness.json (or the personal config), or pass --test CMD"
