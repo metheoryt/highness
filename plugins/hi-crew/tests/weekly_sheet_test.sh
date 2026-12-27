@@ -113,6 +113,7 @@ check 'in its own place alone' "$(box --count --root "$T/other")" ''
 has 'its folder' "$(box --root "$T/um")" 'once a week (1)'
 s=$(ls "$T/state/crew/inbox/.week" | sed 's/\.json//')
 check 'opened with what it is, in the language of the person' "$(jq -c '.session.language = "Russian"' "$HIGHNESS_CONFIG" >"$T/u"; HIGHNESS_CONFIG=$T/u box show --for-person "$s" | sed -n 1p | cut -c1-120 | grep -c 'Это еженедельный разбор')" 1
+has 'and so it is in the list shown to them' "$(box --for-person --root "$T/um")" '      This is the weekly look at how your agents work'
 has 'shown with its lines' "$(box show "$s")" 'cost was asked again'
 echo '{"reply": "yes"}' >"$T/y"; has 'answered line by line' "$(box answer "$s" "$T/y")" 'each line has its own yes or no'
 bash "$C" weekly answer "$l" no >/dev/null; check 'the last answer takes it out' "$(box --count --root "$T/um")" ''
@@ -124,6 +125,7 @@ for i in 1 2; do echo '{"kind": "report", "crew": "gate-hit"}' | HIGHNESS_NOW=$(
 weigh '{lines: [], left: map({is: .n, why: "no"})}'
 run >/dev/null; has 'after both: extend, leave or remove' "$(sheet)" 'The new gate: used 2 times'
 has 'and what a yes does to it' "$(sheet)" 'Here a yes leaves it as it is'; has 'which the last call cannot leave out' "$(sheet)" 'It is due this week'; rm "$FAKE/weigh"
+has 'a no with words is not lost: they are to be a ticket' "$(bash "$WK" answer "$(logged weekly-line | jq -r 'select(.type == "again") | .line' | tail -1)" no 'Remove it.')" 'make that a ticket now'
 HI_NOW=$((HI_NOW + 28 * 86400)); run >/dev/null; has 'the look itself, four weeks after its first pass' "$(sheet)" 'The weekly look: used'
 
 echo '--- a kind of decision to move'

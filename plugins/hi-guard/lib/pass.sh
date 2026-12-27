@@ -347,7 +347,7 @@ pass_mail() {
   printf '%s' "$2" | jq -c --arg d "$(fact "$1" dispatch)" --arg left "$left" '.[] | select($d != "" and .dispatch == $d and (.id // "") != "") | (.payload // "{}" | fromjson? // {}) as $p
       | "\(.subject // ""). \(.body // "")" as $all
       | if .type == "worker_done" and $p.outcome == "failed" then {id, cause: "failed \($d)", what: "its worker reported a failure: \($all)"}
-        elif .type == "worker_done" and $left != "" then {id, cause: "failed \($d)", what: "its worker reported with no pull request, and nothing closes the ticket out by itself: \($all)"}
+        elif .type == "worker_done" and $left != "" then {id, cause: "unclosed \($d)", what: "its worker reported with no pull request, and nothing closes the ticket out by itself: \($all)"}
         elif .type == "worker_done" then {id, cause: "news", what: "its worker reported: \(.subject // "")"}
         elif .type == "escalation" and ($p.stopReason // "") == "" then {id, cause: "help \($d) \(.created_at | '"$MAIL_AT"' // now | floor)", what: "its worker needs someone: \($all)"}
         else empty end' 2>/dev/null \
@@ -432,7 +432,7 @@ pass_gone() {
       inbox "$(printf '%s' "$t" | jq -c '[.run]')" | jq -e --arg d "$d" --argjson at "${which#* }" \
         'any(.[]; .type == "worker_done" and .dispatch == $d and (.created_at | '"$MAIL_AT"' // 0) > $at)' >/dev/null 2>&1 ;;
     approval) jq -e '(.state | IN("merged", "closed")) or .approvals == []' "$snap" >/dev/null 2>&1 ;;
-    lost|failed) [ "$d" != "$which" ] ;;
+    lost|failed|unclosed) [ "$d" != "$which" ] ;;
     unseen) [ "$d" != "$which" ] || worker_show "$d" | jq -e '.result | .stage == "input_accepted" or .state == "succeeded"' >/dev/null 2>&1 ;;
     begun) [ "$(printf '%s' "$t" | jq -r '.starting.id? // ""')" != "$which" ] ;;
     slept) d=$(printf '%s' "$t" | jq -r "$WS_PATH"); rc=$(session_of "$d" "$(fact "$t" dispatch)") && rc=$(transcript_of "$d" "$rc") && [ "$(turn_lost "$rc" | cut -d' ' -f1)" != "$which" ] ;;

@@ -509,7 +509,7 @@ step_sheet() {
   [ "$(cfg .crew.inbox)" = true ] || return 0
   id="$STATE/crew/inbox/.week"; mkdir -p "$id" || return 1
   sheet_gone; [ "$ids" != '[]' ] || return 0
-  jq -nc --arg s "$s" --arg r "$ROOT" --arg at "$(iso "$(now)")" --argjson l "$ids" '{id: $s, kind: "sheet", root: $r, at: $at, folder: "week",
+  jq -nc --arg s "$s" --arg r "$ROOT" --arg at "$(iso "$(now)")" --argjson l "$ids" --arg o "$OPENS" '{id: $s, kind: "sheet", opens: $o, root: $r, at: $at, folder: "week",
     title: "the weekly look at how your agents work: \($l | length) proposal\(if ($l | length) == 1 then "" else "s" end) for a yes or a no"}' >"$id/.new.$$" && mv "$id/.new.$$" "$id/$s.json"
 }
 # sheet_gone: this project's sheet leaves the inbox.
@@ -580,7 +580,12 @@ cmd_answer() {
   log "$(jq -nc --arg i "$1" --arg a "$2" --arg r "${3:-}" '{kind: "decision", crew: "weekly-answer", line: $i, answer: $a} + (if $r != "" then {reply: $r} else {} end)')" || exit 1
   [ "$(see 'any(.lines[]; .status == "open")')" = true ] || sheet_gone
   [ -z "$gone" ] || [ "$2" = no ] || { log "$(printf '%s' "$l" | jq -c '{kind: "report", crew: "weekly-done", line, rung, did: "nothing: it was not offered then"}')"; return; }
-  [ "$2" = yes ] || { echo "no: $1 does not come back"; return 0; }
+  [ "$2" = yes ] || {
+    echo "no: $1 does not come back"
+    # A second look: here a no by itself changes nothing, and what should change is in their words.
+    [ "$(printf '%s' "$l" | jq -r .type)" != again ] || echo 'It stays as it is until somebody changes it: when their words say what changes, or that it goes, make that a ticket now'
+    return 0
+  }
   see --arg i "$1" '(.lines[] | select(.line == $i)), (.lines[] | select(.into == $i)) | .do' >"$W/do"
   printf '%s' "$l" | jq -r --slurpfile d "$W/do" '"yes: nothing is changed yet. To do: \($d | join("\nand: "))\nThen: crew.sh weekly done \(.line) '"'<what was changed, where>'"'"'
 }

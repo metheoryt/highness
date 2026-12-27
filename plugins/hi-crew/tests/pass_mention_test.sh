@@ -22,6 +22,7 @@ mail 2026-01-01T12:00:00Z w2 worker_done; bash "$C" stand-sweep; check 'its repo
 # A report with no pull request: the close-out goes on from it, or it is an item.
 r() { alone; [ -z "$2" ] || on "$2"; hold; R=$(prun); tkt H-2 "$R" open; bash "$C" record H-2 "{\"pr\":\"\",\"unattended\":$1}"; msg w3 worker_done "$R" ctx_H-2 'already done'; bash "$C" watch; }
 r null ''; has 'started before the setting: an item' "$(stands)" 'H-2: its worker reported with no pull request'
+check 'which does not say that the work went wrong' "$(cat "$S"/inbox/H-2/s-*.json | jq -r '.cause | split(" ")[0]' | sort -u)" unclosed
 r true 'del(.crew.close_out)'; has 'no close-out: an item' "$(stands)" 'H-2: its worker reported with no pull request'
 r true ''; hasnt 'closed out by the watch: none' "$(stands)" 'reported with no pull request, and nothing'
 

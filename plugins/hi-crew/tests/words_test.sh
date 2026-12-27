@@ -119,7 +119,7 @@ check 'no English in it but what the tool said' "$(latin "$S")" 'access gh no rm
 W="the promised start of K-1 will not come: what it waited on has merged, but it is not among the tickets autostart may start (closed, taken, or without its label). Correct that, or take it back: autostart's label off K-1 first, then crew.sh link K-1 inbox '{}'"
 stand "K-1: $W" "hi-crew watch: $W on K-1"; has 'a promised start that will not come' "$(box show --for-person s-1)" 'K-1: обещанный запуск K-1 не состоится: то, чего он ждал, влито, но его нет среди тикетов'
 # Each cause of a stall, and each other thing a script writes, has a first sentence, in the person's language too.
-for c in 'hold x' 'message m' 'unseen c' 'issue u' 'start' 'again' 'begun i' 'promise k' 'dialog 1' 'tool 1' 'idle 1' 'slept s' 'lost c' 'failed c' 'help c' 'people u' 'approval u' 'unapproved b' 'review u' 'closed u' 'ci u' 'bots h' 'unread' 'closeout x' 'action a' 'skipped' ''; do
+for c in 'hold x' 'message m' 'unseen c' 'issue u' 'start' 'again' 'begun i' 'promise k' 'dialog 1' 'tool 1' 'idle 1' 'slept s' 'lost c' 'failed c' 'unclosed c' 'help c' 'people u' 'approval u' 'unapproved b' 'review u' 'closed u' 'ci u' 'bots h' 'unread' 'closeout x' 'action a' 'skipped' ''; do
   jq -c --arg c "$c" '.cause = $c | .about = "Разбор"' "$T/state/crew/inbox/K-1/s-1.json" >"$T/s" && cp "$T/s" "$T/state/crew/inbox/K-1/s-1.json"
   en=$(box show s-1 | sed -n 3p); to=$(box show --for-person s-1 | sed -n 3p)
   case "$en" in *' is '*|*' may '*|*' nobody '*|*' nothing '*|*' until '*|*' waits '*) ;; *) no "[$c] has no first sentence: $en" ;; esac
@@ -133,7 +133,7 @@ has 'one that may still run is not said to have stopped' "$(first 'failed c')" '
 has 'the outcome of a step they were asked about' "$(first 'action a')" 'that waited for your yes'
 has 'the list has the first sentence under each' "$(box --for-person --root "$T/root" | grep -A1 ' s-1 ')" '      Шаг по K-1 (Разбор), который ждал'
 hasnt 'the list a script reads has not' "$(box --root "$T/root")" 'waited for your yes'
-check 'what stands still opens by its cause' "$(grep -c . "$T/firsts")" 14
+check 'what stands still opens by its cause' "$(grep -c . "$T/firsts")" 15
 W="its worker was lost (ctx_a); the watch could not resume it: K-1's workspace is gone (/w); start it afresh with /hi-crew:start"
 stand "K-1: $W" "hi-crew watch: $W on /w"; has 'a worker that could not be resumed, and why' "$(box show --for-person s-1)" "K-1: агент пропал (ctx_a); наблюдатель не смог его продолжить: рабочего места K-1 больше нет (/w); запустите заново"
 W="its worker was lost (ctx_a); the watch could not resume it: K-1: whether a worker runs is not known: Orca did not say what runs under run_x; nothing started"

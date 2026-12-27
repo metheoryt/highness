@@ -95,7 +95,7 @@ INBOX_LACKS="$BARE_NO_RULE"'
 inbox_kept() {
   local f
   for f in "$DIR/inbox/$1"/*.json; do
-    [ ! -f "$f" ] || ! jq -e --arg k "$2" --slurpfile n <(printf '%s' "$3") 'def same: [.title, .text, .left, .takes, .undoable, (.points // [] | map([.question, .options, .recommended, .doubt, .shows]))];
+    [ ! -f "$f" ] || ! jq -e --arg k "$2" --slurpfile n <(printf '%s' "$3") 'def same: [.title, .text, .left, .takes, .undoable, (.depends_on // []), (.points // [] | map([.question, .rung, .options, .recommended, .doubt, .shows]))];
       .kind == $k and .closed == null and .opens == null and same == ($n[0] | same)' "$f" >/dev/null 2>&1 || return 0
   done
   return 1
@@ -218,8 +218,8 @@ JQ_SAID="$JQ_SAY"'
 # (highness#699). A worker's own, which INBOX_LACKS asks for; of what a script wrote, one by its kind and cause, made when it is
 # shown. A worker's item from before has none. `about` in a script's item is its ticket's title: a key alone says nothing.
 JQ_OPENS='
-  def opens_of: (.ticket // .goal // "") as $id | (if .about then "\($id) (\(.about))" else $id end) as $on | (.cause // "" | split(" ")[0]) as $c
-    | if .opens then .opens elif .closed != null then empty
+  def opens_of: (.ticket // .goal // "") as $id | (if .about then "\($id) (\(.about))" else $id end) as $on | (.cause // "" | split(" ")[0]) as $c | .kind as $k
+    | if .opens then .opens | (if $k == "sheet" then say else . end) elif .closed != null then empty
       elif .kind == "unread" then "A file that holds something for you is damaged: until it is repaired, nobody knows what it says or whether it waits for your answer." | say
       elif .kind == "finding" then ({missed: "The goal \($on) has gone without its regular reports, so nobody has checked lately where it stands: on your yes what is proposed below is done, on your no it stays as it is.",
           stalled: (if $id == "inbox" then "The tickets that belong to no goal have not moved for days: on your yes what is proposed below is done, on your no it stays as it is." elif .direction then "The tickets under the direction \($on), a line of work with no end date, have not moved for days: on your yes what is proposed below is done, on your no it stays as it is." else "The tickets under the goal \($on) have not moved for days: on your yes what is proposed below is done, on your no it stays as it is." end),
@@ -235,11 +235,12 @@ JQ_OPENS='
       elif $c == "message" then "What you said about \($on) may not have reached an agent: until one has it, nobody acts on it." | say
       elif $c == "unseen" then "What was sent to the agent on \($on) (its task, news or your words) may not have reached it: until somebody looks at its screen, nobody knows whether it works on it." | say
       elif $c == "action" then "A step on \($on) that waited for your yes did not simply succeed: it failed, was not run or was cut off, as said below, and nothing runs it again by itself." | say
-      elif $c == "closeout" then "The work on \($on) is finished, but its ticket is not closed yet: what is named below holds it, and it closes by itself once that is settled." | say
+      elif $c == "closeout" then "The work on \($on) is finished, but its ticket is not closed yet: what is named below holds it, with what settles it." | say
       elif $c == "issue" then "The work on \($on) is over, but its issue is still open: to everyone who looks there it is unfinished." | say
       elif $c | IN("start", "again", "begun", "promise") then "An agent was to start on \($on), and it did not, or nobody knows if it did: the ticket may stand until you look, or have a session of yours look." | say
       elif $c == "dialog" then "The agent on \($on) waits at a question on its own screen, which only a person can answer: it goes no further until then." | say
       elif $c == "help" then "The agent on \($on) asks for help: it may go no further until you give it, or have a session of yours give it." | say
+      elif $c == "unclosed" then "The agent on \($on) has reported and has no pull request, so nothing closes its ticket: it stays open until you, or a session of yours, read the report and close it." | say
       elif $c == "lost" then "The agent on \($on) was cut off before the end, and it was not started again: nobody works on the ticket until you look, or have a session of yours look." | say
       elif $c == "failed" then "The work of the agent on \($on) went wrong: it may have stopped unfinished, or still run with nobody following it, until you look, or have a session of yours look." | say
       elif $c | IN("tool", "idle", "slept") then "The agent on \($on) has gone quiet and may be stuck: if it is, the ticket goes no further until you look, or have a session of yours look." | say
