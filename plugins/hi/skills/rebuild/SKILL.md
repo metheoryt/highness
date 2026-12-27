@@ -153,7 +153,7 @@ before you write anything. Then, for each answer:
   names; else the forge's issues), filed with
   `bash "${CLAUDE_PLUGIN_ROOT}/lib/tracker.sh" create <title>`, the body on stdin: what changes, why (the difference and their answer) and what
   holds behaviour meanwhile. Where the team keeps its decisions as records of its own
-  (`bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get .docs.conventions` names a file that says so;
+  (`bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" path .docs.conventions` prints the path of a file that says so;
   read it), the decision goes into such a record too, in that file's shape. A step that already
   has a ticket gets a comment on it, not a second ticket; the ticket the part belongs to gets the
   ordered list of steps.

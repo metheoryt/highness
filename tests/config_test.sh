@@ -159,4 +159,34 @@ jq -n --arg u "$U" '{umbrellas: [$u], umbrellas_declined: [$u]}' >"$T/trust.json
 says umb >/dev/null; check 'trusted: named and declined: named' "$?" 0
 trust 'the named root again'          umb          "[\"$U\"]"                0
 check 'trusted: a named root: nothing said' "$(says umb)" ''
+# path: a configured file as an absolute path. Under an umbrella a relative one is the umbrella's,
+# though the clone has a file of the same name (highness#692).
+PF="$T/path.json"; printf '{}' >"$PF"
+p() { (cd "$T/$1" && HIGHNESS_CONFIG="$PF" bash "$C" path "$2" 2>/dev/null); }
+prc() { p "$1" "$2" >/dev/null; echo $?; }
+top_of() { (cd "$T/$1" && git rev-parse --show-toplevel); }
+printf '{"docs":{"conventions":"docs/writing.md"}}' >"$U/.claude/highness.json"
+mkdir -p "$U/docs" "$U/listed/docs"
+echo team >"$U/docs/writing.md"; echo clone >"$U/listed/docs/writing.md"
+check "path: from a listed clone, the umbrella's file"  "$(cat "$(p umb/listed .docs.conventions)")" team
+check 'path: from a subdirectory of the clone'          "$(p umb/listed/src .docs.conventions)" "$UP/docs/writing.md"
+check 'path: from a worktree of the clone'              "$(p listed-wt .docs.conventions)" "$UP/docs/writing.md"
+check 'path: from the umbrella itself'                  "$(p umb .docs.conventions)" "$UP/docs/writing.md"
+printf '{"repos":{"someone":{"reflect":{"where":"docs/where.md"}}}}' >"$PF"
+check "path: the person's overlay takes the same base"  "$(p umb/listed .reflect.where)" "$UP/docs/where.md"
+printf '{"docs":{"conventions":"own.md"}}' >"$U/mine/.claude/highness.json"
+check "path: a clone's own file is relative to it"      "$(p umb/mine .docs.conventions)" "$UP/mine/own.md"
+printf '{"a":"rel.md","home":"~/n/x.md","abs":"/n/x.md","empty":""}' >"$PF"
+mkdir -p "$T/umb/unlisted/deep"
+check 'path: no team file: the git toplevel'            "$(p umb/unlisted/deep .a)" "$(top_of umb/unlisted)/rel.md"
+git -C "$U/unlisted" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+git -C "$U/unlisted" worktree add -q "$T/unlisted-wt" 2>/dev/null
+check 'path: no team file: the worktree, not its main'  "$(p unlisted-wt .a)" "$(top_of unlisted-wt)/rel.md"
+check 'path: ~/ is the home directory'                  "$(p umb/listed .home)" "$HOME/n/x.md"
+check 'path: an absolute path as it is'                 "$(p umb/listed .abs)" /n/x.md
+check 'path: unset exits 1'                             "$(prc umb/listed .nothing)" 1
+check 'path: empty exits 1'                             "$(prc umb/listed .empty)" 1
+mkdir -p "$T/norepo"
+check 'path: relative outside a repo exits 2'           "$(prc norepo .a)" 2
+
 exit $fail

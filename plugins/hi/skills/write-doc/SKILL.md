@@ -13,9 +13,9 @@ English unless the user set otherwise, 2–4 options per question.
 
 1. **The person's own**: when they keep notes on how they write documents (a memory file, a guide they
    point you to), read them in full before composing.
-2. **The team's**: `bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get .docs.conventions` prints a file path
-   (`~/` is the home directory; a relative path resolves against `git rev-parse --show-toplevel`).
-   Read it in full; when it cannot be read, say so in one line. Exit 1 or nothing printed: there is none.
+2. **The team's**: `bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" path .docs.conventions` prints the
+   file's absolute path. Read that file in full, never one of the same name elsewhere; when it cannot
+   be read, or the command exits 2, say so in one line. Exit 1: there is none.
 
 For a kind of document the team has a convention for (a decision-record skeleton, say), the team's wins;
 everywhere else the person's do.
