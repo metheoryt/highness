@@ -83,6 +83,7 @@ has 'one kept before the rule still shows' "$(box show "$(id_of question)")" 'Th
 jq '.points[0].doubt = "Another one."' "$T/old.json" >"$T/other.json"
 has 'one with other points is a new one: refused' "$(bash "$C" ask K-1 "$T/other.json" 2>&1)" "$o"
 jq '.depends_on = ["o/r#8"]' "$T/old.json" >"$T/other.json"; has 'nor one that rests on another thing' "$(bash "$C" ask K-1 "$T/other.json" 2>&1)" "$o"
+jq '.points[0].rung = ""' "$T/old.json" >"$T/other.json"; has 'an empty kind of decision is none' "$(bash "$C" ask K-1 "$T/other.json" 2>&1)" 'asked q-'
 has 'and asked again it is not refused for it' "$(bash "$C" ask K-1 "$T/old.json" 2>&1)" 'asked q-'
 
 echo '--- the folder'

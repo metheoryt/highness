@@ -130,6 +130,8 @@ done | sort -u >"$T/firsts"; grep FAIL "$T/firsts" && fail=1
 first() { jq -c --arg c "$1" '.cause = $c' "$T/state/crew/inbox/K-1/s-1.json" >"$T/s" && cp "$T/s" "$T/state/crew/inbox/K-1/s-1.json"; box show s-1 | sed -n 3p; }
 hasnt 'a brief Orca did not see taken is not called the words of the person' "$(first 'unseen c')" 'What you said'
 has 'one that may still run is not said to have stopped' "$(first 'failed c')" 'or still run'
+jq -c '.title = "K-1: its worker reported with no pull request, and nothing closes it"' "$T/state/crew/inbox/K-1/s-1.json" >"$T/s"; cp "$T/state/crew/inbox/K-1/s-1.json" "$T/s0"; cp "$T/s" "$T/state/crew/inbox/K-1/s-1.json"
+hasnt 'nor is a good report that an older version kept as failed' "$(first 'failed c')" 'went wrong'; cp "$T/s0" "$T/state/crew/inbox/K-1/s-1.json"
 has 'the outcome of a step they were asked about' "$(first 'action a')" 'that waited for your yes'
 has 'the list has the first sentence under each' "$(box --for-person --root "$T/root" | grep -A1 ' s-1 ')" '      Шаг по K-1 (Разбор), который ждал'
 hasnt 'the list a script reads has not' "$(box --root "$T/root")" 'waited for your yes'
