@@ -43,7 +43,10 @@ lose; noted; run; check 'no remote gh knows: its silence is not waited for' "$(s
 PATH=$WAS; G remote remove upstream
 jq -n --arg c "cat '$T/prstate'" '{crew: {pr_state: $c}}' >"$HIGHNESS_CONFIG"
 G remote set-url origin "$T/bare.git"; lose; noted; run; check 'an origin on no forge: nothing to wait for' "$(starts)" 1
-G remote remove origin; lose; noted; run; check 'no origin: the same' "$(starts)" 1
+lose; noted; forge 'exit 1'; run; idle "the same, but the person's own command was asked and failed: not now"
+G remote remove origin; lose; noted; run; check 'no remote at all: the same' "$(starts)" 1
+G remote add up https://github.com/acme/app.git; lose; noted; run; idle 'one remote, under another name: whether it has one is not known'
+G remote remove up
 G remote add origin https://github.com/acme/app.git
 lose; noted; forge "echo '{\"state\":\"none\"}'"; run; check 'the forge says there is none: resumed' "$(starts)" 1
 lose; noted; forge "echo '{\"state\":\"closed\",\"url\":\"https://forge/pr/1\",\"number\":1}'"; echo '{"state":"closed"}' >"$T/prstate"

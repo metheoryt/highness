@@ -3601,11 +3601,15 @@ find_pr() { # <facts json>
   branch=$(git -C "$ws" branch --show-current 2>/dev/null) || branch=''
   [ -n "$branch" ] || branch=$(printf '%s' "$1" | jq -r '.branch // empty')
   [ -n "$branch" ] || return 1
-  url=$(cd "$ws" && bash "$HERE/forge.sh" pr view --head "$branch" 2>/dev/null </dev/null) || url=''
+  url=$(cd "$ws" && bash "$HERE/forge.sh" pr view --head "$branch" 2>&1 </dev/null) || none=2
   # No answer, no login, no tool or a team's command that cannot tell is not the same as none. A host no one
   # configured, or no origin on a forge, never answers: nothing to wait for.
-  case "$(git -C "$ws" remote get-url origin 2>/dev/null)" in ''|/*|./*|../*|file:*) url=${url:-'{"state":"none"}'} ;; esac
-  printf '%s' "$url" | jq -e '.state == "none" or (.state == "unknown" and (.reason // "" | startswith("unknown forge ")))' >/dev/null 2>&1 || none=2
+  case "$none$url" in
+    2*'the origin is not on a forge'*) none=1 ;;
+    2*'this tree has no origin remote'*) [ -n "$(git -C "$ws" remote 2>/dev/null)" ] || none=1 ;;
+  esac
+  url=$(printf '%s\n' "$url" | grep '^{')   # past what it said on stderr
+  [ -z "$url" ] || printf '%s' "$url" | jq -e '.state != "unknown" or (.reason // "" | startswith("unknown forge "))' >/dev/null 2>&1 || none=2
   printf '%s' "$url" | jq -er '.url // empty' 2>/dev/null && return 0
   [ "$(git -C "$ws" remote 2>/dev/null | grep -c .)" -gt 1 ] || return $none
   # Its silence is no "none" either, but where it says that no remote is of a host it knows: it never answers there.
@@ -5878,8 +5882,6 @@ EOF
     acct=$(as_account 2>/dev/null) || acct=''
     [ "${acct%/}" = "$HOME/.claude" ] && acct=''
     carry_trust "$ws"
-    # The session its pause stopped runs no more: none of the wait below may bring it "the pause is over".
-    bash "$HERE/hold.sh" drop "$ws" >/dev/null 2>&1
     if [ -n "$pane" ]; then
       # That terminal is a plain shell: the account was named in the line alone, as below.
       [ "$again" != "$pane" ] || [ -z "$acct" ] || line="CLAUDE_CONFIG_DIR=$(q "$acct") $line"
@@ -5896,6 +5898,8 @@ EOF
       where='in a new terminal of its workspace'
       start_put "$key" "$START_ID" "$(jq -nc --arg p "$pane" '{reopened: $p}')" || :
     fi
+    # The session its pause stopped is opened anew: none of the wait below may bring it "the pause is over".
+    bash "$HERE/hold.sh" drop "$ws" >/dev/null 2>&1
     i=0
     until live_sessions | awk -F'\t' -v s="$sid" -v h="$pane" '$2 == s && $3 == h { f = 1 } END { exit !f }'; do
       i=$((i + 1))
