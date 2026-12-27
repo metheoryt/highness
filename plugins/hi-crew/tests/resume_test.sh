@@ -55,7 +55,8 @@ case "$1 $2" in
     esac ;;
   "terminal show")
     # A closed pane still answers ok, disconnected (measured); a vanished one is not found.
-    case "${FAKE_PANE_GONE:-}" in
+    gone=${FAKE_PANE_GONE:-}; [ "$4" != term_new ] || gone=''   # the one opened since
+    case "$gone" in
       closed) echo '{"ok":true,"result":{"terminal":{"status":null,"connected":false}}}' ;;
       ?*) echo '{"ok":false,"error":{"code":"terminal_not_found"}}'; exit 1 ;;
       *) # FAKE_CUT: a preview cut inside an emoji, a lone surrogate jq 1.8 rejects outright.
@@ -517,6 +518,16 @@ inpane FAKE_START=1 FAKE_SCREEN_SENT="$T/account.scr"
 asked 'relaunched, listed, on the account question' 'This session belongs to another account'
 inpane FAKE_START=1 FAKE_PANE_GONE=closed FAKE_CREATE=1 FAKE_SCREEN_SENT="$T/account.scr"
 asked 'new terminal on the account question' 'This session belongs to another account' term_new
+# Run again while it still waits, and once more when it was answered: that same terminal, no second copy.
+again() { out=$(FAKE_PANE=term_pane FAKE_PANE_GONE=closed FAKE_CREATE=1 FAKE_SCREEN_SENT="$1" HI_RESUME_START_WAIT=1 bash "$C" resume AB-1 2>&1); rc=$?; }
+inpane FAKE_PANE_GONE=closed FAKE_CREATE=1 FAKE_SCREEN_SENT="$T/trust.scr"
+asked 'new terminal on the folder trust' 'folder-trust' term_new
+again "$T/trust.scr"
+check 'run again while it waits: refused, no second terminal' "$rc $(grep -c . "$FAKE_LOG.create")" '2 1'
+: >"$FAKE_LOG.send"; again ''   # the person chose "No, exit": a shell is left, which has no account of its own
+has 'run again after "No, exit": relaunched there on the account' "$(cat "$FAKE_LOG.send")" "--terminal term_new --text CLAUDE_CONFIG_DIR='$T/cfg' claude --resume sid1"
+running 4343 sid1 term_new; again ''
+check 'run again once answered: the Dispatch goes there, no second terminal' "$rc $(grep -c . "$FAKE_LOG.create") $(grep -c -- '--terminal term_new' "$FAKE_LOG")" '0 1 1'
 
 # Orca answered ok, but did not see the turn start: the Dispatch exists and is recorded, the brief
 # is not called delivered. Its warning on stderr does not break the receipt (item 4).
@@ -535,6 +546,8 @@ inpane FAKE_START=1 FAKE_STATE=outcome_unknown FAKE_WARN="$W" FAKE_SCREEN_STARTE
 unseen 'the question came up on the send'
 has 'the question came up on the send: named' "$out" 'This session belongs to another account'
 has 'the question came up on the send: its pane' "$out" 'term_pane'
+has 'the question came up on the send: how to give it the brief after' "$out" "orchestration send --to 'dispatch:ctx_new'"
+has 'and that names its Task and its spec' "$out" "Task task_new, Dispatch ctx_new. Your brief did not reach you. Read $S/specs/AB-1.md"
 inpane FAKE_START=1 FAKE_STATE=starting FAKE_WARN='agent_not_ready: the agent is still starting'
 unseen 'agent not ready'
 inpane FAKE_START=1 FAKE_STATE=

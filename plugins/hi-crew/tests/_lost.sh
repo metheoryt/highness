@@ -9,7 +9,7 @@ export FAKE_WS="$WS" FAKE_T="$T"
 # FAKE_STATE, FAKE_STAGE, FAKE_ERR: the lost Dispatch as worker-show has it; FAKE_MSGS: the inbox;
 # FAKE_BOUND: the terminal that holds the Run ("": none); FAKE_AGENT: an agent runs in the workspace;
 # FAKE_FAIL: worker-start refuses; FAKE_RSTATE: its receipt's state;
-# FAKE_NSTAGE: the new worker's stage.
+# FAKE_NSTAGE: the new worker's stage; FAKE_NOSAY: worker-start's answer is lost.
 cat >"$T/bin/fakeorca" <<'FAKE'
 #!/bin/sh
 new=''; [ ! -s "$FAKE_LOG" ] || new="ctx_new$(wc -l <"$FAKE_LOG" | tr -d ' ')"
@@ -22,6 +22,8 @@ case "$1 $2" in
   "orchestration worker-start")
     [ -z "${FAKE_FAIL:-}" ] || { echo '{"ok":false,"error":{"code":"repo_not_found","message":"no such workspace"}}'; exit 1; }
     printf '%s\n' "$*" >>"$FAKE_LOG"
+    [ -z "${FAKE_PAUSES:-}" ] || jq -cn --arg w "$FAKE_WS" '{workspace: $w, session: "s2", key: "AB-1", via: "crew"}' >"$FAKE_PAUSES"   # the budget hook, at once
+    [ -z "${FAKE_NOSAY:-}" ] || { echo '{"ok":false,"error":{"code":"runtime_timeout","message":"timed out"}}'; exit 1; }
     printf '{"ok":true,"result":{"dispatchId":"ctx_new%s","taskId":"task_n","runId":"run_aaa111","state":"%s"}}\n' "$(wc -l <"$FAKE_LOG" | tr -d ' ')" "${FAKE_RSTATE:-ready}" ;;
   "orchestration worker-list") printf '{"ok":true,"result":{"workers":[%s]}}\n' "$(row "${new:-ctx_old}")" ;;
   "orchestration worker-show") printf '{"ok":true,"result":%s}\n' "$(row "$4")" ;;

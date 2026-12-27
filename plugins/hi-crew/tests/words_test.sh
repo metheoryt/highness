@@ -39,6 +39,7 @@ cat >"$T/not" <<'EOF'
 ^The worker was (not sent this: its pane|sent this as a new round)
 ^(tell X1 |the pull request of X1 is X1 already|X1 \(this session asked to hear of it once\)|it serves X1, whose budget|it serves X1 X1, which is|X1, whose budget)
 ^X1's (session was relaunched, and its|PR is X1)
+^[.] Once they have, and it sits idle with no brief
 ^(groups: |query|s register| )
 ^(crew\.sh inbox thread X1$|X1: that the message X1 is not delivered could not be kept)
 is keptX1$|^PR #X1 is X1, but|^its new Dispatch X1X1 is recorded, but [^;]*$|^X1another open ticket|to settle, X1 it now$
@@ -118,8 +119,8 @@ stand "K-1: $W" "$W"; S=$(box show --for-person s-1); has 'a start that failed' 
 check 'no English in it but what the tool said' "$(latin "$S")" 'access gh no rm '
 W="the promised start of K-1 will not come: what it waited on has merged, but it is not among the tickets autostart may start (closed, taken, or without its label). Correct that, or take it back: autostart's label off K-1 first, then crew.sh link K-1 inbox '{}'"
 stand "K-1: $W" "hi-crew watch: $W on K-1"; has 'a promised start that will not come' "$(box show --for-person s-1)" 'K-1: обещанный запуск K-1 не состоится: то, чего он ждал, влито, но его нет среди тикетов'
-W="its worker was lost (ctx_a); the watch could not resume it: K-1's workspace is gone (/w); start it afresh with /hi-crew:start"
-stand "K-1: $W" "hi-crew watch: $W on /w"; has 'a worker that could not be resumed, and why' "$(box show --for-person s-1)" "K-1: агент пропал (ctx_a); наблюдатель не смог его продолжить: рабочего места K-1 больше нет (/w); запустите заново"
+W="its worker was lost (ctx_a); the watch could not resume it: K-1's workspace is gone (/w); close it (crew.sh close K-1), then start it afresh with /hi-crew:start"
+stand "K-1: $W" "hi-crew watch: $W on /w"; has 'a worker that could not be resumed, and why' "$(box show --for-person s-1)" "K-1: агент пропал (ctx_a); наблюдатель не смог его продолжить: рабочего места K-1 больше нет (/w); закройте задачу (crew.sh close K-1) и запустите заново"
 W="its worker was lost (ctx_a); the watch could not resume it: K-1: whether a worker runs is not known: Orca did not say what runs under run_x; nothing started"
 stand "K-1: $W" "$W"; check 'what stands before a name is ours, and what comes after' "$(box show --for-person s-1 | sed -n 1p)" 'K-1: агент пропал (ctx_a); наблюдатель не смог его продолжить: K-1: неизвестно, работает ли агент: Orca не ответила, что работает под run_x; ничего не запущено'
 W='its worker was lost (ctx_a); the watch could not resume it: nothing started: run_x moved to another session (tab: Mail), which coordinates it now; to take it here: bash crew.sh run --take run_x, then run the same command again'

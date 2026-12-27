@@ -59,7 +59,10 @@ cmd_resume_lost() {
   trap '[ "$(cat "$DIR/watch/lost.lock/pid" 2>/dev/null)" != "$$" ] || rm -rf "$DIR/watch/lost.lock"' EXIT
   LOST_ORPHANS=$(lost_orphans)
   while IFS= read -r t; do
-    [ -z "$t" ] || lost_ticket "$t" </dev/null
+    [ -n "$t" ] || continue
+    # A resume takes minutes, and a lock half an hour old is taken over (watch_lock).
+    [ "$(cat "$w/lost.lock/pid" 2>/dev/null)" = "$$" ] && touch "$w/lost.lock" || return 0
+    lost_ticket "$t" </dev/null
   done <<EOT
 $(cmd_list </dev/null | jq -c --arg o "$LOST_ORPHANS" '.key as $k | select((.worker_read.state? == "failed" or ($o | split("\n") | index($k)) != null) and (.worker_kind // "ticket") == "ticket"
   and (.dispatch // "") != "" and (.run // "") != "" and (.starting | type) != "object" and .take_failed == null)')
@@ -95,19 +98,24 @@ ask_open() {
 
 # lost_waits <facts json> <dispatch>: exit 0 when this loss is not to be resumed now, whatever the
 # budget: it reported, it waits on an answer to a question it asked (once relay has the answer, the
-# next worker gets it; LOST_ASK is that question), the budget hold paused it, its goal is not live, its
-# PR was closed without a merge, or one of these cannot be read.
+# next worker gets it; LOST_ASK is that question), its goal is not live, its PR was closed without
+# a merge, or one of these cannot be read. A pause of the budget is not asked about here: the budget itself is
+# (as_usage), and once it is back nothing but a resume reaches a worker that died while it was paused.
 lost_waits() {
-  local t=$1 d=$2 m ws real pr st
+  local t=$1 d=$2 m pr st
   LOST_ASK=''
   lost_reported "$t" "$d"; [ $? -eq 1 ] || return 0
   m=$(inbox "$(printf '%s' "$t" | jq -c '[.run]')") && [ -n "$m" ] || return 0
   LOST_ASK=$(ask_open "$t" "$d" "$m") || return 0
   [ -z "$LOST_ASK" ] || return 0
-  ws=$(printf '%s' "$t" | jq -r "$WS_PATH"); real=$(cd "$ws" 2>/dev/null && pwd -P) || real=$ws
-  ! bash "$HERE/hold.sh" held | cut -f1 | grep -xF -e "$ws" -e "$real" >/dev/null || return 0
   st=$(fact "$t" parent); [ -z "$(as_goal_why "${st:-inbox}")" ] || return 0
-  pr=$(fact "$t" pr); [ -n "$pr" ] || pr=$(find_pr "$t") || pr=''
+  pr=$(fact "$t" pr)
+  if [ -z "$pr" ]; then
+    pr=$(find_pr "$t"); st=$?
+    # The forge does not answer: its PR may be closed. For an hour, since a login that is gone never answers.
+    [ $st -ne 2 ] || [ $((${now:-0} - ${seen:-0})) -ge 3600 ] || return 0
+    [ $st -eq 0 ] || pr=''
+  fi
   [ -n "$pr" ] || return 1
   st=$(pr_state "$(printf '%s' "$t" | jq -c --arg p "$pr" '.pr = $p')" | jq -r '.state // empty' 2>/dev/null) || st=''
   case "$st" in open|merged) return 1 ;; esac
@@ -160,6 +168,8 @@ lost_ticket() {
   rh=$(as_coordinator "$run") || return 0
   mkdir "$c/claimed" 2>/dev/null || return 0
   lost_plugin
+  # The dead worker's pause goes first: markers are by workspace, and the new worker may be paused at its first call.
+  bash "$HERE/hold.sh" drop "$(printf '%s' "$t" | jq -r "$WS_PATH")" >/dev/null 2>&1
   err=$(bash "$HERE/crew.sh" resume "$key" --lost "$d" --from "${rh#*"$TAB"}" 2>&1 >/dev/null </dev/null); rc=$?
   # Exit 5 is Orca's answer as it typed the brief; measured, it often sees the turn start seconds later.
   [ $rc -ne 5 ] || ! lost_taken || rc=0
@@ -173,6 +183,8 @@ lost_ticket() {
   # Someone else gave it a worker meanwhile, or is doing it now: theirs to tell.
   [ "$(start_raw "$key" 2>/dev/null | jq -r '.dispatch // empty')" = "$d" ] || { : >"$c/told"; return 0; }
   case "$err" in *"another session is starting $key"*) : >"$c/told"; return 0 ;; esac
+  # Whether it made a worker is not known: start_sweep finds that out, and tells how it ended.
+  ! start_raw "$key" 2>/dev/null | jq -e '(.starting | type) == "object"' >/dev/null || return 0
   why=$(printf '%s\n' "$err" | sed -n 's/^crew: resume: //p' | tail -1 | cut -c1-600)
   lost_tell "the watch could not resume it: ${why:-$(printf '%s\n' "$err" | tail -1 | cut -c1-300)}"
 }

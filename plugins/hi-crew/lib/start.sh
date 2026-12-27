@@ -172,7 +172,7 @@ start_find() {
   rows=$(printf '%s' "$out" | jq -c --arg k "$key: " --argjson s "$since" '
     select(.ok == true) | [.result.tasks[]
       | {at: (.created_at | sub(" "; "T") | sub("\\.[0-9]+"; "") | sub("Z$"; "") + "Z" | fromdateiso8601),
-         d: (.dispatch_id // ""), task: .id, mine: (.task_title // .title // "" | startswith($k))}
+         d: (.dispatch_id // ""), task: .id, title: (.task_title // .title // ""), mine: (.task_title // .title // "" | startswith($k))}
       | select(.at >= $s - 5)] | sort_by(.at)' 2>/dev/null) || rows=''
   [ -n "$rows" ] || { WHY="Orca did not say what runs under $run"; return 2; }
   row=''
@@ -200,6 +200,7 @@ EOF
   if [ -z "$row" ] && [ -n "$ws" ]; then
     for d in $(printf '%s' "$rows" | jq -r 'reverse[] | .d | select(. != "")'); do
       [ "$d" != "$prev" ] || continue
+      ! start_others "$key" "$d" "$(printf '%s' "$rows" | jq -r --arg d "$d" 'first(.[] | select(.d == $d)) | .title')" || continue
       start_never "$d" && continue
       [ -n "$START_W" ] || { WHY="Orca did not say where $d works"; return 2; }
       p=$(printf '%s' "$START_W" | jq -r '.result // {} | '"$WS_PATH")
@@ -225,12 +226,20 @@ EOF
     {ok: true, result: {dispatchId: $r.d, taskId: $r.task, runId: $run, workspace: (.result.workspace // null), state: "outcome_unknown"}}')
 }
 
+# start_others <KEY> <dispatch> <its Task's title>: exit 0 when another ticket's facts, open or closed, name
+# this Dispatch: two may work in one workspace, one after the other.
+start_others() {
+  local k=${3%%: *}
+  [ "$k" != "$3" ] && [ "$k" != "$1" ] || return 1
+  cmd_get --any --last "$k" 2>/dev/null </dev/null | jq -e --arg d "$2" '.dispatch == $d or (.resumed // [] | index($d) != null)' >/dev/null 2>&1
+}
+
 # start_note <KEY> <receipt> [<more facts>]: the worker goes into the facts: its dispatch and task,
 # the workspace and branch when the start had not named them, the dispatch it replaces (resume).
 start_note() {
   local t ws='' branch='' more=${3:-}
-  [ -n "$more" ] || more='{}'
   t=$(start_raw "$1") || t='{}'
+  [ -n "$more" ] || more=$(printf '%s' "$t" | jq -c '.starting.more // {}')
   # Its questions are files alone (answer.sh). One started before that keeps asking the way it began.
   if inbox_on; then more=$(printf '%s' "$more" | jq -c '. + {asks: "file"}')
   elif [ -n "$(fact "$t" asks)" ]; then more=$(printf '%s' "$more" | jq -c '. + {asks: ""}'); fi
@@ -245,7 +254,7 @@ start_note() {
       + {orgs: (($t[0].orgs // {}) + {(.result.dispatchId): ($t[0].starting.org // "")})}
       + (if $w != "" then {workspace: $w, branch: $b} else {} end)
       + (if $prev != "" then {resumed_at: $now, resumed: (($t[0].resumed // []) + [$prev] | unique)} else {} end)
-      + $m[0]')")
+      + $m[0] + (if ($m[0].resumed_spec // "") != "" then {resumed_for: .result.dispatchId} else {} end)')")
 }
 
 # start_take <KEY> [--finish]: the lock the start still owes, then the start is finished. Exit 0
@@ -325,6 +334,8 @@ start_settled() {
 # finished here is this command's answer: its facts are printed, exit 0.
 start_guard() {
   start_settle "$2"
+  # A resume that was cut off made no worker, but the lost one's work is still there to continue.
+  [ "$ST" != free ] || [ -z "$ST_D" ] || ST=held
   case "$ST" in
     none|free) return 0 ;;
     finished|pending)
@@ -334,7 +345,12 @@ start_guard() {
     stopped) exit 4 ;;
     held) printf 'crew: %s: %s has open facts (crew.sh get %s): a worker was started on it; a lost one continues with crew.sh resume %s\n' "$1" "$2" "$2" "$2" >&2 ;;
     live) printf 'crew: %s: another session is starting %s right now; nothing started\n' "$1" "$2" >&2; exit 3 ;;
-    *) printf 'crew: %s: %s: whether a worker runs is not known: %s; nothing started. %s\n' "$1" "$2" "$WHY" \
+    *) start_raw "$2" >/dev/null
+      # No command reads or closes such an entry.
+      [ $? -ne 2 ] || ! reg get "$2" >/dev/null 2>&1 || { printf 'crew: %s: %s is the id of another entry of the register, not a ticket (register.sh get %s); nothing started\n' "$1" "$2" "$2" >&2; exit 3; }
+      start_raw "$2" >/dev/null
+      [ $? -ne 2 ] || { printf 'crew: %s: %s: whether a worker runs is not known: %s; nothing started. Look at its file, %s: mend it, or move it away when no worker runs\n' "$1" "$2" "$WHY" "${DIR%/crew}/register/$2.json" >&2; exit 3; }
+      printf 'crew: %s: %s: whether a worker runs is not known: %s; nothing started. %s\n' "$1" "$2" "$WHY" \
         "$([ -n "$WAIT" ] && echo "Run it again in ${HI_START_SETTLE:-120} seconds" || echo "Look in Orca: crew.sh record $2 '{\"dispatch\":\"<its ctx_ id>\"}' when one runs, crew.sh close $2 when none does")" >&2; exit 3 ;;
   esac
   [ "$1" = start ] && exit 3 || exit 2
@@ -382,6 +398,19 @@ start_drop() {
 # git_store <dir>: the repository a checkout belongs to, as a path.
 git_store() { (cd "$1" 2>/dev/null && d=$(git rev-parse --git-common-dir 2>/dev/null) && cd "$d" && pwd -P); }
 
+# start_fresh <workspace> <base> <branch>: a workspace a start left, found fit, brought to the base as it is
+# now and onto the branch this start names (empty: the one it is on). What cannot be done is said; the work
+# can go on without it.
+start_fresh() {
+  local remote=${2%%/*}
+  if git -C "$1" remote get-url "$remote" >/dev/null 2>&1; then
+    GIT_TERMINAL_PROMPT=0 timed 60 git -C "$1" fetch -q "$remote" "${2#*/}" >/dev/null 2>&1 </dev/null || :
+  fi
+  git -C "$1" merge -q --ff-only "$2" >/dev/null 2>&1 </dev/null || warn "the workspace left, $1, could not be brought up to $2"
+  [ -n "$3" ] && [ "$3" != "$(git -C "$1" branch --show-current 2>/dev/null)" ] || return 0
+  git -C "$1" branch -m "$3" 2>/dev/null || warn "the workspace left, $1, keeps its branch: $3 could not be given to it (it may exist already)"
+}
+
 # start_unfit <workspace> <base> <repo>: why a workspace a start left is not used again: its work would be the new
 # worker's without anyone having looked. Nothing when it is clean.
 start_unfit() {
@@ -407,10 +436,11 @@ start_refused() {
       else .ok == false and ((.error.code? // "") | test("time|unavailable|abort|disconnect|connection|lost|unknown") | not) end' >/dev/null 2>&1
 }
 
-# start_ask <KEY>: from here a worker may exist.
+# start_ask <KEY> <facts json>: from here a worker may exist. The facts go with it, for whoever finds the worker
+# when this process does not live to record it.
 start_ask() {
-  start_put "$1" "$START_ID" "$(start_raw "$1" | jq -c --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg o "$(selected_org)" \
-    '{starting: (.starting + {asked: $now, org: $o})}')" || return 1
+  start_put "$1" "$START_ID" "$(start_raw "$1" | jq -c --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg o "$(selected_org)" --argjson m "$2" \
+    '{starting: (.starting + {asked: $now, org: $o} + (if $m == {} then {} else {more: $m} end))}')" || return 1
   START_KEY=''
 }
 
@@ -422,7 +452,7 @@ start_ask() {
 start_run() {
   local verb=$1 key=$2 root=$3 more=$4 rc err said; shift 4
   LEFT=''
-  start_ask "$key" || { WHY="its reservation was taken by another session"; return 1; }
+  start_ask "$key" "$more" || { WHY="its reservation was taken by another session"; return 1; }
   worker_start "$root" "$@"; rc=$?
   if [ $rc -eq 1 ]; then
     if start_refused; then
@@ -448,7 +478,7 @@ start_ended() {
       die "$1: worker-start failed and nothing runs; after reading failedStage (orca skills get orchestration --reference references/recovery-and-cleanup.md) run the same $1 again: $(oc_said)" ;;
     3) printf 'crew: %s: %s: whether a worker runs is not known: %s. Do not start it by hand: the watch looks again, and so does the same %s\n' "$1" "$2" "$WHY" "$1" >&2; exit 3 ;;
     4) exit 4 ;;
-    5) warn "$1: $2: $(unseen_start)" ;;
+    5) warn "$1: $2: $(unseen_start '' brief)" ;;
   esac
   return 0
 }
@@ -496,10 +526,20 @@ start_mend() {
     lost) cause="lost $ST_D" told="its start was cut off, and the worker it started ($ST_D) is gone: crew.sh resume $key continues it" ;;
     free) start_drop "$key" "$ST_ID" || return 0
       told="its start was cut off before a worker ran: nothing runs, start it again"
+      # A task's worker or a handover is no ticket's start: the same command, not start.
+      ! printf '%s' "$t" | jq -e '(.worker_kind // "") != ""' >/dev/null || told="its start was cut off before a worker ran: nothing runs, crew.sh dispatch $key with the same task starts it again"
+      ! printf '%s' "$t" | jq -e '.handover == true' >/dev/null || told="its start was cut off before a worker ran: nothing runs, crew.sh adopt $key with the same pull request hands it over again"
       [ ! -f "$DIR/starting/$key.left" ] || told="$told (it uses the workspace left, $(cat "$DIR/starting/$key.left"))"
       [ -z "$ST_D" ] || cause="lost $ST_D" told="its resume was cut off before a worker ran: crew.sh resume $key runs it again"
       # The watch's own resume of a lost worker, not settled yet: lost.sh tells how that one ended.
       [ -z "$ST_D" ] || [ ! -e "$DIR/watch/$key.lost/$ST_D/claimed" ] || [ -e "$DIR/watch/$key.lost/$ST_D/told" ] || told='' ;;
+    # The worker runs, and others may take a ticket that is not locked. The id changes with each look.
+    pending) at=$(printf '%s' "$t" | jq -r '.starting.asked // .starting.at // "" | fromdateiso8601? // 0')
+      [ $(($(date +%s) - at)) -ge "${HI_START_PENDING:-3600}" ] && [ "$(cat "$DIR/starting/$key.told" 2>/dev/null)" != "pending $ST_D" ] || return 0
+      EV_CAUSE="unlocked $ST_D" event "$key" "$run" "$(printf '%s' "$t" | jq -r '.url // .workspace // .title // .key')" \
+        "its worker, $ST_D, runs, but the ticket is still not locked: $WHY; the watch goes on trying" </dev/null \
+        && printf 'pending %s\n' "$ST_D" >"$DIR/starting/$key.told"
+      return 0 ;;
     unknown) [ -z "$WAIT" ] && [ "$(cat "$DIR/starting/$key.told" 2>/dev/null)" != "$id" ] || return 0
       EV_CAUSE="begun $id" event "$key" "$run" "$at" "its start was cut off, and whether a worker runs is not known: $WHY" </dev/null \
         && printf '%s\n' "$id" >"$DIR/starting/$key.told"
@@ -532,7 +572,7 @@ cmd_start() {
   need_jq
   local key='' title='' spec='' repo='' base='' parent='' extra='{}' type='' slug='' branch='' named_branch='' ws='' root='' named=1
   local run='' handle='' model='' effort='' decided='' take=plain setup_t=420 timeout='' name dir='' fields bad sf werr wout rc place
-  local AGENT MODEL EFFORT WFLAGS WFIELD WHY SLABEL SMODEL SEFFORT LEFT='' left='' runner=''
+  local AGENT MODEL EFFORT WFLAGS WFIELD WHY SLABEL SMODEL SEFFORT LEFT='' left='' fresh='' runner=''
   [ $# -gt 0 ] && case "$1" in -*) ;; *) key=$1; shift ;; esac
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -586,7 +626,7 @@ cmd_start() {
     if [ -d "$left" ]; then
       bad=$(start_unfit "$left" "$base" "$repo")
       [ -z "$bad" ] || die "start: $key: an earlier start left the workspace $left, and $bad; nothing started. Look at it first: --workspace $left starts in it as it is, and once it is removed a start makes a new one"
-      ws=$left
+      ws=$left fresh=1
     else left=''; fi
   fi
   if [ -z "$named_branch" ] && [ -z "$ws" ]; then
@@ -607,6 +647,10 @@ cmd_start() {
   [ -f "$DIR/specs/$key.md" ] || { mkdir -p "$DIR/specs" && cp "$sf" "$DIR/specs/$key.md"; }
   start_reserve start "$key" "$fields" "$take"
   rm -f "$DIR/starting/$key.left" "$DIR/starting/$key.making"
+  if [ -n "$left" ] && [ -n "$fresh" ]; then
+    start_fresh "$ws" "$base" "$branch"
+    start_put "$key" "$START_ID" "$(jq -nc --arg b "$(git -C "$ws" branch --show-current 2>/dev/null)" '{branch: $b}')" || :
+  fi
   # Orca runs a workspace's setup only as it makes it, and that start was cut off.
   [ -z "$left" ] || runner=$(ws_runner "$left")
   [ ! -f "$runner" ] || setup_left "$runner" >>"$sf"

@@ -76,7 +76,9 @@ check 'watch: finished at the next look' "$(state)" '1 ctx_new1 1 done running'
 # --- the same under dispatch, adopt's shared half, and resume
 disp() { (cd "$T/root" && bash "$C" dispatch rv-1 --kind review --title t --workspace "$T/ws/rv" --task-file "$T/spec" --root "$T/root" >/dev/null 2>"$T/err"); }
 fresh; mkdir -p "$T/ws/rv"; export FAKE_KEY=rv-1
-(FAKE_KILL=after disp) 2>/dev/null
+(FAKE_KILL=before disp) 2>/dev/null; bash "$C" watch >/dev/null 2>&1
+has 'a dispatch cut off before a worker ran: the command that runs it again' "$(told)" 'rv-1	its start was cut off before a worker ran: nothing runs, crew.sh dispatch rv-1 with the same task'
+fresh; mkdir -p "$T/ws/rv"; (FAKE_KILL=after disp) 2>/dev/null
 disp; rc=$?
 check 'dispatch killed inside worker-start, run again: the same worker' "$rc $(starts) $(bash "$C" get --last rv-1 | jq -r '"\(.dispatch) \(.starting)"')" '0 1 ctx_new1 null'
 fresh
@@ -91,11 +93,17 @@ check 'resume killed: the lost worker is still the one recorded' "$(starts) $(fa
 bash "$C" resume widgets-8 >/dev/null 2>&1; rc=$?
 check 'resume again: the worker it had started' "$rc $(starts) $(fact '"\(.dispatch) \(.resumed | join(","))"')" '0 2 ctx_new2 ctx_new1'
 
+fresh; start >/dev/null
+{ FAKE_KILL=after FAKE_STATE=failed bash "$C" resume widgets-8 >/dev/null; } 2>/dev/null
+bash "$C" watch >/dev/null 2>&1
+check 'resume killed, found by the watch: the spec its worker got is known' "$(fact '"\(.dispatch) \(.resumed_for) \(.resumed_spec)"')" "ctx_new2 ctx_new2 $S/specs/widgets-8.resumed.md"
+
 # --- an entry that cannot be read is not a free key (highness#548)
 for bad in '{broken' ''; do
   fresh; bash "$R" list >/dev/null; printf '%s' "$bad" >"$T/state/register/widgets-8.json"
   bash "$C" get --any widgets-8 >/dev/null 2>&1; rc=$?
   start >/dev/null; rc="$rc $?"
+  has "an entry of [$bad]: names its file, as no command works on it" "$(cat "$T/err")" "Look at its file, $T/state/register/widgets-8.json"
   bash "$C" record widgets-8 '{"dispatch":"ctx_x"}' >/dev/null 2>&1
   check "an entry of [$bad]: get 2, not started, not overwritten" "$rc $(starts) [$(cat "$T/state/register/widgets-8.json")]" "2 3 0 [$bad]"
 done
