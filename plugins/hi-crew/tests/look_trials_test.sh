@@ -81,6 +81,15 @@ check 'a slow slide is held against the average: a fall' "$(score '[.found, .fel
 named 3; six; named 2; six; check '…and once told, it is not told again' "$(score .fell) $(offers length)" 'false 1'
 rm -rf "$T/state"; named 6; six; named 0; six; named 6; six; named 3; six; check 'repaired, a new fall is told: the old low score is no part of the measure' "$(offers length)" 2
 
+# The first low score is of one day, the second of the next: the line dates the change by the first.
+rm -rf "$T/state"; echo "$both" >"$T/judged"; trials >/dev/null; echo claude-next >"$T/model"; echo '{"found": []}' >"$T/judged"
+jq -nc '{kind: "report", crew: "look", look: "n", key: "k", status: "looked", model: "claude-next", prompt: "1", items: []}' | bash "$R" log append -
+day() { jq -nr --argjson t "$1" '$t | todate[:10]'; }; d1=$(($(date +%s) + 86400))
+score1() { HIGHNESS_NOW=$(jq -nr --argjson t "$d1" '$t | todate') bash "$R" log append -; }
+score '.settled = false | .fell = true | .found = 0 | .model = "claude-next" | .score = "s1"' | jq -c 'del(.at)' | score1
+HI_NOW=$((d1 + 2 * 86400)) trials >/dev/null; has 'the change is dated by the first low score' "$(offers '.[0].text')" "its model, $(day "$d1")"
+echo claude-opus-5-6 >"$T/model"
+
 # Two models in turn: each is tried once, not at every turn.
 rm -rf "$T/state"; echo "$both" >"$T/judged"
 turn() { echo "$1" >"$T/model"; jq -nc --arg m "$1" '{kind: "report", crew: "look", look: $m, key: "k", status: "looked", model: $m, prompt: "1", items: []}' | bash "$R" log append -; trials | sed -n 1p; }

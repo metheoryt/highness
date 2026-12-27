@@ -39,7 +39,7 @@ lt_state() {
     # A fall that was told is the measure only until the next score: a repaired look is held against what it does now.
     | ($ok[(($ok | map(.fell) | rindex(true)) // -1) + 1:] | if . == [] then $ok[-1:] else . end) as $base
     | ($last != null and $last.settled == false and $last.prompt == $p and $last.model == $m) as $confirm
-    | {model: $m, now: $now, confirm: (if $confirm then $last.score else null end),
+    | {model: $m, first: (if $confirm then $last.at else null end), confirm: (if $confirm then $last.score else null end),
        prev: ($base | if . == [] then null else {found: (map(.found) | add / length), alarms: (map(.alarms) | add / length), runs: map({at, prompt, model})} end),
        why: (if $confirm then "to see whether its fall repeats" elif $new == null then "this set has no score yet"
          elif $new.prompt != $p then "its instructions changed"
@@ -127,7 +127,7 @@ cmd_look_trials() {
       # Offered before it is logged: a line that could not be kept is tried again, and its key brings it once.
       line=$(printf '%s' "$score" | jq -c --argjson s "$st" '$s.prev as $p
         # What changed among the scores it is held against and since, each with the day of the first score that had it.
-        | ($p.runs + [{prompt, model, at: ($s.now | todate)}]) as $r
+        | ($p.runs + [{prompt, model, at: $s.first}]) as $r
         | def seen(f): [range(1; $r | length) as $i | select(($r[$i] | f) != ($r[$i - 1] | f)) | $r[$i].at[:10]] | last // empty;
         {type: "look", key: $s.confirm,
         text: ("The fresh agent that reads a change before its merge got worse, twice: of \(.known) known defects it named \(.found), on average \($p.found | . * 10 | round / 10) before; false ones on clean changes \(.alarms), \($p.alarms | . * 10 | round / 10) before. Changed in that time: "
