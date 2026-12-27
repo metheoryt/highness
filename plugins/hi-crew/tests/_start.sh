@@ -93,7 +93,7 @@ die9() { kill -9 "$(jq -r .starting.pid "$HIGHNESS_STATE/register/$FAKE_KEY.json
 case "$1 $2" in
   "issue view") [ "${GH_KILL:-}" != view ] || die9
     jq -nc --arg n "$3" --slurpfile l "$FAKE_T/labels" --slurpfile c "$FAKE_T/comments" '{number: ($n | tonumber), title: "T", state: "OPEN",
-      url: "https://github.com/acme/widgets/issues/\($n)", labels: ($l[0] | map({name: .})), comments: $c, assignees: [], body: ""}' ;;
+      url: "https://github.com/acme/widgets/issues/\($n)", labels: ($l[0] | map({name: .})), comments: $c, assignees: (env.FAKE_OWNER // "" | if . == "" then [] else [{login: .}] end), body: ""}' ;;
   "api user") echo me ;;
   "issue edit") echo '["ready","in-progress"]' >"$FAKE_T/labels"; [ "${GH_KILL:-}" != labelled ] || die9 ;;
   "issue comment") jq -Rsc '{author: {login: "me"}, createdAt: (now | todate), body: .}' >>"$FAKE_T/comments"

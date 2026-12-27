@@ -49,13 +49,15 @@ case "$1 $2" in
   "orchestration worker-show")
     case " ${FAKE_LIVE:-} " in
       *" $4 "*) echo '{"ok":true,"result":{"state":"running","stage":"running"}}' ;;
+      *" $4=starting "*) echo '{"ok":true,"result":{"state":"starting","terminal":"term_pane"}}' ;;
       *) if [ -n "${FAKE_PANE:-}" ]; then
            printf '{"ok":true,"result":{"state":"failed","stage":"process_exited","liveness":"exited","terminal":"%s","terminalState":"retained"}}\n' "$FAKE_PANE"
          else echo '{"ok":true,"result":{"state":"failed","stage":"process_exited","liveness":"exited"}}'; fi ;;
     esac ;;
   "terminal show")
     # A closed pane still answers ok, disconnected (measured); a vanished one is not found.
-    case "${FAKE_PANE_GONE:-}" in
+    gone=${FAKE_PANE_GONE:-}; [ "$4" != term_new ] || gone=''   # the one opened since
+    case "$gone" in
       closed) echo '{"ok":true,"result":{"terminal":{"status":null,"connected":false}}}' ;;
       ?*) echo '{"ok":false,"error":{"code":"terminal_not_found"}}'; exit 1 ;;
       *) # FAKE_CUT: a preview cut inside an emoji, a lone surrogate jq 1.8 rejects outright.
@@ -72,7 +74,7 @@ case "$1 $2" in
       echo '{"pid":4242,"sessionId":"sid1"}' >"$FAKE_CFG/sessions/4242.json"
     fi
     echo '{"ok":true}' ;;
-  "terminal wait") echo '{"ok":true}' ;;
+  "terminal wait") [ -z "${FAKE_HELD:-}" ] || ls "$FAKE_HELD" >"$FAKE_LOG.held"; echo '{"ok":true}' ;;
   "account list") echo '{"ok":true,"result":{"claude":{"systemDefaultOrganizationUuid":"org-1"}}}' ;;
   "terminal list") # FAKE_TL: the file it answers; none: the call fails
     if [ -f "${FAKE_TL:-/nonexistent}" ]; then cat "$FAKE_TL"; else echo '{"ok":false}'; exit 1; fi ;;
@@ -517,6 +519,16 @@ inpane FAKE_START=1 FAKE_SCREEN_SENT="$T/account.scr"
 asked 'relaunched, listed, on the account question' 'This session belongs to another account'
 inpane FAKE_START=1 FAKE_PANE_GONE=closed FAKE_CREATE=1 FAKE_SCREEN_SENT="$T/account.scr"
 asked 'new terminal on the account question' 'This session belongs to another account' term_new
+# Run again while it still waits, and once more when it was answered: that same terminal, no second copy.
+again() { out=$(FAKE_PANE=term_pane FAKE_PANE_GONE=closed FAKE_CREATE=1 FAKE_SCREEN_SENT="$1" HI_RESUME_START_WAIT=1 bash "$C" resume AB-1 2>&1); rc=$?; }
+inpane FAKE_PANE_GONE=closed FAKE_CREATE=1 FAKE_SCREEN_SENT="$T/trust.scr"
+asked 'new terminal on the folder trust' 'folder-trust' term_new
+again "$T/trust.scr"
+check 'run again while it waits: refused, no second terminal' "$rc $(grep -c . "$FAKE_LOG.create")" '2 1'
+: >"$FAKE_LOG.send"; again ''   # the person chose "No, exit": a shell is left, which has no account of its own
+has 'run again after "No, exit": relaunched there on the account' "$(cat "$FAKE_LOG.send")" "--terminal term_new --text CLAUDE_CONFIG_DIR='$T/cfg' claude --resume sid1"
+running 4343 sid1 term_new; again ''
+check 'run again once answered: the Dispatch goes there, no second terminal' "$rc $(grep -c . "$FAKE_LOG.create") $(grep -c -- '--terminal term_new' "$FAKE_LOG")" '0 1 1'
 
 # Orca answered ok, but did not see the turn start: the Dispatch exists and is recorded, the brief
 # is not called delivered. Its warning on stderr does not break the receipt (item 4).
@@ -535,8 +547,19 @@ inpane FAKE_START=1 FAKE_STATE=outcome_unknown FAKE_WARN="$W" FAKE_SCREEN_STARTE
 unseen 'the question came up on the send'
 has 'the question came up on the send: named' "$out" 'This session belongs to another account'
 has 'the question came up on the send: its pane' "$out" 'term_pane'
+has 'the question came up on the send: how to give it the brief after' "$out" "orchestration send --to 'dispatch:ctx_new'"
+has 'and that names its Task and its spec' "$out" "Task task_new, Dispatch ctx_new. Your brief did not reach you. Read $S/specs/AB-1.note.md"
+has 'and that file is the note it was sent, the kept answer in it' "$(cat "$S/specs/AB-1.note.md")" '  > Yes, rename it'
 inpane FAKE_START=1 FAKE_STATE=starting FAKE_WARN='agent_not_ready: the agent is still starting'
 unseen 'agent not ready'
+inpane FAKE_START=1 FAKE_STATE=starting FAKE_WARN='agent_not_ready: the agent is still starting' FAKE_SCREEN_STARTED="$T/account.scr"
+has 'still starting, a question on its pane: named' "$out" 'This session belongs to another account'
+hasnt 'still starting: Orca gives the brief itself, so no command gives it twice' "$out" 'orchestration send --to'
+inpane FAKE_START=1 FAKE_STATE=outcome_unknown FAKE_LIVE=ctx_new=starting FAKE_SCREEN_STARTED="$T/account.scr"
+hasnt 'its answer lost, and Orca says it is still starting: the same' "$out" 'orchestration send --to'
+mkdir -p "$S/../held"; HM=$(jq -cn --arg w "$(bash "$C" get AB-1 | jq -r '.workspace | if type == "object" then .path else . end | sub("^[^/]*::"; "")')" '{workspace: $w, session: "sid1", key: "AB-1", via: "crew"}'); echo "$HM" >"$S/../held/1.json"
+inpane FAKE_START=1 FAKE_HELD="$S/../held"
+check 'its pause is gone while the session opened again comes up' "$rc $(cat "$FAKE_LOG.held")" '0 '
 inpane FAKE_START=1 FAKE_STATE=
 unseen 'a receipt with no state'
 fresh; rm -rf "$T/proc" "$P"/*.jsonl; rm -f "$FAKE_LOG.send" "$FAKE_LOG.create"
