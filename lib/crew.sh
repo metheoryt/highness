@@ -5748,8 +5748,8 @@ cmd_resume() {
   ws=$(printf '%s' "$facts" | jq -r "$WS_PATH")
   run=$(printf '%s' "$facts" | jq -r '.run // empty')
   [ -n "$ws" ] && [ -d "$ws" ] || die "resume: $key's workspace is gone (${ws:-none recorded}); start it afresh with /hi-crew:start"
-  # git there would work on a checkout around it, if any.
-  [ -e "$ws/.git" ] || [ -z "$(fact "$facts" branch)" ] || die "resume: $key: its workspace $ws is broken: its .git is gone; \`git worktree repair $(q "$ws")\` in the main checkout brings it back; nothing started"
+  # Its .git gone, inside another checkout: a worker there would work on that one.
+  [ -e "$ws/.git" ] || ! git -C "$ws" rev-parse --git-dir >/dev/null 2>&1 || die "resume: $key: its workspace $ws is broken: its .git is gone, so git there works on the checkout around it; \`git worktree repair $(q "$ws")\` in the main checkout brings it back; nothing started"
   [ -n "$run" ] || die "resume: no Run recorded for $key"
   spec=$(printf '%s' "$facts" | jq -r '.spec // empty'); [ -n "$spec" ] || spec="$DIR/specs/$key.md"
   [ -f "$spec" ] || die "resume: no spec copy for $key ($spec); build one with crew.sh spec and record it as \"spec\""
