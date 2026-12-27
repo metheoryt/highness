@@ -39,6 +39,8 @@ now() { if [ -n "${HIGHNESS_NOW:-}" ]; then jq -nr 'env.HIGHNESS_NOW | fromdatei
 # JQ_REFS: `refs($repos; $own)`, the tickets a text names, in order, once each, as {t, ref}: `ref` is owner/repo#12 in lower case
 # or a key, null when it cannot be told whose it is. $repos: every owner/repo known; $own: those of the goal's tickets.
 JQ_REFS='
+  # What stands in parentheses is an aside, but for the target of a markdown link, which stands for the whole link.
+  def plain: gsub("\\[[^\\[\\]]*\\]\\((?<u>[^()\\s]+)\\)"; " \(.u) ") | until(test("\\([^()]*\\)") | not; gsub("\\([^()]*\\)"; ""));
   def full($repos): ascii_downcase as $n | [$repos[] | select(. == $n or (split("/") | last) == $n)] | if length == 1 then .[0] else null end;
   def refs($repos; $own): [match("https?://github\\.com/(?<u>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/(?<w>issues|pull)/(?<un>[0-9]+)|https?://[^\\s)]*/(?:browse|issue)/(?<uk>[A-Za-z][A-Za-z0-9_]*-[0-9]+)|https?://[^\\s)]+|(?<![A-Za-z0-9_./#-])(?<r>[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)?#(?<n>[0-9]+)(?![A-Za-z0-9_])|(?<![A-Za-z0-9_./#-])(?<k>[A-Za-z][A-Za-z0-9_.-]*-[0-9]+)(?![A-Za-z0-9_-])"; "g")
       | (.string | if startswith("http") then sub("[.,;:>\"]+$"; "") else . end) as $t | ([.captures[] | select(.name != null and .string != null) | {key: .name, value: .string}] | from_entries) as $c
@@ -85,14 +87,13 @@ named() {
   jq -c --slurpfile reg "$W/reg" --argjson repos "$REPOS" --argjson keys "$KEYS" "$JQ_REFS"'
     def pull: test("/(pulls?|merge_requests)/[0-9]");
     .id as $g | (.plan | if type == "string" then . else tojson end) as $plan
-    # The ticket an entry is: its url or key, or, linked with none, its first ref.
+    # The ticket an entry is: its url or key, or, linked with none, the first of its refs that is no pull request (judged).
     | ([$reg[] | select(.parent == $g and .kind == "pointer" and .source == null)
-        | [([.url, .key] + (if .key then [] else [(.refs // [])[] | strings | select(pull | not)][:1] end))[] | strings | select(. != "" and (pull | not))] as $said
-        | select($said != []) | {url, said: $said[0], ticket: ([$said[] | refs($repos; [])[].ref | values][0])}]) as $mine
-    | ([$mine[].ticket | values] | unique) as $own
+        | [([.url, .key] + (if .key then [] else .refs // [] end))[] | strings | select(. != "" and (pull | not))] as $said
+        | select($said != []) | {url, said: $said[0], tickets: [$said[] | refs($repos; [])[].ref | values]}]) as $mine
+    | ([$mine[].tickets[]] | unique) as $own
     | ([$own[] | select(contains("#")) | split("#")[0]] | unique) as $o
-    # What stands in parentheses is an aside, but for the target of a markdown link.
-    | ($plan | gsub("\\]\\((?<u>[^()\\s]+)\\)"; "] \(.u) ") | until(test("\\([^()]*\\)") | not; gsub("\\([^()]*\\)"; ""))) as $text
+    | ($plan | plain) as $text
     | ($text | refs($repos; $o)) as $all
     # Its place: sentence by sentence; the steps between arrows, or the tickets one by one.
     | (reduce ($text | splits("\n|\\.(?=\\s|$)")) as $line ({n: 0, step: {}, named: {}};
@@ -100,8 +101,9 @@ named() {
         | if ($steps | length) > 1 then reduce $steps[] as $x (.; .n += 1 | .n as $n
               | reduce ($x | refs($repos; $o)[].ref | values) as $r (.; .step[$r] //= $n))
           else reduce ($line | refs($repos; $o)[].ref | values) as $r (.; .n += 1 | .named[$r] //= .n) end)) as $at
-    | {goal: $g, plan: $plan, own: ($own - [$mine[] | select(.url != null and (.url | IN($all[].t))) | .ticket]),
-       lost: ([$all[] | select(.ref == null) | .t] + [$mine[] | select(.ticket == null) | .said] | unique),
+    | {goal: $g, plan: $plan, own: [$mine[] | select(.url == null or (.url | IN($all[].t) | not)) | .tickets | select(. != [])],
+       lost: ([$all[] | select(.ref == null) | .t] + [$mine[] | select(.tickets == []) | .said]
+           + (if $all == [] and ($plan | refs($repos; $o)) != [] then ["the plan: every ticket it names stands in parentheses"] else [] end) | unique),
        list: [$all[].ref | values], at: ($at.named + $at.step)}' "$W/do"
 }
 
@@ -109,12 +111,12 @@ named() {
 judged() {
   jq -c --slurpfile t "$W/tickets" --argjson repos "$REPOS" --argjson keys "$KEYS" "$JQ_REFS"'
     ($t | map({key: .ref, value: .}) | from_entries) as $s
-    | .list as $list | .own as $own
+    | .list as $list | ([.own[] | map(select($s[.].state != "pr"))[0] | values] | unique) as $own
     | .at as $at | def at($r): $at[$r];
       def open: $s[.].state == "open";
       # What a ticket says it comes after, and before.
-      def says: . as $r | [$s[$r].text | split("\n")[] | select(test("^\\s*(?:[-*]\\s+)?(?:\\*\\*After:?\\*\\*:?\\s|After:?\\s+(?:https?://|[A-Za-z0-9_./-]*#[0-9]|[A-Za-z][A-Za-z0-9_]*-[0-9]))"))
-          | gsub("\\([^()]*\\)"; "") | sub("^\\s*(?:[-*]\\s+)?\\**After\\**:?\\s+"; "") | [splits("\\.(?=\\s|$)")][0] | [splits("\\bbefore\\b")]] as $l
+      def says: . as $r | [$s[$r].text | split("\n")[] | plain | select(test("^\\s*(?:[-*]\\s+)?(?:\\*\\*After:?\\*\\*:?\\s|After:?\\s+(?:https?://|[A-Za-z0-9_./-]*#[0-9]|[A-Za-z][A-Za-z0-9_]*-[0-9]))"))
+          | sub("^\\s*(?:[-*]\\s+)?\\**After\\**:?\\s+"; "") | [splits("\\.(?=\\s|$)")][0] | [splits("\\bbefore\\b")]] as $l
         | ([$r | select(contains("#")) | split("#")[0]]) as $o
         | {after: [$l[][0] | refs($repos; $o)[].ref | values], before: [$l[][1:][] | refs($repos; $o)[].ref | values]};
     {goal, plan,
@@ -161,9 +163,8 @@ cmd_check() {
   KEYS=$(jq -sc --argjson r "$REPOS" '[.[] | .key // empty | ascii_downcase | capture("^(?<p>.*)-[0-9]+$") // empty | .p] | unique - [$r[] | split("/") | last]' "$W/reg") || return 1
   jq -c --arg o "$only" 'select(.kind == "goal" and (if $o != "" then .id == $o else .state != "parked" end) and (.plan // "") != "")' "$W/goals" >"$W/do"
   [ -z "$only" ] || [ -s "$W/do" ] || die "no goal $only with a plan"
-  named >"$W/named" && jq -r '.own[], .list[]' "$W/named" >"$W/all" && read_tickets <"$W/all" || return 1
+  named >"$W/named" && jq -r '.own[][], .list[]' "$W/named" >"$W/all" && read_tickets <"$W/all" || return 1
   if [ -n "$ASKED" ] && [ ! -s "$W/tickets" ]; then
-    [ -z "$timer" ] || rm -f "$P/tried"
     echo 'plan-order: no ticket could be read; the last check stands' >&2; return 1
   fi
   judged <"$W/named" >"$W/out" || return 1
@@ -194,7 +195,8 @@ hi_state_format || exit 2
 command -v jq >/dev/null 2>&1 || die 'jq is required'
 cmd=${1:-}; [ $# -eq 0 ] || shift
 case "$cmd" in
-  check) cmd_check "$@" ;;
+  # A timed check that failed, whatever stopped it, is tried again at the next hourly look.
+  check) cmd_check "$@" || { rc=$?; [ "${1:-}" != --timer ] || rm -f "$P/tried"; exit "$rc"; } ;;
   section) cmd_section ;;
   *) die 'usage: plan-order.sh check [<goal> | --timer] | section' ;;
 esac

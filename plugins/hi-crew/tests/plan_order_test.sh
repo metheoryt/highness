@@ -76,11 +76,14 @@ has 'another forge, and a key nobody knows, are said and not dropped' "$O" 'or p
 hasnt 'an entry the plan names by its link is in the list' "$O" 'xy-9'
 bash "$L/register.sh" remove x9; bash "$L/register.sh" remove x8; bash "$L/register.sh" remove x6; bash "$L/goal.sh" drop s 'over' >/dev/null 2>&1 || bash "$L/register.sh" remove s
 goal a 'See [the list](https://github.com/acme/app/issues/3) -> #2 (after #1, split out #8). https://forge.example/a/b/issues/12'; is 8 OPEN; is 9 OPEN
-under a a8 '{"refs":["https://github.com/acme/app/pull/40","https://github.com/acme/app/issues/8"]}'; under a a9 '{"key":"acme/app#9","url":"https://forge.example/a/b/issues/1"}'; O=$(plan check a)
+under a a8 '{"refs":["https://github.com/acme/app/pull/40","acme/app#41","acme/app#8"]}'; under a a9 '{"key":"acme/app#9","url":"https://forge.example/a/b/issues/1"}'; O=$(plan check a)
 has 'an aside is no part of the list, nor is a link that only begins the same; a pull request linked first hides no issue' "$O" 'open under it, not in the list: acme/app#8, acme/app#9
 '
 hasnt 'nor is a closed one in it blamed' "$O" 'closed,'; hasnt 'the target of a link is read' "$O" 'acme/app#3'
 for i in a8 a9 a; do bash "$L/register.sh" remove $i; done; is 8 CLOSED
+goal b '(#8 -> #2)'; under b b8 '{"refs":["acme/app#8"]}'; has 'a plan all in parentheses is not taken for an empty one' "$(plan check b)" 'every ticket it names stands in parentheses'
+bash "$L/register.sh" add b '{"plan":"#4 -> #5"}'; is 4 OPEN '**After** [#99, the list](https://github.com/acme/app/issues/5) (long ago).'; is 5 OPEN; bash "$L/register.sh" remove b8; under b b4 '{"refs":["acme/app#4"]}'
+has 'what a ticket waits for may be a link' "$(plan check b)" 'acme/app#4 stands before acme/app#5'; for i in b4 b; do bash "$L/register.sh" remove $i; done; is 4 OPEN
 
 echo '--- silence is no agreement'
 at 3.1; has 'a check that stopped says so, though all agreed' "$(sec)" 'STOPPED, last on 2026-01-01'
@@ -94,6 +97,9 @@ at 4.4; plan check --timer >/dev/null; has 'but within the hour' "$(sec)" 'still
 : >"$T/asked"; at 4.5; plan check --timer >/dev/null; check 'and then no more' "$(cat "$T/asked")" ''
 bash "$L/goal.sh" park g >/dev/null; for d in 6 8 10; do at $d; plan check --timer >/dev/null; done; bash "$L/goal.sh" drive g >/dev/null
 hasnt 'all parked meanwhile: it did not stop' "$(sec)" STOPPED
+
+at 18; plan check >/dev/null; at 20; echo '{' >"$T/state/register/bad.json"; plan check --timer >/dev/null; rm "$T/state/register/bad.json"; at 20.05; : >"$T/asked"; plan check --timer >/dev/null
+check 'a register that did not read: tried again in an hour too' "$(grep -c graphql "$T/asked")" 1
 
 echo '--- a tracker with keys'
 mkdir -p "$T/repo"; mkdir "$T/lib2"; cp "$L"/* "$T/lib2/" 2>/dev/null
