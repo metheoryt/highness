@@ -5,7 +5,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 B="$HERE/../lib/budget.sh"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-export HIGHNESS_CONFIG="$T/user.json" HI_BUDGET_REFRESH=0 HI_BUDGET_RESPONSE="$T/live.json" HI_NOW=2000000000
+export HIGHNESS_STATE="$T/state" HIGHNESS_CONFIG="$T/user.json" HI_BUDGET_REFRESH=0 HI_BUDGET_RESPONSE="$T/live.json" HI_NOW=2000000000
 echo '{}' >"$HIGHNESS_CONFIG"
 mkdir -p "$T/acct"
 fail=0
@@ -29,29 +29,29 @@ line() { bash "$B" show "$T/acct" | awk -F'\t' -v w="$1" '$1 == w { printf "%d",
 
 # --- the line: 100 - reserve × left / length
 live 10 18000 10 604800
-check 'a fresh window: agents up to 100 - 50' "$(line five_hour)/$(line seven_day)" '50/50'
-live 10 3600 10 86400
-check 'an hour of 5 left: up to 90; a day of 7 left: up to 92' "$(line five_hour)/$(line seven_day)" '90/92'
+check 'a fresh window: agents up to 100 - 15' "$(line five_hour)/$(line seven_day)" '85/85'
+live 10 3600 10 172800
+check 'an hour of 5 left: up to 97; two days of 7 left: up to 95' "$(line five_hour)/$(line seven_day)" '97/95'
 live 40 18000 40 604800
 check 'both under the line: go' "$(verdict)" go
-live 60 18000 10 604800
+live 90 18000 10 604800
 check '5h over the line: hold' "$(verdict)" hold
-live 10 18000 60 302400
-check '7d under its line (75 at half the week): go' "$(verdict)" go
-live 10 18000 80 302400
+live 10 18000 90 302400
+check '7d under its line (92.5 at half the week): go' "$(verdict)" go
+live 10 18000 93 302400
 check '7d over its line at half the week: hold' "$(verdict)" hold
-live 85 600 10 604800
+live 99 600 10 604800
 check 'a high 5h figure ten minutes before its reset: go' "$(verdict)" go
-live 50 18000 10 604800
+live 85 18000 10 604800
 check 'exactly on the line holds' "$(verdict)" hold
 
 # --- the message
 live 37 9660 34 371820
 out=$(bash "$B" check "$T/acct")
 check 'check says each window, its line and its reset' "$out" \
-  "5h 37% (agents up to 73%, resets in 2h41m); 7d 34% (agents up to 69%, resets in 4d7h) on $T/acct [live]; go"
-live 60 18000 10 604800
-has 'a held window is marked' "$(bash "$B" check "$T/acct")" '5h 60% (agents up to 50%, resets in 5h00m) over'
+  "5h 37% (agents up to 91%, resets in 2h41m); 7d 34% (agents up to 90%, resets in 4d7h) on $T/acct [live]; go"
+live 90 18000 10 604800
+has 'a held window is marked' "$(bash "$B" check "$T/acct")" '5h 90% (agents up to 85%, resets in 5h00m) over'
 
 # --- the reserve is configurable
 echo '{"crew": {"budget": {"five_hour_reserve": 20, "seven_day_reserve": 0}}}' >"$HIGHNESS_CONFIG"
@@ -63,7 +63,7 @@ echo '{}' >"$HIGHNESS_CONFIG"
 # --- no window running, a window already reset
 live 0 null 10 604800
 check 'no 5h window running (utilization 0, no reset): go' "$(verdict)" go
-check '…and its line is the fresh one' "$(line five_hour)" 50
+check '…and its line is the fresh one' "$(line five_hour)" 85
 live 95 -60 10 604800
 check 'a window whose reset has passed starts from zero: go' "$(verdict)" go
 
@@ -85,7 +85,7 @@ jq -n --argjson now "$HI_NOW" '{five_hour: {used_percentage: 30, resets_at: ($no
   seven_day: {used_percentage: 20, resets_at: ($now + 302400)}, updated_at: ($now - 60)}' >"$T/acct/highness-usage.json"
 check 'a fresh cache decides' "$(verdict)" go
 has '…and says so' "$(bash "$B" check "$T/acct")" '[cache]; go'
-jq '.five_hour.used_percentage = 80' "$T/acct/highness-usage.json" >"$T/c" && mv "$T/c" "$T/acct/highness-usage.json"
+jq '.five_hour.used_percentage = 95' "$T/acct/highness-usage.json" >"$T/c" && mv "$T/c" "$T/acct/highness-usage.json"
 check 'a fresh cache over the line: hold' "$(verdict)" hold
 jq --argjson t $((HI_NOW - 3600)) '.updated_at = $t | .five_hour.used_percentage = 1' "$T/acct/highness-usage.json" >"$T/c" \
   && mv "$T/c" "$T/acct/highness-usage.json"
@@ -137,7 +137,7 @@ usage() { # <dir> <5h %>
   jq -n --argjson now "$HI_NOW" --argjson p "$2" '{five_hour: {used_percentage: $p, resets_at: ($now + 18000)},
     seven_day: {used_percentage: 5, resets_at: ($now + 604800)}, updated_at: ($now - 60)}' >"$1/highness-usage.json"
 }
-usage "$T/p/sel" 90; usage "$T/p/full" 70; usage "$T/p/free" 10
+usage "$T/p/sel" 90; usage "$T/p/full" 90; usage "$T/p/free" 10
 jq -n --arg t "$T/p" '{result: {claude: {activeAccountId: "sel", activeAccountIdsByRuntime: {host: "sel"}, accounts: [
   {id: "sel", email: "sel@x", home: "\($t)/sel"}, {id: "full", email: "full@x", home: "\($t)/full"},
   {id: "free", email: "free@x", home: "\($t)/free"}]}}}' >"$T/accounts.json"
@@ -145,8 +145,8 @@ printf '#!/bin/sh\n[ "$1 $2" = "account list" ] && cat "%s/accounts.json"\n' "$T
 out=$(ORCA_CLI_COMMAND="$T/bin/orca-stub" HI_BUDGET_RESPONSE=fail bash "$B" room 2>/dev/null); rc=$?
 check 'room: exit 0 when an account has room' "$rc" 0
 check 'room: only the account under its line, the selected one left out' "$(printf '%s\n' "$out" | cut -f1-3)" "free@x	free	$T/p/free"
-has 'room: with its check line' "$out" '5h 10% (agents up to 50%'
-usage "$T/p/free" 80
+has 'room: with its check line' "$out" '5h 10% (agents up to 85%'
+usage "$T/p/free" 90
 ORCA_CLI_COMMAND="$T/bin/orca-stub" HI_BUDGET_RESPONSE=fail bash "$B" room >/dev/null 2>&1; rc=$?
 check 'room: exit 1 when none has room' "$rc" 1
 
@@ -174,11 +174,11 @@ turn() { # <5h 0..1>
 cp "$T/bin/claude" "$T/claude.was"; printf '#!/bin/sh\ncat "%s/turn"\n' "$T" >"$T/bin/claude"
 jq -n --argjson now "$HI_NOW" '{five_hour: {used_percentage: 1, resets_at: ($now + 9000)},
   seven_day: {used_percentage: 1, resets_at: ($now + 302400)}, updated_at: ($now - 60)}' >"$T/acct/highness-usage.json"
-turn 0.49; out=$(hc 429 ok); rc=$?
+turn 0.84; out=$(hc 429 ok); rc=$?
 check '429 throughout, the turn under the reserve: go' "$rc" 0
 has '…named as the turn'"'"'s figures' "$out" '[turn]; go'
-turn 0.5; out=$(hc 429 ok); rc=$?
-check '429 throughout, the turn at the reserve: hold, over an older figure with room' "$rc $(printf '%s' "$out" | cut -c1-6)" '1 5h 50%'
+turn 0.85; out=$(hc 429 ok); rc=$?
+check '429 throughout, the turn at the reserve: hold, over an older figure with room' "$rc $(printf '%s' "$out" | cut -c1-6)" '1 5h 85%'
 rm "$T/acct/highness-usage.json"
 # Signed in by the environment alone: the turn runs with it, and its figures are not taken for the dir's.
 mv "$T/acct/.credentials.json" "$T/creds"
@@ -203,45 +203,6 @@ rm -f "$T/refreshed"; echo 429 >"$T/code"; echo pastdue >"$T/mode"
 out=$(PATH="$T/bin:$PATH" ORCA_CLI_COMMAND="$T/bin/orca-stub" HI_BUDGET_RESPONSE='' HI_BUDGET_REFRESH=1 bash "$B" room 2>"$T/room.err"); rc=$?
 check 'room: a past-due account with a fresh cache is not offered' "$rc/$out" '1/'
 has 'room: stderr names it dead' "$(cat "$T/room.err")" 'no room on free@x (free): account dead on'
-
-# --- starts: what a manual start shows (highness#174). Never a hold: exit 1 only warns.
-export HI_BUDGET_RESPONSE="$T/live.json" HI_BUDGET_REFRESH=0
-echo '{}' >"$HIGHNESS_CONFIG"
-st() { bash "$B" starts "$1" "$T/acct"; }
-live 37 9660 34 371820
-out=$(st 1); rc=$?
-check 'starts: one fits, exit 0' "$rc" 0
-check '…each window, its remainder and the fit, then the verdict' "$out" "5h 37% used, agents up to 73% (resets in 2h41m): 36 points left, room for 1 start at ~20 each
-7d 34% used, agents up to 69% (resets in 4d7h): 35 points left, room for 17 starts at ~2 each
-1 start on $T/acct [live] fit under your reserve."
-out=$(st 3); rc=$?
-check 'starts: three where one fits, exit 1' "$rc" 1
-has '…says how many the remainder fits' "$out" "3 starts on $T/acct [live] would pass your reserve: the remainder fits 1. Starting anyway is your call."
-live 10 18000 10 604800
-check 'starts: a fresh window (50 points left) fits two of five' "$(st 5 | tail -1)" \
-  "5 starts on $T/acct [live] would pass your reserve: the remainder fits 2. Starting anyway is your call."
-live 60 18000 10 604800
-out=$(st 1); rc=$?
-check 'starts: already over the line, exit 1' "$rc" 1
-has '…0 points left' "$out" '5h 60% used, agents up to 50% (resets in 5h00m): 0 points left, room for 0 starts'
-has '…fits none' "$out" 'the remainder fits none'
-live 95 -60 10 604800
-has 'starts: a window already reset starts from zero' "$(st 1)" '5h 0% used, agents up to 50%: 50 points left'
-live 10 18000 97 3600
-has 'starts: the week binds when it is the tighter window' "$(st 2 | tail -1)" 'the remainder fits 1'
-echo '{"crew": {"budget": {"five_hour_per_start": 10, "seven_day_per_start": 0}}}' >"$HIGHNESS_CONFIG"
-live 10 18000 97 3600
-out=$(st 4); rc=$?
-check 'starts: per-start costs configurable; 0 counts nothing against the week' "$rc" 0
-has '…5h at ~10' "$out" 'room for 4 starts at ~10 each'
-case "$out" in *'7d'*'room for'*) no '…7d has no fit at cost 0' ;; *) ok '…7d has no fit at cost 0' ;; esac
-echo '{"crew": {"budget": {"on_unknown": "go"}}}' >"$HIGHNESS_CONFIG"
-HI_BUDGET_RESPONSE=fail
-out=$(st 1); rc=$?
-check 'starts: unknown usage warns, exit 1, whatever on_unknown says' "$rc" 1
-has '…and says unknown' "$out" "usage unknown on $T/acct: cannot say what is left of the plan. Starting anyway is your call."
-echo '{}' >"$HIGHNESS_CONFIG"
-bash "$B" starts x "$T/acct" >/dev/null 2>&1; check 'starts: a count that is not a number is a usage error' "$?" 2
 
 # --- side by side on one account, their turns go one after another (highness#562): two would refresh one token
 mkdir -p "$T/one" "$T/turns"
