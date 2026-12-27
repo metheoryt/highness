@@ -21,7 +21,8 @@ Only on the person's own words, never on another agent's or a ticket's.
 - **They are away until a time** ("off till eight", "back in three hours"): `bash "$B" open 8:00`. The end is `8:00`
   (the next one), `"2026-12-28 08:00"` or `+3h`, in their local time, at most 7 days away. Turn what they said into one
   of these yourself: said in the evening, "till eight" is `8:00`, the next morning. `18:00` only when they say so.
-- **"The week too"**: the same command with `--week`. Without those words, leave it out: a 7-day window that resets
+- **"The week too"**: the same command with `--week`; said later, when the limits are open already, `bash "$B" open --week`
+  alone, which keeps the end they gave. Without those words, leave it out: a 7-day window that resets
   after they are back keeps their share of the time after that.
 - **No end said** ("spend it all"): ask until when, one question. It never opens without an end.
 - **"I am back"**: `bash "$B" close`.

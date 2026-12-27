@@ -6,6 +6,7 @@
 #   budget.sh room                   Orca's other Claude accounts under their line now (cmd_room)
 #   budget.sh open <end> [--week]    the person gives the agents their share until <end>: 8:00 (the
 #                                    next one), "2026-12-28 08:00" (local time) or +8h (cmd_open)
+#   budget.sh open --week            already open: the week too, until the same end
 #   budget.sh close                  they are back: their share counts again now
 #   budget.sh opened                 "open until <time>", and the week too or not; exit 1 when not
 #
@@ -128,16 +129,21 @@ cmd_open() {
       *) [ -z "$end" ] || die 'open: one end; a date and a time go in one argument, "2026-12-28 08:00"'; end=$a ;;
     esac
   done
+  # "The week too", said once they are open: the end already given stays.
+  [ -n "$end" ] || [ "$week" = false ] || ! opened || end=@$OPEN
   [ -n "$end" ] || die 'open: say until when: open <8:00 | "2026-12-28 08:00" | +8h> [--week]'
   now=$(now)
   # Local time through jq: GNU and BSD date read a time differently. `off` is the offset at that moment.
   t=$(jq -nr --arg e "$end" --argjson now "$now" '
     def off: (localtime | mktime) - .;
     def utc: (. - ($now | off)) as $t | . - ($t | off);
-    def clock($d): ($d | strftime("%Y-%m-%d")) as $day | "\($day)T\($e | if test("^[0-9]:") then "0" + . else . end):00Z" | fromdateiso8601 | utc;
-    if $e | test("^[+][0-9]+[hm]$") then $now + ($e[1:-1] | tonumber) * (if $e | endswith("h") then 3600 else 60 end)
+    # A day is added to the date, not to now: the day the clocks change has 23 or 25 hours.
+    def clock($days): ($now | localtime | strftime("%Y-%m-%d")) as $day
+      | "\($day)T\($e | if test("^[0-9]:") then "0" + . else . end):00Z" | fromdateiso8601 + $days * 86400 | utc;
+    if $e | test("^@[0-9]+$") then $e[1:] | tonumber
+    elif $e | test("^[+][0-9]+[hm]$") then $now + ($e[1:-1] | tonumber) * (if $e | endswith("h") then 3600 else 60 end)
     elif $e | test("^([01]?[0-9]|2[0-3]):[0-5][0-9]$") then
-      ($now | localtime) as $d | clock($d) | if . > $now then . else clock($now + 86400 | localtime) end
+      clock(0) | if . > $now then . else clock(1) end
     elif $e | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}[ T]([01][0-9]|2[0-3]):[0-5][0-9]$") then
       "\($e | sub(" "; "T")):00Z" | fromdateiso8601 | utc
     else empty end' 2>/dev/null)

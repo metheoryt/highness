@@ -65,8 +65,15 @@ bash "$B" open 05:00 >/dev/null; check '05:00 has passed: tomorrow' "$(until_of)
 bash "$B" open '2033-05-20 08:00' >/dev/null; check 'a date and a time' "$(until_of)" $((HI_NOW + 8800 + 2 * 86400))
 check 'the answer says the end as a date' "$(bash "$B" open 8:00)" \
   'open until 2033-05-18 08:00; a window that resets later keeps your share of the time after that'
-TZ=EST5EDT,M3.2.0,M11.1.0 HI_NOW=1994396400 bash "$B" open 8:00 >/dev/null  # 02:00 of the night the clocks go forward: 03:00
-check 'over a change of the clocks' "$(TZ=EST5EDT,M3.2.0,M11.1.0 jq -r '.until | localtime | strftime("%H:%M")' "$T/state/limits-open.json")" 08:00
+# The clocks go forward at 02:00 on 2033-03-13; 8:00 that morning is 12:00 UTC.
+TZ=EST5EDT,M3.2.0,M11.1.0 HI_NOW=1994302800 bash "$B" open 8:00 >/dev/null
+check 'over a change of the clocks, from that midnight' "$(until_of)" 1994328000
+TZ=EST5EDT,M3.2.0,M11.1.0 HI_NOW=1994301000 bash "$B" open 8:00 >/dev/null
+check '...and from 23:30 the evening before: the next morning, not the one after' "$(until_of)" 1994328000
+# "The week too", said later: the end they gave stays.
+bash "$B" open +3h >/dev/null; HI_NOW=$((HI_NOW + 3600)) bash "$B" open --week >/dev/null
+check 'the week added an hour later keeps the end' "$(jq -c '[.until, .week]' "$T/state/limits-open.json")" "[$((HI_NOW + 3 * H)),true]"
+bash "$B" close >/dev/null; echo '{"until":1,"week":false}' >"$T/state/limits-open.json"
 before=$(cat "$T/state/limits-open.json")
 for e in '' eight 25:00 '2033-05-17 08:00' +200h '2033-05-20'; do
   bash "$B" open ${e:+"$e"} >/dev/null 2>&1; check "refused, nothing changed: [$e]" "$? $([ "$(cat "$T/state/limits-open.json")" = "$before" ] && echo same)" '2 same'

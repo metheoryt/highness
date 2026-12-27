@@ -97,17 +97,20 @@ The figures come live from the plan's usage endpoint (no tokens spent, every mac
 counted); a figure that cannot be read holds the start (`crew.budget.on_unknown: "go"` to change
 that). A manual `/hi-crew:start` never holds.
 
-**Off till eight, spend it all.** Say that to any session with hi-crew, or type `/hi-crew:limits off
-till eight` (it runs `budget.sh open 8:00`, the next 8:00 on your clock). Until then your reserve is
-0 in a window that resets by eight. In one that resets later, the time left in the formula is
+**Giving the agents your share for a while.** Say "I am off till eight, spend it all" to any session
+with hi-crew; add "the week too" to have the 7-day window spent as well. (The skill is
+`/hi-crew:limits`; it runs `budget.sh open 8:00`, the next 8:00 on your clock, with `--week` for the
+week.) Until then your reserve is 0 in a window that resets by eight. In one that resets later, the time left in the formula is
 counted from eight: with the default 15, a 5-hour window that resets at ten lets agents reach
-100 - 15 × 2/5 = 94%. The 7-day window follows the same rule, so it usually keeps a part for you;
-to have it spent too, say "the week too" (`--week`).
+100 - 15 × 2/5 = 94%. The 7-day window follows the same rule unless you said "the week too",
+so it usually keeps a part for you.
 
 It always has an end, at most 7 days away, and then the usual reserve is back by itself. Say "I am
-back" (`budget.sh close`) to end it sooner: agents over the usual line pause at a tool call, within
-about ten minutes. It works on this machine only, for every account. What agents spent by then is
-gone, so you may come back to a window with nothing left.
+back" (`budget.sh close`) to end it sooner. Either way, autostarted agents over that reserve pause at
+a tool call, within about ten minutes. It works on this machine only, for every account. What agents
+spent by then is gone, so you may come back to a window with nothing left. In those ten minutes a
+running agent can also reach 100%: with extra usage turned on in your Claude account, what it spends
+past that is paid for on top of the plan.
 
 **Account health.** `lib/account-health.sh` (in hi and hi-crew) tells whether an account can run
 at all: `ok`, `limited` (a window spent), `dead` (payment past due, disabled, logged out) or

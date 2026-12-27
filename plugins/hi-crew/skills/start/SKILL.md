@@ -105,7 +105,7 @@ Below, `$O` stands for that executable.
    take and stop the worker). The user's own ticket in progress is fine: step 6 locks it.
    **Then the budget, once for the whole request:**
    `bash "${CLAUDE_PLUGIN_ROOT}/lib/budget.sh" check "$(bash "$C" account)"`. Exit 1 (over the person's reserve, the
-   account dead or limited, the usage unknown): say its line first, then start anyway. It never stops a start
+   account dead or limited), or a line that begins `usage unknown`, whatever the exit: say the line first, then start anyway. It never stops a start
    and never becomes a question: the person's "start" wins.
 2. **Read the ticket** with the team's tracker tool (the process text names it) or what the session
    has: its title, and a brief of three to six lines (what, why, constraints, links). Do not paste
