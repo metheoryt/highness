@@ -921,13 +921,16 @@ cmd_worker_flags() {
 # the worker's pane when one shows, and that starting it again would run the task twice. With `brief`, it was
 # the worker's brief: how to give it to a worker the question kept it from.
 unseen_start() {
-  local d pane=${1:-} k='' at say held=''
+  local d pane=${1:-} k='' at say held='' st w
   d=$(printf '%s' "$OC_OUT" | jq -r '.result.dispatchId // ""' 2>/dev/null)
-  [ -n "$pane" ] || pane=$(worker_show "$d" \
-    | jq -r '.result.terminal // empty | strings' 2>/dev/null) || pane=''
+  st=$(printf '%s' "$OC_OUT" | jq -r '.result.state // ""' 2>/dev/null)
+  w=$(worker_show "$d") || w=''
+  [ -n "$pane" ] || pane=$(printf '%s' "$w" | jq -r '.result.terminal // empty | strings' 2>/dev/null) || pane=''
+  # A start whose answer was lost (start_find) has no state of its own: Orca's word of the worker now.
+  [ "$st" != outcome_unknown ] || ! printf '%s' "$w" | jq -e '.result.state == "starting"' >/dev/null 2>&1 || st=starting
   [ -z "$pane" ] || k=$(screen_settled "$(orca_cmd)" "$pane") || k=''
   at=${pane:+ (pane $pane)}
-  case "$(printf '%s' "$OC_OUT" | jq -r '.result.state // ""' 2>/dev/null)" in
+  case "$st" in
     starting) held=1; printf 'its new Dispatch %s%s is recorded, but the agent was not ready: Orca still holds the brief and hands it over once it is' "$d" "$at" ;;
     *) printf 'its new Dispatch %s%s is recorded, but Orca did not see the worker take the brief' "$d" "$at" ;;
   esac
@@ -3597,15 +3600,17 @@ find_pr() { # <facts json>
   [ -n "$branch" ] || return 1
   url=$(cd "$ws" && bash "$HERE/forge.sh" pr view --head "$branch" 2>/dev/null </dev/null) || url=''
   # No answer, no login, no tool or a team's command that cannot tell is not the same as none. A host no one
-  # configured never answers: nothing to wait for.
+  # configured, or no origin on a forge, never answers: nothing to wait for.
+  case "$(git -C "$ws" remote get-url origin 2>/dev/null)" in ''|/*|./*|../*|file:*) url=${url:-'{"state":"none"}'} ;; esac
   printf '%s' "$url" | jq -e '.state == "none" or (.state == "unknown" and (.reason // "" | startswith("unknown forge ")))' >/dev/null 2>&1 || none=2
   printf '%s' "$url" | jq -er '.url // empty' 2>/dev/null && return 0
   [ "$(git -C "$ws" remote 2>/dev/null | grep -c .)" -gt 1 ] || return $none
-  # Its silence is no "none" either, but of remotes it knows nothing of, where it never answers.
-  if ! url=$(cd "$ws" && gh pr list --head "$branch" --state all --limit 20 --json number,url 2>/dev/null); then
-    git -C "$ws" remote -v 2>/dev/null | grep -i github >/dev/null && return 2
-    return $none
+  # Its silence is no "none" either, but where it says that no remote is of a host it knows: it never answers there.
+  if ! url=$(cd "$ws" && gh pr list --head "$branch" --state all --limit 20 --json number,url 2>&1); then
+    case "$url" in *'point to a known GitHub host'*) return $none ;; esac
+    return 2
   fi
+  url=$(printf '%s\n' "$url" | grep '^\[')   # past a notice on stderr
   printf '%s' "$url" | jq -er 'max_by(.number) | .url // empty' 2>/dev/null || return $none
 }
 
@@ -5826,6 +5831,8 @@ EOF
     acct=$(as_account 2>/dev/null) || acct=''
     [ "${acct%/}" = "$HOME/.claude" ] && acct=''
     carry_trust "$ws"
+    # The session its pause stopped runs no more: none of the wait below may bring it "the pause is over".
+    bash "$HERE/hold.sh" drop "$ws" >/dev/null 2>&1
     if [ -n "$pane" ]; then
       # That terminal is a plain shell: the account was named in the line alone, as below.
       [ "$again" != "$pane" ] || [ -z "$acct" ] || line="CLAUDE_CONFIG_DIR=$(q "$acct") $line"

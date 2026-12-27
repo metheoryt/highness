@@ -51,7 +51,7 @@ has 'a ticket still not locked: an item' "$(stands)" 'still not locked'
 bash "$C" record P-1 '{"starting":null}' >/dev/null; bash "$C" stand-sweep; hasnt 'locked since: gone' "$(stands)" 'still not locked'
 EV_CAUSE='take ctx_P-1' bash "$C" stand P-1 'its own take command refused' >/dev/null 2>&1; bash "$C" stand-sweep
 has 'a take that refused: an item' "$(stands)" 'take command refused'
-bash "$C" record P-1 '{"dispatch":"ctx_P-1b"}' >/dev/null; bash "$C" stand-sweep; hasnt 'another worker since: gone' "$(stands)" 'take command refused'
+bash "$C" record P-1 '{"dispatch":"ctx_P-1b"}' >/dev/null; bash "$C" stand-sweep; has 'another worker since: whether the ticket is taken is still not known' "$(stands)" 'take command refused'
 bash "$C" record P-1 '{"dispatch":"ctx_P-1"}' >/dev/null
 : >"$T/down"; bash "$C" stand-sweep; rm "$T/down"; has 'Orca down: what cannot be read stays' "$(stands)" 'P-2: its worker needs someone'
 bash "$C" close P-2 >/dev/null 2>&1; hasnt 'its ticket closed: gone' "$(stands)" 'P-2'

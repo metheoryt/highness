@@ -31,15 +31,20 @@ HI_NOW=$(($(date +%s) + 4000)) run; check 'down for over an hour: resumed all th
 lose; noted; jq -n --arg c "cat '$T/prstate'" '{crew: {pr_state: $c}, forges: {"git.example": {kind: "forgejo"}}}' >"$HIGHNESS_CONFIG"; G remote set-url origin https://git.example/acme/app.git
 run; idle 'no PR recorded, no login for its forge: not now'
 # A second remote may be the fork's parent: gh is asked of both, and says nothing.
-G remote add upstream https://github.com/up/app.git; printf '#!/bin/sh\nexit 4\n' >"$T/bin/gh.new"; chmod +x "$T/bin/gh.new"
-[ ! -e "$T/bin/gh" ] || mv "$T/bin/gh" "$T/gh.was"; mv "$T/bin/gh.new" "$T/bin/gh"
+G remote add upstream https://github.com/up/app.git; mkdir -p "$T/ghbin"; WAS=$PATH; PATH="$T/ghbin:$PATH"
+printf '#!/bin/sh\necho asked >>"%s/gh.asked"\nexit 4\n' "$T" >"$T/ghbin/gh"; chmod +x "$T/ghbin/gh"
 lose; noted; forge "echo '{\"state\":\"unknown\"}'"; G remote remove upstream; run; idle "the team's own command cannot tell: not now"
 G remote add upstream https://github.com/up/app.git
 lose; noted; forge "echo '{\"state\":\"none\"}'"; run; idle 'none in its own repo, and the parent is not known: not now'
-G remote set-url upstream https://git.example/up/app.git
+check 'and gh was asked' "$(grep -c . "$T/gh.asked")" 1
+G remote set-url upstream git@work:up/app.git; run; idle 'a parent behind an ssh alias, no login: not now'
+printf '#!/bin/sh\necho "none of the git remotes configured for this repository point to a known GitHub host." >&2; exit 1\n' >"$T/ghbin/gh"
 lose; noted; run; check 'no remote gh knows: its silence is not waited for' "$(starts)" 1
-rm "$T/bin/gh"; [ ! -e "$T/gh.was" ] || mv "$T/gh.was" "$T/bin/gh"; G remote remove upstream
-G remote set-url origin https://github.com/acme/app.git
+PATH=$WAS; G remote remove upstream
+jq -n --arg c "cat '$T/prstate'" '{crew: {pr_state: $c}}' >"$HIGHNESS_CONFIG"
+G remote set-url origin "$T/bare.git"; lose; noted; run; check 'an origin on no forge: nothing to wait for' "$(starts)" 1
+G remote remove origin; lose; noted; run; check 'no origin: the same' "$(starts)" 1
+G remote add origin https://github.com/acme/app.git
 lose; noted; forge "echo '{\"state\":\"none\"}'"; run; check 'the forge says there is none: resumed' "$(starts)" 1
 lose; noted; forge "echo '{\"state\":\"closed\",\"url\":\"https://forge/pr/1\",\"number\":1}'"; echo '{"state":"closed"}' >"$T/prstate"
 run; idle 'its unrecorded PR was closed'
