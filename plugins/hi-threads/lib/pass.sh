@@ -357,10 +357,7 @@ pass_mail() {
       id=$(fact "$m" id)
       ! grep -xF -- "$id" "$note" >/dev/null 2>&1 || continue
       EV_CAUSE=$(fact "$m" cause) event "$key" "$(fact "$1" run)" "$pr" "$(fact "$m" what)" '' "mail $id" </dev/null \
-        && printf '%s\n' "$id" >>"$note" || continue
-      # A good report ends the item of a failure it told of before.
-      id="$DIR/inbox/$key/s-$(event_id "$key${NL}failed $(fact "$1" dispatch)").json"
-      [ "$(fact "$m" cause)" != news ] || ! jq -e '.closed == null' "$id" >/dev/null 2>&1 || inbox_close "$id" 'its worker reported well since'
+        && printf '%s\n' "$id" >>"$note"
     done
 }
 

@@ -32,12 +32,10 @@ has 'a pull request closed unmerged does not end it' "$(stands)" 'H-2: its worke
 echo '{"state":"open"}' >"$S/watch/H-2.json"; bash "$C" stand-sweep; check 'an open one found since does' "$(stands)" ''
 old() { f=$(ls "$S"/inbox/H-2/s-*.json); jq -c '.cause |= "failed" + .[8:]' "$f" >"$T/m2"; cp "$T/m2" "$f"; }
 r null ''; old; bash "$C" record H-2 '{"pr":"https://github.com/team/proj/pull/5"}'; echo '{"state":"open"}' >"$S/watch/H-2.json"; bash "$C" stand-sweep; check 'nor does it keep one of an older version' "$(stands)" ''
-# Both reports in one look, the newest first; and a good one with its pull request after a failure.
+# Both reports in one look, the newest first.
 fails() { MSG_AT=$1 msg w6 worker_done "$R" ctx_H-2 'could not'; jq -c 'if .id == "w6" then .payload = ({dispatchId: "ctx_H-2", outcome: "failed"} | tojson) else . end' "$T/mail" >"$T/m2"; cp "$T/m2" "$T/mail"; }
 alone; hold; R=$(prun); tkt H-2 "$R" open; bash "$C" record H-2 '{"pr":""}'; MSG_AT=2026-01-01T12:00:00Z msg w7 worker_done "$R" ctx_H-2 'done'; fails 2026-01-01T11:00:00Z; bash "$C" watch
 has 'two in one look: the newest is what they see' "$(stands)" 'reported with no pull request'
-alone; hold; R=$(prun); tkt H-2 "$R" open; fails 2026-01-01T11:00:00Z; bash "$C" watch; has 'a failure: an item' "$(stands)" 'reported a failure'
-bash "$C" record H-2 '{"pr":"https://github.com/team/proj/pull/5"}'; MSG_AT=2026-01-01T12:00:00Z msg w7 worker_done "$R" ctx_H-2 'done'; bash "$C" watch; hasnt 'a good report with its pull request ends it' "$(stands)" 'reported a failure'
 r true 'del(.crew.close_out)'; has 'no close-out: an item' "$(stands)" 'H-2: its worker reported with no pull request'
 r true ''; hasnt 'closed out by the watch: none' "$(stands)" 'reported with no pull request, and nothing'
 
