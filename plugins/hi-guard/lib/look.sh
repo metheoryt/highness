@@ -109,27 +109,38 @@ look_stat() {
     END { print n + 0; for (p in dup) if (!(p in own)) print "copy\t" p }'
 }
 
-# look_ask <tree> <first prompt's extra words>: the two passes, in one session, as JSON: {model, items,
-# second} or {none: why there was no look}. On Opus, whatever wrote the change: it is what the trial ran. The
-# plan pays or nobody does, as for a step's check (act_review).
-look_ask() (
-  tree=$1 m=opus
-  none() { jq -nc --arg w "$1" '{none: $w}'; exit 0; }
+# look_room <model>: whether the plan has room for it; prints why not. HI_LOOK_ROOM=1: the caller has asked, once for
+# many looks (look-trials): the endpoint refuses many questions at a time.
+look_room() (
+  [ -z "${HI_LOOK_ROOM:-}" ] || exit 0
+  no() { echo "$1"; exit 1; }
   . "$HERE/account-health.sh"
   ah_plan_only
   d=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
   account_health "$d"
   case "$AH_STATE" in
     ok) ;;
-    unknown) none "the Claude plan's usage figures could not be read ($AH_DETAIL)" ;;
-    *) none "the Claude account cannot run it now: $AH_STATE ($AH_DETAIL)" ;;
+    unknown) no "the Claude plan's usage figures could not be read ($AH_DETAIL)" ;;
+    *) no "the Claude account cannot run it now: $AH_STATE ($AH_DETAIL)" ;;
   esac
-  ah_limits "$d" "$m"
+  ah_limits "$d" "$1"
   case "$AH_LIMIT" in
     room|none) ;;
-    spent) none "the Claude plan's weekly window for $m is spent" ;;
-    *) none "the room left for $m in the Claude plan could not be read" ;;
+    spent) no "the Claude plan's weekly window for $1 is spent" ;;
+    *) no "the room left for $1 in the Claude plan could not be read" ;;
   esac
+)
+
+# look_ask <tree> <first prompt's extra words>: the two passes, in one session, as JSON: {model, items,
+# second} or {none: why there was no look}. On Opus, whatever wrote the change: it is what the trial ran. The
+# plan pays or nobody does, as for a step's check (act_review).
+look_ask() (
+  tree=$1 m=opus
+  none() { jq -nc --arg w "$1" '{none: $w}'; exit 0; }
+  why=$(look_room "$m") || none "$why"
+  . "$HERE/account-health.sh"
+  ah_plan_only
+  d=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
   id=$(uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null) || none 'no session id could be made'
   id=$(printf '%s' "$id" | tr '[:upper:]' '[:lower:]')
   # The second pass continues the first, so its transcript is kept until then, and no longer.

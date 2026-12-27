@@ -20,7 +20,7 @@
 # Record: {kind: report, crew: look-score, score: <id>, set, model, prompt, known, found, clean, flagged (clean
 # changes with a defect named), alarms (defects named on them), settled, fell, against: <id>, runs: [{head,
 # look, known, found: [<its number>], defects}]}. A trial counts for the first score logged after it, so a run
-# cut off goes on where it was. Exit 0: scored or not due; 75: the budget line; 1: a trial or the scoring
+# cut off goes on where it was. Exit 0: scored or not due; 75: the budget line, or the plan's room is not known; 1: a trial or the scoring
 # failed, what was done is kept; 2: refused.
 # More than two runs of the same reader differed by (13 defects and 11, 2026-12-27).
 LOOK_FELL=3
@@ -65,7 +65,7 @@ cmd_look_trials() {
   [ $# -eq 1 ] || die 'usage: look-trials <cases.json> | show'
   need_jq
   [ "$1" != show ] || { lt_show; return; }
-  local dir repo set prompt heads w st c t k n bad score line
+  local dir repo set prompt heads w st c t k bad score line
   [ -f "$1" ] && dir=$(cd "$(dirname "$1")" && pwd -P) || die "look-trials: no such file: $1"
   repo=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || die "look-trials: $1 is in no git repo"
   w=$(mktemp -d "${TMPDIR:-/tmp}/hi-trials.XXXXXX") || die 'look-trials: no temporary directory'
@@ -86,12 +86,11 @@ cmd_look_trials() {
     [ "$(printf '%s' "$st" | jq -r '.why // empty')" ] || { echo 'not due'; return 0; }
     printf 'the look is tried on past changes: %s\n' "$(printf '%s' "$st" | jq -r .why)"
     lt_room || { echo 'stopped at the budget line'; exit 75; }
-    n=0
+    bad=$(look_room opus) || { echo "not now: $bad"; exit 75; }
     while IFS= read -r c <&3; do
       k=$(printf '%s' "$c" | jq -r .commit); t=$(printf '%s' "$c" | jq -r .ticket)
       [ "$(printf '%s' "$st" | jq --arg h "$k" '.done | has($h)')" = false ] || continue
-      n=$((n + 1))
-      bash "$HERE/crew.sh" look-trial "$repo" "$k" "$dir/$t" "$(printf '%s' "$c" | jq -r '.known | join("; ")')" >"$w/$k.out" 2>&1 </dev/null 3<&- &
+      HI_LOOK_ROOM=1 bash "$HERE/crew.sh" look-trial "$repo" "$k" "$dir/$t" "$(printf '%s' "$c" | jq -r '.known | join("; ")')" >"$w/$k.out" 2>&1 </dev/null 3<&- &
     done 3<"$w/cases"
     wait
     # The trials may have run on another model than the last look: what they say of it is read again.

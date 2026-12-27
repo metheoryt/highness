@@ -114,6 +114,8 @@ trials >/dev/null; check 'a fall on another model does not repeat this one: it g
 echo claude-opus-5-6 >"$T/model"; echo "$both" >"$T/judged"
 
 # --- what fails is not a miss
+rm -rf "$T/state"; fresh; out=$(HI_BUDGET_RESPONSE=fail trials); rc=$?
+check 'the room in the plan is not known: asked again later, no change is tried' "$rc $(calls)" "75 0"; has '…and said' "$out" 'not now:'
 rm -rf "$T/state"; : >"$T/broken-two"; out=$(trials); rc=$?; rm -f "$T/broken-two"
 check 'a trial cut short: no score' "$rc $(score .)" '1 '; has '…and named' "$out" "${bad:0:12} was not tried"
 echo "{\"found\": [{\"change\": \"${bad:0:12}\", \"known\": 1, \"by\": \"d9\"}, {\"change\": \"${bad:0:12}\", \"known\": 7, \"by\": \"d1\"}]}" >"$T/judged"
