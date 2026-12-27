@@ -170,6 +170,31 @@ person's own repos, moves under the team's owner (and leaves the top level, or i
 }
 ```
 
+## Fresh clones
+
+An agent answers from the clones it reads, and a session stays open for days. So with `hi-space`, when
+your message comes 15 minutes or more after the last refresh, the clones of the place of work are
+fetched and fast-forwarded to their trunks before the agent starts (`lib/clones.sh`, a
+`UserPromptSubmit` hook). The place is the umbrella above the clone, with the clones its `repos.txt`
+lists, or the one repository; a session in a workspace refreshes the clones it was made from, never
+its own branch.
+
+- **The wait** is at most 30 seconds, and only when a refresh is due. One that takes longer finishes in
+  the background. Sessions opened together share one refresh.
+- **What stayed old is told to the agent** in one line: which clones could not be refreshed and since
+  when. With no network it tries again after 3 minutes.
+- **Local work is never touched.** Only a clone on its trunk, with no changes git tracks and no commits
+  of its own, moves. Any other gets no fetch either, and the agent hears its name once a session. An
+  untracked file stays and does not hold the clone back. The clone's own git hooks (`post-merge`) do not run.
+- **A clone in the folder that `repos.txt` does not list is left alone,** and so is a listed one outside the folder.
+- **Refreshed by something else already?** A clone whose trunk was fetched in the last 10 minutes, by a
+  team's start-up step or a timer, is not fetched again. A team that refreshes on each message itself
+  turns this off.
+
+`{"clones": {"refresh": false}}` turns it off, in the umbrella's (or the one repository's) shared file for
+everyone, or in your own file for you; a `false` in either holds over a `true` in the other. Headless
+runs (`claude -p`) refresh nothing. Another agent, or you, can run `bash lib/clones.sh refresh`, which prints the same line.
+
 ## Tracker
 
 hi-crew ships one adapter for Jira, YouTrack and GitHub Issues, `hi-crew/lib/tracker.sh`, so a
