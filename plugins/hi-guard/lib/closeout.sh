@@ -229,7 +229,7 @@ closeout_place() {
     '')
       out=$( (if [ -n "$pr" ]; then cmd_release "$key"; else pass_release; fi) 2>&1 </dev/null); rc=$?
       [ "$rc" -ne 0 ] || { PLACE='its workspace is removed'; return 0; }
-      x=$(printf '%s\n' "$out" | awk -F'\t' '$1 == "unsafe" && $2 != "busy" && $2 != "agent-unknown" && $2 != "pr-unknown" { printf "%s%s", s, $3; s = "; " }')
+      x=$(printf '%s\n' "$out" | awk -F'\t' '$1 == "unsafe" && $2 !~ /^(busy|agent-unknown|pr-unknown|unknown|moved)$/ { printf "%s%s", s, $3; s = "; " }')
       [ "$rc" -ne 4 ] || x=$(printf '%s\n' "$out" | tail -1)
       [ -z "$x" ] || { PLACE="$PLACE$x"; return 0; }
       WHY=$(printf '%s\n' "$out" | awk -F'\t' '$1 == "unsafe" { print $3; next } NF { print }' | tail -1) ;;

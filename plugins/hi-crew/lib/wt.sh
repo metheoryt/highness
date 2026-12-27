@@ -616,7 +616,7 @@ _land_orca() {
 # Orca backend. `--setup skip`: wt.sh runs the setup itself on both backends.
 # Reads the caller's locals; sets WT (POSIX) and SEL (Orca id, verbatim).
 _create_orca() {
-  local target js rc err errf code line auto had named=''
+  local target js rc err errf code line auto had new named=''
   target=$base; [ "$kind" = review ] && target=$detach
   # A branch that does not exist yet is named at creation. An existing one is switched to
   # after (_land_orca): Orca reuses it only when it sits at the base, and otherwise cuts
@@ -654,12 +654,14 @@ _create_orca() {
     fi
     # List before any retry: the create may have landed before the runtime dropped, and a
     # blind retry makes a second tree. One that was there before is another's, whatever its name.
-    line=$(_siblings | HAD=$had awk -F'\t' -v s="/$slug" '
+    new=$(_siblings | HAD=$had awk -F'\t' '
       BEGIN { n = split(ENVIRON["HAD"], a, "\n"); for (i = 1; i <= n; i++) had[a[i]] = 1 }
-      !($1 in had) && substr($1, length($1) - length(s) + 1) == s { if (!f++) print }')
+      !($1 in had)')
+    line=$(printf '%s\n' "$new" | awk -F'\t' -v s="/$slug" 'substr($1, length($1) - length(s) + 1) == s { if (!f++) print }')
     WT=$(_col "$line" 1); SEL=$(_col "$line" 3)
     if [ -z "$WT" ] || [ ! -d "$WT" ]; then
-      say 'Orca answered runtime_unavailable; the list shows no new tree of that name, so nothing was created (not retried)'
+      if [ -z "$new" ]; then say 'Orca answered runtime_unavailable; the list shows no new tree, so nothing was created (not retried)'
+      else say "Orca answered runtime_unavailable; no new tree is named $slug, so none is used (not retried). New since, and maybe this one under another name: $(_col "$new" 1 | tr '\n' ' ')"; fi
       WT=''; return 1
     fi
     say "Orca answered runtime_unavailable, but $WT exists — using it"
@@ -1797,7 +1799,8 @@ _pr() {
 _terminal() {
   local h kind v ag st=none busy=0 T
   [ -z "$ORCA_DOWN" ] || { echo unknown; return; }
-  if [ -n "$3" ] && [ -n "$ORCA" ]; then
+  # Asked with no Orca id too: a list that failed a moment ago leaves it empty.
+  if [ -n "$ORCA" ]; then
     ag=$(HI_AGENTS_STRICT=1 bash "$ORCA_SH" agents "$1" 2>/dev/null </dev/null) || { echo unknown; return; }
     while IFS="$(printf '\t')" read -r h kind v; do
       [ -n "$h" ] || continue
@@ -1807,7 +1810,7 @@ _terminal() {
 $ag
 AGENTS
     [ "$busy" = 1 ] && st=busy
-    printf '%s\n' "$st"; return
+    [ -z "$3$ag" ] || { printf '%s\n' "$st"; return; }
   fi
   T=${HI_TMUX:-tmux}
   if [ "$T" != none ] && command -v "$T" >/dev/null 2>&1 &&
@@ -2077,13 +2080,6 @@ _find_name() {
   return 1
 }
 
-_close_terms() {
-  local h
-  for h in $(bash "$ORCA_SH" terminals "$1" 2>/dev/null | cut -f1); do
-    "$ORCA" terminal close --terminal "$h" --json >/dev/null 2>&1 && say "closed terminal $h"
-  done
-}
-
 # grep reads to the end (no -q): under pipefail, `grep -q` quitting at its match kills git with
 # SIGPIPE once the list outgrows a pipe write, and a live tree then reads as gone (highness#70:
 # create called a fresh tree "removed while setup ran" in a repo with 43 worktrees).
@@ -2187,6 +2183,8 @@ _do_remove() {
     fi
   else
     _teardown "$p" || return 1
+    # It may have run for minutes, and git does not refuse over an ignored file, a hidden change or a lost commit.
+    [ -z "$UNFORCED" ] || ! _unsaved_now || { say "kept after its teardown: $SW_TEXT"; return 1; }
     out=$(git -C "$MAIN" worktree remove $force "$p" 2>&1) || say "git worktree remove: $out"
   fi
   # The filesystem decides, never `ok`: Orca has answered ok:false for a removal that
@@ -2240,24 +2238,31 @@ cmd_remove() {
 }
 
 # remove-if-safe <path> [--no-pr]: what `list --state` calls safe, asked again for what the sweep asks and that
-# does not see (sw_unsaved), and nothing forced: what is written after the checks makes git or Orca refuse.
+# does not see (sw_unsaved), and nothing forced: a file written after the checks makes git or Orca refuse.
 # --no-pr: the caller knows its work ended with no pull request, so with all of it in trunk that is no reason to stay.
 cmd_remove_if_safe() {
-  local TROW st reasons p g nopr=''
+  local TROW st reasons nopr=''
   [ "${2:-}" != --no-pr ] || nopr=1
   _guard_target "${1:-}" || return 2
   [ -n "$TROW" ] || return 0   # already gone
   st=$(_state "$TROW"); reasons=$(_col "$st" 8)
   [ -z "$nopr" ] || ! _in_trunk "$(_col "$TROW" 4)" || reasons=$(printf '%s' "$reasons" | tr ';' '\n' | grep -vx no-pr | paste -sd ';' -)
   # Last, for the state above waits on the forge.
-  p=$(_col "$TROW" 1); SW_CODE='' SW_TEXT=''
-  if ! _broken "$p"; then
-    if ! g=$(sw_git "$p" rev-parse --absolute-git-dir 2>/dev/null); then sw_stay unknown 'git cannot read it'
-    elif [ "$(sw_git "$p" rev-parse --verify -q HEAD 2>/dev/null)" != "$(_col "$TROW" 4)" ]; then sw_stay moved 'its HEAD moved just now'
-    else sw_unsaved "$p" "$g" "$([ -n "$(_col "$TROW" 2)" ] && [ -n "$ORCA" ] && echo orca || echo git)" || SW_CODE=''; fi
-    case ";$reasons;" in *";$SW_CODE;"*) SW_CODE='' ;; *) [ -z "$SW_CODE" ] || reasons="${reasons:+$reasons;}$SW_CODE" ;; esac
+  SW_CODE='' SW_TEXT=''
+  if ! _broken "$(_col "$TROW" 1)" && _unsaved_now; then
+    case ";$reasons;" in *";$SW_CODE;"*) SW_CODE='' ;; *) reasons="${reasons:+$reasons;}$SW_CODE" ;; esac
   fi
   _remove_unless "$reasons" "$st"
+}
+
+# _unsaved_now: exit 0, SW_CODE and SW_TEXT saying what, when a removal of TROW's workspace could lose something now.
+_unsaved_now() {
+  local p g by=git
+  p=$(_col "$TROW" 1)
+  g=$(sw_git "$p" rev-parse --absolute-git-dir 2>/dev/null) || { sw_stay unknown 'git cannot read it'; return; }
+  [ "$(sw_git "$p" rev-parse --verify -q HEAD 2>/dev/null)" = "$(_col "$TROW" 4)" ] || { sw_stay moved 'its HEAD moved just now'; return; }
+  [ -z "$(_col "$TROW" 2)" ] || [ -z "$ORCA" ] || by=orca
+  sw_unsaved "$p" "$g" "$by"
 }
 
 # _remove_unless <reasons> <state>: TROW's workspace is removed, never by force, when <reasons> is empty; else
@@ -2271,8 +2276,7 @@ _remove_unless() {
     done
     return 3
   fi
-  _close_terms "$(_col "$TROW" 1)"   # safe already means no busy agent: close the rest, shells too
-  _do_remove
+  _do_remove   # Orca stops the idle terminals itself, once nothing makes it refuse
 }
 
 # _tracked_dirty <path>: exit 0 when <path> has uncommitted changes to tracked files. Untracked
@@ -2382,8 +2386,9 @@ cmd_land() {
     (cd "$p" && bash -c "$tcmd") >&2 || { say 'land: the tests failed: nothing landed'; return 1; }
     [ "$(git -C "$p" symbolic-ref -q --short HEAD 2>/dev/null)" = "$b" ] || {
       say "land: $p left $b during the tests: nothing landed"; return 1; }
+    # They may have passed because of an edit the commit does not have.
+    _tracked_dirty "$p" && { say "land: files of $p were changed during the tests, so they did not run on the commit alone: nothing landed. Commit or undo: $(git -C "$p" status --porcelain --untracked-files=no | cut -c4- | tr '\n' ' ')"; return 3; }
     if [ "$(git -C "$p" rev-parse HEAD)" != "$sha" ]; then
-      _tracked_dirty "$p" && { say "land: $p got a commit and uncommitted changes during the tests: commit them first; nothing landed"; return 3; }
       say "land: $b moved during the tests: testing it again"; why=$b; continue
     fi
     git -C "$p" fetch -q origin || { say 'land: git fetch failed'; return 1; }

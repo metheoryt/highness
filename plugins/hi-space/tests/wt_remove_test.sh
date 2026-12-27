@@ -140,14 +140,14 @@ out=$(bash "$WT" remove-if-safe "$P" 2>&1)
 assert_eq "orca rm: a merged branch is deleted" "" "$(git branch --list task/dev/AB-206-merged)"
 unset FX_RM_PATH
 
-# an idle Orca terminal is closed before the removal
+# an idle Orca terminal is Orca's to stop: closed here first, it would be gone when Orca then refuses
 P=$(mk AB-204 idle); done_pr AB-204-idle "$P" 24
 unc() { printf '%s%s' '\\wsl.localhost\d' "$(printf '%s' "$1" | tr '/' '\\')"; }
 jq -n --arg p "$(unc "$P")" '{ok:true,result:{terminals:[{handle:"h7",connected:true,writable:true,worktreePath:$p,title:"t"}]}}' > "$FX/terms.json"
 export FX_RM_PATH="$P"; reset_log
 bash "$WT" remove-if-safe "$P" 2>/dev/null; rc=$?
 assert_status "idle terminal: removed" 0 "$rc"
-assert_contains "idle terminal: closed before rm" "$(logged | sed 's/worktree rm.*//')" "terminal close --terminal h7"
+assert_not_contains "idle terminal: not closed before Orca agreed" "$(logged)" "terminal close"
 rm -f "$FX/terms.json"; unset FX_RM_PATH; orca_off
 
 # remove <name>: a bare word is the folder or the record's (Orca's) name; a path is only a path

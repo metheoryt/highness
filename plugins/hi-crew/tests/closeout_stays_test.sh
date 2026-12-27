@@ -16,6 +16,8 @@ check 'another session in the workspace: it stays' "$(state)|$(cat "$T/wt.log")"
 setup 9; bash "$C" record other-1 "$(jq -nc --arg w "$T/ws" '{workspace: $w}')"; pass
 check 'another open ticket in the workspace: it stays' "$(state)" 'closed there CLOSED bug'
 has 'the other ticket is named' "$(told)" 'other-1, has it'
+for u in agent-unknown moved unknown; do setup 12; echo $u >"$T/unsafe"; pass; done
+check 'its HEAD just moved, or git could not say: asked again later, still open' "$(facts)" open
 setup 12; echo agent-unknown >"$T/unsafe"; pass
 check 'Orca did not say who is in it: asked again later, still open' "$(facts)" open
 setup 10; echo busy >"$T/unsafe"; pass
