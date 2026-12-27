@@ -14,6 +14,8 @@
 #   weekly.sh again '<json>'           a new mechanism is to be looked at again: {"name", "counts", "uses"?, "on"?}:
 #                                      `counts` the `crew` mark of the log records it leaves at each use, `uses`
 #                                      how many of them, `on` a date (YYYY-MM-DD); the first to come is due
+#   weekly.sh stale '<file: what it says, what is so>'   stale text an agent met outside its change (claims.md): a
+#                                      case for the next pass, never a ticket by itself
 #   weekly.sh offer '<json>'           another part's line for the sheet: {"type": "goal", "key", "text", "do"}
 #   weekly.sh section [<dir>]          the pulse's lines
 #
@@ -36,7 +38,7 @@
 # sheet with no line says that nothing was. What was not answered when the next one comes is archived. No line comes twice.
 #
 # Store: records in the register's log, each with its `root`: weekly-run, weekly-fault, weekly-recount, weekly-line,
-# weekly-sheet, weekly-answer, weekly-done, weekly-dropped, weekly-again. $STATE/weekly/<project>.pass: the steps an
+# weekly-sheet, weekly-answer, weekly-done, weekly-dropped, weekly-again, stale. $STATE/weekly/<project>.pass: the steps an
 # unfinished pass is done with. Of the person's words only corrections, which the log has already (turns.sh).
 # Exit: 0 done; 75 stopped at the budget line, the queue tries again; 1 a model or the forge failed; 2 refused.
 # Seams: HI_NOW (epoch), HI_MEET_DIRS (meet.sh), HI_WEEKLY_TIMEOUT (seconds a call, 1500). bash 3.2, BSD tools, jq 1.7.
@@ -151,21 +153,22 @@ gather() {
 }
 
 # shapeless: $W/cases: corrections in the person's words (the reader's, turns.sh), reverts on the repos' trunks,
-# and changes an agent made that were taken back. {n, kind, work, at, text}
+# changes an agent made that were taken back, and stale text an agent met. {n, kind, work, at, text}
 shapeless() {
   local since p slug h
   since=$(iso "$(($(now) - DAYS * 86400))")
   reg log read | jq -cn --arg s "$since" '[inputs] as $log | ($log | map(select(.crew == "did") | {(.id): .}) | add // {}) as $did | $log[] | select(.at >= $s) | if .kind == "feedback" then {kind: "correction", cwd, s: .session, at, text}
-    elif .crew == "undone" and .not_done != true then {kind: "undone", work: "change \(.change)", root: $did[.change].root, at, text: "\($did[.change].did): \(.did)"} else empty end' >"$W/log" || return 1
+    elif .crew == "undone" and .not_done != true then {kind: "undone", work: "change \(.change)", root: $did[.change].root, at, text: "\($did[.change].did): \(.did)"}
+    elif .crew == "stale" then {kind: "stale", cwd, s: (.session // ""), at, text} else empty end' >"$W/log" || return 1
   jq -r 'select(.cwd) | .cwd' "$W/log" | sort -u | places >"$W/where2"
   while IFS="$TAB" read -r p slug h <&3; do
     git -C "$p" log -n 50 --since="$since" --grep='^Revert "' --format="%H$TAB%cI$TAB%s" "$(git -C "$p" symbolic-ref -q refs/remotes/origin/HEAD || echo HEAD)" -- 2>/dev/null </dev/null \
       | jq -Rc --arg r "$slug" 'split("\t") | {kind: "revert", work: .[0], at: .[1], text: "\($r): \(.[2])"}'
   done 3<"$W/scope" >"$W/reverts"
   jq -cs --rawfile w "$W/where2" --arg root "$ROOT" '($w | split("\n") | map(select(. != "") | split("\t") | {(.[0]): .[1]}) | add // {}) as $w
-    | map(if .kind == "correction" then select($w[.cwd]) | .work = (if $w[.cwd] == "-" then .s else $w[.cwd] end)
+    | map(if .kind | IN("correction", "stale") then select($w[.cwd]) | .work = (if $w[.cwd] == "-" then .s else $w[.cwd] end)
           elif .kind == "undone" then select(.root == $root) else . end)
-    | to_entries | map({n: "\({correction: "c", revert: "r", undone: "u"}[.value.kind])\(.key + 1)"} + (.value | {kind, work, at, text}))[]' "$W/log" "$W/reverts" >"$W/cases"
+    | to_entries | map({n: "\({correction: "c", revert: "r", undone: "u", stale: "t"}[.value.kind])\(.key + 1)"} + (.value | {kind, work, at, text}))[]' "$W/log" "$W/reverts" >"$W/cases"
 }
 
 # talk: what the person typed in the last week in this project, each with the end of what came before it, the
@@ -248,13 +251,13 @@ faults() {
   jq -c --slurpfile sh "$W/named" --slurpfile ca "$W/cases" --rawfile talk "$W/talk" "$CLEAN"'
     def words: ascii_downcase | gsub("[^\\p{L}\\p{N}]+"; " ") | gsub("^ | $"; "");
     def runs: words | split(" ") as $w | [range(0; ($w | length) - 5) as $i | $w[$i:$i + 6] | join(" ")];
-    (($talk | split("\n") | map(select(startswith("[USER] ")))) + ($ca | map(select(.kind != "revert") | .text)) | map(words) | join(" | ")) as $said
+    (($talk | split("\n") | map(select(startswith("[USER] ")))) + ($ca | map(select(.kind | IN("correction", "undone")) | .text)) | map(words) | join(" | ")) as $said
     | [.faults[] | select(type == "object" and all(.title, .cause, .change; type == "string" and test("\\S")) and (.of | type) == "array")
         | select(.how | IN("tool", "check", "reword", "rule")) | select(.how != "rule" or (.displaces | type == "string" and test("\\S")))
         | . as $f | [$sh[] | select(.n as $n | $f.of | index([$n]))] as $s | [$ca[] | select(.n as $n | $f.of | index([$n]))] as $c
         | {title: (.title | one | .[:200]), cause: (.cause | one | .[:1500]), change: (.change | one | .[:1000]), how, displaces: ((.displaces | strings | one | .[:300]) // null), repo: ((.repo | strings) // ""),
            sigs: ($s | map({kind, tool, sig})), 
-           works: ([(($s | map(.works[])) + ($c | map(select(.kind == "correction") | .work)) | unique | length), ($c | map(select(.kind == "revert") | .work) | unique | length), ($c | map(select(.kind == "undone") | .work) | unique | length)] | max),
+           works: ([(($s | map(.works[])) + ($c | map(select(.kind | IN("correction", "stale")) | .work)) | unique | length), ($c | map(select(.kind == "revert") | .work) | unique | length), ($c | map(select(.kind == "undone") | .work) | unique | length)] | max),
            cases: (($s | map(.cases) | add // 0) + ($c | length)), shapeless: ($c | length), dates: (($s | map(.dates[])) + ($c | map(.at[:10])) | unique), refs: ($c | map({kind, at, work}))}
         | select(.works >= 2)
         | .quotes = any("\(.title) \(.cause) \(.change)" | runs[]; . as $r | $said | contains($r))]
@@ -602,7 +605,8 @@ cmd_show() {
   if [ -z "$f" ]; then status "$1" | jq .; return; fi
   printf '%s\n' "$f" | jq .
   # Its cases while their transcripts are there.
-  reg log read --kind feedback | jq -c --argjson f "$f" 'select(.at as $a | any($f.refs[]?; .kind == "correction" and .at == $a)) | {at, session, text}'
+  reg log read | jq -c --argjson f "$f" '(if .kind == "feedback" then "correction" elif .crew == "stale" then "stale" else empty end) as $k
+    | select(.at as $a | any($f.refs[]?; .kind == $k and .at == $a)) | {at, session, text}'
   project "$ROOT"; gather || return 1
   jq -c --argjson f "$f" 'select(.k != "seen") | select({kind: .k, tool, sig} as $k | $f.sigs | index([$k])) | {at, session: .s, work, tool, cmd, sig}' "$W/rows"
 }
@@ -622,6 +626,11 @@ cmd_again() {
     || die "again wants {\"name\", \"counts\": the crew mark of the log records it leaves at each use, \"uses\": <number> or \"on\": \"YYYY-MM-DD\"}"
   [ "$(see --arg n "$(printf '%s' "$1" | jq -r .name)" 'any(.again[]; .name == $n)')" != true ] || { echo 'known already'; return 0; }
   log "$(printf '%s' "$1" | jq -c '{kind: "report", crew: "weekly-again"} + {name, counts} + (if .uses then {uses} else {} end) + (if .on then {on} else {} end)')"
+}
+
+cmd_stale() {
+  [ $# -eq 1 ] && [ -n "$(printf '%s' "$1" | tr -d '[:space:]')" ] || die "usage: stale '<file: what it says, what is so>'"
+  log "$(jq -nc --arg t "$1" --arg c "$(pwd -P)" --arg s "${CLAUDE_CODE_SESSION_ID:-}" "$CLEAN"'{kind: "report", crew: "stale", cwd: $c, session: $s, text: ($t | one | mask | .[:600])}')"
 }
 
 cmd_offer() {
@@ -672,9 +681,10 @@ case "$cmd" in
   section) here "${1:-}"; cmd_section ;;
   readout) here "${1:-}"; cmd_readout ;;
   again) here; cmd_again "$@" ;;
+  stale) here; cmd_stale "$@" ;;
   offer) here; cmd_offer "$@" ;;
   answer) cmd_answer "$@" ;;
   done) cmd_done "$@" ;;
   show) cmd_show "$@" ;;
-  *) die 'usage: weekly.sh run [options] [<dir>] | traces | sheet | answer | done | show | readout | again | offer | section' ;;
+  *) die 'usage: weekly.sh run [options] [<dir>] | traces | sheet | answer | done | show | readout | again | stale | offer | section' ;;
 esac

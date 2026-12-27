@@ -41,6 +41,10 @@ the team process below moves them at merge.
 
 {{#TICKET}}
 - Follow the team process at the end of this spec. Where it names skills or scripts, use them.
+{{!}}- Two things bind you: a person's recorded decision, and what can be checked (code, tests, CI). Other
+  text, the ticket's own statements included, is a claim. When one disagrees with the code, check, say
+  which side you believed, and fix the stale text. The whole rule, with how to record a person's
+  decision: read `{{CLAIMS}}` before you build.
 {{/TICKET}}
 {{#HANDOVER}}
 - Read the ticket in full, comments included, then the PR: its description, its comments, every
@@ -80,7 +84,10 @@ the team process below moves them at merge.
   Asking). Otherwise write your direction in three lines (what you will build, what you will not,
   what you assume) where the team process says plans go, or else in the draft pull request's
   description, and start without waiting. It lets a person stop a wrong direction while that is
-  still cheap.
+  still cheap. The direction also says which code already does this job, found by what it does and not
+  only by name: you extend it, or add a new one and say where you looked, or say why a duplicate is
+  better here. For a new module or a changed boundary, answer the questions under "One owner per
+  responsibility" in `{{CLAIMS}}` too.
 {{IDEAS}}
 - When your skills include `/hi:reflect`, run it on that direction before your first
   commit: the ticket's need as the problem, your direction as the proposal. It only advises: a
@@ -180,8 +187,11 @@ the team process below moves them at merge.
   `{{MARKER}}`, so people and tools can tell your words from theirs.
 - If you do work that belongs to another open ticket, comment on that ticket before you finish:
   what was done and the commit. Work nobody records on its ticket gets done twice.
+- Stale text you meet: about what you change, fix it in this pull request and name it there; any
+  other, no ticket and no question, only a line to the log the weekly look reads:
+  `{{CREW}} weekly stale '<file: what it says, what is so>'`.
 - A problem you find along the way that no ticket covers (a bug next to your change, a broken
-  script, a stale doc): never fix it silently in this pull request, and never drop it. List each
+  script): never fix it silently in this pull request, and never drop it. List each
   under a "Found along the way" heading in the pull request: what, where, and how you noticed it.
   A fix your ticket's own change needs in order to work is in scope, not along the way. Before
   you file or propose a ticket for one, search the open issues: when one covers it, link that and
