@@ -393,7 +393,8 @@
 #                                     on a workspace of the same repo, a GitLab MR).
 #                                     Last it runs the queue of recurring background jobs
 #                                     (lib/jobs.sh tick; nothing when crew.jobs is unset) and, with
-#                                     `workspaces.auto_remove` on, the workspaces' sweep, then
+#                                     `workspaces.auto_remove` on, the workspaces' sweep, and with
+#                                     `begun.enabled` on, the search for begun work, then
 #                                     stamps the busy worker slots, their max and the jobs
 #                                     running for the status line's ⚙️ 2/3+1 (rise-check.sh slots).
 #                                     Up to HI_WATCH_AT_ONCE tickets (default 5) are looked at at a
@@ -1130,8 +1131,9 @@ cmd_groups() {
     | jq -sc 'sort_by(.[0], .[1]) | .[] | .[2]'
 }
 
-# linked_entries: the pointers that are no worker's ticket: work linked by its refs.
-linked_entries() { reg list --kind pointer | jq -c 'select(has("key") | not)'; }
+# linked_entries: the pointers that are no worker's ticket: work linked by its refs. Begun work found in
+# the clones is none of them: it is one line of the sections, and leaves once a real entry has the work (wt-begun.sh).
+linked_entries() { reg list --kind pointer | jq -c 'select((has("key") | not) and .source != "trace")'; }
 
 # REFS: when two sources name the same work (jq). A ref is compared by its canon: "//host/owner/repo#12"
 # from a url (a GitLab merge request's "!12", apart from issue 12), "owner/repo#12", "repo#12" or
@@ -1211,7 +1213,7 @@ cmd_link() {
   # One line per holder, id<TAB>parent<TAB>one or many<TAB>ticket key; or "ambiguous". `one`: it names this one thing,
   # so it may hold a wait; `waits`: it does.
   hits=$(reg list --kind pointer | jq -rs --arg ref "$ref" "$REFS"'
-    (map(names[]) + [$ref] | full_refs) as $full
+    map(select(.source != "trace")) | (map(names[]) + [$ref] | full_refs) as $full
     | ($ref | canon | fits($full)) as $f
     | if ($f | length) > 1 then "ambiguous" else ($f[0] // ($ref | canon)) as $r
       | [.[] | select(refs($full) | any(. == $r))] | (map(select(has("key"))) | if length > 0 then . else null end) // .
@@ -3539,6 +3541,8 @@ sections_raw() {
   bash "$HERE/channel.sh" section 2>/dev/null
   # The findings about how the work goes (lib/findings.sh), each until the person answers it.
   bash "$HERE/findings.sh" section 2>/dev/null
+  # Begun work found in the clones (lib/wt-begun.sh): one line, with what could not be read.
+  bash "$HERE/wt.sh" begun --section 2>/dev/null </dev/null
   # The weekly sheet (lib/weekly.sh): its lines until they are answered or the next one comes.
   bash "$HERE/weekly.sh" section "$root" 2>/dev/null
   # The built-in forge sections (lib/forge.sh): what the team's sections and the workers' PRs

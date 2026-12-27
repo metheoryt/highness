@@ -67,6 +67,15 @@ bash "$R" log append "{\"kind\":\"report\",\"entry\":\"backup\",\"at\":\"$(at "$
 check 'a failed job shows under the inbox with its last success and its output' \
   "$(HIGHNESS_NOW="$(at $((now + 60)))" bash "$C" groups | jq -r 'select(.id == "inbox") | .risen[] | select(.id == "backup") | "\(.last_exit) \(.last_ok) \(.stdout_tail)"')" 'exit 1 null disk full'
 
+echo '--- begun work found in a clone is one line of the sections, never one each here'
+bash "$R" add begun-app-1 '{"kind":"pointer","parent":"inbox","source":"trace","title":"app, branch x: 1 commit not in origin/main","clone":"/r/app","unit":"b:x"}'
+check 'neither an item nor risen, however old' \
+  "$(HIGHNESS_NOW=2099-01-01T00:00:00Z bash "$C" groups | grep -c begun-app-1)" 0
+bash "$R" add begun-app-1 '{"pr":"https://github.com/acme/app/pull/5"}'
+bash "$C" link https://github.com/acme/app/pull/5 alpha 2>/dev/null
+check 'its pull request linked to a goal: an entry of its own, shown there' \
+  "$(bash "$C" groups | jq -c 'select(.id == "alpha") | [.items[] | .refs]') $(bash "$R" get begun-app-1 | jq -r .parent)" '[["https://github.com/acme/app/pull/5"]] inbox'
+
 echo '--- each line is the goal: its fields, state and since'
 check 'fields' "$(bash "$C" groups | jq -r 'select(.id == "beta") | "\(.done_criterion) \(.state) \(.since != null)"')" 'b parked true'
 check 'usage' "$(bash "$C" groups extra >/dev/null 2>&1; echo $?)" 2

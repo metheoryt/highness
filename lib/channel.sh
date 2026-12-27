@@ -159,10 +159,11 @@ ask() {
   done
 }
 
-# The person's work, for the model to judge by: the goals, the open tickets and pointers, the threads.
+# The person's work, for the model to judge by: the goals, the open tickets and pointers, the threads. Not the begun
+# work found in clones (wt-begun.sh): there may be dozens, and a title says only a branch and a count.
 work() {
   bash "$HERE/goal.sh" list 2>/dev/null | jq -c 'select(.id != "inbox") | {goal: .id, for: (.done_criterion // .bar), state}'
-  bash "$HERE/register.sh" list --kind pointer 2>/dev/null | jq -c 'select(.title) | {work: (.key // .id), title}'
+  bash "$HERE/register.sh" list --kind pointer 2>/dev/null | jq -c 'select(.title and .source != "trace") | {work: (.key // .id), title}'
   bash "$HERE/threads-read.sh" list --all --json 2>/dev/null | jq -c '{thread: .title, ticket: (.ticket // ""), pr: (.pr // "")}'
 }
 
