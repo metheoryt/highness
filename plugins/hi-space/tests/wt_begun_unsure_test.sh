@@ -6,7 +6,10 @@
 branch old; begun 4 >/dev/null
 
 # ── what cannot be told ──────────────────────────────────────────────────────
-branch dark; echo 1 >"$FX/gh.rc"; out=$(begun 4)
+echo 1 >"$FX/gh.rc"; tip=$(git -C "$R" rev-parse old); git -C "$R" branch -qD old
+assert_contains "the forge is silent about a branch that is gone: the clone is named as well" "$(begun 4)" "its forge did not answer about every branch"
+git -C "$R" branch -q old "$tip"
+branch dark; out=$(begun 4)
 assert_eq "the forge is silent: nothing is added" "" "$(of dark .id)"
 assert_contains "and that is said" "$out" "whether branch dark has landed could not be told"
 assert_contains "and of the clone, so the pulse names it" "$out" "its forge did not answer about every branch"
@@ -104,6 +107,15 @@ echo keep >"$R/keep.txt"; touch -t 202006010000 "$R/keep.txt"
 git -C "$R" commit -q --allow-empty -m up; git -C "$R" push -q origin main
 begun 0 >/dev/null; assert_eq "the pull is not the person touching them: found" "2020" "$(of main '.touched[:4]')"
 rm "$R/keep.txt"; begun 4 >/dev/null
+
+# ── one pull request, two clones; and somebody else's branch of its name ─────
+mine else 21 0; begun 4 >/dev/null; one=$(of else .id); url=$(git -C "$R" config remote.origin.url)
+git clone -q "$R" "$SANDBOX/two" 2>/dev/null; git -C "$SANDBOX/two" config user.email t@t; git -C "$SANDBOX/two" config remote.origin.url "$url"
+(R="$SANDBOX/two" begun 4 >/dev/null); assert_eq "a pull request with no branch here, held by an entry of another clone: once" "$one" "$(of else .id)"
+branch bobs; git -C "$R" update-ref refs/remotes/bob/else bobs; git -C "$R" config remote.bob.url x; git -C "$R" config remote.bob.fetch '+refs/heads/*:refs/remotes/bob/*'
+git -C "$R" config branch.bobs.remote bob; git -C "$R" config branch.bobs.merge refs/heads/else; begun 4 >/dev/null
+assert_eq "a branch that tracks one of that name in another remote is not of that pull request" "none $one" "$(of bobs '.pr // "none"') $(of else .id)"
+echo '[]' >"$FX/prs/.json"; git -C "$R" branch -qD bobs; git -C "$R" update-ref -d refs/remotes/bob/else; begun 4 >/dev/null
 
 # ── every repo, by the timer ─────────────────────────────────────────────────
 mkdir -p "$ST/workspaces"; printf '%s\n' "$R" >"$ST/workspaces/repos"; branch late
