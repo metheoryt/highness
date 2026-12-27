@@ -95,11 +95,12 @@ _plugin_list() { # <config dir> [<cwd>]
 # enabled, whatever scope or project its entries were installed for, since `enabled` is already
 # the answer for that cwd (measured: the hooks load exactly there). @highness and @skills-dir count
 # alike; more than one line is the plugin loaded twice. Prints id<TAB>scope<TAB>installPath per id,
-# of its user entry when it has one.
-_enabled() { # <plugin list> <name>
-  printf '%s' "$1" | jq -r --arg n "$2" '
+# of its user entry when it has one, else of this project's own: the list has every project's.
+_enabled() { # <plugin list> <name> [<the list's cwd>]
+  local at=${3:-$PWD}
+  printf '%s' "$1" | jq -r --arg n "$2" --arg d "$at" --arg b "$(_base "$at")" '
     [.[]? | select((.id // "") | startswith($n + "@")) | select(.enabled == true)]
-      | sort_by(.scope != "user") | unique_by(.id)[]
+      | sort_by(.scope != "user", ((.projectPath // "") | . != $d and . != $b)) | unique_by(.id)[]
       | [.id, .scope, (.installPath // "")] | @tsv' 2>/dev/null
 }
 
@@ -137,7 +138,7 @@ cmd_loads() { # <plugin> <repo dir> [<config dir>]
   dir=$(_base "$2") || dir=$(cd "$2" 2>/dev/null && pwd -P) || return 3
   list=$(_plugin_list "${3:-$(cmd_profile | cut -f1)}" "$dir") || return 3
   printf '%s' "$list" | jq -e 'type == "array"' >/dev/null 2>&1 || return 3
-  hit=$(_enabled "$list" "$1")
+  hit=$(_enabled "$list" "$1" "$dir")
   [ -n "$hit" ] && printf '%s\n' "$hit"
 }
 

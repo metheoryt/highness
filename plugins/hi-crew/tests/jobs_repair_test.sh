@@ -39,4 +39,6 @@ fresh; echo "$B" >"$T/result"; add b "{$CHK,$REP}"; tick; up $((2 * D)); touch "
 rm "$T/closed"; up $((4 * D)); day $((4 * D + 600)); check '... and still nothing is a new failure, with its own ticket' "$(filed)" 2
 fresh; echo "$B" >"$T/result"; touch "$T/refuse" "$T/lost"; add b "{$CHK,$REP}"; tick; up $((2 * D)); echo "$((B + 2 * D + H))" >"$T/result"; day $((2 * D + 2 * H))
 has 'one filed with no answer is told of the result too' "$(tail -n 1 "$T/calls")" 'comment r-9'
+fresh; echo 3 >"$T/rc"; add j "{$RUN,$REP}"; tick; day 600; bash "$JS" remove j >/dev/null; rm "$T/rc"
+has 'a job stopped while it is repaired: its ticket is told' "$(cat "$T/said")" 'there is nothing left to repair'
 exit "$fail"

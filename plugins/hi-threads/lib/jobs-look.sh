@@ -335,7 +335,7 @@ cmd_failure() {
 
 # answer <name> keep|narrow|drop '<their words>': carried out here and now, or nothing is kept.
 cmd_answer() {
-  local n title; n=$(now)
+  local n title tried; n=$(now)
   [ $# -eq 3 ] && [ -n "$3" ] || die "usage: jobs.sh answer <name> keep|narrow|drop '<their words>'"
   load "$1" || die "answer: no job $1 (jobs.sh list)"
   case "$2" in
@@ -345,9 +345,13 @@ cmd_answer() {
       mkdir -p "$J"
       printf '(agent) The person was asked whether the regular job `%s` is still needed, and wants it narrowed. Their words:\n\n%s\n\nIt goes on as it is until then. On its machine, `highness jobs failure %s` shows what it runs.\n\n**Done when** it does only what these words leave, and its next run brought its result.\n' "$1" "$(printf '%s\n' "$3" | sed 's/^/> /')" "$1" >"$J/narrow.$$"
       # As with a repair: an attempt that heard no answer may have filed it.
-      title="Narrow the regular job $1 (asked $(day "$(num "$(st "$1" .needed.at)")"))"
-      [ -z "$(st "$1" .needed.tried)" ] || find_ticket "$title" || { rm -f "$J/narrow.$$"; die "answer: nothing kept: an earlier try may have filed the ticket, and that could not be read: $(tail -n 1 "$J/file.err")"; }
-      st_set "$1" ".needed.tried = $n"
+      # Its title has the first try's day, so that the next one finds it.
+      tried=$(num "$(st "$1" .needed.tried)"); [ "$tried" != 0 ] || tried=$n
+      title="Narrow the regular job $1 (answered $(day "$tried"))"
+      [ "$tried" = "$n" ] || find_ticket "$title" || { rm -f "$J/narrow.$$"; die "answer: nothing kept: an earlier try may have filed the ticket, and that could not be read: $(tail -n 1 "$J/file.err")"; }
+      st_set "$1" ".needed.tried = $tried"
+      # These may be other words than the ones it was filed with.
+      if [ -n "$FILED" ]; then TICKET=${FILED#* } tracker comment "${FILED%% *}" <"$J/narrow.$$" >/dev/null 2>>"$J/$1.log" || :; fi
       [ -n "$FILED" ] || file_ticket "$title" <"$J/narrow.$$" || { rm -f "$J/narrow.$$"; die "answer: nothing kept: no word that the ticket was filed: $(tail -n 1 "$J/file.err"). Answer again in some minutes: it is looked for first"; }
       rm -f "$J/narrow.$$"; printf 'filed: %s\n' "${FILED#* }" ;;
     drop)

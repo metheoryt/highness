@@ -172,6 +172,11 @@ reset
 route "/$P" '&page=1&' 200 p1.json; route "/$P" - 200 empty.json
 check 'forgejo head: the match, not the first PR listed, nor a fork'"'"'s' "$(run pr view --head fix/y | jq -r '[.number, .state] | join(" ")')" '28 merged'
 has 'forgejo head: the server is asked to filter' "$(cat "$FAKE/req")" '&head=fix/y'
+# A fork's own, among another person's newer one and the repo's own from branches of the same name (highness#613).
+reset; { fj 31 open false fix/y fix/y acme/widgets; fj 29 closed true fix/y fix/y zed/widgets; fj 27 open false fix/y fix/y Fork/widgets; } | list >"$FAKE/p1.json"
+route "/$P" '&page=1&' 200 p1.json; route "/$P" - 200 empty.json
+check 'forgejo head: from one fork alone' "$(HI_FORGE_FROM=fork/widgets run pr view --head fix/y | jq .number)" 27
+check 'forgejo head: none from that fork' "$(HI_FORGE_FROM=ada/widgets run pr view --head fix/y)" '{"state":"none"}'
 reset; fj 30 open false other other acme/widgets | list >"$FAKE/p1.json"; fj 3 open false fix/y fix/y acme/widgets | list >"$FAKE/p2.json"
 route "/$P" '&page=1&' 200 p1.json; route "/$P" '&page=2&' 200 p2.json; route "/$P" - 200 empty.json
 check 'forgejo head: on a later page' "$(run pr view --head fix/y | jq .number)" 3

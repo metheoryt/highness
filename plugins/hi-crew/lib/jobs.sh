@@ -456,15 +456,21 @@ cmd_add() { # <name> <json>
 # cmd_remove <name> [<the person's words>]: out of the file first, so nothing starts it, then out of the register, or it
 # would be missed for ever.
 cmd_remove() {
-  local u tmp f
+  local u tmp f url
   [ $# -ge 1 ] || die 'usage: jobs.sh remove <name>'
   u=$(user_file); [ -f "$u" ] || return 0
+  # Whoever repairs it hears that there is nothing left to repair, once the job is out.
+  url=$(st "$1" .miss.ticket); load "$1" || url=''; [ -z "$(st "$1" .miss.closed)" ] || url=''
   tmp="$u.tmp.$$"
   jq --arg n "$1" 'if .crew.jobs then .crew.jobs |= del(.[$n]) else . end' "$u" >"$tmp" && mv "$tmp" "$u" || { rm -f "$tmp"; die "could not write $u"; }
   for f in late needed; do rm -f "$J/asks/$(ask_id "$1" "$f").json"; done
   if reg get "$1" >/dev/null 2>&1; then
     reg finish "$1" "$(jq -nc --arg r "${2:-}" '{state: "dropped"} + (if $r != "" then {job: "drop", reply: $r} else {} end)')" \
       || echo "jobs: $1 is out of your file, but its entry in the register stays: take it out with register.sh finish" >&2
+  fi
+  if [ -n "$url" ]; then
+    printf '(agent) The job `%s` was stopped for good: there is nothing left to repair, so this can be closed.\n' "$1" \
+      | TICKET=$url tracker comment "$(st "$1" .miss.key)" >/dev/null 2>&1 || echo "jobs: its repair ticket could not be told: $url" >&2
   fi
   running "$1" || rm -f "$J/$1.json"
   echo "removed: $1"

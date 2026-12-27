@@ -53,6 +53,11 @@ plugins() { # <name>@<market>:<scope>[:<projectPath>] … → a plugin list
 # --- usage ---------------------------------------------------------------------------------
 bash "$S" bogus >/dev/null 2>&1; assert_status "unknown verb exits 2" 2 "$?"
 
+# --- a plugin installed for projects alone: this project's entry, not whichever comes first
+mkdir -p "$SANDBOX/pa" "$SANDBOX/pb"; git -C "$SANDBOX/pb" init -q; PB=$(cd "$SANDBOX/pb" && pwd -P)
+list=$(jq -nc --arg a "$SANDBOX/pa" --arg b "$PB" '[{id: "hi-crew@highness", scope: "project", enabled: true, projectPath: $a, installPath: "/of-a"}, {id: "hi-crew@highness", scope: "project", enabled: true, projectPath: $b, installPath: "/of-b"}]')
+assert_contains "installed for projects: this one's install" "$(FAKE_PLUGINS=$list bash "$S" loads hi-crew "$PB")" '/of-b'
+
 # --- outside a repo: machine and person only ------------------------------------------------
 out=$(cd "$SANDBOX" && FAKE_PLUGINS="$(plugins hi@highness:user)" bash "$S" status); rc=$?
 assert_status "status: exit 0 outside a repo" 0 "$rc"

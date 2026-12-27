@@ -29,7 +29,8 @@ add b "{$CHK,\"stop\":\"exit 1\"}"; bash "$JS" answer b drop no >/dev/null 2>&1;
 fresh; bash "$JS" add j '{"run":"true","rerun":false}' >/dev/null 2>&1; check 'rerun false with no repair is refused: nothing would let it run again' "$?" 2
 
 fresh; touch "$T/refuse" "$T/lost"; add j "{\"run\":\"true\",$REP,\"needed\":{\"on\":\"2033-05-01\"}}"; tick; bash "$JS" answer j narrow less >/dev/null 2>&1; rm "$T/refuse"
-bash "$JS" answer j narrow less >/dev/null; check 'narrow, answered again after a try that heard nothing: the ticket is found, not filed twice' "$(filed)|$(waits needed)" '1|'
+at 600; bash "$JS" answer j narrow 'only one page' >/dev/null; has 'the words of an answer given again reach its ticket' "$(cat "$T/said")" '> only one page'
+check 'narrow, answered again after a try that heard nothing: the ticket is found, not filed twice' "$(filed)|$(waits needed)" '1|'
 fresh; add j "{\"run\":\"true\",\"needed\":{\"on\":\"2033-05-01\"}}"; tick; mkdir -p "$T/acct/projects/x"
 jq -nc '{type: "user", message: {role: "user", content: "You are working inside Orca, a multi-agent IDE. You are a dispatched worker."}}' >"$T/acct/projects/x/w-1.jsonl"
 has 'a worker answers nothing in the person'"'"'s place, by the launcher either' "$(CLAUDE_CONFIG_DIR="$T/acct" CLAUDE_CODE_SESSION_ID=w-1 bash "$HERE/../bin/highness" jobs answer j drop x 2>&1)|$(waits needed)" "this session is a worker's"

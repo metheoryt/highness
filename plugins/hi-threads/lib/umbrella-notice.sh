@@ -29,8 +29,10 @@ sid=$(printf '%s' "$in" | jq -r '.session_id // empty' 2>/dev/null)
 how=$(bash "$CONFIG" trusted 2>/dev/null)
 [ $? -eq 3 ] || exit 0
 file=$(bash "$CONFIG" team 2>/dev/null | sed -n 1p)
-# The person's own crew.merge, either value, is their answer on merging: then nothing is lost there.
-said=1; bash "$CONFIG" has --personal .crew.merge >/dev/null 2>&1 || said=''
+# The person's own crew.merge, either value, is their answer on merging, and so is a merge rung in their own list
+# (authority.sh, which reads the first list there is and no other): then nothing is lost there.
+said=1; bash "$CONFIG" has --personal .crew.merge >/dev/null 2>&1 \
+  || bash "$CONFIG" get --personal '.authority | arrays | tojson' 2>/dev/null | jq -e 'any(.[]; .id? == "merge")' >/dev/null 2>&1 || said=''
 lost=$(jq -r --arg said "$said" '. as $f
   | [ (if ($f.authority | type) == "array" then "authority" else empty end),
       (if $said == "" and (try $f.crew.merge catch null) == "on_green" then "crew.merge" else empty end) ]
