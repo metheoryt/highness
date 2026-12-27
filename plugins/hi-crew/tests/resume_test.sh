@@ -68,14 +68,13 @@ case "$1 $2" in
     esac ;;
   "terminal send") # the relaunch line; FAKE_START: the session then runs in that pane
     printf '%s\n' "$*" >>"$FAKE_LOG.send"
-    [ -z "${FAKE_HELD:-}" ] || ls "$FAKE_HELD" >"$FAKE_LOG.held"
     if [ -n "${FAKE_START:-}" ]; then
       mkdir -p "$FAKE_PROC/4242" "$FAKE_CFG/sessions"
       printf 'ORCA_TERMINAL_HANDLE=%s\0' "$FAKE_PANE" >"$FAKE_PROC/4242/environ"
       echo '{"pid":4242,"sessionId":"sid1"}' >"$FAKE_CFG/sessions/4242.json"
     fi
     echo '{"ok":true}' ;;
-  "terminal wait") echo '{"ok":true}' ;;
+  "terminal wait") [ -z "${FAKE_HELD:-}" ] || ls "$FAKE_HELD" >"$FAKE_LOG.held"; echo '{"ok":true}' ;;
   "account list") echo '{"ok":true,"result":{"claude":{"systemDefaultOrganizationUuid":"org-1"}}}' ;;
   "terminal list") # FAKE_TL: the file it answers; none: the call fails
     if [ -f "${FAKE_TL:-/nonexistent}" ]; then cat "$FAKE_TL"; else echo '{"ok":false}'; exit 1; fi ;;
@@ -560,7 +559,7 @@ inpane FAKE_START=1 FAKE_STATE=outcome_unknown FAKE_LIVE=ctx_new=starting FAKE_S
 hasnt 'its answer lost, and Orca says it is still starting: the same' "$out" 'orchestration send --to'
 mkdir -p "$S/../held"; HM=$(jq -cn --arg w "$(bash "$C" get AB-1 | jq -r '.workspace | if type == "object" then .path else . end | sub("^[^/]*::"; "")')" '{workspace: $w, session: "sid1", key: "AB-1", via: "crew"}'); echo "$HM" >"$S/../held/1.json"
 inpane FAKE_START=1 FAKE_HELD="$S/../held"
-check 'its pause is gone before the session is opened again' "$rc $(cat "$FAKE_LOG.held")" '0 '
+check 'its pause is gone while the session opened again comes up' "$rc $(cat "$FAKE_LOG.held")" '0 '
 inpane FAKE_START=1 FAKE_STATE=
 unseen 'a receipt with no state'
 fresh; rm -rf "$T/proc" "$P"/*.jsonl; rm -f "$FAKE_LOG.send" "$FAKE_LOG.create"
