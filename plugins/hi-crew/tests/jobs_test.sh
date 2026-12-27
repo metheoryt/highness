@@ -171,14 +171,14 @@ has '... and it says which runs' "$out" "$(printf 'busy\trunning')"
 # --- the budget line
 reset
 add s '{"run": "touch \"'"$T"'/out/s\""}'
-live 60 18000 10 604800
+live 90 18000 10 604800
 has 'over the 5-hour line: waits' "$(tick)" 'over the budget line'
 check '... and the hold flag is written for a running job to stop' "$([ -f "$T/acct/highness-hold" ] && echo yes)" yes
-live 85 600 10 604800
+live 95 600 10 604800
 check 'ten minutes before the reset a short job fills the leftover' "$(line "$(tick)" s)" started
 reset
 add s '{"run": "touch \"'"$T"'/out/s\""}'
-live 85 600 80 302400
+live 95 600 93 302400
 has '... but not when the week is over its line' "$(tick)" 'over the budget line'
 
 # --- a long job: only in a fresh 5-hour window, only in off-hours

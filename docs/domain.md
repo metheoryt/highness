@@ -450,13 +450,13 @@ Code: `budget.sh`, `hold.sh`, `account-health.sh`, `rise-check.sh` (`slots`).
 Makes up for: an agent does not feel cost. (metheoryt, 2026-12-22)
 Leans on: Claude Code's plan windows. (metheoryt, 2026-12-22)
 
-Fact: agents may run while used% < 100 − reserve × (time left / window length); the reserve defaults to 50 of each window (measured 2026-12-20, `budget.sh`).
+Fact: agents may run while used% < 100 − reserve × (time left / window length); the reserve defaults to 15 of each window (measured 2026-12-27, `budget.sh`).
 
-- A fresh window lets agents spend up to its line. `plugins/hi-crew/tests/budget_test.sh::a fresh window: agents up to 100 - 50`
+- A fresh window lets agents spend up to its line. `plugins/hi-crew/tests/budget_test.sh::a fresh window: agents up to 100 - 15`
 - No figure means hold. `plugins/hi-crew/tests/budget_test.sh::the endpoint failing, no cache: hold`
 - When the plan's usage endpoint does not answer, a start is judged by the figures a small turn on the same account reports then, before any older figure. `plugins/hi-crew/tests/budget_test.sh::429 throughout, the turn at the reserve: hold, over an older figure with room`
 - A pause stops only workers, never the person's own session. `plugins/hi-crew/tests/hold_test.sh::a session of the person (no record): untouched`
-- The person opens the limits with one phrase that always has an end; then the usual reserve, 15% of a fresh window, comes back by itself. (metheoryt, 2026-12-23) Held by: nothing; not built: #604.
+- The person opens the limits with one phrase that always has an end; until then their reserve counts only the time after it, and then the usual one, 15% of a fresh window, comes back by itself. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/limits_open_test.sh::a 5-hour window that resets by the end is open in full; the week keeps the share of the time after`, `plugins/hi-crew/tests/limits_open_test.sh::past the end the usual share is back, the file still there`, `plugins/hi-crew/tests/limits_open_test.sh::the week too needs an end as well`
 - An unknown figure stops nothing by itself: it is reckoned from the last one, and one worker goes on. This ends "no figure means hold". (metheoryt, 2026-12-23) Held by: nothing; not built: #604.
 
 ## Authority list
