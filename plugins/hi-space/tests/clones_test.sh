@@ -140,6 +140,11 @@ assert_contains "hangs: and told how old the clones are" "$out" 'the oldest: las
 assert_eq "hangs: the pass outlives the message" runs "$r"
 rm "$SANDBOX/hang"; quiet
 assert_eq "hangs: and finishes behind it" v9 "$(cat "$UMB/alpha/f")"
+later; for d in "$STATE"/*/; do rm -rf "$d/told"; done; : >"$SANDBOX/hang"
+HI_CLONES_WAIT=1 say "$UMB" long >"$SANDBOX/o"; same=$(HI_CLONES_WAIT=1 say "$UMB" long); rm "$SANDBOX/hang"; quiet
+sleep 1; later; : >"$SANDBOX/hang"; out=$(HI_CLONES_WAIT=1 say "$UMB" long); rm "$SANDBOX/hang"; quiet
+assert_eq "one long refresh is told once to a session" "yes|" "$(grep -c 'still being' "$SANDBOX/o" | sed 's/1/yes/')|$same"
+assert_contains "…and the next long one again" "$out" 'still being refreshed'
 # After a dead network the wait is 10 seconds, whatever longer one is set: the message is through while it still hangs.
 later; : >"$SANDBOX/down"; say "$UMB" >/dev/null; later; : >"$SANDBOX/hang"; rm "$SANDBOX/down"
 HI_CLONES_WAIT=600 say "$UMB" again >"$SANDBOX/o" & a=$!
@@ -169,6 +174,9 @@ mkclone gamma gamma; echo 'gamma git@forge.test:gamma.git' >>"$UMB/repos.txt"; g
 later; assert_contains "a trunk the remote renamed: told, not taken for current" "$(say "$UMB")" 'gamma (last'
 git -C "$UMB/gamma" config fetch.prune true; later; say "$UMB" >/dev/null; later
 assert_contains "…and still so when git pruned its ref" "$(say "$UMB" pruned)" 'gamma (last'
+git -C "$UMB/gamma" commit -q --allow-empty -m mine; later; b=$(snap "$UMB/gamma"); out=$(say "$UMB" pruned2)
+assert_contains "…but a commit of its own there is local work: named" "$out" 'gamma (commits'
+assert_eq "…and not fetched" "$b" "$(snap "$UMB/gamma")"
 git -C "$UMB" checkout -q repos.txt
 later; : >"$SANDBOX/refuse"
 assert_contains "refused by the remote: told" "$(say "$UMB" r)" 'alpha (last refreshed '
@@ -183,8 +191,8 @@ assert_eq "one repository: the person's own work there is no news" "|0" "$(say "
 
 git -C "$SANDBOX/lone" checkout -q f; echo 'x y' >"$SANDBOX/repos.txt"; later; push beta v12; say "$SANDBOX/lone" >/dev/null
 assert_eq "a repos.txt above it in a folder that is no checkout: fresh all the same" v12 "$(cat "$SANDBOX/lone/f")"
-echo 'umb x' >"$SANDBOX/repos.txt"; later; b=$(snap "$SANDBOX/lone"); say "$SANDBOX/lone" >/dev/null
-assert_eq "…but one it leaves out of a list of clones that are there stays" "$b" "$(snap "$SANDBOX/lone")"
+echo 'elsewhere/alpha git@forge.test:alpha.git' >"$SANDBOX/repos.txt"; later; b=$(snap "$SANDBOX/lone"); say "$SANDBOX/lone" >/dev/null
+assert_eq "…but one that a list of clones there leaves out stays" "$b" "$(snap "$SANDBOX/lone")"
 rm "$SANDBOX/repos.txt"
 
 # --- turned off, and what is not a place ---

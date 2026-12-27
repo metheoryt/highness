@@ -38,13 +38,13 @@ now() { date +%s; }
 
 # cl_place: PLACE, and D its state dir. Exit 1 when there is nothing here to refresh.
 cl_place() {
-  local dir
+  local dir url
   PLACE=$(. "$HERE/threads-read.sh"; th_project "$PWD") && [ -n "$PLACE" ] || return 1
   # A repos.txt in a folder that is no checkout makes no umbrella: the repository is its own place.
-  # Unless it lists clones that are there: another one beside them may be one that must not move.
+  # Unless the file does list clones, `<dir> <url>`: one it leaves out may be one that must not move.
   if [ ! -d "$PLACE/.git" ]; then
-    while read -r dir _ || [ -n "$dir" ]; do
-      case "$dir" in ''|'#'*) ;; *) [ ! -e "$PLACE/$dir/.git" ] || return 1 ;; esac
+    while read -r dir url _ || [ -n "$dir" ]; do
+      case "$dir" in ''|'#'*) ;; *) case "$url" in *[:/]*) return 1 ;; esac ;; esac
     done <"$PLACE/repos.txt"
     PLACE=$(. "$HERE/threads-read.sh"; _repo "$PWD")
   fi 2>/dev/null
@@ -138,6 +138,9 @@ cl_tell() {
   fi
   if [ -n "$told" ]; then
     # An age that has doubled since is news: a session lives for days.
+    # So is another refresh that outlasts the wait, unless it is one more try at a dead network.
+    [ -z "$RUNNING" ] || grep "^old$TAB[0-9]*${TAB}network$TAB" "$D/result" >/dev/null 2>&1 ||
+      RUNNING="1 $(cat "$D/lock/at" 2>/dev/null)"
     key="$RUNNING|$(awk -F'\t' -v t="$(now)" 'NR > 1 { n = 0
       if ($2 > 0) for (h = (t - $2) / 3600; h >= 1; h /= 2) n++
       if ($1 == "old") printf "%s %s %s;", $3, $4, n }' "$D/result" 2>/dev/null)"
@@ -230,9 +233,11 @@ cl_one() { # <work dir> <clone>: prints its row
     # Submodules keep the commit they are at, so they read as changed after a fast-forward.
     elif ! st=$(g status --porcelain --untracked-files=no --ignore-submodules=all 2>/dev/null); then why='git cannot read it'
     elif [ -n "$st" ]; then why='uncommitted changes'
-    # A fetch that prunes drops the ref of a trunk the remote renamed; the next one finds that out.
-    elif g rev-parse -q --verify "refs/remotes/origin/$trunk" >/dev/null 2>&1 &&
-      ! g merge-base --is-ancestor HEAD "refs/remotes/origin/$trunk" 2>/dev/null; then why='commits its remote trunk lacks'; fi
+    # A fetch that prunes drops the ref of a trunk the remote renamed: then what no remote branch has
+    # is the clone's own, and without any the next fetch finds the trunk gone.
+    elif g rev-parse -q --verify "refs/remotes/origin/$trunk" >/dev/null 2>&1; then
+      g merge-base --is-ancestor HEAD "refs/remotes/origin/$trunk" 2>/dev/null || why='commits its remote trunk lacks'
+    elif [ -n "$(g rev-list -n 1 HEAD --not --remotes=origin 2>/dev/null)" ]; then why='commits its remote trunk lacks'; fi
   }
   last=$(awk -F'\t' -v p="$CLONE" 'NR > 1 && $4 == p { print $2 }' "$w/before" 2>/dev/null)
 

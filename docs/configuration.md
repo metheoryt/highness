@@ -177,9 +177,10 @@ your message comes 15 minutes or more after the last refresh, the clones are fet
 fast-forwarded to their trunks before the agent starts (`lib/clones.sh` of the plugin, a
 `UserPromptSubmit` hook).
 
-**Which clones:** in an umbrella (a folder of clones with a `repos.txt`), those `repos.txt` lists,
+**Which clones:** in an umbrella (a git checkout with a `repos.txt` that lists clones inside it), those it lists,
 from wherever in the folder you write; never the umbrella's own checkout, and never a clone the list
-lacks (one you deploy from, say). A repository in no umbrella is refreshed itself. A session in a
+lacks (one you deploy from, say). A repository in no umbrella is refreshed itself. Below a folder
+that has such a list but is no checkout nothing is refreshed. A session in a
 workspace refreshes the clones it was made from, never its own branch.
 
 - **Local work is never touched.** Only a clone on its trunk, with no changes git tracks and no commits
