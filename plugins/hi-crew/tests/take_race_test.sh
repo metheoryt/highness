@@ -74,6 +74,11 @@ for how in github tracker; do
   fresh; rec '{"starting": {"id": "x", "asked": "2029-06-01T00:00:00Z"}}'; { lock w5 ctx_r; lock w9 ctx_m; } >"$T/comments.jsonl"
   bash "$C" take widgets-8 --finish >/dev/null 2>&1; rc=$?
   check "$how, finished later, another was first: exit 2, stopped" "$rc $(stopped)" '2 stopped'
+  has "$how, finished later, another was first: said on the ticket" "$(tail -1 "$T/comments.jsonl")" 'workspace w5, dispatch ctx_r. That lock was first: dispatch ctx_m stops'
+  # Jira gives its times with an offset: this lock is of an hour before the start.
+  fresh; rec '{"starting": {"id": "x", "asked": "2029-06-01T00:00:00Z"}}'; { lock w1 ctx_old 2029-06-01T04:00:00.000+0500; lock w9 ctx_m 2029-06-01T05:01:00.000+0500; } >"$T/comments.jsonl"
+  bash "$C" take widgets-8 --finish >/dev/null 2>&1; rc=$?
+  check "$how, finished later, an earlier round's lock in another time zone: taken" "$rc $(stopped)" '0 running'
   fresh; rec '{"starting": {"id": "x", "asked": "2029-06-01T00:00:00Z"}}'; { lock w1 ctx_old 2029-01-01T00:00:00Z; lock w9 ctx_m; lock w5 ctx_r; } >"$T/comments.jsonl"
   bash "$C" take widgets-8 --finish >/dev/null 2>&1; rc=$?
   check "$how, finished later, this one was first: taken, no second comment" "$rc $(stopped) $(wc -l <"$T/comments.jsonl" | tr -d ' ')" '0 running 3'
@@ -87,6 +92,13 @@ for how in github tracker; do
   check "$how, two machines at once: one of them has it" "$(printf '%s\n' "$rc" "$rc2" | sort | tr '\n' ' ')" '0 2 '
   rm -rf "$T/state2"
 done
+
+fresh; : >"$T/deaf"
+has 'the ticket cannot be read back: autostart notes it in its log' "$(bash "$C" autostart 2>&1)" 'its lock: the ticket could not be read back'
+# Two of one second, told apart by the fraction.
+fresh; rec '{"starting": {"id": "x", "asked": "2029-06-01T00:00:00Z"}}'; { lock w9 ctx_m 2029-06-01T05:01:00.900+0500; lock w5 ctx_r 2029-06-01T00:01:00.100Z; } >"$T/comments.jsonl"
+bash "$C" take widgets-8 --finish >/dev/null 2>&1; rc=$?
+check 'the same second, the other earlier in it: exit 2' "$rc" 2
 
 # The one that has it closes: what the other said is no later worker's lock.
 echo '{"crew": {"process": "Team process."}}' >"$T/root/.claude/highness.json"

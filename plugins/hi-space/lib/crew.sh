@@ -5477,9 +5477,13 @@ take_held() {
       + (if .mine == null then " (the tracker did not say whether that is you)" else ", not you" end)' 2>/dev/null
 }
 
-# LOCKS: the lock comments of a tracker's read, a jq definition: {w: workspace, d: dispatch, c: when}, the
-# first one first. Those of one moment stay in the tracker's order, which every machine reads alike.
-LOCKS='def locks($p): [.comments[]? | .created as $c | .body | capture("^[^\n]*\($p) for workspace (?<w>[^,\n]*), dispatch (?<d>[A-Za-z0-9_]+)") | . + {c: ($c // "")}] | sort_by(.c); '
+# LOCKS: the lock comments of a tracker's read, a jq definition: {w: workspace, d: dispatch, c: when, in
+# seconds}, the first one first. Those of one moment stay in the tracker's order, which every machine reads
+# alike. Jira writes a time with its offset and a fraction (2026-01-01T15:00:00.123+0500).
+LOCKS='def secs: (capture("^(?<t>[0-9-]+T[0-9:]{8})(?<f>\\.[0-9]+)?(Z|(?<s>[+-])(?<h>[0-9]{2}):?(?<m>[0-9]{2}))$")? // null)
+    | if . == null then 0 else (.t + "Z" | fromdateiso8601) + ("0" + (.f // "") | tonumber)
+        - (if .s == null then 0 else ((.h | tonumber) * 3600 + (.m | tonumber) * 60) * (if .s == "-" then -1 else 1 end) end) end;
+  def locks($p): [.comments[]? | (.created // "" | tostring | secs) as $c | .body | capture("^[^\n]*\($p) for workspace (?<w>[^,\n]*), dispatch (?<d>[A-Za-z0-9_]+)") | . + {c: $c}] | sort_by(.c); '
 
 # take_first <KEY> <read before> <read after> <dispatch>: two machines may both have read the ticket as free, and
 # then both marked it (highness#730): the first of the lock comments that were not there before has it. Prints
@@ -5491,7 +5495,7 @@ take_first() {
     | ($a[0] | locks($p) | map(.d)) as $old
     | $b[0] | locks($p) | map(select(.d as $x | $old | index([$x]) | not)) | .[0] // empty
     | select(.d != $d) | "workspace \(.w), dispatch \(.d)"' 2>/dev/null) \
-    || { warn "$1: its ticket could not be read back after its lock comment, so a machine that took it at the same moment would not be seen"; return 0; }
+    || { warn "$1: its lock: the ticket could not be read back after its comment, so a machine that took it at the same moment would not be seen"; return 0; }
   printf '%s' "$who"
 }
 # take_yields <marker> <winner> <dispatch>: what the later one says on the ticket. In the lock comment's own form,
@@ -5554,9 +5558,10 @@ take_check() {
   printf '%s\n' "$why"; return 2
 }
 
-# take_before <KEY> <facts> <root> <named> <dispatch> <how>: what a start that was cut off left of its
+# take_before <KEY> <facts> <root> <named> <dispatch> <how> <marker>: what a start that was cut off left of its
 # lock on the ticket. Exit 0: the lock comment is there, the first since that start. 1: it is not, nor
-# another's. 2: another worker took the ticket since, or was first, the reason on stdout. 3: the ticket could not be read.
+# another's. 2: another worker took the ticket since, or was first (then that is said on the ticket, as this
+# one's comment stands there), the reason on stdout. 3: the ticket could not be read.
 take_before() {
   local cur rc
   if [ "$6" = github ]; then
@@ -5568,9 +5573,15 @@ take_before() {
   [ "$rc" -ne 3 ] || return 1
   [ "$rc" -eq 0 ] && printf '%s' "$cur" | jq -e 'type == "object"' >/dev/null 2>&1 || return 3
   cur=$(printf '%s' "$cur" | jq -r --arg p "$TAKE_PREFIX" --arg d "$5" --arg at "$(printf '%s' "$2" | jq -r '.starting.asked // .created_at // ""')" "$LOCKS"'
-    locks($p) | map(select(.d == $d or .c > $at)) | .[0] // empty | if .d == $d then "mine" else .w end')
+    ($at | secs) as $at | locks($p) | map(select(.d == $d or .c > $at)) as $l | $l[0] // empty
+    | if .d == $d then "mine" elif any($l[]; .d == $d) then "late workspace \(.w), dispatch \(.d)" else .w end')
   case "$cur" in
     mine) return 0 ;;
+    'late '*) cur=${cur#late }
+      take_yields "$7" "$cur" "$5" | if [ "$6" = github ]; then route_tracker comment "$1"
+        else cd "$3" && sh -c "$(tracker_cmd "$3" "$4") comment $(q "$1")"; fi >/dev/null 2>&1 \
+        || warn "$1: that it stops could not be said on the ticket"
+      take_late "$cur"; return 2 ;;
     '') return 1 ;;
     *) printf 'another worker took it meanwhile, in workspace %s\n' "$cur"; return 2 ;;
   esac
@@ -5617,7 +5628,7 @@ cmd_take() {
   if [ -n "$(facts_named "$facts")" ]; then named=1; else named=$(root_pinned); fi
   tr=$(tracker_cmd "$root" "$named")
   if [ -n "$finish" ]; then
-    err=$(take_before "$key" "$facts" "$root" "$named" "$d" "$how"); rc=$?
+    err=$(take_before "$key" "$facts" "$root" "$named" "$d" "$how" "$marker"); rc=$?
     case $rc in
       0) err='' how=already ;;
       1) err='' ;;
