@@ -43,13 +43,17 @@ repo_origin() { # <value> [<root>] [<workspace>] [<pr url>]
 }
 # The same for the repo a PR url is in: what is left to go by once the workspace is removed.
 pr_origin() { # <pr url>
-  local r
+  local r k h
   printf '%s\n' "${1:-}" | grep -E '^https?://[^/]+/([^/]+/)*[^/]+/[^/]+/pulls?/[0-9]+' >/dev/null || return 1
   r=$(printf '%s\n' "$1" | sed -E 's#^https?://##; s#/pulls?/[0-9].*$##' | awk -F/ '{ print $1 "/" $(NF-1) "/" $NF }')
   orca_clone "$r" && return 0
   case "$r" in
     github.com/*) printf 'github\tgithub.com\t%s\t\n' "${r#*/}" ;;
-    *) printf 'unknown\t%s\t%s\t\n' "${r%%/*}" "${r#*/}" ;;
+    # A host the person named, as forge.sh reads it: with its port, else without.
+    *) h=${r%%/*}
+      k=$(bash "$CONFIG" get --user ".forges[$(printf '%s' "$h" | jq -R 'ascii_downcase')].kind" 2>/dev/null) \
+        || k=$(bash "$CONFIG" get --user ".forges[$(printf '%s' "${h%%:*}" | jq -R 'ascii_downcase')].kind" 2>/dev/null) || k=unknown
+      printf '%s\t%s\t%s\t\n' "$k" "${r%%/*}" "${r#*/}" ;;
   esac
 }
 # The same for the one Orca repo whose origin is <host>/<owner>/<repo>, or ends in /<owner>/<repo>.

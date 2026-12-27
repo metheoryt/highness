@@ -48,7 +48,7 @@ place_pick() {
       if [ -z "$1" ] || [ "$org" != "$1" ]; then
         [ "$round" = any ] && printf '%s\n' "$allowed" | grep -ixF -e "$name" -e "$org" >/dev/null || continue
       fi
-      [ -z "$2" ] || (HI_WORKER_ACCOUNT=$dir; cmd_loads "path:$2") >/dev/null 2>&1 </dev/null || continue
+      [ -z "$2" ] || (HI_WORKER_ACCOUNT=$dir; cmd_loads "path:$2" --agent claude) >/dev/null 2>&1 </dev/null || continue
       printf '%s\n' "$dir"; return 0
     done <<EOT
 $HI_ROOMS

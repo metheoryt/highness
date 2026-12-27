@@ -38,6 +38,7 @@
 #   config.sh local                     the local file that counts here; exit 1 when none does
 #   config.sh root                      the directory whose team file applies here (the toplevel, or
 #                                       the umbrella), physical path; exit 1 when no team file does
+#   config.sh declined                  exit 0 when it is that of an umbrella the person said no to
 #   config.sh trusted                   exit 0 when the team file that applies here is that of an
 #                                       umbrella the person names, so a key that widens what agents
 #                                       may do is honoured from it (a command is accepted per value
@@ -317,5 +318,7 @@ case "${1:-}" in
          _named "$d" .umbrellas && exit 0
          _named "$d" .umbrellas_declined && exit 1
          _name_it "$d"; exit 3 ;;
-  *) echo "usage: config.sh get|list|has $F <jq-path> | files $F | root | team | local | trusted" >&2; exit 2 ;;
+  declined) f=$(_team_file) || exit 1; d=$(cd "${f%/.claude/highness.json}" 2>/dev/null && pwd -P) || exit 1
+         _is_umbrella "$d" && _named "$(_main_checkout "$d")" .umbrellas_declined ;;
+  *) echo "usage: config.sh get|list|has $F <jq-path> | files $F | root | team | local | trusted | declined" >&2; exit 2 ;;
 esac

@@ -134,16 +134,24 @@ project_dirs() {
   } | while IFS= read -r d; do [ -d "$d" ] && (cd -P "$d" && pwd -P); done | awk 'NF && !seen[$0]++'
 }
 
-# Prompt counts per local hour, "hour<TAB>count", from the transcripts of the last 28 days.
+# The person's prompts per local hour, "hour<TAB>count", from the transcripts of the last 28 days: what `person`
+# (typed.jq) takes for theirs, and none of a worker's session, whose turns are its coordinator's.
 hour_counts() {
   project_dirs | while IFS= read -r d; do
-    find "$d" -name '*.jsonl' -mtime -28 -type f -exec grep -h '"type":"user"' {} + 2>/dev/null
-  done | jq -r -L "$HERE" '
+    find "$d" -name subagents -prune -o -name '*.jsonl' -mtime -28 -type f -exec grep -H '"type":"user"' {} + 2>/dev/null
+  done | jq -nRr -L "$HERE" '
     include "typed";
-    select(.type == "user" and (.isMeta | not) and ((.entrypoint // "cli") == "cli")
-      and (.message.content | type) == "string" and ((.message.content | machine) | not)
-      and (.timestamp | type) == "string")
-    | .timestamp | sub("\\.[0-9]+"; "") | fromdateiso8601 | strflocaltime("%H") | tonumber' 2>/dev/null \
+    # split, not index: jq 1.7 counts that in bytes, and a path may be in any script.
+    foreach (inputs | split(".jsonl:{") | select(length > 1)
+      | {f: .[0], r: ("{" + (.[1:] | join(".jsonl:{")) | fromjson? // empty)} | select(.r.message | type == "object")) as {$f, $r} ({};
+      .first = false
+      | if .f != $f then {f: $f, first: true, w: null} else . end
+      # The first turn with words tells whose session it is.
+      | if .w == null and $r.type == "user" and $r.isMeta != true and ($r.message.content | body) != "" then .w = ($r.message.content | body | worker) else . end;
+      select(.w != true) | $r)
+    | select((.entrypoint // "cli") == "cli" and (.timestamp | type) == "string" and person != null)
+    # A row whose time does not read is left out alone.
+    | try (.timestamp | sub("\\.[0-9]+"; "") | fromdateiso8601 | strflocaltime("%H") | tonumber) catch empty' 2>/dev/null \
     | sort -n | uniq -c | awk '{ print $2 "\t" $1 }'
 }
 
