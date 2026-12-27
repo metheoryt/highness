@@ -118,13 +118,13 @@ One separate area of the person's work, with its own config, register and log. O
 today, so the code has no per-context level. A **context root** is the directory that names it (an
 **umbrella**: one checkout holding several clones) and a session knows its context by its working
 directory.
-Code: `config.sh` (`root`, `trusted`), `umbrella.sh`.
+Code: `config.sh` (`root`, `trusted`), `umbrella.sh`, `clones.sh`.
 
 - The work never merges across contexts; the one thing that leaves one is a feedback issue about highness, carrying nothing of it. Held by: nothing.
 - An umbrella counts only when the person names it. `plugins/hi-crew/tests/authority_test.sh::unnamed umbrella: its list widens nothing`
 - A context is one folder: what lies in it belongs to it, what lies outside does not. One repository alone is its own context; a worktree kept elsewhere belongs through the clone it was made from; a repository used in two contexts has a clone in each and follows each one's settings. (metheoryt, 2026-12-24) Held by: nothing; not built: #615.
 - Of the clones in a context's folder only those its list names are worked in; any other only stands there: the root's rules hold in it, and highness never updates, edits or cleans it, starts no worker from it and does not take it for the repository (a copy a team rolls out from). (metheoryt, 2026-12-24) Held by: nothing; not built: #615.
-- The clones a context's list names are fresh when an agent reads them: refreshed on the person's message once 15 minutes have passed, the agent waiting for it up to a limit and told when they stayed old; local work is never touched. (metheoryt, 2026-12-24) Held by: nothing; not built: #654.
+- The clones a context's list names are fresh when an agent reads them: refreshed on the person's message once 15 minutes have passed, the agent waiting for it up to a limit and told when they stayed old; local work is never touched. (metheoryt, 2026-12-24) `plugins/hi-space/tests/clones_test.sh::behind: the clone is at its trunk before the agent reads it`, `plugins/hi-space/tests/clones_test.sh::from a workspace: the clone it was made from is fresh`, `plugins/hi-space/tests/clones_test.sh::$1: byte for byte as it was`, `plugins/hi-space/tests/clones_test.sh::two at once: one refresh`, `plugins/hi-space/tests/clones_test.sh::no network: the agent is told which clones are old, and how old`, `plugins/hi-space/tests/clones_test.sh::an unlisted clone is byte for byte as it was`
 - A root says whose it is: `own` (a change concerns the person only), `member` (the agent proposes no change to what the team shares) or `team` (a change for the team is a pull request); unset reads as `member`. (metheoryt, 2026-12-24) Held by: nothing; not built: #615.
 - A context is made from a list of repositories, cloned fresh into its folder; the person's older clones are neither moved nor changed, and local files they pick are copied by a script that shows no contents. (metheoryt, 2026-12-24) Held by: nothing; not built: #618.
 - Nothing works across machines: no shared view and no messages between them. (metheoryt, 2026-12-24) Held by: nothing.
