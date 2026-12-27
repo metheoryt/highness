@@ -74,8 +74,6 @@ advice person tracker no-token
 unchecked person tracker error
 advice person session.language unset
 advice person umbrella unnamed
-advice person job:sweep missing
-fine person job:sweep on|declined
 fine person overlay none|n/a|team-file
 advice repo orca-project missing
 advice repo orca-setup UNWIRED|TWICE|SHADOWED|CONFLICT|ABSENT
@@ -157,8 +155,8 @@ assert_eq "another project's drift is" advice "$(k rows | cut -f1)"
 rows repo orca-setup UNWIRED 'nothing runs'; k rows >/dev/null; k decline orca-setup >/dev/null
 assert_eq "a repo row's no holds there" declined "$(k rows | cut -f1)"
 assert_eq "and not in another repo" advice "$(AT=$R2 k rows | cut -f1)"
-rows person crew.model unset d person job:sweep missing d person umbrella unnamed d; k rows >/dev/null
-for n in crew.model job:sweep umbrella; do
+rows person crew.model unset d person umbrella unnamed d; k rows >/dev/null
+for n in crew.model umbrella; do
   k decline "$n" >/dev/null 2>&1; assert_status "$n has its own place for a no: refused" 2 $?
 done
 k decline nothing-here >/dev/null 2>&1; assert_status "a row the last check does not have: refused" 1 $?

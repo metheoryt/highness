@@ -1,5 +1,5 @@
 # typed.jq: whose words a transcript's user turn holds, the one rule every reader of a person's
-# own words uses (meet.sh, jobs.sh, turns.jq, turns.sh). Read with `jq -L <lib dir>` and
+# own words uses (meet.sh, turns.jq, turns.sh). Read with `jq -L <lib dir>` and
 # `include "typed";`.
 
 # brief: how Orca's brief to a dispatched worker opens, typed bare ("You are working inside Orca,

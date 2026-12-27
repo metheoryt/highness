@@ -210,7 +210,6 @@ case "$cmd" in
     case "$1" in
       crew.agent|crew.model|session.language) echo "setup-check.sh: a no to $1 is null in the person's config file (setup-rows.md)" >&2; exit 2 ;;
       umbrella) echo "setup-check.sh: a no to an umbrella is its path in umbrellas_declined (setup-rows.md)" >&2; exit 2 ;;
-      job:*) echo "setup-check.sh: a no to a job is: bash '$HERE/jobs.sh' decline <name> (setup-rows.md)" >&2; exit 2 ;;
     esac
     _where
     hit=$(_sorted | awk -F'\t' -v n="$1" '$3 == n && ($1 == "breaks" || $1 == "advice")')

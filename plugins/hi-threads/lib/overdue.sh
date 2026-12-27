@@ -240,10 +240,8 @@ od_unswept() {
   local ends d c in=''
   ends=$(printf '%s\n' "$OD_ALL" | jq -c 'select(.kind == "pointer" and .source == "turns" and (has("key") | not) and ((.refs // []) | length) == 0) | {id, d: ((.clone // "") as $c | if $c != "" then $c else .cwd // "" end)}')
   [ -n "$ends" ] || { echo 0; return 0; }
-  in=$(bash "$CONFIG" get --user .crew.jobs 2>/dev/null | jq -r '.[]? | select(type == "object" and .recommended == "sweep") | .dir // empty' \
-    | while IFS= read -r d; do
-        case "$d" in ("~"|"~/"*) d="$HOME${d#\~}" ;; esac
-        d=$(cd "$d" 2>/dev/null && pwd -P) || continue
+  in=$(bash "$HERE/jobs.sh" sweeps 2>/dev/null | cut -f2 | while IFS= read -r d; do
+        [ -n "$d" ] || continue
         # As sweep.sh, loose_items, has it: an umbrella's sweep goes through any checkout under it as well.
         printf '%s\n' "$d"; [ ! -f "$d/repos.txt" ] || printf '%s/\n' "$d"
         bash "$HERE/umbrella.sh" project "$d" 2>/dev/null </dev/null | cut -f1
@@ -262,7 +260,7 @@ overdue_line() {
   local unswept=0 rest last jobs ran on='' j
   if { [ -z "$OD_READ" ] && ! od_load; } || ! rest=$(od_unraised); then echo 'begun work: the register could not be read' | said_lines; return 0; fi
   [ "$(bash "$CONFIG" get --user '.begun.enabled' 2>/dev/null)" != true ] || on=1
-  jobs=$(bash "$CONFIG" get --user .crew.jobs 2>/dev/null | jq -c '[to_entries[]? | select((.value | type) == "object" and .value.recommended == "sweep") | .key]' 2>/dev/null); [ -n "$jobs" ] || jobs='[]'
+  jobs=$(bash "$HERE/jobs.sh" sweeps 2>/dev/null | cut -f1 | jq -Rnc '[inputs | select(. != "")]'); [ -n "$jobs" ] || jobs='[]'
   # A job's entry is there after a failed run too: only one that ended well (register.sh, `failed`)
   # went through them, and only one of the entry as it is now.
   ran=$(printf '%s' "$jobs" | jq -r '.[]' | while IFS= read -r j; do reg log read --entry "$j" --kind report </dev/null | jq -c 'select(if (.exit | type) == "number" then .exit == 0 else .confirmed_by != "exit" end) | {(.entry): .at}'; done | jq -sc 'reduce .[] as $r ({}; . + $r)'); [ -n "$ran" ] || ran='{}'
