@@ -4324,21 +4324,18 @@ slept_continue() {
     [ "$(printf '%s' "$t" | jq -r '.autostart // false')" != true ] || watch_detach bash "$HERE/crew.sh" elsewhere "$key" || :
     return 0
   fi
-  # A restart leaves the Run on a dead terminal until a session or the watch's own pane holds it again: the
-  # next look speaks from that one, and the notice is not used up now, nor when Orca does not say who holds it.
-  # One that stood at a limit may have been through a restart with no notice; when Orca does not say (a chat
-  # holds the Run), the stored terminal is used for it.
-  case "$lost" in *' restart'|*' limit '*)
-    # As everyone sees the Run: to a session in a new terminal Orca says it is its own, on the dead one.
-    m=$(unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID; run_holder "$run" </dev/null)
-    case "${m%%"$TAB"*}" in
-      terminal|pass) handle=$(printf '%s' "$m" | cut -f2) ;;
-      unknown) case "$lost" in *' restart') return 0 ;; esac ;;
-      *) return 0 ;;
-    esac ;;
+  # A restart leaves the Run on a dead terminal until a session or the watch's own pane holds it again, and it
+  # leaves no notice of itself when no background task was running (highness#688). So whatever cut the worker
+  # off, the next look speaks from the one that holds it then, and the one try is not used up now, nor when Orca
+  # does not say who does. With no terminal ever kept (a chat coordinates), the coordinator hears that instead.
+  # As everyone sees the Run: to a session in a new terminal Orca says it is its own, on the dead one.
+  m=$(unset ORCA_TERMINAL_HANDLE ORCA_AGENT_SESSION_ID; run_holder "$run" </dev/null)
+  case "${m%%"$TAB"*}" in
+    terminal|pass) handle=$(printf '%s' "$m" | cut -f2) ;;
+    unknown) [ ! -s "$DIR/handles/$run" ] || return 0 ;;
+    *) return 0 ;;
   esac
   mkdir -p "$DIR/watch/$key.slept" && mkdir "$c" 2>/dev/null && : >"$c/claimed" || return 0
-  [ -n "$handle" ] || handle=$(cat "$DIR/handles/$run" 2>/dev/null) || handle=''
   code='no coordinator terminal'
   if [ -n "$handle" ]; then
     out=$("$(orca_cmd)" orchestration send --to "dispatch:$d" --from "$handle" --type status --delivery immediate \
