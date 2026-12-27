@@ -122,7 +122,8 @@ cl_tell() {
   [ ! -f "$PLACE/repos.txt" ] || umb=1
   if [ -f "$D/result" ]; then
     while IFS="$TAB" read -r st last why p; do
-      [ "$st" = left ] || [ "${oldest:-$last}" -lt "$last" ] || oldest=$last
+      # A clone with no origin is as fresh as it gets, and has no last time.
+      case "$st $last" in left*|'ok 0') ;; *) [ "${oldest:-$last}" -lt "$last" ] || oldest=$last ;; esac
       case "$st" in
         old) old="$old, $(cl_name "$p") ($(cl_ago "$last"))" ;;
         # One repository alone is where the person works: what holds it there is no news.

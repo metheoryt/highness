@@ -177,16 +177,22 @@ your message comes 15 minutes or more after the last refresh, the clones are fet
 fast-forwarded to their trunks before the agent starts (`lib/clones.sh` of the plugin, a
 `UserPromptSubmit` hook).
 
-**Which clones:** in an umbrella (a git checkout with a `repos.txt` that lists clones inside it), those it lists,
-from wherever in the folder you write; never the umbrella's own checkout, and never a clone the list
-lacks (one you deploy from, say). A repository in no umbrella is refreshed itself. Below a folder
-that has such a list but is no checkout nothing is refreshed. A session in a
-workspace refreshes the clones it was made from, never its own branch.
+**Which clones:**
+
+- one repository, with no umbrella above it: that repository's main checkout;
+- in an umbrella (a git checkout with a `repos.txt` that lists clones inside it): the clones it lists. Never
+  the umbrella's own checkout, and never a clone in the folder that the list lacks (one you deploy from, say),
+  even when your session is in it;
+- in a workspace: the clones above, never the workspace's own branch;
+- in a folder that has such a list but is no git checkout, and in the clones there: nothing.
+
+**What happens:**
 
 - **Local work is never touched.** Only a clone on its trunk, with no changes git tracks and no commits
   of its own, moves. Any other is not even fetched, and the agent hears its name once a session. An
   untracked file does not hold the clone back; when the trunk brings one of the same name, the clone
   stays as it is. The clone's own git hooks (`post-merge`) do not run. No branch is deleted.
+  `git reflog` in a clone shows each move and the commit before it.
 - **The wait** is at most 30 seconds, and only when a refresh is due; then your message goes on and the
   refresh finishes in the background. Sessions opened together share one refresh.
 - **With no network** your message goes on too. The next try comes with a message 3 minutes or more
@@ -195,7 +201,7 @@ workspace refreshes the clones it was made from, never its own branch.
   since when. A session hears it again once that age has doubled.
 - **Refreshed by something else already?** A clone whose trunk was fetched in the last 10 minutes, by a
   team's start-up step or a timer, is not fetched again. If your team has a hook of its own that
-  refreshes on each message, drop it or turn this one off: both would run.
+  refreshes on each message, drop it or turn this one off: two at once can meet on a git lock.
 
 To turn it off, write `{"clones": {"refresh": false}}` in `~/.config/highness/config.json` for yourself,
 or in the committed `.claude/highness.json` of the umbrella (or of the one repository) for everyone. Unlike other

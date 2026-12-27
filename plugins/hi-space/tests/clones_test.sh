@@ -141,10 +141,17 @@ assert_eq "hangs: the pass outlives the message" runs "$r"
 rm "$SANDBOX/hang"; quiet
 assert_eq "hangs: and finishes behind it" v9 "$(cat "$UMB/alpha/f")"
 later; for d in "$STATE"/*/; do rm -rf "$d/told"; done; : >"$SANDBOX/hang"
-HI_CLONES_WAIT=1 say "$UMB" long >"$SANDBOX/o"; same=$(HI_CLONES_WAIT=1 say "$UMB" long); rm "$SANDBOX/hang"; quiet
-sleep 1; later; : >"$SANDBOX/hang"; out=$(HI_CLONES_WAIT=1 say "$UMB" long); rm "$SANDBOX/hang"; quiet
+# Another session's message starts each refresh, so that it runs for certain when this one asks.
+begun() { say "$UMB" "by$RANDOM" >/dev/null & a=$!; n=0; while [ "$(calls)" -lt 1 ] && [ $((n += 1)) -lt 600 ]; do sleep 0.1; done; }
+begun; HI_CLONES_WAIT=1 say "$UMB" long >"$SANDBOX/o"; same=$(HI_CLONES_WAIT=1 say "$UMB" long)
+rm "$SANDBOX/hang"; wait $a; quiet
+sleep 1; later; : >"$SANDBOX/hang"; begun; out=$(HI_CLONES_WAIT=1 say "$UMB" long); rm "$SANDBOX/hang"; wait $a; quiet
 assert_eq "one long refresh is told once to a session" "yes|" "$(grep -c 'still being' "$SANDBOX/o" | sed 's/1/yes/')|$same"
 assert_contains "…and the next long one again" "$out" 'still being refreshed'
+git init -q "$UMB/bare"; echo 'bare x' >>"$UMB/repos.txt"; later; say "$UMB" >/dev/null; later; : >"$SANDBOX/hang"
+begun; out=$(HI_CLONES_WAIT=1 say "$UMB" noorigin); rm "$SANDBOX/hang"; wait $a; quiet
+assert_contains "a clone with no origin does not hide how old the others are" "$out" 'the oldest: last refreshed '
+git -C "$UMB" checkout -q repos.txt; rm -rf "$UMB/bare"
 # After a dead network the wait is 10 seconds, whatever longer one is set: the message is through while it still hangs.
 later; : >"$SANDBOX/down"; say "$UMB" >/dev/null; later; : >"$SANDBOX/hang"; rm "$SANDBOX/down"
 HI_CLONES_WAIT=600 say "$UMB" again >"$SANDBOX/o" & a=$!
