@@ -30,9 +30,11 @@ od_now() { if [ -n "${HIGHNESS_NOW:-}" ]; then jq -nr 'env.HIGHNESS_NOW | fromda
 
 # od_load: one reading of the register and the decisions, for all that a command asks below. Exit 1: they cannot be read.
 OD_ALL='' OD_LOG='' OD_READ=''
-# One damaged entry too: `list` names it on stderr and goes on, and it would be taken for one that left.
+# One damaged entry too: `list` names it on stderr, or skips it when it is empty, and goes on, and it would be taken for one
+# that left.
 od_load() {
-  local err rc=0; OD_READ=''
+  local err f rc=0; OD_READ=''
+  for f in "${DIR%/crew}"/register/*.json; do [ ! -f "$f" ] || [ -s "$f" ] || { warn "the register: $f is empty"; return 1; }; done
   err=$(mktemp "${TMPDIR:-/tmp}/hi-overdue.XXXXXX") || return 1
   OD_ALL=$(reg list 2>"$err") && [ ! -s "$err" ] && OD_LOG=$(reg log read --kind decision 2>"$err") || rc=1
   [ ! -s "$err" ] || cat "$err" >&2
@@ -52,8 +54,8 @@ od_past() {
         and (.waits_on // []) == [])
       | (.touched | epoch) as $touched | (.sweep.verdict // "") as $v
       | ([(.created_at | epoch), $said[.id], $touched, (if .source == null then .reported_at | epoch else null end)] | max // 0) as $from
-      | ($touched // $from) as $moved
-      | ([$said[.id], (if .source == null and .reported_at != .created_at then .reported_at | epoch else null end)] | max) as $settled
+      | ($touched // $from) as $moved | (.created_at | epoch) as $e0
+      | ([($said[.id] | select(. != null and . > ($e0 // 0))), (if .source == null and .reported_at != .created_at then .reported_at | epoch else null end)] | max) as $settled
       | ($now - $from) as $age | ((.promised | strings | . + "T00:00:00Z" | epoch) // null) as $by
       | select(($by == null or $now >= $by) and
           if $by != null and ($settled == null or $by >= $settled) then true
@@ -210,6 +212,7 @@ od_said() { reg log read --kind decision | jq -rs --arg i "$1" 'map(select(.item
 answer_entry() {
   local it a said keep='' e rc=0 to
   it=$(inbox_item 'inbox answer' "$1") || exit 2
+  od_load || die "inbox answer: the register could not be read, so nothing was done: $1 still waits"
   # What was touched or settled since is not theirs to lose by this answer.
   it=$(printf '%s\n' "$it" | od_full); [ -n "$it" ] || die "inbox answer: $1 no longer holds: nothing of it is overdue now"
   a=$(fact "$2" answer); said=$(fact "$2" reply)
@@ -247,7 +250,8 @@ overdue_line() {
       else "the clones searched on \($l.at[:10])" end),
      (if $on == "" then empty else ($l.unread // []) | map(.repo | split("/") | last) | unique | select(length > 0) | "not read in full: \(join(", "))" end),
      (map(select(.kind == "recurring-job" and (.id as $i | $jobs | index([$i])))) as $s
-      | if $s == [] then (if any(.[]; .source == "turns") then "no job goes through the loose ends" else empty end)
+      | if $jobs == [] then (if any(.[]; .source == "turns") then "no job goes through the loose ends" else empty end)
+        elif ($jobs - ($s | map(.id))) != [] then "a sweep of the loose ends has NOT RUN yet"
         else ($s | map(.reported_at // "") | min | if . == "" then "?" else .[:10] end) as $d
           | if any($s[]; (.missed // 1) > 0) then "the sweep of the loose ends has STOPPED, last on \($d)" else "the loose ends gone through on \($d)" end end)]
     | map(say) | join("; ")'

@@ -393,7 +393,7 @@ cmd_rises() {
     | (if .kind == "pointer" and .parent == "inbox" and $p != null then
          ([(.created_at | if type == "string" then epoch else null end), ($dec[.id] // null | if type == "string" then epoch else null end)]
            | map(select(. != null)) | if length == 0 then null else max end) as $s
-         | if $s == null then 0 else owed($s; $p; ($dec[.id] | if type == "string" then epoch else null end)) as $o | if $now > $o then (($now - $o) / $p | floor) else 0 end end
+         | if $s == null then 0 else owed($s; $p; ((.created_at | strings | epoch) as $c | $dec[.id] | if type == "string" then epoch | select(. > $c) else null end) // null) as $o | if $now > $o then (($now - $o) / $p | floor) else 0 end end
        else 0 end) as $u
     # Begun work found in a clone (wt-begun.sh) rises nowhere: there may be many at once.
     | (.source == "trace") as $found

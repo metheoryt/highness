@@ -143,7 +143,7 @@ nothing is stored, so the watch can run it as often as it likes and stamp the ti
 | Field | Is |
 |---|---|
 | `missed` | the entry's `missed` (Dues); 0 for a pointer with no `key` that has `refs` or a `session` (linked work, a loose end): no worker holds it, so nobody owes its report. |
-| `undecided` | for a `pointer` whose parent is still `inbox` only (joined to a goal is decided): whole dues past its `since` + `due`, `since` being its last `decision` with a state, else its `created_at` (never before it). The same arithmetic as `missed`, but a report does not reset it: only a decision does. Else 0. |
+| `undecided` | for a `pointer` whose parent is still `inbox` only (joined to a goal is decided): whole dues past its `since` + `due`, `since` being its last `decision` with a state, else its `created_at` (never before it); with `promised` and no decision since the entry was made that is later, whole dues past that date. The same arithmetic as `missed`, but a report does not reset it: only a decision does. Else 0. |
 | `level` | the larger of the two, at least 1 when `failed`; an entry rises when it is 1 or more. |
 | `why` | the facts that rose: `missed`, `undecided`, `failed`. `failed`: on a `recurring-job`, a non-zero exit (75, put off, aside), a kill or an empty exit status since its entry was made, with no success after it; a report with no exit does not clear it. |
 | `last_exit`, `failed_at` | only when `failed`, or `missed` with a run that failed or was put off since the last report that settled a due: that run's result (`exit 3`, `killed by TERM`, `never started, or its exit is unknown`) and time. A run put off (exit 75) is named only when no other failure is there. Absent: no run failed. |

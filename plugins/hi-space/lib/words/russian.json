@@ -436,6 +436,7 @@
 ["the search of the clones has STOPPED, last on {1}", "просмотр клонов ОСТАНОВИЛСЯ, последний был {1}"],
 ["the clones searched on {1}", "клоны просмотрены {1}"],
 ["not read in full: {1}", "прочитано не полностью: {1}"],
+["a sweep of the loose ends has NOT RUN yet", "разбор незаконченного ЕЩЁ НЕ ЗАПУСКАЛСЯ"],
 ["no job goes through the loose ends", "незаконченное никто не разбирает"],
 ["the sweep of the loose ends has STOPPED, last on {1}", "разбор незаконченного ОСТАНОВИЛСЯ, последний был {1}"],
 ["the loose ends gone through on {1}", "незаконченное разобрано {1}"],

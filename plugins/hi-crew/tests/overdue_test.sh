@@ -45,6 +45,9 @@ clean; at 10; loose d1 '{"promised":"2026-01-10"}'; put d2 '{"due":"9w","promise
 look; check 'a date that had passed when it was written down: due at once' "$(up)" 'd1 d2'
 has 'by the register too' "$(bash "$R" list | jq -r 'select(.id == "d2") | .owed_at')" 2026-01-05
 
+clean; bash "$R" log append '{"kind":"decision","entry":"d1","state":"done","at":"2026-01-08T00:00:00Z"}'; at 10; loose d1 '{"promised":"2026-01-05"}'; look
+check 'an id used again: what its last one was decided does not settle it' "$(up) $(bash "$R" rises | jq -r 'select(.id == "d1") | .undecided')" 'd1 6'
+
 echo '--- a few at a time'
 clean; for i in 1 2 3 4 5 6 7; do loose "p$i" "$ME"; done
 day 2; check 'three at once' "$(items)" 3; has 'the rest is counted under the list' "$(list)" '7 open; 4 overdue and held back'
@@ -97,6 +100,7 @@ clean; loose p1; line() { list | tail -1; }
 has 'nothing waits: it is there all the same' "$(line)" 'begun work: 1 open'; has 'the search is off: said' "$(line)" 'the clones are not searched'
 has 'and that nobody goes through the loose ends' "$(line)" 'no job goes through'
 echo '{"crew":{"inbox":true,"jobs":{"mondays":{"run":"x","recommended":"sweep"}}},"begun":{"enabled":true}}' >"$HIGHNESS_CONFIG"; has 'on, and never ran' "$(line)" 'the clones were not searched yet'
+has 'nor did the sweep' "$(line)" 'has NOT RUN yet'
 mkdir -p "$T/state/begun"; echo '{"at":"2026-01-01T00:00:00Z","unread":[{"repo":"/x/app","why":"gone"}]}' >"$T/state/begun/last.json"
 bash "$R" add mondays '{"kind":"recurring-job","parent":"inbox","due":"1w"}'
 at 1; has 'when each ran' "$(line)" 'the clones searched on 2026-01-01'; has 'the sweep too' "$(line)" 'the loose ends gone through on 2026-01-01'; has 'what was not read' "$(line)" 'not read in full: app'
@@ -109,6 +113,8 @@ has 'and nothing is judged gone' "$(day 20) $(up)" 'nothing was raised p1'
 
 clean; loose p1 "$ME"; loose p2 "$ME"; day 2; echo '{' >"$T/state/register/p1.json"
 has 'one damaged entry: said' "$(list)" 'the register could not be read'; day 3 >/dev/null; check 'and its item stays' "$(up)" 'p1 p2'
+say drop; has 'an answer waits too' "$(box answer "$(item p2)" "$T/say")" 'nothing was done'; check 'and takes nothing' "$(left p2)" there
+: >"$T/state/register/p1.json"; has 'an empty one is damaged as well' "$(list)" 'the register could not be read'; day 4 >/dev/null; check 'and its item stays too' "$(up)" 'p1 p2'
 
 echo '--- off'
 clean; loose p1 "$ME"; echo '{}' >"$HIGHNESS_CONFIG"; at 2; bash "$C" watch >/dev/null 2>&1; check 'crew.inbox off: the watch raises nothing' "$(items)" 0
