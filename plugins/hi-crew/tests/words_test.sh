@@ -122,12 +122,12 @@ stand "K-1: $W" "hi-crew watch: $W on K-1"; has 'a promised start that will not 
 for c in 'hold x' 'message m' 'unseen c' 'issue u' 'start' 'again' 'begun i' 'promise k' 'dialog 1' 'tool 1' 'idle 1' 'slept s' 'lost c' 'failed c' 'help c' 'people u' 'approval u' 'unapproved b' 'review u' 'closed u' 'ci u' 'bots h' 'unread' 'closeout x' 'skipped' ''; do
   jq -c --arg c "$c" '.cause = $c | .about = "Разбор"' "$T/state/crew/inbox/K-1/s-1.json" >"$T/s" && cp "$T/s" "$T/state/crew/inbox/K-1/s-1.json"
   en=$(box show s-1 | sed -n 3p); to=$(box show --for-person s-1 | sed -n 3p)
-  case "$en" in *' is '*|*' may '*|*' nobody '*|*' until '*) ;; *) no "[$c] has no first sentence: $en" ;; esac
+  case "$en" in *' is '*|*' may '*|*' nobody '*|*' until '*|*' waits '*) ;; *) no "[$c] has no first sentence: $en" ;; esac
   case "$c" in hold*) ;; *) case "$en$to" in *'K-1 (Разбор)'*'K-1 (Разбор)'*) ;; *) no "[$c] does not name its ticket: $en" ;; esac ;; esac
   [ -z "$(latin "$to")" ] || no "[$c] in English: $to"
   printf '%s\n' "$en"
 done | sort -u >"$T/firsts"; grep FAIL "$T/firsts" && fail=1
-check 'what stands still opens by its cause' "$(grep -c . "$T/firsts")" 7
+check 'what stands still opens by its cause' "$(grep -c . "$T/firsts")" 11
 W="its worker was lost (ctx_a); the watch could not resume it: K-1's workspace is gone (/w); start it afresh with /hi-crew:start"
 stand "K-1: $W" "hi-crew watch: $W on /w"; has 'a worker that could not be resumed, and why' "$(box show --for-person s-1)" "K-1: агент пропал (ctx_a); наблюдатель не смог его продолжить: рабочего места K-1 больше нет (/w); запустите заново"
 W="its worker was lost (ctx_a); the watch could not resume it: K-1: whether a worker runs is not known: Orca did not say what runs under run_x; nothing started"
@@ -142,8 +142,8 @@ fresh; ru
 HIGHNESS_NOW=2026-03-01T12:00:00Z bash "$L/goal.sh" open build '{"title":"Build","done_criterion":"works","due":"9w","plan":"First the parser."}' >/dev/null
 bash "$C" link K-1 build >/dev/null 2>&1
 bash "$C" watch >/dev/null 2>&1; bash "$C" watch >/dev/null 2>&1
-S=$(box show --for-person "$(id_of finding)"); has 'a finding: what is wrong' "$S" 'цель build: нет отчёта с 2026-03-01'; has 'and what is proposed' "$S" 'Предлагается: сверить план'
-check 'no English in it but names and commands' "$(latin "$S")" 'answer build no reply yes '
+S=$(box show --for-person "$(id_of finding)"); has 'a finding: what goes wrong, on what, and what a yes does' "$S" 'По цели build (Build) давно нет обычных отчётов'; has 'a finding: what is wrong' "$S" 'цель build: нет отчёта с 2026-03-01'; has 'and what is proposed' "$S" 'Предлагается: сверить план'
+check 'no English in it but names and commands' "$(latin "$S")" 'Build answer build no reply yes '
 fresh; ru
 B='Two of three, to sign, since Monday: loses?'
 jq -nc --arg b "$B" --arg r "$T/root" '{id: "o-1", kind: "question", ask: "msg_9", ticket: "K-1", root: $r, at: "2026-01-01T00:00:00Z", folder: "talk", title: $b,

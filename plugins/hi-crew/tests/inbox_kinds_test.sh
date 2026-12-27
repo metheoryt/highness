@@ -94,7 +94,7 @@ jq -nc '{type: "plan", about: "build", stands: "First the parser", said: "the ed
 bash "$C" watch >/dev/null 2>&1; bash "$C" watch >/dev/null 2>&1
 has "listed in the place of its goal's tickets, with no session open" "$(box --root "$T/root")" 'finding  the editor went first'
 check 'listed once; not in another place' "$(box --root "$T/root" | grep -c 'editor went') $(count "$T/other")" '1 '
-has 'a finding opens with what it is' "$(box show "$(id_of finding)" | sed -n 3p)" 'on your yes the change below is made'
+has 'a finding opens with what it is' "$(box show "$(id_of finding)" | sed -n 3p)" 'does not fit the plan of the goal build (Build): on your yes'
 echo '{"answer":"no","reply":"no"}' >"$T/no"; f=$(id_of finding); box answer "$f" "$T/no" >/dev/null; check 'answered: gone' "$(count)" ''
 has 'answered again: refused, with the first' "$(box answer "$f" "$T/no")" 'answered already'
 

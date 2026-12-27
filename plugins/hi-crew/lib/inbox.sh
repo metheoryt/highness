@@ -189,10 +189,11 @@ inbox_full() {
   local in all; in=$(cat)
   case "$in" in *'"kind":"finding"'*) ;; *) [ -z "$in" ] || printf '%s\n' "$in"; return 0 ;; esac
   all=$(bash "$HERE/findings.sh" list --open) || { warn 'inbox: the findings could not be read: shown without their words'; all=none; }
-  printf '%s\n' "$in" | jq -c --slurpfile f <(printf '%s' "${all#none}") --arg none "$all" '. as $i
+  printf '%s\n' "$in" | jq -c --slurpfile f <(printf '%s' "${all#none}") --slurpfile g <(bash "$HERE/goal.sh" list 2>/dev/null) --arg none "$all" '. as $i
     | if .kind != "finding" then . elif $none == "none" then . + {title: "a finding about the work"}
       else ([$f[] | select(.finding == $i.id)][0] // empty) as $w
-        | . + {title: $w.what, text: "Proposed: \($w.fix)", undoable: true, depends_on: [$w.goal // empty]} end'
+        | . + {title: $w.what, text: "Proposed: \($w.fix)", undoable: true, depends_on: [$w.goal // empty], cause: $w.type, goal: ($w.goal // "")}
+          + ([$g[] | select(.id == $w.goal) | .title | strings][0] | if . == null then {} else {about: .} end) end'
 }
 
 # JQ_SAID: `said_item`, an item whose words a script wrote with those words in the person's language (words.sh). A
@@ -216,10 +217,14 @@ JQ_SAID="$JQ_SAY"'
 # (highness#699). A worker's own, which INBOX_LACKS asks for; of what a script wrote, one by its kind and cause, made when it is
 # shown. A worker's item from before has none. `about` in a script's item is its ticket's title: a key alone says nothing.
 JQ_OPENS='
-  def opens_of: (if .about then "\(.ticket) (\(.about))" else .ticket // "" end) as $on | (.cause // "" | split(" ")[0]) as $c
+  def opens_of: (.ticket // .goal // "") as $id | (if .about then "\($id) (\(.about))" else $id end) as $on | (.cause // "" | split(" ")[0]) as $c
     | if .opens then .opens elif .closed != null then empty
       elif .kind == "unread" then "A file that holds something for you is damaged: until it is repaired, nobody knows what it says or whether it waits for your answer." | say
-      elif .kind == "finding" then "This is about how the work itself goes, seen by a script or a model that looks over it: on your yes the change below is made, on your no it is dropped." | say
+      elif .kind == "finding" then ({missed: "The goal \($on) has gone without its regular reports, so nobody has checked lately where it stands: on your yes what is proposed below is done, on your no it stays as it is.",
+          stalled: "The tickets under the goal \($on) have not moved for days: on your yes what is proposed below is done, on your no it stays as it is.",
+          plan: "What was done or said last does not fit the plan of the goal \($on): on your yes what is proposed below is done, on your no it stays as it is.",
+          decision: "What was done or said last goes against a decision you made before: on your yes what is proposed below is done, on your no it stays as it is."}[$c]
+          // "Something in how the work goes looks wrong, and its words could not be read just now: open it again a little later.") | say
       elif .kind == "report" and .by == "close-out" then "The work on \($on) is over, but the folder it was done in is still on this machine: it stays until somebody removes it." | say
       elif .kind == "report" and .by != null then "This is what the agent on \($on) said at the end of its work: read it for anything left for you, since the agent did not name it." | say
       elif .kind == "question" and .points == null then "The agent on \($on) asks you this, and may not go on until you answer." | say
@@ -228,10 +233,14 @@ JQ_OPENS='
       elif .ticket == "_watch" then "The watch, the script that looks after the agents, passes this on to you: it belongs to no ticket, so no agent has it in hand." | say
       elif $c | IN("message", "unseen") then "What you said about \($on) may not have reached an agent: until one has it, nobody acts on it." | say
       elif $c == "issue" then "The work on \($on) is over, but its issue is still open: to everyone who looks there it is unfinished." | say
-      elif $c | IN("start", "again", "begun", "promise") then "An agent was to start on \($on), and it did not, or nobody knows if it did: the ticket may stand until somebody looks." | say
-      elif $c | IN("dialog", "tool", "idle", "slept", "lost", "failed", "help") then "The agent on \($on) has stopped, seems stuck or asks for help: the ticket may go no further until somebody looks." | say
+      elif $c | IN("start", "again", "begun", "promise") then "An agent was to start on \($on), and it did not, or nobody knows if it did: the ticket may stand until you look, or have a session of yours look." | say
+      elif $c == "dialog" then "The agent on \($on) waits at a question on its own screen, which only a person can answer: it goes no further until then." | say
+      elif $c == "help" then "The agent on \($on) asks for help: it may go no further until you give it, or have a session of yours give it." | say
+      elif $c == "lost" then "The agent on \($on) was cut off before the end, and it was not started again: nobody works on the ticket until you look, or have a session of yours look." | say
+      elif $c == "failed" then "The agent on \($on) stopped without the usual result: the ticket stays as it is until you look, or have a session of yours look." | say
+      elif $c | IN("tool", "idle", "slept") then "The agent on \($on) has gone quiet and may be stuck: if it is, the ticket goes no further until you look, or have a session of yours look." | say
       elif $c | IN("people", "approval", "unapproved", "review", "closed", "ci", "bots") then "Something happened on the pull request of \($on) that may need somebody: the change may wait for that." | say
-      else "The watch, the script that looks after the agents, found something about \($on) that it cannot settle by itself: it stays so until somebody looks." | say end;'
+      else "The watch, the script that looks after the agents, found something about \($on) that it cannot settle by itself: it stays so until you look, or have a session of yours look." | say end;'
 
 # INBOX_TEXT: an item as the person and Orca's `ask` have it (jq -r; $check: a step's check line; $words: words.sh).
 INBOX_TEXT="$JQ_SAID$JQ_OPENS"'
