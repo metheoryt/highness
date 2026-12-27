@@ -1,6 +1,6 @@
 ---
 name: account
-description: Move the live agent sessions on this machine (the coordinator, hi-crew workers, other work sessions) onto the Claude account Orca has selected, each resuming its own chat in its own Orca pane. Use after switching the Claude account in Orca (`orca account select` or the UI), when the user says "move my sessions to the new account", "switch the account for all agents", «перенеси сессии на новый аккаунт», «переключи агентов на другой аккаунт», or when the hi-crew pulse offered a switch and the person said yes.
+description: Move the live agent sessions on this machine (the coordinator, hi-crew workers, other work sessions) onto the Claude account Orca has selected, each resuming its own chat in its own Orca pane. Use after switching the Claude account in Orca (`orca account select` or the UI), when the user says "move my sessions to the new account", "switch the account for all agents", «перенеси сессии на новый аккаунт», «переключи агентов на другой аккаунт».
 ---
 
 # /hi-crew:account
@@ -108,6 +108,8 @@ stayed on the old account), so run step 2 after any switch.
    - `self`: this session. It moves in the background once this turn ends, so end the turn
      right after the report. Its log is the path the row names;
      the row also names the connectors it loses.
+   Then `bash "$L/hold.sh" repoint <the selected account's config dir>`: workers the budget paused wait on that account
+   now. A worker the watch placed on another account itself (`account` in its facts) is left where it is.
 4. **Report.** Say how many moved, which are busy or need a hand, and the lost connectors, session by
    session; add that the sessions themselves do not know. When a session was copied to another organization, add one line: its first turn rereads its
    chat, so it is slower and costs more (Claude cannot reuse thinking written under another

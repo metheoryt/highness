@@ -131,7 +131,7 @@ rm -f "$T/acct/.credentials.json" "$T/curl.stdin"
 # The hold says why, so a hold that repeats every night can be told apart.
 has 'unknown usage carries its detail' "$(HI_BUDGET_RESPONSE=fail HI_BUDGET_REFRESH=0 bash "$B" check "$T/acct")" 'usage unknown on '"$T/acct"' (usage endpoint: fail; no probe ran); hold'
 
-# --- room: Orca's other accounts under their line (highness#106), read here from each one's cache
+# --- rooms: the accounts a worker may be placed on (highness#604; place_test.sh has the order), from each one's cache
 usage() { # <dir> <5h %>
   mkdir -p "$1"
   jq -n --argjson now "$HI_NOW" --argjson p "$2" '{five_hour: {used_percentage: $p, resets_at: ($now + 18000)},
@@ -142,13 +142,12 @@ jq -n --arg t "$T/p" '{result: {claude: {activeAccountId: "sel", activeAccountId
   {id: "sel", email: "sel@x", home: "\($t)/sel"}, {id: "full", email: "full@x", home: "\($t)/full"},
   {id: "free", email: "free@x", home: "\($t)/free"}]}}}' >"$T/accounts.json"
 printf '#!/bin/sh\n[ "$1 $2" = "account list" ] && cat "%s/accounts.json"\n' "$T" >"$T/bin/orca-stub"; chmod +x "$T/bin/orca-stub"
-out=$(ORCA_CLI_COMMAND="$T/bin/orca-stub" HI_BUDGET_RESPONSE=fail bash "$B" room 2>/dev/null); rc=$?
-check 'room: exit 0 when an account has room' "$rc" 0
-check 'room: only the account under its line, the selected one left out' "$(printf '%s\n' "$out" | cut -f1-3)" "free@x	free	$T/p/free"
-has 'room: with its check line' "$out" '5h 10% (agents up to 85%'
+out=$(ORCA_CLI_COMMAND="$T/bin/orca-stub" HI_BUDGET_RESPONSE=fail bash "$B" rooms 2>/dev/null); rc=$?
+check 'rooms: only the account under its line' "$rc $(printf '%s\n' "$out" | cut -f1,2)" "0 $T/p/free	free@x"
+has 'rooms: with its check line' "$out" '5h 10% (agents up to 85%'
 usage "$T/p/free" 90
-ORCA_CLI_COMMAND="$T/bin/orca-stub" HI_BUDGET_RESPONSE=fail bash "$B" room >/dev/null 2>&1; rc=$?
-check 'room: exit 1 when none has room' "$rc" 1
+ORCA_CLI_COMMAND="$T/bin/orca-stub" HI_BUDGET_RESPONSE=fail bash "$B" rooms >/dev/null 2>&1; rc=$?
+check 'rooms: exit 1 when none has room' "$rc" 1
 
 # --- the health check (highness#115): 429 is probed like 401; a dead account holds over the cache
 # The endpoint answers $T/code until the probe has run ($T/refreshed); claude plays $T/mode.
@@ -197,12 +196,11 @@ check 'past due: hold, over a fresh cache and on_unknown go' "$rc" 1
 has '…and says dead, with the reason' "$out" 'account dead on '"$T/acct"' (payment past due: Claude Code can'
 echo '{}' >"$HIGHNESS_CONFIG"
 rm -f "$T/acct/highness-usage.json" "$T/acct/.credentials.json"
-# room leaves a dead account out and says why on stderr.
+# rooms leaves a dead account out.
 usage "$T/p/free" 10; echo '{"claudeAiOauth": {"accessToken": "sk-test"}}' >"$T/p/free/.credentials.json"
 rm -f "$T/refreshed"; echo 429 >"$T/code"; echo pastdue >"$T/mode"
-out=$(PATH="$T/bin:$PATH" ORCA_CLI_COMMAND="$T/bin/orca-stub" HI_BUDGET_RESPONSE='' HI_BUDGET_REFRESH=1 bash "$B" room 2>"$T/room.err"); rc=$?
-check 'room: a past-due account with a fresh cache is not offered' "$rc/$out" '1/'
-has 'room: stderr names it dead' "$(cat "$T/room.err")" 'no room on free@x (free): account dead on'
+out=$(PATH="$T/bin:$PATH" ORCA_CLI_COMMAND="$T/bin/orca-stub" HI_BUDGET_RESPONSE='' HI_BUDGET_REFRESH=1 bash "$B" rooms 2>/dev/null); rc=$?
+check 'rooms: a past-due account with a fresh cache is not there' "$rc/$out" '1/'
 
 # --- side by side on one account, their turns go one after another (highness#562): two would refresh one token
 mkdir -p "$T/one" "$T/turns"

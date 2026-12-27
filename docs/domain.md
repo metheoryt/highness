@@ -368,7 +368,7 @@ Fact: a read asks for one hour more than it has seen, so an item that reaches it
 An agent session highness starts on one entry (a ticket, a review task), in its own workspace,
 under the person's Run, reporting to a coordinator. It holds a **claim**: one worker per entry, and
 a claimed entry is not started again. An **unattended start** is one with no person present.
-Not: "bot" (a vendor's standing agent, which holds a claim the same way). Code: `crew.sh` (`start`, `dispatch`, `resume`, `adopt`), `start.sh`, `lost.sh`, `replace.sh`, `worker-spec.md`, `wt.sh` (`dispatch`).
+Not: "bot" (a vendor's standing agent, which holds a claim the same way). Code: `crew.sh` (`start`, `dispatch`, `resume`, `adopt`), `start.sh`, `lost.sh`, `replace.sh`, `place.sh`, `worker-spec.md`, `wt.sh` (`dispatch`).
 Makes up for: a person's attention is scarce; one session that does everything loses detail as it grows. (metheoryt, 2026-12-22)
 Leans on: Orca, Claude Code. (metheoryt, 2026-12-22)
 
@@ -420,7 +420,7 @@ Fact: the autostart fills at most 3 slots by default (`crew.autostart.max_active
 - After the merge a script closes the ticket and removes the workspace, when the worker has reported and nothing would be lost; only what the person must do reaches them. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/closeout_test.sh::merged and reported: closed, workspace gone within two passes` (in part: only with the person's own `crew.close_out` on)
 - A ticket that ends with no pull request is closed out the same way once its forge says there is none; its workspace goes only when clean and holding no commit the trunk lacks, and its issue is never closed: left open with nothing said on what it waits for, it is an item. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/pass_closeout_test.sh::reported with no pull request: closed out, its issue left open, its label off`, `plugins/hi-crew/tests/pass_closeout_test.sh::a commit the trunk lacks: the workspace stays, the ticket is closed`, `plugins/hi-crew/tests/pass_closeout_test.sh::the forge does not say: not now` (in part: only under a Run the watch holds itself)
 - "Stopped" is a finished result, equal to done: the task contradicts itself, or something is missing. A report names the workarounds used. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/inbox_off_test.sh::on: stopped is a finished result` (in part: only with `crew.inbox` on, and it is the worker spec's text)
-- The pass places an unattended worker on an account that has room; one of another organization only when the repository's list allows it. (metheoryt, 2026-12-23) Held by: nothing; not built: #604.
+- The pass places an unattended worker on an account that has room; one of another organization only when the repository's list allows it. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/place_test.sh::the same organization: within one pass, stopped and started again`, `plugins/hi-crew/tests/place_test.sh::another organization, no list: it stays paused`, `plugins/hi-crew/tests/place_test.sh::the person allows that account there: a new worker, in the same workspace`, `plugins/hi-crew/tests/place_test.sh::the one whose week resets first is at the top`
 
 ## Coordinator
 A session that relays between workers and the person, starts workers and answers their asks with

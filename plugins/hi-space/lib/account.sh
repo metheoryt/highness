@@ -619,7 +619,7 @@ replace_one() {
       *) dialog_row "$h" "$sid" "$k"; return 1 ;;
     esac
   fi
-  err=$(bash "$CREW_SH" resume "$key" --replace 2>&1 >/dev/null </dev/null); rc=$?
+  err=$(HI_WORKER_ACCOUNT=$(cmd_target | cut -f1) bash "$CREW_SH" resume "$key" --replace 2>&1 >/dev/null </dev/null); rc=$?
   case $rc in
     0) printf 'replaced\t%s\t%s\tthe worker of %s was stopped, its chat left where it was; a new worker has the ticket, in the same workspace\n' "$h" "$sid" "$key" ;;
     5) printf 'replaced\t%s\t%s\tthe worker of %s was stopped and a new one started, but Orca did not see it take its brief: look at its pane, never start it again\n' "$h" "$sid" "$key"; return 1 ;;
@@ -748,6 +748,10 @@ EOF
   fi
   if started "$to" "$nsid" >/dev/null; then
     [ -z "$new" ] || { printf 'fresh\t%s\t%s\ta new session, %s, runs in its pane on %s and reads %s%s\n' "$h" "$sid" "$nsid" "$(email_of "$to")" "$file" "${lost:+; lost connectors: $lost}"; return 0; }
+    # The account the watch had placed it on is not its own any more (place.sh).
+    bash "$CREW_SH" list --last 2>/dev/null </dev/null | jq -r --arg w "$cwd" --arg a "$from" \
+      'select(.account == $a and (.workspace // "" | sub("^.*::"; "")) == $w) | .key' 2>/dev/null \
+      | while IFS= read -r k; do bash "$CREW_SH" record "$k" '{"account": ""}' >/dev/null 2>&1 </dev/null; done
     printf 'moved\t%s\t%s\t%s%s\n' "$h" "$sid" "$(email_of "$to")" "${lost:+; lost connectors: $lost}"
     return 0
   fi
@@ -782,6 +786,12 @@ cmd_move() {
   rows=$(cmd_sessions | awk -F'\t' -v to="$to" '$4 != to')
   if [ -n "$only" ]; then
     rows=$(printf '%s\n' "$rows" | only_named 1 2)
+  else
+    # A worker the watch placed on that account stays there: it is not left over from a switch.
+    rows=$(printf '%s\n' "$rows" | PLACED=$(bash "$CREW_SH" list --last 2>/dev/null </dev/null \
+      | jq -r 'select((.account // "") != "") | "\(.account)\t\(.workspace // "" | sub("^.*::"; ""))"' 2>/dev/null) awk -F'\t' '
+      BEGIN { n = split(ENVIRON["PLACED"], p, "\n"); for (i = 1; i <= n; i++) if (p[i] != "") at[p[i]] = 1 }
+      !(($4 "\t" $6) in at)')
   fi
   # First what waits on the person in the panes this move does not touch: they were silently left
   # out (on the selected account already) or never seen (no session listed yet).
