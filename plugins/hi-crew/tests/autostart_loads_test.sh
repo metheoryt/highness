@@ -184,6 +184,9 @@ reset; echo '{"crew": {"process": "Team process."}}' >"$T/root/.claude/highness.
 reset; cfg '{"base": "origin/off"}'; bash "$C" autostart >/dev/null 2>&1; check 'autostart asks at its own base' "$a/$(started_keys)" 'AB-1 AB-2 /AB-2 '
 rm -f "$T/root/.claude/settings.json"
 has 'loads: on at the trunk, the checkout behind' "$(HI_LOADS_BASE=origin/on bash "$C" loads "$T/root")" 'that checkout is behind its trunk'
+echo '{"enabledPlugins":{"hi-crew@highness":true}}' >"$T/root/.claude/settings.json"; echo '[]' >"$FAKE_ENTRIES"
+has 'loads: on in both and not installed: setup, not an update of the checkout' "$(HI_LOADS_BASE=origin/on bash "$C" loads "$T/root")" '/hi-crew:setup enables it'
+echo '[{"id":"hi-crew@highness","scope":"user"}]' >"$FAKE_ENTRIES"; rm -f "$T/root/.claude/settings.json"
 git -C "$T/root" update-ref -d refs/remotes/origin/on
 rm -f "$T/root/.claude/settings.json"
 if [ -n "$was" ]; then git -C "$T/root" symbolic-ref refs/remotes/origin/HEAD "$was"; else git -C "$T/root" symbolic-ref -d refs/remotes/origin/HEAD; fi

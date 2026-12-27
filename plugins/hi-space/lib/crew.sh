@@ -5161,7 +5161,7 @@ cmd_loads() {
         fi
         echo "hi-crew is not loaded in $dir: $f turns it off, so its hooks, the budget pause among them, do not run in a worker there (that line is the repo's to change, no setup of yours does)"; exit 1
       fi
-      if printf '%s' "$trunk" | plugin_on; then
+      if printf '%s' "$trunk" | plugin_on && ! { [ -f "$f" ] && plugin_on <"$f"; }; then
         echo "hi-crew is not loaded in $dir: that checkout is behind its trunk, whose .claude/settings.json turns it on (bring that checkout up to its trunk)"; exit 1
       fi
       echo "hi-crew is not loaded in $dir under $d, so its hooks, the budget pause among them, do not run in a worker there (/hi-crew:setup enables it at user scope)"; exit 1 ;;
