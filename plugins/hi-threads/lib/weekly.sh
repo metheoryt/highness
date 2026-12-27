@@ -258,7 +258,7 @@ faults() {
         | {title: (.title | one | .[:200]), cause: (.cause | one | .[:1500]), change: (.change | one | .[:1000]), how, displaces: ((.displaces | strings | one | .[:300]) // null), repo: ((.repo | strings) // ""),
            sigs: ($s | map({kind, tool, sig})), 
            works: ([(($s | map(.works[])) + ($c | map(select(.kind | IN("correction", "stale")) | .work)) | unique | length), ($c | map(select(.kind == "revert") | .work) | unique | length), ($c | map(select(.kind == "undone") | .work) | unique | length)] | max),
-           cases: (($s | map(.cases) | add // 0) + ($c | length)), shapeless: ($c | length), dates: (($s | map(.dates[])) + ($c | map(.at[:10])) | unique), refs: ($c | map({kind, at, work}))}
+           cases: (($s | map(.cases) | add // 0) + ($c | length)), shapeless: ($c | length), dates: (($s | map(.dates[])) + ($c | map(.at[:10])) | unique), refs: ($c | map({kind, at, work} + (if .kind == "stale" then {text} else {} end)))}
         | select(.works >= 2)
         | .quotes = any("\(.title) \(.cause) \(.change)" | runs[]; . as $r | $said | contains($r))]
     | sort_by(-.works, -.cases)[]' "$W/reply"
@@ -308,7 +308,8 @@ step_faults() {
   # A shape of a known fault is that fault's: it is counted again there.
   see '[.faults[] | select(.held) | .sigs[]]' >"$W/taken"
   see '[.faults[] | select(.held) | .refs[]?]' >"$W/told"
-  jq -c --slurpfile t "$W/told" 'select({kind, at, work} as $k | $t[0] | index([$k]) | not)' "$W/cases" >"$W/new" && mv "$W/new" "$W/cases" || return 1
+  # Two stale texts can be logged in one second, so their words tell them apart.
+  jq -c --slurpfile t "$W/told" 'select(({kind, at, work} + (if .kind == "stale" then {text} else {} end)) as $k | $t[0] | index([$k]) | not)' "$W/cases" >"$W/new" && mv "$W/new" "$W/cases" || return 1
   jq -c --slurpfile t "$W/taken" 'select((.works | length) >= 2)
     | {kind, tool, sig} as $k | select($t[0] | index([$k]) | not)' "$W/shapes" | awk 'NR <= 80' | jq -cs 'to_entries[] | {n: "s\(.key + 1)"} + .value' >"$W/named" || return 1
   listed || return 1
@@ -606,7 +607,7 @@ cmd_show() {
   printf '%s\n' "$f" | jq .
   # Its cases while their transcripts are there.
   reg log read | jq -c --argjson f "$f" '(if .kind == "feedback" then "correction" elif .crew == "stale" then "stale" else empty end) as $k
-    | select(.at as $a | any($f.refs[]?; .kind == $k and .at == $a)) | {at, session, text}'
+    | select(. as $r | any($f.refs[]?; .kind == $k and .at == $r.at and (.kind != "stale" or .text == $r.text))) | {at, session, text}'
   project "$ROOT"; gather || return 1
   jq -c --argjson f "$f" 'select(.k != "seen") | select({kind: .k, tool, sig} as $k | $f.sigs | index([$k])) | {at, session: .s, work, tool, cmd, sig}' "$W/rows"
 }
@@ -630,7 +631,10 @@ cmd_again() {
 
 cmd_stale() {
   [ $# -eq 1 ] && [ -n "$(printf '%s' "$1" | tr -d '[:space:]')" ] || die "usage: stale '<file: what it says, what is so>'"
-  log "$(jq -nc --arg t "$1" --arg c "$(pwd -P)" --arg s "${CLAUDE_CODE_SESSION_ID:-}" "$CLEAN"'{kind: "report", crew: "stale", cwd: $c, session: $s, text: ($t | one | mask | .[:600])}')"
+  log "$(jq -nc --arg t "$1" --arg c "$(pwd -P)" --arg s "${CLAUDE_CODE_SESSION_ID:-}" "$CLEAN"'{kind: "report", crew: "stale", cwd: $c, session: $s, text: ($t | one | mask | .[:600])}')" || return 1
+  # The look is off until the person adds it: then nothing reads the line.
+  [ "$(see --arg s "$(iso "$(($(now) - DAYS * 86400))")" 'any(.runs[]; .at >= $s)')" = true ] \
+    || echo "logged, but no weekly look ran here in the last $DAYS days to read it: name it in your pull request or report as well"
 }
 
 cmd_offer() {

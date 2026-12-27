@@ -8,7 +8,7 @@ no() { echo "  FAIL $1"; fail=1; }
 has() { case "$2" in *"$3"*) ok "$1" ;; *) no "$1: no [$3]" ;; esac; }
 hasnt() { case "$2" in *"$3"*) no "$1: [$3] is there" ;; *) ok "$1" ;; esac; }
 
-for f in plugins/hi/skills/design/SKILL.md plugins/hi/skills/write-doc/SKILL.md \
+for f in plugins/hi/hooks/standing.md plugins/hi/skills/design/SKILL.md plugins/hi/skills/write-doc/SKILL.md \
   plugins/hi/reference/session.md plugins/hi-crew/reference/session.md plugins/hi-space/reference/session.md plugins/hi-threads/reference/session.md; do
   has "$f points at the rule" "$(cat "$ROOT/$f")" 'lib/claims.md'
 done
@@ -22,7 +22,7 @@ mkdir -p "$T/root"
 spec=$(bash "$ROOT/plugins/hi-crew/lib/crew.sh" spec --key D-1 --title One --root "$T/root" --no-profile)
 hasnt "a worker's spec: no placeholder left" "$spec" '{{'
 has "a worker's spec: what binds" "$spec" "Two things bind you: a person's recorded decision, and what can be checked"
-p=$(printf '%s\n' "$spec" | sed -n 's/.*read `\([^`]*claims\.md\)` before you build.*/\1/p')
+p=$(printf '%s\n' "$spec" | sed -n 's/.*before you build, read `\([^`]*claims\.md\)`\.$/\1/p')
 if [ -f "$p" ]; then ok "a worker's spec: the rule's path opens"; else no "a worker's spec: no file at [$p]"; fi
 has "a worker's spec: the direction names the code that owns the job" "$spec" 'which code already does this job'
 heading=$(printf '%s\n' "$spec" | tr '\n' ' ' | sed 's/  */ /g')

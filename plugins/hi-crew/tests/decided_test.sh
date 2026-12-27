@@ -41,7 +41,7 @@ has 'the answer that replaced another' "$out" '- The name, again? → new name (
 hasnt 'the replaced answer is gone' "$out" 'old name'
 hasnt 'an answer with no decision is left out' "$out" '- null'
 has 'a reframed question' "$out" '- Cache or not? → they reframed the question (2026-01-05). Their words: "drop the feature"'
-has 'a yes to the whole list is told from an answer to one point' "$out" '- Which port? → 80 (2026-01-05). Their words: "yes to all". One reply to all 2 points, not to this one alone'
+has 'a yes to the whole list is told from an answer to one point' "$out" '- Which port? → 80 (2026-01-05). Their words: "yes to all". A reply to the list as a whole, not to this point'
 has 'a point of the same list answered by itself' "$(printf '%s\n' "$out" | grep 'Which host' | sed 's/$/|/')" 'Their words: "not the far one"|'
 has 'the one point of an ask, taken with a yes, is an answer to it' "$(printf '%s\n' "$out" | grep 'Which log' | sed 's/$/|/')" 'Their words: "yes"|'
 has 'an action that ran' "$out" '- Action a1, approved 2026-01-06: it ran and succeeded'

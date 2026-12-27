@@ -25,7 +25,7 @@ Noticing is not enough: agents that saw the contradiction still followed the sta
    - it is about what you are changing, or your change makes it false: in the same pull request;
    - anything else: no ticket and no question. When hi-crew is enabled, one line to the log its weekly
      look reads: `bash <this file's directory>/weekly.sh stale '<file: what it says, what is so>'`.
-     Otherwise one line in your report.
+     Otherwise, or when it answers that no look reads it, one line in your report.
 
 A person's decision that the code contradicts is not stale text: it is a question for them.
 
@@ -42,9 +42,9 @@ agent's own text, under a heading of their own. Each has:
 - the date, and their login on the repo's git host (`user` in what `forge.sh status` beside this file
   prints, when they are the account the session runs as; else ask). Never a display name; an email
   only where the host has no login and the repo is private;
-- whether they answered this point or the whole list at once. "Yes to all" is written as
-  `yes to all <n> points`: they may not have read this one, so it is the first to ask about again
-  when a new fact speaks against it.
+- whether they answered this point, or several at once. "Yes to all" is written as
+  `yes to all <n> points`, "ok up to 4" as `yes to points 1-3 at once`: they may not have read this
+  one, so it is the first to ask about again when a new fact speaks against it.
 
 What the agent decided itself stands outside that list. A spec approved as a whole does not make
 each of its lines a decision.

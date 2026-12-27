@@ -2454,7 +2454,7 @@ decided() {
     | . as $c | ([$all[] | select(.ask != null and .ask == $c.ask and .at == $c.at)] | length) as $n
     | "- \(.question | line(300)) → \(if .picked != null then (.picked | line(200)) elif .took == "reframed" then "they reframed the question" else "their own answer" end) (\(.at[:10]))"
       + (if (.reply // "") != "" then ". Their words: \"\(.reply | line(400))\"" else "" end)
-      + (if .covered == true and $n > 1 then ". One reply to all \($n) points, not to this one alone" else "" end)') || c=''
+      + (if .covered == true and $n > 1 then ". A reply to the list as a whole, not to this point" else "" end)') || c=''
   a=$(for f in "$(act_dir "$1")"/*.json; do
     [ -f "$f" ] || continue
     jq -r 'select(.status != "prepared")
