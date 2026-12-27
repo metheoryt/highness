@@ -3719,13 +3719,9 @@ sections_raw() {
   bash "$HERE/findings.sh" section 2>/dev/null
   # Begun work found in the clones (lib/wt-begun.sh): one line, with what could not be read.
   bash "$HERE/wt.sh" begun --section 2>/dev/null </dev/null
-<<<<<<< HEAD
   # Where a goal's plan and its tickets disagree (lib/plan-order.sh), from the watch's daily check.
   bash "$HERE/plan-order.sh" section 2>/dev/null </dev/null
-||||||| 99479695
-=======
   [ -n "$root" ] || return 0
->>>>>>> origin/main
   # The weekly sheet (lib/weekly.sh): its lines until they are answered or the next one comes.
   bash "$HERE/weekly.sh" section "$root" 2>/dev/null
   # The built-in forge sections (lib/forge.sh): what the team's sections and the workers' PRs
