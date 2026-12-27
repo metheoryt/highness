@@ -5,6 +5,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/_slept.sh"
+export FAKE_HOLDER=term_coord
 
 # --- told once, the coordinator too
 start; err e1; after; watch
@@ -67,6 +68,27 @@ start; err e1; FAKE_REFUSE=recipient_busy watch; quiet 'busy: the next pass look
 watch; check 'and tells it when it is idle' "$(told)" 1
 start; err e1; FAKE_REFUSE=recipient_busy watch; FAKE_REFUSE=recipient_busy watch; watch
 check 'busy on two passes with the error still last: the coordinator is told' "$(told)|$(events | grep -c 'could not tell it')" '0|1'
+
+# --- a restart between the sleep and this look (highness#688): the Run is on a dead terminal until another holds it
+start; err e1; FAKE_HOLDER=term_old FAKE_GONE=term_old watch; quiet 'the Run on a terminal a restart closed: not yet'
+FAKE_HOLDER='' watch; quiet 'nor while Orca does not say who holds it'
+check 'and nothing is used up' "$(ls "$W/S-1.slept" 2>/dev/null)" ''
+FAKE_HOLDER=term_new watch; FAKE_HOLDER=term_new watch
+check 'once another holds it: told once, from that one' "$(told)|$(grep -c -- '--from term_new --type status --delivery immediate' "$SENT")" '1|1'
+H="$HIGHNESS_STATE/crew/handles/run_s1"; mv "$H" "$H-other"   # the one of another Run, which mail is sent from
+start; err e1; FAKE_HOLDER='' watch; FAKE_HOLDER='' watch
+check 'a coordinator with no terminal: told once that it could not be' "$(told)|$(events)" \
+  "$(printf "0|S-1\tcut off by the computer's sleep, and the watch could not tell it to continue (no coordinator terminal): tell it yourself\tcoordinator")"
+start; err e1; FAKE_HOLDER=term_new FAKE_MUTE=term_new watch; quiet 'no answer about the terminal that holds it: not yet, though none is kept'
+FAKE_HOLDER=term_new watch; check '...and told from it at the next look' "$(told)" 1
+mv "$H-other" "$H"
+none() { check "$1" "$(told)|$(events | grep -c '(no coordinator terminal)')" '0|1'; }
+start; err e1; FAKE_HOLDER=no-run watch; none 'a Run Orca no longer has: the coordinator hears it, nothing to wait for'
+bash "$C" record S-1 '{"run":null}'; start; err e1; FAKE_HOLDER='' watch; none 'a ticket with no Run: the same'
+bash "$C" record S-1 '{"run":"run_s1"}'
+# In an Orca tab the command is `orca`; asking as everyone must not turn it into the one used outside.
+mkdir "$T/path"; ln -s "$T/bin/orca" "$T/path/orca"; printf '#!/bin/sh\nexit 1\n' >"$T/path/orca-ide"; chmod +x "$T/path/orca-ide"
+start; err e1; (unset ORCA_CLI_COMMAND; PATH="$T/path:$PATH" ORCA_TERMINAL_HANDLE=term_coord watch); check 'the watch run in an Orca tab: told' "$(told)" 1
 
 # --- a look cut off after its claim: it may have typed, so the coordinator looks; an older copy's claim was told
 start; err e1; mkdir -p "$W/S-1.slept/e1"; : >"$W/S-1.slept/e1/claimed"; watch; watch
