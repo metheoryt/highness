@@ -249,7 +249,8 @@ Sleep can end a worker's turn with Claude Code's "Your computer went to sleep mi
 The session is intact, but it stays idle. The next watch pass tells such a worker to continue, once
 per error, and tells its coordinator. It leaves alone a worker that went on by itself, has an open
 question or dialog, or is paused by the budget, and any worker idle for another reason. It reads the
-error from the session's transcript, so it works for workers that do not load hi-crew.
+error from the session's transcript, so it works for workers that do not load hi-crew. When the computer or
+Orca was also restarted, it waits for a live terminal to hold the worker's Run, as below.
 
 ## After a restart
 
