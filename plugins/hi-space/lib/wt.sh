@@ -348,6 +348,7 @@ EOF
 DROP_KEPT=''
 _drop_record() {
   local e g d
+  DROP_KEPT=''   # of an earlier look
   for e in "$COMMON"/worktrees/*; do
     [ -f "$e/gitdir" ] || continue
     g=$(sed -n 1p "$e/gitdir"); case "$g" in /*|?:*) ;; *) g="$e/$g" ;; esac
@@ -380,15 +381,19 @@ _only_here() {
   local g st out has
   g=(git --git-dir="$1" --work-tree="$1")   # the work tree its config names may be gone by now
   st="$("${g[@]}" rev-parse --verify --quiet HEAD 2>/dev/null) $("${g[@]}" rev-parse --verify --quiet refs/stash 2>/dev/null)"   # no HEAD when unborn
+  # git only warns of a damaged ref and leaves it out, so any other word than a commit is "cannot be read".
+  out=$("${g[@]}" rev-list -n 1 $st --branches --tags --not --remotes 2>&1) || return 1
+  case "$out" in *[!0-9a-f]*) return 1 ;; '') return 0 ;; esac
   out=$("${g[@]}" rev-list -n 1 $st --branches --not --remotes 2>/dev/null) || return 1
   [ -z "$out" ] || { printf '%s\n' "$out"; return 0; }
-  out=$("${g[@]}" rev-list -n 1 --tags --not --remotes 2>/dev/null) || return 1
-  [ -n "$out" ] || return 0
   # A fetched tag may point at a commit no remote branch has. With no answer, it counts as only here.
   has=$(GIT_TERMINAL_PROMPT=0 timed 60 "${g[@]}" ls-remote --tags origin 2>/dev/null </dev/null) || has=''
-  st=$("${g[@]}" for-each-ref --format='%(objectname)%09%(refname)' refs/tags 2>/dev/null \
-    | HAS="$has" awk 'BEGIN { n = split(ENVIRON["HAS"], r, "\n"); for (i = 1; i <= n; i++) has[r[i]] = 1 } !($0 in has) { print $1 }')
-  [ -z "$st" ] || "${g[@]}" rev-list -n 1 $st --not --remotes 2>/dev/null
+  st=$({ printf '%s\n\n' "$has"; "${g[@]}" for-each-ref --format='%(objectname)%09%(refname)' refs/tags 2>/dev/null; } \
+    | awk '!mine && $0 == "" { mine = 1; next } !mine { has[$0] = 1; next } !($0 in has) { print $1 }')
+  for st in $st; do
+    out=$("${g[@]}" rev-list -n 1 "$st" --not --remotes 2>/dev/null) || return 1
+    [ -z "$out" ] || { printf '%s\n' "$out"; return 0; }
+  done
 }
 
 # _norm1: the first tab-separated column of each line on stdin, as hi_path spells it.

@@ -96,6 +96,20 @@ assert_status "submodule with a tag that is only here: exit 1" 1 "$rc"
 "${G[@]}" push -q origin released 2>/dev/null
 bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?
 assert_status "submodule with a tag the remote has: exit 0" 0 "$rc"
+# More tags on the remote than one argument or variable of a command holds.
+P=$(sub_ws AB-526); m=$(git -C "$P/vendor/lib" rev-parse --absolute-git-dir); rm "$P/.git"
+G=(git --git-dir="$m" --work-tree=/ -c protocol.file.allow=always); c=$("${G[@]}" rev-parse HEAD)
+awk -v c="$c" 'BEGIN { for (i = 0; i < 2500; i++) print "create refs/tags/a-release-of-this-library-" i " " c }' | git --git-dir="$SANDBOX/lib.git" update-ref --stdin
+"${G[@]}" tag mine "$("${G[@]}" commit-tree -m r 'HEAD^{tree}')"
+bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?
+assert_status "submodule with its own tag, thousands on the remote: exit 1" 1 "$rc"
+"${G[@]}" tag -d mine >/dev/null
+# A damaged ref: git only warns of it and leaves it out.
+echo >"$m/refs/heads/work"
+out=$(bash "$WT" remove "$P" 2>&1); rc=$?
+assert_status "submodule with a damaged ref: exit 1" 1 "$rc"
+assert_contains "submodule with a damaged ref: says it cannot be read" "$out" "cannot be read"
+rm "$m/refs/heads/work"; bash "$WT" remove "$P" >/dev/null 2>&1
 # On a branch with no commit yet, all else pushed.
 P=$(sub_ws AB-525); git -C "$P/vendor/lib" checkout -q --orphan new; rm "$P/.git"
 bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?
