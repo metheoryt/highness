@@ -6,6 +6,8 @@
 #   register.sh get <id>                   the entry as JSON; exit 1 when there is none, 2 when it
 #                                          is there and does not read
 #   register.sh list [--kind K] [--parent P]   every entry, one JSON line each, by id, with its dues
+#                                          (one that does not read is named on stderr and left out)
+#   register.sh unread                     the files of the entries that do not read, one per line
 #   register.sh finish <id> <json>         a finished entry leaves the register: its finishing
 #                                          decision (<json>: state and more) with the entry as
 #                                          facts goes to the log, then the entry is removed
@@ -212,12 +214,23 @@ cmd_list() {
   local last t; last=$(last_reports) || die "list: could not read $LOG"; t=$(now_epoch) || exit 2
   for f in "$REG"/*.json; do
     [ -f "$f" ] || continue
-    # jq says nothing of an empty file, and whoever lists would take its entry for one that left.
-    [ -s "$f" ] || { [ ! -e "$f" ] || printf 'register: list: %s is empty\n' "$f" >&2; continue; }
-    jq -c --arg k "$kind" --arg p "$parent" --argjson m "$last" --argjson now "$t" "$FOLD$DUES"'
-      fold | select(($k == "" or .kind == $k) and ($p == "" or .parent == $p)) | . + dues($m; $now)' "$f"
+    # One that does not read hides no other, and is named, an empty one too: left out in silence, it would read as
+    # "no such work". One that left since the glob is no fault.
+    [ -s "$f" ] && jq -c --arg k "$kind" --arg p "$parent" --argjson m "$last" --argjson now "$t" "$FOLD$DUES"'
+      fold | select(($k == "" or .kind == $k) and ($p == "" or .parent == $p)) | . + dues($m; $now)' "$f" 2>/dev/null \
+      || [ ! -e "$f" ] || printf 'register: list: cannot read %s, so it is not in the list\n' "$f" >&2
   done
   return 0
+}
+
+# unread: the files of the entries that do not read, one per line; nothing when all do.
+cmd_unread() {
+  local f all=()
+  for f in "$REG"/*.json; do [ ! -f "$f" ] || all+=("$f"); done
+  [ ${#all[@]} -gt 0 ] || return 0
+  # One jq for them all; file by file only when that one stumbled.
+  [ "$(jq -c 'objects | 1' "${all[@]}" 2>/dev/null | wc -l | tr -d ' ')" != "${#all[@]}" ] || return 0
+  for f in "${all[@]}"; do [ -n "$(jq -c 'objects | 1' "$f" 2>/dev/null)" ] || printf '%s\n' "$f"; done
 }
 
 # The clock (or HIGHNESS_NOW) as epoch seconds.
@@ -428,8 +441,8 @@ cmd_rises() {
 command -v jq >/dev/null 2>&1 || die 'jq is required'
 cmd=${1:-}; [ $# -eq 0 ] || shift
 case "$cmd" in
-  add|get|list|remove|finish|state|rises|log) ensure_inbox ;;
-  *) die 'usage: register.sh add|get|list|remove|finish|state|rises|log …' ;;
+  add|get|list|unread|remove|finish|state|rises|log) ensure_inbox ;;
+  *) die 'usage: register.sh add|get|list|unread|remove|finish|state|rises|log …' ;;
 esac
 case "$cmd" in
   add) cmd_add "$@" ;;
@@ -437,6 +450,7 @@ case "$cmd" in
   finish) cmd_finish "$@" ;;
   get) cmd_get "$@" ;;
   list) cmd_list "$@" ;;
+  unread) cmd_unread ;;
   state) cmd_state "$@" ;;
   rises) cmd_rises "$@" ;;
   log) cmd_log "$@" ;;
