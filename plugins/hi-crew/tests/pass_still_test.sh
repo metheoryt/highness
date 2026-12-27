@@ -36,6 +36,11 @@ idle UserPromptSubmit; bash "$C" stand-sweep; check 'at work again: gone' "$(sta
 echo '{"state":"open","draft":false}' >"$T/pr/I-1"; look; idle Stop; HI_IDLE_STUCK=0 look; check 'its pull request is with people: no item' "$(stands)" ''
 echo '{"state":"merged"}' >"$T/pr/I-1"; look; HI_IDLE_STUCK=0 look; has 'merged, and it never reported: an item' "$(stands)" 'I-1: its worker ended its turn'
 
+tkt I-3 "$R" open; echo '{"state":"merged"}' >"$T/pr/I-3"; look
+hook3() { jq -nc --arg w "$T/ws/I-3" '{hook_event_name: "Stop", session_id: "s3", cwd: $w}' | HI_AGENT_PID=$$ bash "$HERE/../lib/session-state.sh" hook; }
+hook3; echo '{"state":"open","draft":false}' >"$T/pr/I-3b"; bash "$C" record I-3 '{"pr":"https://forge/pr/I-3b"}'
+HI_IDLE_STUCK=0 look; check 'the merged one was replaced by one that is with people: no item' "$(stands | grep -c '^I-3')" 0
+
 # --- a script's own word (the budget pass)
 bash "$C" stand I-1 'told to continue, not seen to'; has 'kept as an item' "$(stands)" 'I-1: told to continue'
 tkt I-2 run_a open; bash "$C" stand I-2 'x' && no 'a Run of a chat: refused' || ok 'a Run of a chat: refused, its caller sends its mail'

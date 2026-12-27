@@ -64,6 +64,13 @@ none 46; filed; git -C "$T/ws" remote add upstream https://github.com/up/proj.gi
 check 'a fork, and GitHub did not say: not now' "$(facts) $(place)" 'open there'
 echo '[]' >"$T/prlist"; out; check 'a fork with no pull request in either: closed out' "$(facts) $(place)" 'closed gone'; rm "$T/prlist"
 
+# Merged before the ticket was started, on a branch of the same name: an earlier round's (highness#731).
+none 52; filed; echo '{"url":"https://github.com/team/proj/pull/7","state":"merged","ended":"2020-01-01T00:00:00Z"}' >"$T/pr.json"; out
+check "an earlier round's pull request is not its own: closed out as with none" "$(facts) $(place)" 'closed gone'
+none 53; filed; git -C "$T/ws" remote add upstream https://github.com/up/proj.git
+echo '[{"number":7,"url":"https://github.com/up/proj/pull/7","closedAt":"2020-01-01T00:00:00Z"}]' >"$T/prlist"; out
+check "nor is one in a fork's parent" "$(facts) $(place)" 'closed gone'; rm "$T/prlist"
+
 # A tracker other than GitHub Issues, whose ticket reads well: its status is not the close-out's to ask about.
 printf '#!/bin/sh\ncat >/dev/null; echo asked >>"$FAKE/curl.log"\necho %s; printf 200\n' \
   "'"'{"key":"PROJ-48","fields":{"summary":"T","status":{"name":"Open","statusCategory":{"key":"new"}},"labels":[],"comment":{"comments":[]}}}'"'" >"$T/bin/curl"; chmod +x "$T/bin/curl"
