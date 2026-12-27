@@ -370,6 +370,7 @@
 ["nothing stopped: {1}'s start is not finished: <2>; the watch tries again", "ничего не остановлено: запуск {1} не закончен: <2>; наблюдатель попробует снова"],
 ["{1}: its start was cut off before a worker ran, so there is none to resume; start it again (/hi-crew:start)", "{1}: запуск прервался до начала работы, продолжать некого; запустите снова (/hi-crew:start)"],
 ["no open facts for {1}", "нет открытой записи о {1}"],
+["{1}: its workspace {2} is broken: its .git is gone; `git worktree repair {3}` in the main checkout brings it back; nothing started", "рабочее место {2} задачи {1} сломано: в нём нет .git; вернуть: `git worktree repair {3}` в основной копии; ничего не запущено"],
 ["{1}'s workspace is gone ({2}); start it afresh with /hi-crew:start", "рабочего места {1} больше нет ({2}); запустите заново: /hi-crew:start"],
 ["no Run recorded for {1}", "в записи о {1} нет Run"],
 ["no spec copy for {1} ({2}); build one with crew.sh spec and record it as \"spec\"", "нет копии задания для {1} ({2}): соберите её (crew.sh spec) и запишите в \"spec\""],

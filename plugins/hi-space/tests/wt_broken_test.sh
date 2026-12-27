@@ -86,11 +86,20 @@ git --git-dir="$m" update-ref -d refs/stash
 bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?
 assert_status "submodule with everything pushed: exit 0" 0 "$rc"
 assert_eq "submodule with everything pushed: the record goes" no "$(listed "$P")"
-# A tag fetched from the remote whose commit is on no branch there is not this workspace's work.
+# A tag: one the remote has too is not this workspace's work, though no branch there has its commit; one that is
+# only here is.
 P=$(sub_ws AB-521); m=$(git -C "$P/vendor/lib" rev-parse --absolute-git-dir); rm "$P/.git"
-git --git-dir="$m" --work-tree=/ tag released "$(git --git-dir="$m" --work-tree=/ commit-tree -m r 'HEAD^{tree}')"
+G=(git --git-dir="$m" --work-tree=/ -c protocol.file.allow=always)
+"${G[@]}" tag released "$("${G[@]}" commit-tree -m r 'HEAD^{tree}')"
 bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?
-assert_status "submodule with a tag on no branch: exit 0" 0 "$rc"
+assert_status "submodule with a tag that is only here: exit 1" 1 "$rc"
+"${G[@]}" push -q origin released 2>/dev/null
+bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?
+assert_status "submodule with a tag the remote has: exit 0" 0 "$rc"
+# On a branch with no commit yet, all else pushed.
+P=$(sub_ws AB-525); git -C "$P/vendor/lib" checkout -q --orphan new; rm "$P/.git"
+bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?
+assert_status "submodule on an unborn branch, everything pushed: exit 0" 0 "$rc"
 # The submodule's folder is gone too: its repository is still read.
 P=$(sub_ws AB-522); rm -rf "$P/.git" "$P/vendor"
 bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?

@@ -53,6 +53,8 @@ out; out; has 'the third time: an item' "$(items)" 'could not close it out'; rm 
 none 39; filed; rm -rf "$T/ws/.git"; git init -q -b main "$T"; out
 check 'a broken workspace: not closed out' "$(facts) $(place)" 'open there'
 out; out; has 'the third time: an item that says why' "$(cat "$S"/inbox/*/*.json)" 'workspace is broken'; rm -rf "$T/.git"
+none 40; filed; rm -rf "$T/ws/.git"; echo 'none ctx_a' >"$S/watch/$K.closeout"; out; out; out
+check 'broken since a look that found no pull request: closed, its folder stays' "$(facts) $(place)" 'closed there'
 # With a second remote it may be a fork, whose pull request is in the parent: GitHub is asked of both.
 none 46; filed; git -C "$T/ws" remote add upstream https://github.com/up/proj.git; out
 check 'a fork, and GitHub did not say: not now' "$(facts) $(place)" 'open there'

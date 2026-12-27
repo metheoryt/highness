@@ -249,6 +249,12 @@ has 'workspace gone: says so' "$err" 'workspace is gone'
 [ -s "$FAKE_LOG" ] && no 'workspace gone: started nothing' || ok 'workspace gone: started nothing'
 mv "$T/ws.away" "$T/ws"
 
+fresh; mv "$T/ws/.git" "$T/git.away"
+err=$(bash "$C" resume AB-1 2>&1) && no 'workspace broken: exit 0'
+has 'workspace broken: says so' "$err" 'is broken'
+[ -s "$FAKE_LOG" ] && no 'workspace broken: started nothing' || ok 'workspace broken: started nothing'
+mv "$T/git.away" "$T/ws/.git"; rm -f "$FAKE_LOG"
+
 fresh; mv "$S/specs/AB-1.md" "$T/spec.away"
 err=$(bash "$C" resume AB-1 2>&1) && no 'no spec copy: exit 0'
 has 'no spec copy: says so' "$err" 'no spec copy'

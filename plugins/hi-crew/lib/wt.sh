@@ -357,21 +357,34 @@ _drop_record() {
 }
 
 # _sub_unpushed <a worktree record's modules dir>: what keeps it: the first submodule whose repository
-# there has a commit or a stash no remote has, or cannot be read. git keeps a worktree's submodule
-# repositories in its record, so they go with it (highness#613). Tags are not asked: a fetched one may
-# point at a commit no remote branch has. --work-tree: the one in its config may be gone by now.
+# there has work no remote has (_only_here), or cannot be read. git keeps a worktree's submodule
+# repositories in its record, so they go with it (highness#613).
 _sub_unpushed() {
-  local h m out st
+  local h m out
   [ -d "$1" ] || return 0
   find "$1" -type f -name HEAD 2>/dev/null | sort | while IFS= read -r h; do
     m=${h%/HEAD}
     [ -d "$m/objects" ] || continue
-    st=$(git --git-dir="$m" --work-tree="$1" rev-parse --verify --quiet refs/stash 2>/dev/null) || st=''
-    if ! out=$(git --git-dir="$m" --work-tree="$1" rev-list -n 1 HEAD --branches $st --not --remotes 2>/dev/null); then
-      printf 'the repository of its submodule %s cannot be read (%s)\n' "${m#"$1/"}" "$m"; break
-    fi
-    [ -z "$out" ] || { printf 'its submodule %s has commits or a stash that no remote has, kept only in %s\n' "${m#"$1/"}" "$m"; break; }
+    out=$(_only_here "$m") || { printf 'the repository of its submodule %s cannot be read (%s)\n' "${m#"$1/"}" "$m"; break; }
+    [ -z "$out" ] || { printf 'its submodule %s has commits, a tag or a stash that no remote has, kept only in %s\n' "${m#"$1/"}" "$m"; break; }
   done
+}
+
+# _only_here <git dir>: a commit of that repository no remote branch has, on its HEAD, a branch, the stash
+# or a tag origin does not have the same. Exit 1: it cannot be read.
+_only_here() {
+  local g st out has
+  g=(git --git-dir="$1" --work-tree="$1")   # the work tree its config names may be gone by now
+  st="$("${g[@]}" rev-parse --verify --quiet HEAD 2>/dev/null) $("${g[@]}" rev-parse --verify --quiet refs/stash 2>/dev/null)"   # no HEAD when unborn
+  out=$("${g[@]}" rev-list -n 1 $st --branches --not --remotes 2>/dev/null) || return 1
+  [ -z "$out" ] || { printf '%s\n' "$out"; return 0; }
+  out=$("${g[@]}" rev-list -n 1 --tags --not --remotes 2>/dev/null) || return 1
+  [ -n "$out" ] || return 0
+  # A fetched tag may point at a commit no remote branch has. With no answer, it counts as only here.
+  has=$(GIT_TERMINAL_PROMPT=0 timed 60 "${g[@]}" ls-remote --tags origin 2>/dev/null </dev/null) || has=''
+  st=$("${g[@]}" for-each-ref --format='%(objectname)%09%(refname)' refs/tags 2>/dev/null \
+    | HAS="$has" awk 'BEGIN { n = split(ENVIRON["HAS"], r, "\n"); for (i = 1; i <= n; i++) has[r[i]] = 1 } !($0 in has) { print $1 }')
+  [ -z "$st" ] || "${g[@]}" rev-list -n 1 $st --not --remotes 2>/dev/null
 }
 
 # _norm1: the first tab-separated column of each line on stdin, as hi_path spells it.
@@ -2085,7 +2098,7 @@ _gone() {
   local end=$(( $(date +%s) + $2 ))
   while :; do
     _prune_missing "$1"
-    ! _broken "$1" || _drop_record "$1" || [ $? -ne 3 ] || return 1   # waiting changes nothing
+    ! _broken "$1" || _drop_record "$1"
     [ -d "$1" ] || _is_wt "$1" || return 0
     [ "$(date +%s)" -lt "$end" ] || return 1
     sleep 0.5
