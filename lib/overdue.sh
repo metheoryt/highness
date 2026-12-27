@@ -241,8 +241,9 @@ overdue_line() {
   if { [ -z "$OD_READ" ] && ! od_load; } || ! rest=$(od_unraised); then echo 'begun work: the register could not be read' | said_lines; return 0; fi
   [ "$(bash "$CONFIG" get --user '.begun.enabled' 2>/dev/null)" != true ] || on=1
   jobs=$(bash "$CONFIG" get --user .crew.jobs 2>/dev/null | jq -c '[to_entries[]? | select((.value | type) == "object" and .value.recommended == "sweep") | .key]' 2>/dev/null); [ -n "$jobs" ] || jobs='[]'
-  # A job's entry is there after a failed run too: only one that ended well went through them.
-  ran=$(printf '%s' "$jobs" | jq -r '.[]' | while IFS= read -r j; do reg log read --entry "$j" --kind report </dev/null | jq -c 'select((.exit // 0) == 0) | .entry' | sort -u; done | jq -sc .); [ -n "$ran" ] || ran='[]'
+  # A job's entry is there after a failed run too: only one that ended well (register.sh, `failed`)
+  # went through them, and only one of the entry as it is now.
+  ran=$(printf '%s' "$jobs" | jq -r '.[]' | while IFS= read -r j; do reg log read --entry "$j" --kind report </dev/null | jq -c 'select(if (.exit | type) == "number" then .exit == 0 else .confirmed_by != "exit" end) | {(.entry): .at}'; done | jq -sc 'reduce .[] as $r ({}; . + $r)'); [ -n "$ran" ] || ran='{}'
   last=$(jq -c 'objects' "${DIR%/crew}/begun/last.json" 2>/dev/null); [ -n "$last" ] || last='{}'
   printf '%s\n' "$OD_ALL" | jq -rs --argjson l "$last" --argjson now "$(od_now)" --arg on "$on" --argjson jobs "$jobs" --argjson ran "$ran" --argjson held "$(printf '%s\n' "$rest" | grep -c .)" --argjson words "${WORDS:-[]}" "$JQ_SAY"'
     [(map(select(.kind == "pointer")) | "begun work: \(length) open"), "\($held) overdue and held back",
@@ -250,7 +251,7 @@ overdue_line() {
       elif $now - ($l.at | fromdateiso8601) >= 259200 then "the search of the clones has STOPPED, last on \($l.at[:10])"
       else "the clones searched on \($l.at[:10])" end),
      (if $on == "" then empty else ($l.unread // []) | map(.repo | split("/") | last) | unique | select(length > 0) | "not read in full: \(join(", "))" end),
-     (map(select(.kind == "recurring-job" and (.id as $i | $ran | index([$i])))) as $s
+     (map(select(.kind == "recurring-job" and (($ran[.id] // "") >= (.created_at // "") and $ran[.id] != null))) as $s
       | if $jobs == [] then (if any(.[]; .source == "turns") then "no job goes through the loose ends" else empty end)
         else (if ($jobs - ($s | map(.id))) != [] then "a sweep of the loose ends has NOT RUN yet" else empty end), if $s == [] then empty else ($s | map(.reported_at // "") | min | if . == "" then "?" else .[:10] end) as $d
           | if any($s[]; (.missed // 1) > 0) then "the sweep of the loose ends has STOPPED, last on \($d)" else "the loose ends gone through on \($d)" end end end)]

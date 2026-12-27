@@ -107,6 +107,8 @@ mkdir -p "$T/state/begun"; echo '{"at":"2026-01-01T00:00:00Z","unread":[{"repo":
 bash "$R" add mondays '{"kind":"recurring-job","parent":"inbox","due":"1w"}'
 has 'its entry alone, as a first run that failed leaves it, is no run' "$(line)" 'has NOT RUN yet'
 bash "$R" log append '{"kind":"report","entry":"mondays","exit":3,"at":"2026-01-01T00:00:00Z"}'; has 'nor is that failure' "$(line)" 'has NOT RUN yet'
+bash "$R" log append '{"kind":"report","entry":"mondays","result":"killed by TERM","confirmed_by":"exit","at":"2026-01-01T00:00:00Z"}'; has 'nor a run that was killed' "$(line)" 'has NOT RUN yet'
+bash "$R" log append '{"kind":"report","entry":"mondays","exit":0,"at":"2025-12-01T00:00:00Z"}'; has 'nor one of an entry of that name before it' "$(line)" 'has NOT RUN yet'
 bash "$R" log append '{"kind":"report","entry":"mondays","exit":0,"at":"2026-01-01T00:00:00Z"}'
 at 1; has 'when each ran' "$(line)" 'the clones searched on 2026-01-01'; has 'the sweep too' "$(line)" 'the loose ends gone through on 2026-01-01'; has 'what was not read' "$(line)" 'not read in full: app'
 at 4; has 'a search that stopped' "$(line)" 'the search of the clones has STOPPED'; at 15; has 'a sweep that stopped' "$(line)" 'the sweep of the loose ends has STOPPED'
