@@ -9,7 +9,7 @@ ok() { echo "  ok   $1"; }
 no() { echo "  FAIL $1"; fail=1; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else no "$1: got [$2] want [$3]"; fi; }
 command -v perl >/dev/null || { echo '  skip: no perl'; exit 0; }
-unset HI_RUN_PID HI_RUN_OUT HI_RUN_BASE HI_RUN_WATCH HI_RUN_JOBS HI_RUN_PATHS HI_RUN_SLOTS
+unset HI_RUN_ONLY HI_RUN_PID HI_RUN_OUT HI_RUN_BASE HI_RUN_WATCH HI_RUN_JOBS HI_RUN_PATHS HI_RUN_SLOTS
 T=$(mktemp -d); T=$(cd "$T" && pwd -P)
 # Whatever a failed case left: only processes this file started, by their ids.
 trap 'for p in $(cat "$T"/pids/* 2>/dev/null); do kill -9 "$p" 2>/dev/null; done; rm -rf "$T"' EXIT
@@ -75,6 +75,17 @@ for how in run group term bash; do
   check 'and it started no other file' "$(n_in)" 3
   rm -f "$T"/pids/*
 done
+
+echo '--- a part of the files (--only)'
+suite o 4 'echo "$(basename "$0")" >>"$T/only"'; cp "$T/o/tests/t1_test.sh" "$T/o/tests/versions_test.sh"
+part() { rm -f "$T/only"; bash "$T/o/tests/run.sh" "$@" </dev/null >"$T/o.out" 2>&1; echo "$? $(sort "$T/only" 2>/dev/null | tr '\n' ' ')"; }
+check 'the named ones run, and those that always do' "$(part --only 't2 t4')" '0 t2_test.sh t4_test.sh versions_test.sh '
+check 'the closing line says it was a part' "$(grep -c '^3 of 5 test files ran (--only "t2 t4") and passed' "$T/o.out") $(grep -c '^All ' "$T/o.out")" '1 0'
+check 'under a named bash too' "$(part --only t2 --bash "$BASH")" '0 t2_test.sh versions_test.sh '
+check 'a word that fits no file runs nothing' "$(part --only 't2 nosuch') $(grep -c '"nosuch"' "$T/o.out")" '2  1'
+check 'no word runs nothing' "$(part --only ' ')" '2 '
+echo 'exit 1' >"$T/o/tests/t3_test.sh"
+check 'a named file that fails fails the run' "$(part --only t3) $(grep -c 'failed under.*t3_test.sh$' "$T/o.out")" '1 versions_test.sh  1'
 
 echo '--- no perl: no pool, and it says so'
 mkdir "$T/bin"; for t in bash cat sed awk tr cut sort head tail mktemp rm rmdir mkdir ln dirname basename getconf git cksum diff xargs nice sleep id jq ps ls wc; do
