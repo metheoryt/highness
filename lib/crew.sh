@@ -1821,8 +1821,8 @@ cmd_relay() {
     [ -n "$ids" ] || die "relay: $key has no open question; pass --id <message_id>"
     [ "$(printf '%s\n' "$ids" | wc -l | tr -d ' ')" -eq 1 ] \
       || die "relay: $key has several open questions ($(printf '%s' "$ids" | tr '\n' ' ')); pass --id"
-    # An earlier answer handed over again would answer the next question with it.
-    prev=$(relay_same "$key" "$d" "$reply")
+    # An earlier answer handed over again, to this worker or one before it, would answer the next question with it.
+    prev=$(relay_same "$key" '' "$reply")
     [ -z "$prev" ] || [ "$prev" != "${prev%"($ids)"}" ] || [ -n "$again" ] \
       || die "relay: $key was given this very answer $prev, and $ids is open now. Nothing sent; pass --id with the question it answers"
     id=$ids
@@ -1948,10 +1948,10 @@ relay_unanswered() {
 }
 
 # relay_same <KEY> kept|<dispatch> <reply json>: "<when> (<question>)" of the last answer with this body and these
-# points that is still kept, or that went to a question of that Dispatch; nothing when none is.
+# points that is still kept, or that went to a question of that Dispatch ('': of any); nothing when none is.
 relay_same() {
   if [ "$2" = kept ]; then jq -c 'select(.status == "kept") | {at, ask, body, choices}' "$(ans_file "$1")" 2>/dev/null
-  else choice_lines "$1" | jq -c --arg d "$2" 'select((.ask // "") != "" and (.undelivered | not) and .dispatch == $d)' \
+  else choice_lines "$1" | jq -c --arg d "$2" 'select((.ask // "") != "" and (.undelivered | not) and ($d == "" or .dispatch == $d))' \
     | jq -sc 'group_by(.answer // "\(.ask) \(.at)") | sort_by(.[0].at)[] | {at: .[0].at, ask: .[0].ask, body: .[0].sent, choices: .}'
   fi | jq -sr --slurpfile r <(printf '%s' "$3") "$JQ_GIVEN"'def said: map([.question, .took, .picked, .reply]) | sort;
     $r[0] as $r | [.[] | select(.body == $r.body and (.choices | said) == ($r | given | said))] | last // empty | "\(.at) (\(.ask))"'

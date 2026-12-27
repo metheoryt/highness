@@ -178,7 +178,9 @@ cmd_take_run() { # <run>
   for r in $left; do
     printf '%s has no session now: Orca binds a session to one Run, and this one held it. Take it from another session.\n' "$r"
   done
-  run_brief "$1" || printf 'It has no open tickets.\n'
+  run_brief "$1" || left=none
+  if ! register_whole 'run --take'; then printf 'A ticket whose entry cannot be read may be missing here, and so may the Run it is under.\n'
+  elif [ "$left" = none ]; then printf 'It has no open tickets.\n'; fi
   r=$(cmd_asks | awk -F'\t' -v r="$1" '$3 == r') || printf 'Its open questions could not all be read: crew.sh asks says why.\n'
   [ -n "$r" ] || return 0
   printf 'Its open questions:\n%s\n' "$(printf '%s\n' "$r" | jq -rR --slurpfile t <(cmd_list) 'split("\t")

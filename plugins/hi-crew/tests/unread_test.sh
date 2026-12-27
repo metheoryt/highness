@@ -103,6 +103,8 @@ down "$DEAF" 0; out=$(relay); check 'so is one while Orca errs with exit 0' "$? 
 : >"$T/gone"; say yes A; out=$(relay); check 'the worker lost before the second answer, in the words of the first: refused' "$? $(sent)" '2 1'
 has 'naming the question that has none' "$out" 'msg_2'
 up; say yes A; out=$(relay); check 'the first answer again while the second question is open: not taken for its answer' "$? $(sent)" '2 1'
+bash "$C" record K-1 '{"dispatch":"ctx_b"}' >/dev/null 2>&1; { q msg_1 First; a msg_1 yes; q msg_2 Second | sed 's/ctx_a/ctx_b/'; } | mail
+out=$(relay); check 'nor when a new worker asks it' "$? $(sent)" '2 1'
 say two; relay >/dev/null; check 'Orca back: it goes to the second question' "$(tail -1 "$T/sent")" 'msg_2|two'
 new; : >"$T/refuse"; say one; relay >/dev/null; rm "$T/refuse"; : >"$T/gone"; say two
 out=$(relay); check 'an older answer still kept: the new one is refused, the old not sent for it' "$? $(sent)" '2 0'
@@ -129,6 +131,9 @@ check 'run --take, the tickets unread: not taken, no root of the cwd pinned' "$?
 new; mkdir -p "$T/state/crew/roots"; echo "$T/umb" >"$T/state/crew/roots/run_a"; printf '{"kind":"rep\n' >>"$T/state/log.jsonl"
 out=$(bash "$C" run --take run_a 2>&1); check 'nor with a root pinned: its tickets would read as none' "$? $([ -e "$T/used" ] && echo used)" '2 '
 hasnt 'and that is not said' "$out" 'no open tickets'
+new; mkdir -p "$T/state/crew/roots"; echo "$T/umb" >"$T/state/crew/roots/run_a"; echo '{' >"$T/state/register/K-1.json"
+out=$(bash "$C" run --take run_a 2>/dev/null); hasnt 'a Run whose one entry is damaged is not said to have no tickets' "$out" 'no open tickets'
+has 'but that one may be missing' "$out" 'cannot be read may be missing'
 new; down "$DEAF"
 bash "$C" asks >/dev/null 2>&1; check 'asks, Orca silent: exit 2' "$?" 2
 check 'runs, Orca silent: the open asks are not counted as none' "$(bash "$C" runs 2>/dev/null | cut -f1,7)" "run_a	?"
