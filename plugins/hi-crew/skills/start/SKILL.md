@@ -140,11 +140,11 @@ Below, `$O` stands for that executable.
    file>. Trust it?". Trusting a folder is their decision: never record it without their yes
    in this chat. On a yes, `bash "$C" trust id:<repo-id> --grant`; on a no, start nothing in
    that repo and say why.
-   **Then whether its workers load hi-crew**, once per repo: `bash "$C" loads id:<repo-id>`. Exit 0
+   **Then whether its workers load hi-crew**, once per repo: `bash "$C" loads id:<repo-id>` (with `--agent <A>` when the worker's agent is not `crew.agent`). Exit 0
    prints nothing. Otherwise show its line as a warning in what you say, and start anyway: it
    never stops a manual start and never becomes a question. Exit 1 means no hi-crew hook runs in
    that worker (its dialogs, its state and its rules restated after a compaction are
-   lost); offer `/hi-crew:setup` for it.
+   lost); offer `/hi-crew:setup` for it, unless the line says a file turns it off.
 4. **This session's Run.** `bash "$C" run` prints it when this session already has one; use it. Exit 3
    is Orca not answering, not "none": do what its error line says, and create no Run for it.
    None yet: `$O orchestration run-create --objective "hi-crew" --json`, then

@@ -181,6 +181,25 @@ add s '{"run": "touch \"'"$T"'/out/s\""}'
 live 95 600 93 302400
 has '... but not when the week is over its line' "$(tick)" 'over the budget line'
 
+# --- the work hours are the person's own prompts
+reset; P="$T/projects/p"; rm -rf "$T/projects"/*; mkdir -p "$P/s1/subagents"
+turns() { # <file> <hour> <n> <a turn's fields>
+  jq -nc --arg h "$2" --argjson n "$3" --argjson o "$4" 'range($n) | {type: "user", timestamp: "2033-05-17T\($h):00:00.000Z", message: {content: "do it"}} * $o' >>"$1"
+}
+turns "$P/s1.jsonl" 09 120 '{}'
+turns "$P/s1/subagents/a.jsonl" 02 120 '{"isSidechain": true}'
+turns "$P/s1.jsonl" 03 120 '{"origin": {"kind": "agent"}}'
+turns "$P/s1.jsonl" 04 120 '{"message": {"content": " <task-notification>done</task-notification>"}}'
+turns "$P/s2.jsonl" 05 1 '{"message": {"content": "You are working inside Orca, a multi-agent IDE."}}'; turns "$P/s2.jsonl" 05 120 '{}'
+turns "$P/s3.jsonl" 11 60 '{"message": {"content": [{"type": "text", "text": "look at this"}]}}'
+check 'hours: no subagent, other session, program or coordinator counts' "$(bash "$JS" hours)" '9,11'
+rm -rf "$T/projects"/*
+# A path in another script (jq 1.7 counts index in bytes), and a first row whose time does not read.
+reset; P="$T/projects/проект"; mkdir -p "$P"
+turns "$P/s.jsonl" 08 1 '{"timestamp": "2033-05-17T08:00:00+00:00"}'; turns "$P/s.jsonl" 09 120 '{}'
+check 'hours: a path that is not ASCII, and one row that does not read' "$(bash "$JS" hours)" 9
+rm -rf "$T/projects"/*
+
 # --- a long job: only in a fresh 5-hour window, only in off-hours
 reset
 echo '{"crew": {"queue": {"off_hours": "1-6"}, "jobs": {"L": {"run": "touch \"'"$T"'/out/L\"", "size": "long"}}}}' >"$HIGHNESS_CONFIG"

@@ -94,6 +94,15 @@ bash "$C" events --ack; : >"$SENT"; bash "$C" watch
 check 'waits_on: no Dispatch wakes the coordinator, a PR with no state is skipped' "$(bash "$C" events | cut -f2,4,5,6)" \
   "$(printf 'W-9\thttps://forge/pr/83\ta PR it waits on was closed\tcoordinator')"
 case "$(cat "$SENT")" in *'send --to run:run_w1 --from term_coord --type status --subject W-9: a PR it waits on was closed'*) ok 'waits_on: the coordinator got it' ;; *) no "waits_on coordinator: $(cat "$SENT")" ;; esac
+# Merged while its worker is still being started: that worker hears of it, once it is there.
+bash "$C" events --ack; : >"$SENT"; bash -c 'exec -a "crew.sh start W-10 --title x" sleep 300' & P=$!
+bash "$C" record W-10 "{\"run\":\"run_w1\",\"root\":\"$WR\",\"waits_on\":[\"https://forge/pr/82\"],\"starting\":{\"id\":\"x\",\"pid\":$P,\"at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}}"
+bash "$C" watch
+check 'waits_on: merged during the start, no one is told yet' "$(bash "$C" events | grep W-10)" ''
+kill $P 2>/dev/null
+bash "$C" record W-10 '{"dispatch":"ctx_w10","starting":null}'; bash "$C" watch
+check 'waits_on: and the worker is told once it is there' "$(bash "$C" events | grep W-10 | cut -f4,6)" "$(printf 'https://forge/pr/82\tworker')"
+bash "$C" close W-10 2>/dev/null
 bash "$C" close W-8 2>/dev/null; bash "$C" close W-9 2>/dev/null
 check 'close: the waits note is gone' "$(ls "$W/state/crew/watch" | grep -c '^W-[89]\.waits$')" 0
 bash "$C" events --ack; : >"$SENT"

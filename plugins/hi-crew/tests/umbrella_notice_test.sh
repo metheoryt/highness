@@ -62,6 +62,20 @@ assert_contains "a local file does not silence it (highness#612)" "$(ctx "$U")" 
 rm -f "$U/.claude/highness.local.json"
 echo '{"crew":{"merge":"never"}}' >"$HIGHNESS_CONFIG"
 assert_eq "not when the person set crew.merge" '' "$(raw "$U")"
+echo '{"authority":[{"id":"merge","can":"merge the pull request","degree":"alone"}]}' >"$HIGHNESS_CONFIG"
+assert_eq "not when the person's own list says who merges" '' "$(raw "$U")"
+echo '{"authority":[{"id":"money","can":"spend money","degree":"person"}]}' >"$HIGHNESS_CONFIG"
+assert_contains "their own list that says nothing of merging: lost" "$(ctx "$U")" 'Left out until then: crew.merge.'
+# authority.sh takes the first list there is: a rung in one it does not reach grants nothing.
+git -C "$U" remote add origin https://github.com/acme/umb.git
+echo '{"authority":[{"id":"merge","can":"merge","degree":"alone"}],"repos":{"acme/umb":{"authority":[{"id":"money","can":"spend money","degree":"person"}]}}}' >"$HIGHNESS_CONFIG"
+assert_contains "the merge rung is in a list that does not count here: lost" "$(ctx "$U")" 'Left out until then: crew.merge.'
+git -C "$U" remote remove origin
+# Set for the umbrella's own repo alone, it is lost in a clone under it.
+git -C "$U" remote add origin https://github.com/acme/umb.git; git -C "$U/kid" remote add origin https://github.com/acme/kid.git
+echo '{"repos":{"acme/umb":{"crew":{"merge":"on_green"}}}}' >"$HIGHNESS_CONFIG"
+assert_eq "set for the umbrella's repo: nothing is lost there" '' "$(raw "$U")"
+assert_contains "and a child clone, which loses it, is told" "$(ctx "$U/kid")" 'Left out until then: crew.merge.'
 echo '{}' >"$HIGHNESS_CONFIG"
 printf '%s' "$FULL" >"$U/.claude/highness.json"
 jq -n --arg u "$U" '{umbrellas: [$u]}' >"$HIGHNESS_CONFIG"
