@@ -569,7 +569,7 @@ _create_git() {
   if [ "$kind" = review ]; then
     out=$(git -C "$MAIN" worktree add --detach "$WT" "$detach" 2>&1)
   elif [ -n "$adopt" ]; then
-    out=$(git -C "$MAIN" fetch --quiet origin "$adopt" 2>&1) || { say "git fetch origin $adopt failed: $out"; return 1; }
+    out=$(_twice git -C "$MAIN" fetch --quiet origin "$adopt" 2>&1) || { say "git fetch origin $adopt failed: $out"; return 1; }
     if git -C "$MAIN" show-ref --verify --quiet "refs/heads/$adopt"; then
       out=$(git -C "$MAIN" worktree add "$WT" "$adopt" 2>&1)
     else
@@ -2309,6 +2309,9 @@ EOF
   esac
 }
 
+# The refresh of the clones (clones.sh) may be at work in the same clone: git then fails on a lock.
+_twice() { "$@" 2>/dev/null || { sleep 1; "$@"; }; }
+
 # land [<path>] [--test CMD]: lands a workspace's branch on the trunk while other agents move it.
 # Loop: fetch; merge origin/<trunk> into the branch; run the test command in the workspace; fetch
 # again; when origin/<trunk> is no longer an ancestor of HEAD (it moved during the tests), loop
@@ -2377,7 +2380,7 @@ cmd_land() {
         say "land: $tb in the main checkout holds commits not on $t yet; the next land pushes them"
       return 1
     fi
-    git -C "$p" fetch -q origin || { say 'land: git fetch failed'; return 1; }
+    _twice git -C "$p" fetch -q origin || { say 'land: git fetch failed'; return 1; }
     if ! git -C "$p" merge-base --is-ancestor "$t" HEAD; then
       git -C "$p" merge -q --no-edit "$t" >&2 || {
         git -C "$p" merge --abort >/dev/null 2>&1
@@ -2396,19 +2399,19 @@ cmd_land() {
     fi
     out=$(git -C "$p" ls-files -o --exclude-standard | sed -n 1,5p | tr '\n' ' ')
     [ -z "$out" ] || say "land: the tests saw files no commit holds, and they do not land: $out"
-    git -C "$p" fetch -q origin || { say 'land: git fetch failed'; return 1; }
+    _twice git -C "$p" fetch -q origin || { say 'land: git fetch failed'; return 1; }
     if ! git -C "$p" merge-base --is-ancestor "$t" "$sha"; then
       say "land: $t moved during the tests: merging it again"; why=$t; continue
     fi
     _land_allowed "$p" "$b" || return   # the trunk merged in may have brought the ban
     # The tests took a while: another session may have started editing the main checkout.
     _tracked_dirty "$MAIN" && { say "land: the main checkout $MAIN got uncommitted changes during the tests: nothing landed"; return 3; }
-    git -C "$MAIN" merge -q --ff-only "$sha" >&2 || {
+    _twice git -C "$MAIN" merge -q --ff-only "$sha" >&2 || {
       say "land: $tb in the main checkout cannot fast-forward to $sha (commits of its own?): nothing pushed"; return 1; }
     # LC_ALL=C: git translates the marker of a push the server refused.
     out=$(LC_ALL=C git -C "$MAIN" push -q origin "$sha:refs/heads/$tb" 2>&1) && break
     [ -z "$out" ] || printf '%s\n' "$out" >&2
-    git -C "$p" fetch -q origin && ! git -C "$p" merge-base --is-ancestor "$t" "$sha" || {
+    _twice git -C "$p" fetch -q origin && ! git -C "$p" merge-base --is-ancestor "$t" "$sha" || {
       case "$out" in *'[remote rejected]'*)
         say "land: the server refused the push to $tb, so nothing landed. When $tb is changed only through pull requests, open one for $b, and set land.via to pr in the highness config so land says so before the tests. $tb in the main checkout is ahead of $t now; put it back with: git -C $(_q "$MAIN") reset --keep $was"
         return 1 ;;
