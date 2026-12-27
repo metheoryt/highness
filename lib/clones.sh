@@ -31,7 +31,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/clones"
 EVERY=${HI_CLONES_EVERY:-900} WAIT=${HI_CLONES_WAIT:-30}
-TAB=$(printf '\t')
+TAB=$(printf '\t') CR=$(printf '\r')
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 
 now() { date +%s; }
@@ -44,7 +44,8 @@ cl_place() {
   # Unless the file does list clones, `<dir> [<url>]`: one it leaves out may be one that must not move.
   if [ ! -d "$PLACE/.git" ]; then
     while read -r dir url _ || [ -n "$dir" ]; do
-      case "$dir" in ''|'#'*) ;; *) case "$url" in *[:/]*) return 1 ;; esac; [ ! -e "$PLACE/$dir/.git" ] || return 1 ;; esac
+      dir=${dir%"$CR"}
+      case "$dir" in ''|'#'*) ;; *) case "$url" in *[:/]*) return 1 ;; esac; [ ! -e "$PLACE/$dir/.git" ] && [ ! -e "$dir/.git" ] || return 1 ;; esac
     done <"$PLACE/repos.txt"
     PLACE=$(. "$HERE/threads-read.sh"; _repo "$PWD")
   fi 2>/dev/null
@@ -74,12 +75,14 @@ cl_running() {
   case "$p$at" in ''|*[!0-9]*) return 1 ;; esac
   kill -0 "$p" 2>/dev/null || return 1
   RAN=$(($(now) - ${at:-0}))
+  # One an hour old is no pass: its pid is another process's by now.
+  [ "$RAN" -le 3600 ]
 }
 
 cl_refresh() { # [<session id>]
   local child t0 job
   cl_place || return 0
-  RUNNING=''
+  RUNNING='' FAILED=''
   if cl_due; then
     [ "$WAIT" -le 10 ] || ! grep "^old$TAB[0-9]*${TAB}network$TAB" "$D/result" >/dev/null 2>&1 || WAIT=10
     # A process group of its own and no pipe of ours: it outlives the caller and holds nothing of it.
@@ -95,6 +98,8 @@ cl_refresh() { # [<session id>]
       [ $(($(now) - t0)) -lt "$WAIT" ] || { RUNNING=1; break; }
       sleep 0.2
     done
+    # The pass ended with no result (a full disk): the last one no longer speaks for the clones.
+    [ -n "$RUNNING" ] || [ ! -f "$D/result" ] || ! cl_due || FAILED=1
   fi
   cl_tell "${1:-}"
 }
@@ -132,19 +137,21 @@ cl_tell() {
     done < <(sed 1d "$D/result")
   fi
   [ -z "$RUNNING" ] || text=" They are still being refreshed in the background: until that ends their files may be behind the trunk (the oldest: $(cl_ago "$oldest"))."
-  [ -n "$RUNNING" ] || [ -z "$old" ] || text=" Could not be refreshed, their files may be behind the trunk: ${old#, }. Say how old the code is when an answer rests on it."
+  [ -z "$FAILED" ] || text=" The refresh failed: their files may be behind the trunk (the oldest: $(cl_ago "$oldest"))."
+  [ -n "$RUNNING$FAILED" ] || [ -z "$old" ] || text=" Could not be refreshed, their files may be behind the trunk: ${old#, }. Say how old the code is when an answer rests on it."
   if [ -z "$text$left" ]; then
     [ -z "$told" ] || [ ! -f "$told" ] || rm -f "$told"
     return 0
   fi
   if [ -n "$told" ]; then
     # An age that has doubled since is news: a session lives for days.
-    # So is another refresh that outlasts the wait, unless it is one more try at a dead network.
+    # So is another refresh that outlasts the wait, unless it is one more try at a network that is dead for all.
     if [ -n "$RUNNING" ]; then
       RUNNING=$(cat "$D/lock/at" 2>/dev/null)
-      ! grep "^old$TAB[0-9]*${TAB}network$TAB" "$D/result" >/dev/null 2>&1 || RUNNING=''
+      awk -F'\t' 'NR > 1 && $1 != "left" && $2 > 0 { if ($3 == "network") d = 1; else o = 1 } END { exit !(d && !o) }' \
+        "$D/result" 2>/dev/null && RUNNING=''
     fi
-    key="$RUNNING|$(awk -F'\t' -v t="$(now)" 'NR > 1 { n = 0
+    key="$RUNNING$FAILED|$(awk -F'\t' -v t="$(now)" 'NR > 1 { n = 0
       if ($2 > 0) for (h = (t - $2) / 3600; h >= 1; h /= 2) n++
       if ($1 == "old") printf "%s %s %s;", $3, $4, n }' "$D/result" 2>/dev/null)"
     leftkey=$left
@@ -163,8 +170,7 @@ cl_lock() {
   mkdir -p "$D" 2>/dev/null || return 1
   if ! mkdir "$D/lock" 2>/dev/null; then
     was=$(cat "$D/lock/pid" 2>/dev/null)
-    # One an hour old is no pass: its pid is another process's by now.
-    ! cl_running || [ "$RAN" -gt 3600 ] || return 1
+    ! cl_running || return 1
     # Of two that find it dead, one moves it away. The other may move the lock the first has taken
     # since: that one goes back.
     mv "$D/lock" "$D/dead.$$" 2>/dev/null || return 1
