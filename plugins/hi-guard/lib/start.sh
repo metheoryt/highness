@@ -605,12 +605,11 @@ cmd_start() {
   [ -z "$ws" ] || { [ -d "$ws" ] && ws=$(cd "$ws" && pwd -P); } || die "start: the workspace is not a directory: '$ws'"
   fold_old
   start_guard start "$key"
-  [ -n "$root" ] || { root=$(cmd_root); named=$(root_pinned); }
+  [ -n "$root" ] || { root=$(cmd_root) || exit 2; named=$(root_pinned); }
   [ -d "$root" ] || die "start: the root is not a directory: '$root'"
   if [ -z "$run" ]; then
     # The watch's own Run, when it holds one (pass.sh): this session is sent nothing of the ticket.
-    pass_under start "$root" || run=$(cmd_run) || run=''
-    [ -n "$run" ] || die 'start: this session has no hi-crew Run yet (crew.sh run <run_id>, /hi-crew:start step 4)'
+    pass_under start "$root" || run=$(need_run start 'this session has no hi-crew Run yet (crew.sh run <run_id>, /hi-crew:start step 4)') || exit 2
   fi
   [ -n "$handle" ] || handle=${ORCA_TERMINAL_HANDLE:-$(cat "$DIR/handles/$run" 2>/dev/null)}
   [ -n "$decided" ] || hand_small start "$(jq -cn --arg k "$key" --arg r "$repo" '{key: $k, repo: $r}')" "$root" "$named"
