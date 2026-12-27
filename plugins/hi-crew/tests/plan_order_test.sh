@@ -82,8 +82,10 @@ has 'an aside is no part of the list, nor is a link that only begins the same; a
 hasnt 'nor is a closed one in it blamed' "$O" 'closed,'; hasnt 'the target of a link is read' "$O" 'acme/app#3'
 for i in a8 a9 a; do bash "$L/register.sh" remove $i; done; is 8 CLOSED
 goal b '(#8 -> #2)'; under b b8 '{"refs":["acme/app#8"]}'; has 'a plan all in parentheses is not taken for an empty one' "$(plan check b)" 'every ticket it names stands in parentheses'
-bash "$L/register.sh" add b '{"plan":"#4 -> #5"}'; is 4 OPEN '**After** [#99, the list](https://github.com/acme/app/issues/5) (long ago).'; is 5 OPEN; bash "$L/register.sh" remove b8; under b b4 '{"refs":["acme/app#4"]}'
-has 'what a ticket waits for may be a link' "$(plan check b)" 'acme/app#4 stands before acme/app#5'; for i in b4 b; do bash "$L/register.sh" remove $i; done; is 4 OPEN
+bash "$L/register.sh" add b '{"plan":"#4 -> #5"}'; is 4 OPEN '**After [[Bug] #99, the list](https://github.com/acme/app/issues/5) (long ago).**'; is 5 OPEN; bash "$L/register.sh" remove b8; under b b4 '{"refs":["acme/app#4"]}'
+has 'what a ticket waits for may be a link' "$(plan check b)" 'acme/app#4 stands before acme/app#5'; bash "$L/register.sh" add b '{"plan":"[#5](docs/x.md) -> https://jira.example/projects/ZZ/issues/ZZ-3"}'; under b b5 '{"refs":["acme/app#8","acme/web#3"]}'; under b b6 '{"refs":["nobody#3","acme/app#41"]}'; O=$(plan check b)
+has 'a link to a page is its text, another tracker is said, and so is an entry with nothing but a pull request that reads' "$O" 'or placed: nobody#3, zz-3'
+hasnt 'and a second repo in an entry leaves the bare numbers readable' "$O" '#5'; for i in b5 b6 b4 b; do bash "$L/register.sh" remove $i; done; is 4 OPEN
 
 echo '--- silence is no agreement'
 at 3.1; has 'a check that stopped says so, though all agreed' "$(sec)" 'STOPPED, last on 2026-01-01'
