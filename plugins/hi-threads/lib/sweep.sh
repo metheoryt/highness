@@ -73,11 +73,7 @@ command -v jq >/dev/null 2>&1 || die 'jq is required'
 # ── the project ──────────────────────────────────────────────────────────────
 
 # The projects with a sweep job of their own, one path a line.
-own_jobs() {
-  bash "$HERE/config.sh" get --user .crew.jobs 2>/dev/null \
-    | jq -r '.[]? | select(type == "object" and .recommended == "sweep") | .dir // empty' 2>/dev/null \
-    | while IFS= read -r d; do case "$d" in "~"|"~/"*) d="$HOME${d#\~}" ;; esac; (cd "$d" 2>/dev/null && pwd -P); done
-}
+own_jobs() { bash "$HERE/jobs.sh" sweeps 2>/dev/null | cut -f2 | grep . || :; }
 
 # ── the items ────────────────────────────────────────────────────────────────
 

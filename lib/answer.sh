@@ -7,6 +7,7 @@
 #                     top-level `reply` that takes every recommendation; the options are the item's own
 #       a step        a yes with --head <the HEAD action-show printed>; without it a no, in their words
 #       a report      {"body", "reply"}: sent to the ticket's worker while the ticket is open, else kept
+#       regular work  {"answer": "keep"|"narrow"|"drop", "reply"}: is it still needed (jobs-look.sh)
 #       a finding     {"answer": "yes"|"no", "reply"}
 #                     Kept in answers.sh first, then mailed to the ticket's current Dispatch; that takes no Run.
 #                     A worker that is gone gets it with its next Dispatch. Exit 3, nothing sent: it was
@@ -193,6 +194,8 @@ inbox_cmd_answer() {
   case "$kind" in
     finding) answer_finding "$id" "$it"; return ;;
     entry) answer_entry "$id" "$it"; return ;;
+    job) [ "$(jq -r .cause "$f")" = needed ] || die "inbox answer: $id is work not done, no question: act on what it names. It goes away with the result; once in hand: crew.sh inbox seen $id"
+      bash "$HERE/jobs.sh" answer "$(jq -r .job "$f")" "$(fact "$it" answer)" "$(fact "$it" reply)"; return ;;
     sheet) die "inbox answer: $id is the weekly sheet: each line has its own yes or no, crew.sh weekly answer <line> yes|no '<their words>' (crew.sh inbox show $id)" ;;
     stand) die "inbox answer: $id is what stands still, no question: act on what it names. It goes away with its cause; once in hand: crew.sh inbox seen $id" ;;
   esac

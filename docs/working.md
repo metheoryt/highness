@@ -482,26 +482,70 @@ type `/reload-plugins`, or reopen the tab. Working from links to a checkout, the
 Jobs that recur (a nightly memory pass, a weekly digest) share one queue, `lib/jobs.sh`, instead
 of a timer each. A job runs once its interval has passed since its last done run, as in anacron,
 and only while the budget line allows it. You declare jobs in your own config file. A repo's file
-cannot add one, because a job runs a command:
+cannot add one, because a job runs a command. The commands below are run in the `hi-crew` plugin's directory;
+`highness jobs <the same words>` does the same from anywhere:
 
 ```sh
-bash lib/jobs.sh add weekly-digest '{"run": "bash ~/jobs/digest.sh", "every": "weekly", "priority": 1}'
-bash lib/jobs.sh add memory-pass '{"run": "bash ~/jobs/memory.sh", "every": "daily", "size": "long", "priority": 5}'
+bash lib/jobs.sh add weekly-digest '{"run": "bash ~/jobs/digest.sh", "every": "weekly"}'
+bash lib/jobs.sh add memory-pass '{"run": "bash ~/jobs/memory.sh", "every": "daily", "size": "long",
+  "check": "git -C ~/notes fetch -q && git -C ~/notes log -1 --format=%ct origin/main",
+  "repair": {"repo": "<owner/repo>", "labels": ["<your autostart label>"]},
+  "needed": {"count": "bash ~/jobs/notes-read.sh", "floor": 4, "on": "2027-03-01"}}'
 ```
 
-Each job is also a recurring job in hi's register, under its own name: every finished run files a
-report there with its exit status, so a job that stops running shows up as a missed report. The
-watch and the coordinator report the same way, as `hi-crew-watch` and `coordinator`. A systemd timer
-can report through an `ExecStopPost=` line (hi's `reference/job.md`).
+**Done means the result is there.** `check` is a command you write. It prints when the job's result last appeared, asked of
+a source the job cannot make up: the merge on the remote, the newest backup.
+
+- It prints epoch seconds, or a time with its zone: the next run is counted from that time.
+- It prints nothing: there never was a result.
+- It exits with anything but 0: the source could not be read. That is neither done nor failed; it is asked again within
+  the hour, and the job is not run again for it before its next time.
+
+A run that ends well and leaves no result shows as `overdue`, like one that failed, stopped or never started, and is tried
+again at its next time. So a job that may have nothing to do must leave a trace at that source even then, a dated note or an
+empty commit: else a quiet night reads as a failure. A job with no `check` is done when it exits 0. `highness jobs check <name>` tries a check and changes nothing.
+
+**A failure goes to an agent first.** With `repair`, a failure becomes one ticket, however many runs fail until the result is
+there again. It goes to `repo` (else where the job's `dir`, the directory it runs in, keeps its tickets), with your `labels`
+and on the project board you name in `board`. Give it the label your autostart takes and a worker
+starts on it by itself. The ticket holds no output of the run, which may be private: `highness jobs failure <name>` shows
+it on that machine. The job goes on at its usual times meanwhile, unless `"rerun": false` says a second run could do harm.
+Once the ticket is closed it runs again at its next chance.
+
+You hear of it when two periods and up to three hours have passed since the last result: for a daily job that failed on Monday, on Tuesday. Your inbox
+then gets one item with what stands in the way, and it goes when the result is there; where `crew.inbox` is off, the pulse has
+it. With no `repair`, a failed run is in the pulse at once.
+A run held back by the plan's limits is no failure, and a machine that slept gets three hours to catch up.
+
+**"Is it still needed?"** `needed` has a date (`on`), a command that prints how often the job was really used since
+`$HI_JOB_SINCE` (epoch), and a `floor`. On the date, at the floor or above, the date moves on by `needed.every` (30 days) and
+you hear nothing. Below it, or with no `count` or `floor` (both may be left out), you are asked once, with the count and
+what the runs cost. The job goes on until you answer, in the inbox (`/hi-crew:inbox`), or in the pulse where `crew.inbox` is off.
+Your answer is carried out by itself:
+
+- keep: it goes on, and the date moves on.
+- narrow: it goes on, and an agent gets a ticket with your words, where `repair` says. With no `repair` it is refused.
+- drop: the job is out of your file, and nothing runs or misses it any more. `highness jobs remove <name>` does that at any time.
+
+**A system timer's work** (a backup, a sync) is watched the same way: an entry with a `check` and no `run`. The queue never
+starts it. To be asked whether it is needed it must have a `stop`, the command that ends it, which drop runs:
+
+```sh
+bash lib/jobs.sh add backup '{"check": "bash ~/backup/newest.sh", "every": "daily", "stop": "systemctl --user disable --now backup.timer",
+  "needed": {"on": "2027-03-01"}}'
+```
+
+Each job is a recurring job in the register too, under its own name, and so are the watch and the coordinator
+(`hi-crew-watch`, `coordinator`). A timer can also report its exit through an `ExecStopPost=` line (`reference/job.md`).
 
 Each watch pass runs `jobs.sh tick`. On a box without the watch, one timer can run it instead. A
 tick:
 
-1. Lists the due jobs.
-2. Keeps those in their hours. `when` sets the hours (`"1-6"`, `"22-2"`). `"off"` means the hours
-   you usually do not work, and a long job defaults to it. A job overdue by a full interval runs
-   at any hour.
-3. Orders them by `priority`, then by how overdue they are.
+1. Looks at every job as above, then lists the due ones.
+2. Keeps those in their hours. `when` sets the hours (`"1-6"`, `"22-2"`). `"off"` means
+   `crew.queue.off_hours` (`"1-6"` unless you set it), and a long job defaults to it. A job overdue by a full
+   interval runs at any hour.
+3. Orders them by how late they are, counted in their own periods.
 4. Starts the first one that fits, detached. Nothing else starts while it runs.
 
 A job fits when:
@@ -511,24 +555,19 @@ A job fits when:
   (240) minutes of it are left. A long run then cannot spill into the fresh window you are about
   to use.
 
-The off-hours are learned from your own prompts in the Claude Code transcripts of the last 28
-days. An hour with under a tenth of your busiest hour's prompts counts as off.
-`crew.queue.off_hours` overrides what is learned. `bash lib/jobs.sh hours` shows your work hours.
-
 What the queue gives a job:
 - `CLAUDE_CONFIG_DIR`: the account it measured (`config_dir`, else the one autostart checks).
 - `HI_HOLD_HOOK`: the PreToolUse hook line for the job's `claude --settings`, so the budget line
   also stops it mid-run.
 
 What the job's exit code means:
-- 0: done.
+- 0: done; for a job with a `check`, only when that finds the result, else tried again at its next time.
 - 75: not done, try again at the next tick (a lock, a stop at the line, a gate of its own).
-- Any other code: failed, retried after `retry` (default 1h).
+- Any other code: failed, retried after `retry` (default 1h); with a `repair`, at its next time.
 
-**Recommended jobs.** highness offers jobs worth having (`lib/jobs-recommended.json`); you add one, on a
-yes in `/hi-crew:setup`, to your own config file, with your own interval, per project. By hand:
-`bash lib/jobs.sh recommended <project dir>` prints each with its state and its JSON for `jobs.sh add`;
-`jobs.sh decline <name>` stops the offer. The first is the sweep (below, "The sweep").
+**Removed on 2026-12-27** (highness#603), and what to do if you used it. `priority`: no longer read, and harmless in your file;
+the job that is latest by its own period goes first. Hours learned from your prompts: set `crew.queue.off_hours` if 1 to 6 at night does not suit you. The list of recommended jobs, which
+held only the sweep: a sweep you have goes on as it is, and "The sweep" below has the command that adds one.
 
 `jobs.sh list` shows each job's state. `jobs.sh runs` shows each run with the used % of both
 windows before and after it.
@@ -632,7 +671,15 @@ read, and whether the search has stopped. Without the watch, a timer can run `hi
 ## The sweep
 
 `highness sweep run` (`lib/sweep.sh`) goes through a project's loose ends that name no ticket, and its open GitHub
-tickets titled "check the first run of ...". It is a recommended job (above), off until you add it. From
+tickets titled "check the first run of ...". It is off until you add it as a job:
+
+```sh
+bash lib/jobs.sh add sweep '{"run": "\"${HIGHNESS_BIN_DIR:-$HOME/.local/bin}/highness\" sweep run", "every": "weekly", "size": "long", "retry": "12h", "dir": "<project dir>"}'
+```
+
+It spends your plan at each run (a first pass over 34 items cost $1.38 at API prices). At the end of `run` go `--public` when
+a repo of the project is public and it may write there, `--label <L>` and `--project <title>` for the tickets it files, and `--read <dir>`
+for logs outside the project. From
 an umbrella it covers every clone, less those with a sweep of their own.
 
 | It finds | What happens |
