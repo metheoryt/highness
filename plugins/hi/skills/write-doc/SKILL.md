@@ -29,6 +29,9 @@ Settle this with the user in chat before writing; it stays out of the document:
 Everything in the document serves that act. What does not goes to a sub-page or out; tell the user which
 facts a rewrite drops.
 
+A spec, or another document that rests on what a person decided, lists their decisions apart, as
+`${CLAUDE_PLUGIN_ROOT}/lib/claims.md` says under "Recording a person's decision".
+
 ## 3. Before handing it over
 
 1. When the team's conventions name a check for this kind of document, run it the way they say, and fix or
