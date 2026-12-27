@@ -25,6 +25,9 @@ choice '{"at":"2026-01-02T10:00:00Z","ask":"m2","question":"Which name?","took":
 choice '{"at":"2026-01-03T10:00:00Z","ask":"m2","question":"The name, again?","took":"option","picked":"new name","supersedes":"2026-01-02T10:00:00Z"}'
 choice '{"at":"2026-01-04T10:00:00Z","ask":"m3","question":null,"took":null}'
 choice '{"at":"2026-01-05T10:00:00Z","ask":"m4","question":"Cache or not?","took":"reframed","reply":"drop the feature"}'
+choice '{"at":"2026-01-05T11:00:00Z","ask":"m5","question":"Which port?","took":"option","picked":"80","reply":"yes to all","covered":true}'
+choice '{"at":"2026-01-05T11:00:00Z","ask":"m5","question":"Which host?","took":"option","picked":"local","reply":"not the far one"}'
+choice '{"at":"2026-01-05T12:00:00Z","ask":"m6","question":"Which log?","took":"option","picked":"plain","reply":"yes","covered":true}'
 A="$T/state/crew/actions/D-1"; mkdir -p "$A"
 echo '{"id":"a1","status":"applied","approved":{"at":"2026-01-06T10:00:00Z"}}' >"$A/a1.json"
 echo '{"id":"a2","status":"prepared","prepared_at":"2026-01-06T10:00:00Z"}' >"$A/a2.json"
@@ -38,6 +41,9 @@ has 'the answer that replaced another' "$out" '- The name, again? → new name (
 hasnt 'the replaced answer is gone' "$out" 'old name'
 hasnt 'an answer with no decision is left out' "$out" '- null'
 has 'a reframed question' "$out" '- Cache or not? → they reframed the question (2026-01-05). Their words: "drop the feature"'
+has 'a yes to the whole list is told from an answer to one point' "$out" '- Which port? → 80 (2026-01-05). Their words: "yes to all". A reply to the list as a whole, not to this point'
+has 'a point of the same list answered by itself' "$(printf '%s\n' "$out" | grep 'Which host' | sed 's/$/|/')" 'Their words: "not the far one"|'
+has 'the one point of an ask, taken with a yes, is an answer to it' "$(printf '%s\n' "$out" | grep 'Which log' | sed 's/$/|/')" 'Their words: "yes"|'
 has 'an action that ran' "$out" '- Action a1, approved 2026-01-06: it ran and succeeded'
 hasnt 'an action no one approved yet is not decided' "$out" 'Action a2'
 has 'an action that failed needs a new one' "$out" '- Action a3, approved 2026-01-06: it did not go through (failed)'

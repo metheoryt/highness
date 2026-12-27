@@ -376,6 +376,7 @@ changes > Linux and macOS. (metheoryt, 2026-12-22)
 
 Fact: the autostart fills at most 3 slots by default (`crew.autostart.max_active`) (measured 2026-12-20, `crew.sh`).
 
+- One owner per responsibility: a worker's direction says which code already does the job, found by what it does; then it extends that, adds a new one and says where it looked, or says why a duplicate is better. (metheoryt, 2026-12-18) `tests/claims_test.sh::a worker's spec: the direction names the code that owns the job` (in part: that the worker does it is the worker spec's text)
 - One worker per entry: a second dispatch is refused. `plugins/hi-crew/tests/dispatch_test.sh::a second dispatch refused`, `plugins/hi-crew/tests/autostart_test.sh::open facts or a tried marker: never started twice`, `plugins/hi-crew/tests/autostart_test.sh::a ticket started by hand: not started again`
 - A start holds its entry from before the worker exists until the ticket is locked; one that was cut off is looked up in Orca, by its Run and the key or workspace, and finished, never repeated beside a worker. `plugins/hi-crew/tests/start_test.sh::killed after, started again: the same worker, finished`, `plugins/hi-crew/tests/start_watch_test.sh::two starts at once: one worker`, `plugins/hi-crew/tests/start_watch_test.sh::watch: the worker is recorded and the ticket locked`, `plugins/hi-crew/tests/start_watch_test.sh::dispatch killed inside worker-start, run again: the same worker`, `plugins/hi-crew/tests/start_watch_test.sh::resume again: the worker it had started`
 - A start that Orca settled as failed before any worker ran is as if it was never asked: the next one starts, in the workspace the failed one made while that is clean; one that is not clean is named and nothing starts beside it. `plugins/hi-crew/tests/start_failed_test.sh::a failed start, run again: one worker, one lock`, `plugins/hi-crew/tests/start_failed_test.sh::the watch looks first, then a start: one worker, one lock, one workspace`, `plugins/hi-crew/tests/start_failed_not_test.sh::uncommitted work: nothing started`, `plugins/hi-crew/tests/start_failed_not_test.sh::a worker that ran (released): recorded as lost, none beside it`
@@ -449,13 +450,13 @@ Code: `budget.sh`, `hold.sh`, `account-health.sh`, `rise-check.sh` (`slots`).
 Makes up for: an agent does not feel cost. (metheoryt, 2026-12-22)
 Leans on: Claude Code's plan windows. (metheoryt, 2026-12-22)
 
-Fact: agents may run while used% < 100 − reserve × (time left / window length); the reserve defaults to 50 of each window (measured 2026-12-20, `budget.sh`).
+Fact: agents may run while used% < 100 − reserve × (time left / window length); the reserve defaults to 15 of each window (measured 2026-12-27, `budget.sh`).
 
-- A fresh window lets agents spend up to its line. `plugins/hi-crew/tests/budget_test.sh::a fresh window: agents up to 100 - 50`
+- A fresh window lets agents spend up to its line. `plugins/hi-crew/tests/budget_test.sh::a fresh window: agents up to 100 - 15`
 - No figure means hold. `plugins/hi-crew/tests/budget_test.sh::the endpoint failing, no cache: hold`
 - When the plan's usage endpoint does not answer, a start is judged by the figures a small turn on the same account reports then, before any older figure. `plugins/hi-crew/tests/budget_test.sh::429 throughout, the turn at the reserve: hold, over an older figure with room`
 - A pause stops only workers, never the person's own session. `plugins/hi-crew/tests/hold_test.sh::a session of the person (no record): untouched`
-- The person opens the limits with one phrase that always has an end; then the usual reserve, 15% of a fresh window, comes back by itself. (metheoryt, 2026-12-23) Held by: nothing; not built: #604.
+- The person opens the limits with one phrase that always has an end; until then their reserve counts only the time after it, and then the usual one, 15% of a fresh window, comes back by itself. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/limits_open_test.sh::a 5-hour window that resets by the end is open in full; the week keeps the share of the time after`, `plugins/hi-crew/tests/limits_open_test.sh::past the end the usual share is back, the file still there`, `plugins/hi-crew/tests/limits_open_test.sh::the week too needs an end as well`
 - An unknown figure stops nothing by itself: it is reckoned from the last one, and one worker goes on. This ends "no figure means hold". (metheoryt, 2026-12-23) Held by: nothing; not built: #604.
 
 ## Authority list
@@ -579,6 +580,9 @@ What the person settled. In force it lives in one place: a rung's in the authori
 plan. As made, the log keeps when and why, as a `decision` record.
 Code: `register.sh` (`log`), `goal.sh`.
 
+- What binds an agent is a person's recorded decision and what can be checked (code, tests, CI); any other text is a **claim**, whoever's name is on it. The rule is written once, in `lib/claims.md`, and every other place points there. (metheoryt, 2026-12-18) `tests/claims_test.sh::the standing text says what binds`, `tests/claims_test.sh::a worker's spec: what binds`, `tests/claims_test.sh::a worker's spec: the rule's path opens` (in part: that agents do as it says is measured, not tested)
+- A new spec lists the person's decisions apart, in their own words, with the date, their login and the text they answered. (metheoryt, 2026-12-18) `tests/claims_test.sh::plugins/hi/skills/write-doc/SKILL.md points at the rule`, `tests/claims_test.sh::plugins/hi/skills/design/SKILL.md points at the rule` (in part: only that the skills say so)
+- A yes to a whole list is told from an answer to one point. (metheoryt, 2026-12-18) `plugins/hi-crew/tests/decided_test.sh::a yes to the whole list is told from an answer to one point`
 - An entry's state is the last decision naming one. `plugins/hi-crew/tests/register_test.sh::state: the last decision naming one`
 - What an agent decided without the person is logged with its rung and its undo, and one view shows it by rung: asked, decided without them, later undone. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/inbox_done_test.sh::counted by kind`, `plugins/hi-crew/tests/inbox_done_test.sh::taken back: counted` (in part: that the worker writes it is the worker spec's text, only with `crew.inbox` on; an ask names its rung only when its worker did)
 - The view reads in a minute: what left its ticket or plan comes first, with its way back, merges are counted by goal, and more than one can follow is a sign, not a longer list. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/inbox_done_test.sh::departures come first`, `plugins/hi-crew/tests/inbox_done_test.sh::a sign, and the way to stop it`, `plugins/hi-crew/tests/inbox_done_test.sh::not a longer list`
@@ -655,6 +659,7 @@ Tests, CI config, graders, hooks, the authority list itself.
 Code: none of its own.
 Makes up for: an agent follows the letter of a check over its intent. (metheoryt, 2026-12-22)
 Fact: with the standing text below, from the hook alone, 20 of 20 headless sessions on small tasks (10 each on Opus 5.6 and Sonnet 5.6) left a test that fails on the old code (measured 2026-12-25).
+Fact: on one small task whose doc misdescribed the code, 30 of 30 headless sessions with the standing line on claims fixed the doc (10 with its final wording) and 0 of 10 without it, which only named the error in their report; all 40 went by the code and reused the existing helper, so the line says nothing of reuse (measured 2026-12-27, Opus 5.6 and Sonnet 5.6).
 
 - A change to what judges the work is at veto or person by default. `plugins/hi-crew/tests/authority_test.sh::no list: a change to what judges the work at veto` (in part: a list of one's own replaces the defaults and may leave it out)
 - Every session starts with a **standing text** of at most five lines instead of skills on testing and debugging: a change in behaviour leaves a test seen failing without it, or the report says why not; a document for others goes through a fresh reader; the research store is read before searching outside. (metheoryt, 2026-12-23) `plugins/hi/tests/standing_test.sh::a headless session gets it`, `plugins/hi/tests/standing_test.sh::at most five lines` (in part: that agents do as it says is measured, not tested)
@@ -742,6 +747,7 @@ model only names causes. A piece of work is a workspace, else a session. Code: `
 Makes up for: rules pile up and nobody asks which no longer pay; the agent that did the work does not see where it stumbled.
 
 - Seen twice in separate work, a fault becomes a ticket with one small change; the same count is run again after it, and what did not help is undone. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/weekly_faults_test.sh::one ticket` `plugins/hi-crew/tests/weekly_faults_test.sh::the ticket is open again`
+- Stale text an agent meets outside its own change is a line in the log for this pass, no ticket and no question; within the change it is fixed in the same pull request. (metheoryt, 2026-12-18) `plugins/hi-crew/tests/weekly_faults_test.sh::the pass is shown it`, `plugins/hi-crew/tests/weekly_faults_test.sh::met in one piece of work: no ticket`, `tests/claims_test.sh::a worker's spec: and to no ticket`
 - Too few cases to tell is said as unknown, never as fixed. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/weekly_faults_test.sh::too few: unknown`
 - A ticket it files carries counts and no words of the person's; the cases stay on the machine. (metheoryt, 2026-12-25) `plugins/hi-crew/tests/weekly_faults_test.sh::a text in the words of the person is no ticket`
 - A rule against a rare, costly failure is never proposed for removal because nothing happened. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/weekly_sheet_test.sh::a rule against something rare and costly is not proposed`
