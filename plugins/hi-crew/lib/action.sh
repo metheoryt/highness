@@ -558,8 +558,9 @@ act_wait() {
 # new round is what retires it.
 cmd_stranded() {
   need_jq
-  local m t key d ws sess f kept mine
+  local m t key d ws sess f kept mine unread=''
   m=$(inbox) && [ -n "$m" ] || die 'stranded: the register or Orca'"'"'s inbox could not be read, so what waits is not known'
+  register_whole stranded || unread=1
   cmd_list | while IFS= read -r t; do
     key=$(printf '%s' "$t" | jq -r .key); d=$(printf '%s' "$t" | jq -r '.dispatch // empty')
     ws=$(printf '%s' "$t" | jq -r "$WS_PATH")
@@ -600,5 +601,5 @@ cmd_stranded() {
       | {key: $key} + . + {ask: $q.id, dispatch: $d, question: (($q.body // $q.subject // "") | split("\n")[0]),
                           workspace: $ws, session: $s}'
   done
-  return 0
+  [ -z "$unread" ]
 }

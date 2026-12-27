@@ -153,21 +153,22 @@ EOT
 
 cmd_take_run() { # <run>
   need_jq
-  local r left='' root who
+  local r left='' root='' who facts
   case "$1" in run_*) ;; *) die "not a Run id: '$1'" ;; esac
   { cat "$DIR/run" 2>/dev/null; run_ids; as_pool; } | grep -xF -- "$1" >/dev/null \
     || die "run --take: $1 is not a Run hi-crew knows (crew.sh runs lists those with open tickets)"
+  # Unread, its tickets would read as none, and the Run this session leaves would not be named.
+  facts=$(cmd_list) || die "run --take: $1 was not taken: the tickets could not be read"
   for r in $(run_ids); do
     [ "$r" != "$1" ] || continue
     who=$(run_holder "$r")
     [ "${who%%"$TAB"*}" != self ] || left="$left $r"
   done
   # The root its tickets were started at, when none is pinned: the cwd of a fresh session is not it, nor is it
-  # taken for one when the tickets cannot be read.
-  root=''
+  # taken for one when the entry that may name it cannot be read.
   if [ ! -s "$DIR/roots/$1" ]; then
-    root=$(cmd_list | jq -rs --arg r "$1" 'map(select(.run == $r and (.root // "") != "")) | max_by(.created_at // "") | .root // empty') \
-      || die "run --take: $1 was not taken: its tickets could not be read, so whose rules apply to it is not known"
+    root=$(printf '%s' "$facts" | jq -rs --arg r "$1" 'map(select(.run == $r and (.root // "") != "")) | max_by(.created_at // "") | .root // empty')
+    [ -n "$root" ] || register_whole 'run --take' || die "run --take: $1 was not taken: whose rules apply to it is not known"
   fi
   orca_call orchestration run-use --id "$1"
   oc_ok || die "run --take: $1 was not taken: $(oc_why)"

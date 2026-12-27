@@ -1821,6 +1821,10 @@ cmd_relay() {
     [ -n "$ids" ] || die "relay: $key has no open question; pass --id <message_id>"
     [ "$(printf '%s\n' "$ids" | wc -l | tr -d ' ')" -eq 1 ] \
       || die "relay: $key has several open questions ($(printf '%s' "$ids" | tr '\n' ' ')); pass --id"
+    # An earlier answer handed over again would answer the next question with it.
+    prev=$(relay_same "$key" "$d" "$reply")
+    [ -z "$prev" ] || [ "$prev" != "${prev%"($ids)"}" ] || [ -n "$again" ] \
+      || die "relay: $key was given this very answer $prev, and $ids is open now. Nothing sent; pass --id with the question it answers"
     id=$ids
   fi
   # One of the person's items, asked as a file: read from it, whoever holds the Run (lib/answer.sh).
@@ -1912,7 +1916,12 @@ act_ask() {
   local m id got=''
   id=$(jq -r '.answer.ask // empty' "$(act_meta "$1" "$2")" 2>/dev/null)
   [ -z "$id" ] || { printf '%s\n' "$id"; return 0; }
-  m=$(inbox) || m='[]'
+  # A step asked as a file is its own question. Of any other, Orca's inbox alone says which question the yes answers.
+  if ! m=$(inbox) || [ -z "$m" ]; then
+    [ "$(jq -r '.item.by_file // empty' "$(act_meta "$1" "$2")" 2>/dev/null)" = true ] \
+      || die "relay: Orca's inbox could not be read, so which question a yes to action $2 answers is not known; nothing run. Run the same relay again, or pass --id <message_id>"
+    m='[]'
+  fi
   # The action's own question (lib/inbox.sh) comes before any that names it: another may only rest on it.
   printf '%s' "${m:-[]}" | jq -r --arg a "$2" "$JQ_ANSWER$JQ_ITEM"'. as $m | map(select(.type == "question" or .type == "decision_gate"))
     | map(select((.body | item_of) == $a)) as $own
@@ -2050,6 +2059,17 @@ cmd_run() {
   printf '%s\n' "$cur"
 }
 
+# need_run <command> <the words when it has none>: cmd_run for what cannot go on without a Run. Orca's silence is
+# said as that: told "none yet", an agent would make a second Run and pin its root wherever it stands.
+need_run() {
+  local r rc; r=$(cmd_run 2>/dev/null); rc=$?
+  case "$rc" in
+    0) printf '%s\n' "$r" ;;
+    3) die "$1: Orca did not say which Run this session holds: run the same command again, and register no new Run for it" ;;
+    *) die "$1: $2" ;;
+  esac
+}
+
 # The coordinator root, derived from the cwd: the directory whose team file applies (the umbrella,
 # from a child clone it lists: config.sh root), else the git toplevel, else the cwd.
 derive_root() {
@@ -2073,7 +2093,7 @@ pin_root() { # <run> [<dir>]
 cmd_root() {
   local run rc f
   if [ $# -eq 1 ]; then
-    run=$(cmd_run) || die 'root: this session has no hi-crew Run yet (crew.sh run <run_id> first)'
+    run=$(need_run root 'this session has no hi-crew Run yet (crew.sh run <run_id> first)') || exit 2
     pin_root "$run" "$1"; cp "$DIR/roots/$run" "$DIR/roots/$run.named"; cat "$DIR/roots/$run"; return
   fi
   [ $# -eq 0 ] || die 'usage: root [<dir>]'
@@ -2115,13 +2135,18 @@ inbox() { # [<runs json array>] (default: the open tickets' Runs)
         | map(. + {dispatch: ((.payload // "{}" | fromjson? // {}) .dispatchId // "")})'
 }
 
+# register_whole <command>: exit 1, the files named, when an entry does not read. It may be the only ticket of its
+# Run, so what the others have is printed and the command exits 1.
+register_whole() {
+  local u; u=$(reg unread) || u='the register'
+  [ -z "$u" ] || { warn "$1: cannot read $(printf '%s' "$u" | tr '\n' ' '): what waits there may be missing"; return 1; }
+}
+
 cmd_asks() {
   need_jq
   local m resumed rows open line d gone unread
   m=$(inbox) && [ -n "$m" ] || die 'asks: the register or Orca'"'"'s inbox could not be read, so what is asked is not known'
-  # A ticket whose entry does not read may be the only one of its Run: what the others ask is printed, then exit 1.
-  unread=$(reg unread) || unread='the register'
-  [ -z "$unread" ] || warn "asks: cannot read $(printf '%s' "$unread" | tr '\n' ' '): what is asked there may be missing"
+  unread=''; register_whole asks || unread=1
   # The Dispatches `resume` replaced: their escalation (the worker lost) is handled.
   resumed=$(cmd_list | jq -sc 'map(.resumed // []) | add // []') || resumed='[]'
   # Each row: id, type, run, dispatch, created_at, stopReason, terminal handle, first line.
@@ -2319,11 +2344,13 @@ worker_refresh() {
 
 cmd_reports() {
   need_jq
-  local m
+  local m unread=''
   m=$(inbox) && [ -n "$m" ] || die 'reports: the register or Orca'"'"'s inbox could not be read, so what was reported is not known'
+  register_whole reports || unread=1
   printf '%s' "$m" | jq -r '
     [ .[] | select(.type == "worker_done") ] | group_by(.dispatch)[] | max_by(.created_at)
     | [ .run_id, .dispatch, .created_at, ((.payload // "{}" | fromjson? // {}) .outcome // ""), (.subject // "") ] | @tsv'
+  [ -z "$unread" ]
 }
 
 # spec_rules <root> [<clone>] [<unknown>]: what the template's rules take from the context, into
@@ -3540,7 +3567,8 @@ cmd_sections() {
 # pulse/sections.seen, which `sections --ack` writes from this pass's pulse/sections.read once
 # the person has been shown it, so marks run from one read to the next. With no last read
 # (the first one) nothing is marked: every item would be. A section that failed this pass keeps
-# its items of the last read, so they do not all come back new once it recovers.
+# its items of the last read, so they do not all come back new once it recovers; a line with `rest` says
+# that sections were left out unnamed, and keeps every item.
 SECTION_ID='def nz: if . == null or . == "" then empty else . end;
   def sid: (.section // "") + "\u0001" + ([(.id | nz), (.url | nz), (.title // "")][0] | tostring);
   def sfp: [.group, .next, .live, .status, .waits_on] | tojson;'
@@ -3551,8 +3579,8 @@ sections_mark() {
   all=$(jq -c 'select(type == "object")' 2>/dev/null) || all=''
   printf '%s\n' "$all" | jq -cs --slurpfile s "${seen:-/dev/null}" "$SECTION_ID"'
     ($s[0] // null) as $s
-    | ([.[] | select(.error) | .section]) as $failed
-    | (if $s == null then {} else $s | with_entries(select(.key | split("\u0001")[0] | IN($failed[]))) end)
+    | ([.[] | select(.error) | .section]) as $failed | any(.[]; .rest == true) as $rest
+    | (if $s == null then {} else $s | with_entries(select($rest or (.key | split("\u0001")[0] | IN($failed[])))) end)
       + ([.[] | select(.error | not) | {key: sid, value: sfp}] | from_entries)' \
     >"$d/sections.read.tmp" 2>/dev/null && mv -f "$d/sections.read.tmp" "$d/sections.read"
   printf '%s\n' "$all" | jq -c --slurpfile s "${seen:-/dev/null}" "$SECTION_ID"'
@@ -3571,7 +3599,7 @@ sections_raw() {
   # Not known while Orca is silent: said, and what is read at the root is left out, never read at the cwd.
   root=$(cmd_root 2>/dev/null) || root=''
   named=$(root_pinned)
-  [ -n "$root" ] || jq -nc '{section: "sections", error: "Orca did not say which Run this session holds, so the sections read at its root are left out: run it again"}'
+  [ -n "$root" ] || jq -nc '{section: "sections", error: "Orca did not say which Run this session holds, so the sections read at its root are left out: run it again", rest: true}'
   # The person's open work threads from the hi-threads journal, when that plugin keeps one here.
   bash "$HERE/threads-read.sh" pulse 2>/dev/null | jq -c '{section: "threads"} + .' 2>/dev/null
   # `agenda.sections` is the old name a team config may still use; `pulse.sections` wins when set.
@@ -4707,7 +4735,7 @@ as_num() { case "$1" in ''|*[!0-9.]*) printf '%s' "$2" ;; *) printf '%s' "$1" ;;
 # The keys that hold a slot, one per line.
 as_busy() {
   local done t key pr d st
-  done=$(cmd_reports 2>/dev/null | cut -f2) || done=''
+  done=$(cmd_reports 2>/dev/null | cut -f2) || :   # what it did read counts
   cmd_list | while IFS= read -r t; do
     key=$(printf '%s' "$t" | jq -r .key); pr=$(printf '%s' "$t" | jq -r '.pr // empty')
     d=$(printf '%s' "$t" | jq -r '.dispatch // empty')
@@ -5916,7 +5944,7 @@ cmd_resume() {
       + (if $ans != "" then "  The person answered (it never reached that worker; act on it):\n\n"
                           + ($ans | split("\n") | map("  > " + .) | join("\n")) + "\n"
          elif (.ask as $a | $items | index($a)) then "  It still waits for the person, as \(.ask): do not ask it again, the answer comes to you.\n"
-         else "  No answer came before it stopped. Ask again if it still stands.\n" end)') || asked=''
+         else "  No answer came before it stopped. Ask again if it still stands.\n" end)') || :   # past another ticket's damaged entry, this one's still counts
   rm -f "$m"
   # Its own pane and session first: the worker keeps its chat. The Dispatches to look its session
   # up by: the lost one, then the facts' latest and the ones earlier resumes replaced.
@@ -6029,8 +6057,7 @@ cmd_adopt() {
   named=1; [ -n "$root" ] || { root=$(cmd_root) || exit 2; named=$(root_pinned); }
   [ -d "$root" ] || die "adopt: the root is not a directory: '$root'"
   # The watch's own Run, when it holds one (pass.sh): this session is sent nothing of the ticket.
-  pass_under adopt "$root" || run=$(cmd_run) || run=''
-  [ -n "$run" ] || die 'adopt: this session has no hi-crew Run yet (crew.sh run <run_id>, /hi-crew:start step 4)'
+  pass_under adopt "$root" || run=$(need_run adopt 'this session has no hi-crew Run yet (crew.sh run <run_id>, /hi-crew:start step 4)') || exit 2
   [ -n "$handle" ] || handle=${ORCA_TERMINAL_HANDLE:-$(cat "$DIR/handles/$run" 2>/dev/null)}
   # The model and effort an earlier worker on this ticket started with, as a pair, when it ran the same
   # agent: a handover keeps them, a failed one run again too. None: the ticket's label, then the config.
@@ -6206,7 +6233,7 @@ cmd_dispatch() {
   start_guard dispatch "$key"
   [ -d "$ws" ] || die "dispatch: the workspace is not a directory: '$ws'"
   ws=$(cd "$ws" && pwd -P)
-  run=$(cmd_run) || die 'dispatch: this session has no hi-crew Run yet (crew.sh run <run_id>, /hi-crew:start step 4)'
+  run=$(need_run dispatch 'this session has no hi-crew Run yet (crew.sh run <run_id>, /hi-crew:start step 4)') || exit 2
   handle=${ORCA_TERMINAL_HANDLE:-$(cat "$DIR/handles/$run" 2>/dev/null)}
   [ -n "$root" ] || root=$(cmd_root) || exit 2
   [ -d "$root" ] || die "dispatch: the root is not a directory: '$root'"

@@ -148,7 +148,8 @@ Below, `$O` stands for that executable.
    never stops a manual start and never becomes a question. Exit 1 means no hi-crew hook runs in
    that worker (its dialogs, its state and its rules restated after a compaction are
    lost); offer `/hi-crew:setup` for it.
-4. **This session's Run.** `bash "$C" run` prints it when this session already has one; use it.
+4. **This session's Run.** `bash "$C" run` prints it when this session already has one; use it. Exit 3
+   is Orca not answering, not "none": run it again, and create no Run for it.
    None yet: `$O orchestration run-create --objective "hi-crew" --json`, then
    `bash "$C" run <run_id>` to register it; that also pins the coordinator root from the cwd, so
    register it from the umbrella or the repo whose team file applies. Never take another session's Run to start a

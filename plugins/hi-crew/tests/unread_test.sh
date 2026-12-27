@@ -69,9 +69,13 @@ for how in "$DEAF" ''; do
   out=$(spec); check 'the spec of the start skill is refused, not built by the clone' "$? $out" '2 '; up
 done
 down "$DEAF"
+out=$(cd "$T/clone" && bash "$C" root "$T/umb" 2>&1); has 'what needs a Run never says there is none yet' "$out" 'register no new Run'
 out=$(cd "$T/clone" && bash "$C" run 2>/dev/null); check 'run: silence is not "no Run"' "$? $out" '3 '
 out=$(cd "$T/clone" && bash "$C" sections 2>/dev/null)
 has 'the pulse says so' "$out" 'Orca did not say which Run this session holds'
+P="$T/state/crew/pulse"; jq -nc '{"team\u0001T-1": "[null,null,null,null,null]"}' >"$P/sections.seen"
+(cd "$T/clone" && bash "$C" sections >/dev/null 2>&1)
+check 'and what it left out does not come back as new' "$(jq -r 'keys[0]' "$P/sections.read" | cut -c1-4)" team
 out=$(cd "$T/clone" && bash "$HERE/../lib/prefs.sh" layers 2>/dev/null); check 'nor are the preferences the clone'"'"'s' "$? $out" '2 '
 (unset ORCA_TERMINAL_HANDLE; check 'a terminal outside Orca has no Run: the cwd, as ever' "$(root)" "$T/clone"; exit "$fail") || fail=1
 up; : >"$T/norun"
@@ -98,10 +102,18 @@ done
 down "$DEAF" 0; out=$(relay); check 'so is one while Orca errs with exit 0' "$? $(sent)" '2 1'; up
 : >"$T/gone"; say yes A; out=$(relay); check 'the worker lost before the second answer, in the words of the first: refused' "$? $(sent)" '2 1'
 has 'naming the question that has none' "$out" 'msg_2'
-up; say two; relay >/dev/null; check 'Orca back: it goes to the second question' "$(tail -1 "$T/sent")" 'msg_2|two'
+up; say yes A; out=$(relay); check 'the first answer again while the second question is open: not taken for its answer' "$? $(sent)" '2 1'
+say two; relay >/dev/null; check 'Orca back: it goes to the second question' "$(tail -1 "$T/sent")" 'msg_2|two'
 new; : >"$T/refuse"; say one; relay >/dev/null; rm "$T/refuse"; : >"$T/gone"; say two
 out=$(relay); check 'an older answer still kept: the new one is refused, the old not sent for it' "$? $(sent)" '2 0'
 hasnt 'nor is it said to be delivered' "$out" delivered
+
+echo '--- a yes to a step while Orca is silent'
+new; git -C "$T/bare" -c user.name=t -c user.email=t@t commit -q --allow-empty -m one; bash "$C" record K-1 "{\"workspace\":\"$T/bare\"}"
+echo "echo ran >>'$T/ran'" >"$T/step.sh"; id=$(HI_GUARD="$T/none" bash "$C" action K-1 "$T/step.sh")
+q msg_3 "Run $id?" | mail; say yes; down "$DEAF"
+out=$(relay --action "$id" --head "$(git -C "$T/bare" rev-parse HEAD)"); check 'its question is not known: nothing is run' "$? $(cat "$T/ran" 2>/dev/null)" '2 '
+has 'and it says so' "$out" 'nothing run'; up
 
 echo '--- a register that does not read'
 new
@@ -114,11 +126,17 @@ done
 rm -f "$T/used" "$T/state/crew/roots/run_a"
 out=$(cd "$T/clone" && bash "$C" run --take run_a 2>&1)
 check 'run --take, the tickets unread: not taken, no root of the cwd pinned' "$? $([ -e "$T/used" ] && echo used)$(cat "$T/state/crew/roots/run_a" 2>/dev/null)" '2 '
+new; mkdir -p "$T/state/crew/roots"; echo "$T/umb" >"$T/state/crew/roots/run_a"; printf '{"kind":"rep\n' >>"$T/state/log.jsonl"
+out=$(bash "$C" run --take run_a 2>&1); check 'nor with a root pinned: its tickets would read as none' "$? $([ -e "$T/used" ] && echo used)" '2 '
+hasnt 'and that is not said' "$out" 'no open tickets'
 new; down "$DEAF"
 bash "$C" asks >/dev/null 2>&1; check 'asks, Orca silent: exit 2' "$?" 2
 check 'runs, Orca silent: the open asks are not counted as none' "$(bash "$C" runs 2>/dev/null | cut -f1,7)" "run_a	?"
 down "$DEAF" 0; bash "$C" asks >/dev/null 2>&1; check 'asks, an error of Orca with exit 0: exit 2' "$?" 2
 new; bash "$C" record K-2 '{"run":"run_b","dispatch":"ctx_b"}'; echo '{' >"$T/state/register/K-2.json"
 out=$(bash "$C" asks 2>"$T/err"); check 'asks, one entry damaged: exit 1' "$?" 1
+for c in reports stranded; do bash "$C" "$c" >/dev/null 2>&1; check "$c, one entry damaged: exit 1" "$?" 1; done
+rm -f "$T/used"; echo run_b >>"$T/state/crew/run"; (cd "$T/clone" && bash "$C" run --take run_b >/dev/null 2>&1)
+check 'run --take, its one entry damaged: not taken, no root of the cwd pinned' "$? $([ -e "$T/used" ] && echo used)$(cat "$T/state/crew/roots/run_b" 2>/dev/null)" '2 '
 has 'the others are shown' "$out" msg_1; has 'and the file is named' "$(cat "$T/err")" 'register/K-2.json'
 exit "$fail"
