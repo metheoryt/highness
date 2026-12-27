@@ -588,6 +588,9 @@ It never uses force, and a workspace stays whenever something in it could be los
 unlanded work, a file git ignores that nothing can make again, a session or a process in it, a worker that may come
 back to it. One with nothing done in it stays until it has stood a day untouched and its ticket, if any, is done.
 
+Before a removal the repo's own teardown runs (`.worktree/teardown.sh` and the like); when it fails, the workspace
+stays and its row says so. On Orca the archive hook runs after it, so a teardown must bear a second run.
+
 By itself it runs only when your own file (`~/.config/highness/config.json`) says so; a repo's file never turns it on.
 Look at the list first: `highness wt sweep --all --dry-run`.
 

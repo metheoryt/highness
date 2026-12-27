@@ -30,8 +30,8 @@ echo '{"ok":false}' > "$FX/ps.json"; stays "orca does not say which chats are op
 printf '{"ok":true,"result":{"runtime":{"state":"starting","reachable":false}}}\n' > "$FX/status.json"
 stays "orca is here and does not answer" "$P" "cannot be asked who is in it"; drop "$P"
 
-# the repo's teardown, on Orca: through its archive hook, else by the sweep itself, never skipped
-orca_on; mkdir -p "$R/.worktree"; printf '#!/bin/sh\necho "own $PWD" >> "$WT_TEST_LOG"\n' > "$R/.worktree/teardown.sh"; chmod +x "$R/.worktree/teardown.sh"
+# the repo's teardown, on Orca: by the sweep itself before the removal, whatever the archive hook is
+orca_on; mkdir -p "$R/.worktree"; printf '#!/bin/sh\necho "own $PWD" >> "$WT_TEST_LOG"\n[ ! -e "$FX/td.fail" ] || exit 7\n' > "$R/.worktree/teardown.sh"; chmod +x "$R/.worktree/teardown.sh"
 (cd "$R" && git pull -q --ff-only origin main && git add .worktree && git commit -qm td && git push -q origin main)
 unset HI_WT_TEARDOWN
 P=$(landed nohook); reset_log; FX_RM_PATH="$P" sweep >/dev/null
@@ -41,17 +41,29 @@ P=$(landed withhook); printf 'scripts:\n  archive: %s\n' "'\"\$HOME/.local/bin/h
 printf '{"repos":[{"id":"R","path":"%s","gitRemoteIdentity":{"remoteUrl":"git@github.com:acme/app.git"}}]}\n' "$R" > "$SANDBOX/orca-data.json"
 st=$(cd "$R" && HI_ORCA_DATA="$SANDBOX/orca-data.json" bash "$HERE/../lib/repo-setup.sh" status | awk -F'\t' '$1 == "orca-archive" { print $2 }')
 assert_eq "orca with an archive hook: read as wired" WIRED "$st"
-out=$(HI_ORCA_DATA="$SANDBOX/orca-data.json" HI_SWEEP_TEARDOWN=1 HI_WT_RM_WAIT=0 FX_RM_HANG=1 sweep)
+export HI_ORCA_DATA="$SANDBOX/orca-data.json"
+: > "$FX/td.fail"; reset_log; out=$(FX_RM_PATH="$P" sweep)
+assert_eq "orca with highness's archive hook, the teardown fails: a failed row, still there" "failed yes" "$(row "$out" "$P" | cut -f1) $(there "$P")"
+assert_contains "orca with highness's archive hook, the teardown fails: says why" "$(row "$out" "$P" | cut -f4)" "teardown failed (exit 7)"
+assert_not_contains "orca with highness's archive hook, the teardown fails: Orca is not asked to remove" "$(logged)" "worktree rm"
+(cd "$P" && bash "$HERE/../bin/highness" worktree-teardown >/dev/null 2>&1); assert_status "the hook's own command still hides the failure from Orca" 0 "$?"
+H=$(landed byhand); reset_log; FX_RM_PATH="$H" bash "$WT" remove "$H" >/dev/null 2>&1
+assert_eq "by hand, the teardown would fail: removed all the same" "0 no" "$? $(there "$H")"
+rm "$FX/td.fail"; reset_log; out=$(HI_SWEEP_TEARDOWN=5 HI_WT_RM_WAIT=0 FX_RM_HANG=1 sweep)
 assert_eq "orca with an archive hook that hangs: ended, a failed row" "failed yes" "$(row "$out" "$P" | cut -f1) $(there "$P")"
-reset_log; HI_ORCA_DATA="$SANDBOX/orca-data.json" FX_RM_PATH="$P" sweep >/dev/null
-assert_not_contains "orca with an archive hook: the teardown is Orca's, not run twice" "$(logged)" "own $P"
+assert_contains "orca with an archive hook that hangs: it was reached" "$(logged)" "worktree rm"
+reset_log; FX_RM_PATH="$P" sweep >/dev/null
+assert_contains "orca with an archive hook: the teardown runs before the removal, the hook with it" "$(logged)" "own $P;"
+assert_contains "orca with an archive hook: it still runs" "$(logged | sed "s|.*own $P;||")" "--run-hooks"
 assert_eq "orca with an archive hook: removed" no "$(there "$P")"
 P=$(landed otherhook); printf 'scripts:\n  archive: ./mine.sh\n' > "$R/orca.yaml"
-out=$(HI_ORCA_DATA="$SANDBOX/orca-data.json" FX_RM_PATH="$P" sweep)
-assert_contains "orca with another archive command: kept, the teardown may not run" "$(row "$out" "$P")" "teardown cannot be told"
-assert_eq "orca with another archive command: still there" yes "$(there "$P")"
-printf 'scripts: {archive: "./mine.sh"}\n' > "$R/orca.yaml"; out=$(HI_ORCA_DATA="$SANDBOX/orca-data.json" FX_RM_PATH="$P" sweep)
-assert_contains "an orca.yaml that cannot be read: kept" "$(row "$out" "$P") $(there "$P")" "teardown cannot be told"; drop "$P"
+printf '%s\n' '{"ok":false,"error":{"code":"worktree_archive_hook_failed","message":"mine failed"}}' > "$FX/rm.json"; echo 1 > "$FX/rm.rc"
+out=$(sweep); rm "$FX/rm.json" "$FX/rm.rc"
+assert_contains "orca with another archive command that fails: kept, says why" "$(row "$out" "$P") $(there "$P")" "mine failed"
+reset_log; out=$(FX_RM_PATH="$P" sweep)
+assert_contains "orca with another archive command: the teardown runs all the same" "$(logged)" "own $P;"
+assert_eq "orca with another archive command: removed" "removed no" "$(row "$out" "$P" | cut -f1) $(there "$P")"
+unset HI_ORCA_DATA
 rm "$R/orca.yaml"
 
 # Orca was used here, but its CLI cannot be found (a timer's bare PATH): nothing goes, and the hour is not used up
