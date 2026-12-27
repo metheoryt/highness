@@ -40,7 +40,8 @@ any change re-asks every teammate's trust.
 
 It also hides a failed teardown from Orca. So `wt.sh sweep` runs the repo's teardown itself before it asks
 Orca to remove, and keeps the workspace when it fails; the archive script then runs as well. A teardown,
-and an archive script that does its work, must therefore bear a second run. A removal by hand goes through.
+and an archive script that does its work, must therefore bear a second run, and a teardown no variables that Orca gives its hooks: without them, or when
+the second run fails, the workspace stays with that reason. A removal by hand goes through highness's hook.
 
 - `orca-yaml none` / `unwired` / `partial` / `other`: in `commit` mode, add or complete the
   `scripts:` block above (keep any other keys the file has: `defaultTabs`,

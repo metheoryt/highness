@@ -8,6 +8,7 @@
 # Always exits 0, unless HI_TEARDOWN_STRICT is set: then with that script's own exit status (the sweep,
 # which keeps a workspace whose teardown failed). On Orca the sweep runs it before the removal, and the
 # archive hook then runs it again: the repo's script must bear a second run.
+# It gets no variables of Orca's (plain git has none): it finds its paths from its working directory, the worktree.
 set -u
 CANDIDATES='.orca/worktree-teardown.sh docker/worktree-teardown.sh .worktree/teardown.sh scripts/worktree-teardown.sh'
 
