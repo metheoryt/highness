@@ -35,6 +35,7 @@ bash "$H" vacant "$A"; check 'nobody asked yet: the half hour has just begun' "$
 touch -t 200001010000 "$(slot)"; bash "$H" mark "$A" >/dev/null; bash "$H" vacant "$A" look
 check '...and is over though the flag is written anew' "$?" 0
 bash "$H" vacant "$A"; bash "$H" vacant "$A"; check '...for one new worker, not two' "$?" 1
+bash "$H" vacant "$A" back; bash "$H" vacant "$A"; check '...and for the next at once when that start did not come about' "$?" 0
 check 'the first worker goes on' "$(call w1)" goes
 check 'the second one stops' "$(call w2)" stops
 check 'the first goes on at its next call too' "$(call w1)" goes
@@ -51,6 +52,8 @@ bash "$H" mark "$A" >/dev/null; echo "$T/w2" >"$(slot)"; touch -t 200001010000 "
 bash "$H" vacant "$A" look; check '...nor makes the place look taken anew' "$?|$(cat "$(slot)")" "0|$T/w2"
 printf 'x\n' >"$(slot)"; jq -nr --argjson n "$(date +%s)" '$n - 2700 | strflocaltime("%Y%m%d%H%M")' | { read -r at; touch -t "$at" "$(slot)"; }
 bash "$H" vacant "$A" look; check 'silent for 45 minutes, one paused: the paused one gets the place first' "$?" 1
+jq '.via = "job"' "$T/state/held/"*.json >"$T/j"; rm "$T/state/held/"*.json; mv "$T/j" "$T/state/held/1.json"
+bash "$H" vacant "$A" look; check "...but not a job of the queue, which never takes it" "$?" 0
 rm -rf "$T/state/held"; bash "$H" vacant "$A" look; check '...none paused: a new worker may start' "$?" 0
 
 # --- what the person set wins, and a known figure is no unknown one

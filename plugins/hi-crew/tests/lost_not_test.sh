@@ -38,6 +38,7 @@ U="$T/state/unknown/$(printf '%s' "$T/acct" | cksum | cut -d' ' -f1)"; mkdir -p 
 lose; rm "$T/acct/highness-usage.json"; echo /other >"$U"; HI_BUDGET_RESPONSE=fail run; idle 'no figure, another worker goes on'
 touch -t 200001010000 "$U"; HI_BUDGET_RESPONSE=fail run; check '...and once nobody does, it is resumed' "$(starts)" 1
 lose; rm "$T/acct/highness-usage.json" "$U"; HI_BUDGET_RESPONSE=fail run; idle 'no figure and no pass that marks the account (autostart off): the half hour begins'
+check '...in a file of its own' "$(ls "$U")" "$U"
 touch -t 200001010000 "$U"; HI_BUDGET_RESPONSE=fail run; check '...and then it is resumed' "$(starts)" 1
 lose; FAKE_BOUND='' run; idle 'a Run no session holds'; later 'a Run no session holds'
 lose; (sleep 60 & echo $! >"$T/pid"); mkdir -p "$W/lost.lock"; cp "$T/pid" "$W/lost.lock/pid"; run; idle 'another runner at work'
