@@ -279,6 +279,10 @@ run --root "$T/root" pr view --head "it's" >/dev/null; check 'own command: {{BRA
 echo '{"state":"merged","url":"u","ended":"2026-04-01T00:00:00Z"}' >"$FAKE/ended.json"
 own '{"forge": {"commands": {"pr_view": "cat \"$FAKE/ended.json\" # {{BRANCH}}"}}}'
 check 'own command, since: one that says when it ended is passed over' "$(HI_FORGE_SINCE=2026-05-01T00:00:00Z run --root "$T/root" pr view --head x)|$(run --root "$T/root" pr view --head x | jq -r .state)" '{"state":"none"}|merged'
+for e in '' 2026-04-01 soon; do
+  jq -nc --arg e "$e" '{state: "merged", url: "u", ended: $e}' >"$FAKE/ended.json"
+  check "own command, since: an end that cannot be read, [$e], leaves nothing out" "$(HI_FORGE_SINCE=2026-05-01T00:00:00Z run --root "$T/root" pr view --head x | jq -r .state)" merged
+done
 own '{"forge": {"commands": {"pr_view": "echo {{PR}} >/dev/null; exit 3"}}}'
 out=$(run --root "$T/root" pr view https://git.example.com/acme/widgets/pulls/5); check 'own command: its failure is a failure' "$out|$?" '|5'
 echo '{"kind":"own","user":"ada"}' >"$FAKE/own.json"  # a file: unquoted braces expand where sh is bash (macOS)

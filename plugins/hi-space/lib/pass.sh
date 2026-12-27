@@ -427,7 +427,7 @@ pass_gone() {
     skipped) [ ! -f "$w/$key.skipped" ] ;;
     closed) jq -e '.state != "closed"' "$snap" >/dev/null 2>&1 ;;
     review) jq -e '(.state | IN("merged", "closed")) or .rerequested == []' "$snap" >/dev/null 2>&1 ;;
-    # Of a pull request another one has replaced: gone with it.
+    # An approval, or its loss, of a pull request another one has replaced: gone with it.
     unapproved) jq -e --arg w "$which" --arg pr "$(fact "$1" where)" '(.pr // $pr) != $pr or (.state | IN("merged", "closed")) or (($w | split(", ")) - (.approvals // []) == [])' "$snap" >/dev/null 2>&1 ;;
     people) jq -e '.state | IN("merged", "closed")' "$snap" >/dev/null 2>&1 ;;
     ci) jq -e '(.state | IN("merged", "closed")) or (.ci // "failure") != "failure"' "$snap" >/dev/null 2>&1 ;;
@@ -436,7 +436,7 @@ pass_gone() {
     help) [ "$d" = "${which%% *}" ] || return 0
       inbox "$(printf '%s' "$t" | jq -c '[.run]')" | jq -e --arg d "$d" --argjson at "${which#* }" \
         'any(.[]; .type == "worker_done" and .dispatch == $d and (.created_at | '"$MAIL_AT"' // 0) > $at)' >/dev/null 2>&1 ;;
-    approval) jq -e '(.state | IN("merged", "closed")) or .approvals == []' "$snap" >/dev/null 2>&1 ;;
+    approval) jq -e --arg pr "$(fact "$1" where)" '(.pr // $pr) != $pr or (.state | IN("merged", "closed")) or .approvals == []' "$snap" >/dev/null 2>&1 ;;
     # `take` is not here: another worker does not say that the ticket is taken.
     lost|failed) [ "$d" != "$which" ] ;;
     # Its pull request was found since: the ticket goes on from that.

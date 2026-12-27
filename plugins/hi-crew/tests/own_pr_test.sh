@@ -62,16 +62,21 @@ on R-1 51; bash "$C" watch
 check 'the new one: its own comments, and no approval of the old one lost' "$(said)" "R-1	$P/51	2 new comment(s) from people"
 check 'the log has it as first seen, not as a push' "$(results R-1 | tail -1)" "PR open: $P/51"
 bash "$C" watch; check 'and a second look tells nothing' "$(said)" ''
-st 52 '{"state":"merged","ci":"success","head":"cccccccccc","people":0,"approvals":["ann"],"rerequested":[]}'
-on R-1 52; bash "$C" watch
-check 'one already merged and approved when first seen: told' "$(said)" "R-1	$P/52	PR merged
-R-1	$P/52	approved by ann"
+st 52 '{"state":"merged","ci":"failure","head":"cccccccccc","people":1,"approvals":["ann"],"rerequested":[],"findings":1,"finding_ids":["z"]}'
+N=$(date +%s); on R-1 52; HI_NOW=$N bash "$C" watch
+check 'one already merged when first seen: its end and what people wrote' "$(said)" "R-1	$P/52	PR merged
+R-1	$P/52	1 new comment(s) from people"
+for i in 600 1200 1800; do HI_NOW=$((N + i)) bash "$C" watch; done
+check 'and nothing for the worker, then or later' "$(said)" ''
 st 53 '{"state":"merged","head":"dddddddddd","people":0}'
 on R-1 53; bash "$C" watch
 check 'merged after a merged one: told too' "$(said)" "R-1	$P/53	PR merged"
 check 'and in the log as a merge' "$(results R-1 | tail -1)" "PR merged: $P/53"
 bash "$C" watch; check 'once' "$(said)" ''
 # What review bots wrote on it before its first look is held and told like any other.
+st 55 '{"state":"open","ci":"success","people":0,"approvals":["ann"],"rerequested":[]}'
+on R-1 55; bash "$C" watch
+check 'an open one already approved: told' "$(said)" "R-1	$P/55	approved by ann"
 st 54 '{"state":"open","head":"eeeeeeeeee","ci":"failure","people":0,"findings":2,"finding_ids":["a","b"],"bot_comments":0,"bot_comment_ids":[]}'
 on R-1 54; N=$(date +%s); HI_NOW=$N bash "$C" watch
 check "a failed CI is told; the bots' findings wait" "$(said)" "R-1	$P/54	CI failed on eeeeeeee"

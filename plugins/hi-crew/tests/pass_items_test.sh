@@ -63,8 +63,9 @@ has 'and an approval that was lost: another' "$(stands)" 'V-1: approval by b no 
 v '["b"]' '[]'; hasnt 'reviewed and approved again: both gone' "$(stands)" 'review re-requested from a'; hasnt 'and' "$(stands)" 'no longer counts'
 
 v '[]' '[]'; has 'lost again: an item' "$(stands)" 'V-1: approval by b no longer counts'
-echo '{"state":"open","approvals":[],"rerequested":[]}' >"$T/pr/V-1b"; bash "$C" record V-1 '{"pr":"https://forge/pr/V-1b"}'; look
-hasnt 'its pull request replaced by another: gone' "$(stands)" 'no longer counts'
+v '["c"]' '[]'; has 'approved: an item' "$(stands)" 'V-1: approved by c'; has 'beside the lost one' "$(stands)" 'no longer counts'
+echo '{"state":"open","approvals":["d"],"rerequested":[]}' >"$T/pr/V-1b"; bash "$C" record V-1 '{"pr":"https://forge/pr/V-1b"}'; look
+hasnt 'its pull request replaced by another: gone' "$(stands)" 'no longer counts'; hasnt 'and what approved it too' "$(stands)" 'approved by c'
 
 # --- a step they said yes to that did not simply succeed (act_tell)
 alone; look; R=$(prun); tkt A-1 "$R" open; mkdir -p "$S/actions/A-1"

@@ -142,11 +142,11 @@ run_own() { # <verb> <jq filter that keeps a good answer>
   printf '%s' "$out" | jq -ce "$2" 2>/dev/null || die 5 "forge.commands.$1 did not print the answer forge.sh documents"
   exit 0
 }
-# past(t): a PR that ended at t is left out (HI_FORGE_SINCE). Forgejo writes a time with its server's offset.
+# past(t): a PR that ended at t is left out (HI_FORGE_SINCE); a time that cannot be read is none. Forgejo writes a time with its server's offset.
 [ -n "$BRANCH" ] || unset HI_FORGE_SINCE
-SINCE='def epoch: try (capture("^(?<d>[0-9-]{10})T(?<h>[0-9:]{8})([.][0-9]+)?(Z|(?<s>[+-])(?<zh>[0-9]{2}):(?<zm>[0-9]{2}))$")
+SINCE='def epoch: (try (capture("^(?<d>[0-9-]{10})T(?<h>[0-9:]{8})([.][0-9]+)?(Z|(?<s>[+-])(?<zh>[0-9]{2}):?(?<zm>[0-9]{2}))$")
     | ("\(.d)T\(.h)Z" | fromdateiso8601) - (if .s then (if .s == "-" then -1 else 1 end) * ((.zh | tonumber) * 3600 + (.zm | tonumber) * 60) else 0 end))
-    catch null;
+    catch null) // null;
   def past(t): (t | epoch) as $e | (env.HI_FORGE_SINCE | epoch) as $s | $e != null and $s != null and $e < $s;'
 VIEW='{state, number, url, head, base, branch, draft, title, fork}'
 if [ "$VERB" = status ]; then

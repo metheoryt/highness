@@ -4012,11 +4012,14 @@ watch_ticket() {
   bq=$(cd "$(facts_root "$t")" && bash "$CONFIG" get '.crew.bot_quiet' 2>/dev/null) || bq=''
   case "$bq" in (''|*[!0-9]*) bq=15 ;; esac
   # A note on another PR, one this replaced, says nothing of this one: it is compared with an empty PR,
-  # so all that is on it already is news, a merge too. Only a ticket's first PR has a silent first look.
+  # so all that is on it already is news, a merge too. Only a ticket's first PR has a silent first look. On
+  # one that is over already nothing is left for the worker to do: only its end and people's words are news.
   was=$(cat "$snap" 2>/dev/null) || was=''
   if printf '%s' "$was" | jq -e --arg pr "$pr" '(.pr // $pr) != $pr' >/dev/null 2>&1; then
-    was=$(jq -nc --argjson fp "$fp" --argjson ip "$ip" '{v: 2, fp: $fp, ip: $ip, state: "", ci: "", head: "",
-      people: 0, people_at: "", findings: 0, bot_comments: 0, approvals: [], rerequested: []}')
+    was=$(printf '%s' "$now" | jq -c --argjson fp "$fp" --argjson ip "$ip" '(if .state | IN("merged", "closed") then . else {} end) as $over
+      | {v: 2, fp: $fp, ip: $ip, state: "", ci: "", head: "",
+      people: 0, people_at: "", findings: 0, bot_comments: 0, approvals: [], rerequested: []}
+      + ($over | del(.state, .people, .people_at))')
     first=1
   fi
   held=$(printf '%s' "$was" | bots_held "$now" "$fp" "$ip" "${HI_NOW:-$(date +%s)}" "$((bq * 60))" 2>/dev/null) || held=''
