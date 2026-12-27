@@ -166,6 +166,7 @@ the team process below moves them at merge.
   outcome is unknown (the run was cut off), check what it did before anything else.
 {{#ITEMS}}
 {{!}}- Such a step waits for the person as a file: `action` takes a third argument, a JSON file `{"title": "<one line>",
+  "opens": "<one plain sentence, the first they read: what this is, and what their yes does>",
   "text": "<what it does and why, for someone who has not followed the work>", "undoable": true or false,
   "back": "<the exact way back, when there is one>", "depends_on": ["<ticket, pull request, file or item it rests on>"]}`, and you ask for the yes only with
   `{{CREW}} ask {{KEY}} --action <id>`, never with Orca's own `ask`: it sends the step's text and its check. When you no longer
@@ -240,7 +241,9 @@ it keeps the question as a file the person finds and answers from any session of
 Once nothing is left that does not depend on the answer, end your turn; the answer wakes you.
 The file, written for someone who has not followed the work:
 
-    {"title": "<one line>", "text": "<what it is about, from zero>",
+    {"title": "<one line>",
+     "opens": "<one plain sentence, the first they read: what this is, and what their answer changes>",
+     "text": "<what it is about, from zero>",
      "takes": "minute" or "talk" (a large topic: what a rule means, what to build, a direction),
      "undoable": true (what cannot be undone is no option of a question: it goes as a prepared step),
      "depends_on": ["<ticket, pull request, file or item it rests on>"],
@@ -248,7 +251,8 @@ The file, written for someone who has not followed the work:
        "options": [{"name": "", "loses": "", "leans_on": ""}],
        "recommended": "<an option's name>", "doubt": "", "shows": "<how a wrong choice would be noticed>"}]}
 
-A file that lacks something is refused, with what is missing. If the person answers you in this session
+A file that lacks something is refused, with what is missing: put it in and run the same command again. `opens` is for someone who
+never heard of the thing: no bare ticket number, no word only the work knows. If the person answers you in this session
 instead, or the question falls away: `{{CREW}} inbox settled <id> '<how>'`.
 What the person says comes to you ending in `[message <id>]`: the same id again is the same message, not to be acted on
 twice. It asks for no reply. When what you ask or report next answers it, name it in that file: `"re": "<id>"`. What was said on this
@@ -303,8 +307,8 @@ a reviewer, the merge); a round from the coordinator or the watch brings you bac
 {{/HANDOVER}}
 {{#INBOX}}
 Before `worker_done`, say what your report leaves for the person, so it outlives this session:
-`{{CREW}} inbox report {{KEY}} <file.json>`, with `{"left": ""}` when it leaves nothing, else `{"title", "text",
-"left": "<exactly what they must do or decide, and why>", "undoable", "depends_on"}`, as Asking describes them.
+`{{CREW}} inbox report {{KEY}} <file.json>`, with `{"left": ""}` when it leaves nothing, else `{"title", "opens", "text",
+"left": "<exactly what they must do or decide, and why>", "undoable", "depends_on"}`, as Asking describes them; `opens` says there what the news changes for them.
 {{/INBOX}}
 {{#FAILED}}
 If you stop for good without finishing, report `worker_done` with outcome `failed` and why.

@@ -28,7 +28,8 @@ day 1.1; check 'what the sweep left to the person, after its day' "$(up)" p1
 day 7.2; check 'one no sweep looked at, and one put there by hand, after a week' "$(up)" 'h1 n1 p1'
 rm -rf "$T/state/crew/inbox/.entries" "$T/state/crew/overdue"; for e in p1 n1 h1; do bash "$R" remove $e; done
 day 14.1; check 'begun work in a clone, after its two weeks; a worker'"'"'s ticket and linked work never' "$(up)" t1
-S=$(box show "$(item t1)"); has 'it opens with what it is and what the answer changes' "$S" 'Your answer keeps it on the list or takes it off'
+S=$(box show "$(item t1)"); has 'it opens with what it is and what the answer changes' "$(printf '%s\n' "$S" | sed -n 3p)" 'Your answer keeps it on the list or takes it off'
+has 'and so it does in the list shown to the person' "$(box --for-person --root "$T/root")" '      Begun work lies in a clone and nobody holds it. Your answer'
 has 'a recommendation' "$S" 'Recommended: land it'; has 'what would show it is over' "$S" 'It is over once: its commits are in origin/main'
 check 'it is in the count, and only of its place' "$(count)|$(count "$T/other")" '📥 1 sign|'
 bash "$R" add t1 '{"touched":"2026-01-14T00:00:00Z"}'
