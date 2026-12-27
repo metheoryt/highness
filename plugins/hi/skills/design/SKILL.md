@@ -78,7 +78,10 @@ Rounds go on until nothing is open, or the person says to build.
 ## 6. The result
 
 The settled design is the list of decisions, said once in chat. When the work has a ticket or a
-plan, the decisions go there too, in the tracker's language. No spec or plan file is written for
+plan, the decisions go there too, in the tracker's language, the person's own listed apart as
+`${CLAUDE_PLUGIN_ROOT}/lib/claims.md` says (their words, the proposal they answered, date, login; a
+proposal accepted along with others, by `ok`, `go`, `ok up to 4` or the ones before `3b`, marked as
+that) and yours outside that list. No spec or plan file is written for
 the person: they settle the design here.
 
 The build goes to a worker, under the session rules (Who builds): find or file the ticket, put the

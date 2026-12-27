@@ -492,7 +492,7 @@
 #                                     stdin: one message to the coordinator used last, one watch
 #                                     event each (key channel-<name>, woken empty: no one heard yet)
 #   crew.sh weekly <command>          the weekly look (lib/weekly.sh): sheet, answer, done, show, readout, again,
-#                                     offer, traces, run
+#                                     stale, offer, traces, run
 #   crew.sh findings <command>        the findings about how the work goes (lib/findings.sh): list,
 #                                     answer <id> yes|no ['<their words>'], done <id> '<what was changed>'
 #                                     [--decision-ends],
@@ -2400,7 +2400,7 @@ not_worker() {
 # Asking part. So what a compaction or a resume restates is the template's own text, never a second
 # copy of it.
 spec_render() {
-  PREFS=$R_PREFS ASK=$R_ASK MARKER=$R_MARKER MERGE=$R_MERGE LOOK=$R_LOOK CREW=$R_CREW INBOX=$R_INBOX LANGUAGE_RULE=$R_LANGUAGE awk '
+  PREFS=$R_PREFS ASK=$R_ASK MARKER=$R_MARKER MERGE=$R_MERGE LOOK=$R_LOOK CREW=$R_CREW INBOX=$R_INBOX LANGUAGE_RULE=$R_LANGUAGE CLAIMS="$HERE/claims.md" awk '
     function rep(s, ph, val,   out, i) {
       out = ""
       while ((i = index(s, ph)) > 0) { out = out substr(s, 1, i - 1) val; s = substr(s, i + length(ph)) }
@@ -2440,6 +2440,7 @@ spec_render() {
       line = rep(line, "{{MERGE}}", ENVIRON["MERGE"])
       line = rep(line, "{{CREW}}", ENVIRON["CREW"])
       line = rep(line, "{{TRACKER}}", ENVIRON["TRACKER"])
+      line = rep(line, "{{CLAIMS}}", ENVIRON["CLAIMS"])
       if (line == "{{BRIEF}}") { print ENVIRON["BRIEF"]; next }
       if (line == "{{PREFERENCES}}") { if (ENVIRON["PREFS"] != "") print ENVIRON["PREFS"]; next }
       if (line == "{{PROCESS}}") {
@@ -2459,8 +2460,10 @@ decided() {
     | map(select(.took != null and (.question // "") != ""))
     | map(. as $c | select(any($all[]; .supersedes != null and .supersedes == $c.at and .ask == $c.ask) | not))
     | group_by([.ask // .at, .question]) | map(last) | sort_by(.at)[]
+    | . as $c | ([$all[] | select(.ask != null and .ask == $c.ask and .at == $c.at)] | length) as $n
     | "- \(.question | line(300)) → \(if .picked != null then (.picked | line(200)) elif .took == "reframed" then "they reframed the question" else "their own answer" end) (\(.at[:10]))"
-      + (if (.reply // "") != "" then ". Their words: \"\(.reply | line(400))\"" else "" end)') || c=''
+      + (if (.reply // "") != "" then ". Their words: \"\(.reply | line(400))\"" else "" end)
+      + (if .covered == true and $n > 1 then ". A reply to the list as a whole, not to this point" else "" end)') || c=''
   a=$(for f in "$(act_dir "$1")"/*.json; do
     [ -f "$f" ] || continue
     jq -r 'select(.status != "prepared")
