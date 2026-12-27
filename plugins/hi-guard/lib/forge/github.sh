@@ -34,9 +34,9 @@ f_view() { # <owner/repo> <number>
 }
 
 f_head() { # <owner/repo> <branch>
-  gh_ask pr list -R "$FHOST/$1" --head "$2" --state all --limit 100 --json "$GH_VIEW"
-  printf '%s' "$GH_OUT" | jq -ce "
-    if length == 0 then {state: \"none\"}
+  gh_ask pr list -R "$FHOST/$1" --head "$2" --state all --limit 100 --json "$GH_VIEW,closedAt"
+  printf '%s' "$GH_OUT" | jq -ce "$SINCE
+    map(select(past(.closedAt) | not)) | if length == 0 then {state: \"none\"}
     else (([.[] | select(.isCrossRepository | not)] | max_by(.number)) // max_by(.number)) | $GH_NORM end" \
     || die 5 'gh answered without a list of pull requests'
 }

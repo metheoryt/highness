@@ -3135,6 +3135,24 @@ EOF
 # One shell word: 'it''s' -> 'it'\''s'.
 q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
+# What a statusCheckRollup says. GitHub lists every run of a check on the head, one that was run again too, so
+# only the latest run of each counts: the one still to finish (a queued run has no start yet), else the one
+# started last; of two started in the same second a cancelled one is the old one. Any end but a good one is a
+# failure, one that never ran (STARTUP_FAILURE, ACTION_REQUIRED, STALE) included. The rollup names no trigger:
+# a push run and a pull request run of the same workflow and name are one check.
+CHECKS='
+  def check_name: .name // .context;
+  def check_result: (.conclusion // .state // "" | ascii_upcase) as $c
+    | if $c == "" or $c == "PENDING" or $c == "EXPECTED" then "pending"
+      elif $c == "SUCCESS" or $c == "NEUTRAL" or $c == "SKIPPED" then "success" else "failure" end;
+  def check_start: if check_result == "pending" then "z" else .startedAt // "" end;
+  def latest_checks: [.statusCheckRollup[]?] | group_by([.__typename, .workflowName, check_name])
+    | map(if .[0] | check_name == null then .[] else
+        (map(check_start) | max) as $m | map(select(check_start == $m))
+        | map(select(.conclusion != "CANCELLED")) as $k | if ($k | length) > 0 then $k[] else .[] end end);
+  def checks_ci: map(check_result) | if length == 0 then "" elif any(.[]; . == "failure") then "failure"
+    elif all(.[]; . == "success") then "success" else "pending" end;'
+
 # The PR state of a github.com PR when the team set no crew.pr_state. Inline review comments come
 # from the REST API (gh pr view has none). gh pr view reads comments and reviews through GraphQL,
 # whose author is a bare login: "coderabbitai", never "coderabbitai[bot]", and no type. So the
@@ -3162,7 +3180,7 @@ gh_state() { # <pr url> <marker> <bots json array> [<finding patterns json array
   # Every inline comment's whole body: through a pipe, never as an argument (see cmd_record).
   printf '%s' "$view" | jq -c --arg m "$2" --argjson bots "${3:-[]}" --argjson pats "${4:-[]}" \
       --argjson ignore "${5:-[]}" --argjson summons "${6:-[]}" --arg me "$me" \
-      --slurpfile inline <(printf '%s' "$inline") --slurpfile typed <(printf '%s' "$typed") '
+      --slurpfile inline <(printf '%s' "$inline") --slurpfile typed <(printf '%s' "$typed") "$CHECKS"'
     $inline[0] as $inline | $typed[0] as $typed |
     # Not a person: a [bot] login, a forge Bot account (by type, or by login when the source
     # has no type), or a login on the bots list.
@@ -3209,11 +3227,7 @@ gh_state() { # <pr url> <marker> <bots json array> [<finding patterns json array
     # One without an id: no list, so the watch goes by the count.
     | def ids: map(.id) | if all(.[]; . != null) then map(tostring) else null end;
       { state: (.state | ascii_downcase), draft: .isDraft, head: .headRefOid,
-        ci: ([.statusCheckRollup[]? | (.conclusion // .state // "" | ascii_upcase)] as $c
-             | if ($c | length) == 0 then ""
-               elif any($c[]; . == "FAILURE" or . == "ERROR" or . == "CANCELLED" or . == "TIMED_OUT") then "failure"
-               elif all($c[]; . == "SUCCESS" or . == "NEUTRAL" or . == "SKIPPED") then "success"
-               else "pending" end),
+        ci: (latest_checks | checks_ci),
         people_at: ($people | map(.at) | max // ""),
         people: ($people | length),
         findings: ($found | length),
@@ -3287,13 +3301,11 @@ handover_review() { # <pr url> <gh pr view json, or empty>
     return 0 ;;
   esac
   if [ -z "$2" ]; then echo '- CI and review decision: could not be read; read them on the PR.'
-  else printf '%s' "$2" | jq -r '
-    ([.statusCheckRollup[]? | {n: (.name // .context // "?"), c: (.conclusion // .state // "" | ascii_upcase)}] as $c
-     | [$c[] | select(.c | test("^(FAILURE|ERROR|CANCELLED|TIMED_OUT)$")) | .n] as $bad
-     | "- CI: " + (if ($c | length) == 0 then "no checks reported"
-                   elif ($bad | length) > 0 then "failing (\($bad | join(", ")))"
-                   elif all($c[]; .c | test("^(SUCCESS|NEUTRAL|SKIPPED)$")) then "green"
-                   else "pending" end) + "."),
+  else printf '%s' "$2" | jq -r "$CHECKS"'
+    (latest_checks | checks_ci as $ci
+     | "- CI: " + (if $ci == "" then "no checks reported"
+                   elif $ci == "failure" then "failing (\([.[] | select(check_result == "failure") | check_name // "?"] | join(", ")))"
+                   elif $ci == "success" then "green" else $ci end) + "."),
     "- Review decision: \(.reviewDecision // "" | if . == "" then "none yet" else ascii_downcase | gsub("_"; " ") end)."'
   fi
   api=$(printf '%s\n' "$1" | sed -n 's#^https://github\.com/\([^/]*\)/\([^/]*\)/pull/\([0-9][0-9]*\).*#\1 \2 \3#p')
@@ -3606,14 +3618,19 @@ EOF
   printf '%s\n' "$d"
 }
 
+# gh pr list's rows without those that ended before $s, for the lists forge.sh does not ask for.
+PR_SINCE='map(select((.closedAt // "~") >= $s))'
+
 # The PR of facts that have none recorded, found by the workspace's branch: the branch checked
 # out there now (a worker may have renamed it), else the recorded `branch`. Asked through
 # lib/forge.sh from the workspace, so it reaches the workspace's own forge repo; no --root, so a
-# command in the workspace's committed config is never run. The newest PR from that branch, any
-# state. Prints its url; exit 1 when there is none or nothing here can tell, 2 when the forge did not answer. A clone with more than
+# command in the workspace's committed config is never run. The newest PR from that branch, in any
+# state; but one that ended before the ticket was started (created_at) is an earlier round's, on a
+# branch of the same name, and counts as none (highness#731). Prints its url; exit 1 when there is none or nothing here can tell, 2 when the forge did not answer. A clone with more than
 # one remote may be a fork's, whose PR is in the upstream repo: gh knows which that is.
 find_pr() { # <facts json>
-  local ws branch url none=1 own r rest=''
+  local ws branch url none=1 own r rest='' HI_FORGE_SINCE
+  HI_FORGE_SINCE=$(fact "$1" created_at); export HI_FORGE_SINCE
   ws=$(printf '%s' "$1" | jq -r "$WS_PATH")
   [ -n "$ws" ] && [ -e "$ws/.git" ] || return 1   # without it git answers for a checkout around it
   branch=$(git -C "$ws" branch --show-current 2>/dev/null) || branch=''
@@ -3644,12 +3661,12 @@ $(git -C "$ws" remote)
 EOF
   [ -n "$rest" ] || return $none
   # Its silence is no "none" either, but where it says that no remote is of a host it knows: it never answers there.
-  if ! url=$(cd "$ws" && gh pr list --head "$branch" --state all --limit 20 --json number,url 2>&1); then
+  if ! url=$(cd "$ws" && gh pr list --head "$branch" --state all --limit 20 --json number,url,closedAt 2>&1); then
     case "$url" in *'point to a known GitHub host'*) return $none ;; esac
     return 2
   fi
   url=$(printf '%s\n' "$url" | grep '^\[')   # past a notice on stderr
-  printf '%s' "$url" | jq -er 'max_by(.number) | .url // empty' 2>/dev/null || return $none
+  printf '%s' "$url" | jq -er --arg s "$HI_FORGE_SINCE" "$PR_SINCE"' | max_by(.number) | .url // empty' 2>/dev/null || return $none
 }
 
 # stdin with {{PR}}, {{ROOT}}, {{MARKER}}, {{TRACKER}}, {{BOTS}}, {{FINDING_PATTERNS}} and
@@ -3870,7 +3887,7 @@ pr_unread() { # <key> <run> <pr> <pr_state's exit code>
 # In cmd_watch's variables: w, msgs.
 watch_ticket() {
   local t=$1 key pr run now snap what hit since tool kind tk hs ap to fp ip wp ws dlg told age bq held prc
-  local m d mid st seen who
+  local m d mid st seen who was first=''
   key=$(printf '%s' "$t" | jq -r .key); pr=$(printf '%s' "$t" | jq -r '.pr // empty')
   run=$(printf '%s' "$t" | jq -r '.run // empty')
   tk=$(printf '%s' "$t" | jq -r '.worker_kind // "ticket"')
@@ -3994,7 +4011,18 @@ watch_ticket() {
   # minutes is never taken as done.
   bq=$(cd "$(facts_root "$t")" && bash "$CONFIG" get '.crew.bot_quiet' 2>/dev/null) || bq=''
   case "$bq" in (''|*[!0-9]*) bq=15 ;; esac
-  held=$(bots_held "$now" "$fp" "$ip" "${HI_NOW:-$(date +%s)}" "$((bq * 60))" 2>/dev/null <"$snap") || held=''
+  # A note on another PR, one this replaced, says nothing of this one: it is compared with an empty PR,
+  # so all that is on it already is news, a merge too. Only a ticket's first PR has a silent first look. On
+  # one that is over already nothing is left for the worker to do: only its end and people's words are news.
+  was=$(cat "$snap" 2>/dev/null) || was=''
+  if printf '%s' "$was" | jq -e --arg pr "$pr" '(.pr // $pr) != $pr' >/dev/null 2>&1; then
+    was=$(printf '%s' "$now" | jq -c --argjson fp "$fp" --argjson ip "$ip" '(if .state | IN("merged", "closed") then . else {} end) as $over
+      | {v: 2, fp: $fp, ip: $ip, state: "", ci: "", head: "",
+      people: 0, people_at: "", findings: 0, bot_comments: 0, approvals: [], rerequested: []}
+      + ($over | del(.state, .people, .people_at))')
+    first=1
+  fi
+  held=$(printf '%s' "$was" | bots_held "$now" "$fp" "$ip" "${HI_NOW:-$(date +%s)}" "$((bq * 60))" 2>/dev/null) || held=''
   # An approval is the worker's when it merges its own PR (the authority list's merge rung at
   # alone or veto; with no list, crew.merge on_green), else a person's. An invalid list or
   # crew.merge reads as a person's: the watch never dies on it.
@@ -4003,13 +4031,13 @@ watch_ticket() {
   if [ -f "$snap" ] && [ -n "$held" ]; then
     # What was seen is this note and the change: a look cut off before the new note sees the same.
     # An event that could not be kept leaves the note as it is, so the next look sees it again.
-    m=$(event_id "$(cat "$snap")")
+    m=$(event_id "$(cat "$snap")${first:+$NL$pr}")
     changes "$(printf '%s' "$held" | jq -c .before)" "$(printf '%s' "$held" | jq -c .after)" "$ap" \
       | while IFS="$(printf '\t')" read -r to what; do
       [ "$to" = worker ] && to=$t || to=''
       EV_CAUSE=$(pass_change "$what" "$pr" "$(printf '%s' "$held" | jq -r '.after.head // ""')") event "$key" "$run" "$pr" "$what" "$to" "pr $m $what" || exit 1
     done || return 0
-    forge_reports "$(printf '%s' "$held" | jq -c .before)" "$now" "$pr" "$who" | while IFS= read -r m; do
+    forge_reports "$([ -n "$first" ] && echo null || printf '%s' "$held" | jq -c .before)" "$now" "$pr" "$who" | while IFS= read -r m; do
       ticket_report "$key" "$m"
     done
     printf '%s' "$held" | jq -c --arg pr "$pr" --argjson t "${HI_NOW:-$(date +%s)}" '.note + {pr: $pr, read_at: $t}' >"$snap.new" && mv "$snap.new" "$snap"
@@ -4938,7 +4966,8 @@ as_busy() {
     key=$(printf '%s' "$t" | jq -r .key); pr=$(printf '%s' "$t" | jq -r '.pr // empty')
     d=$(printf '%s' "$t" | jq -r '.dispatch // empty')
     if [ -n "$pr" ]; then
-      st=$(jq -r '.state // empty' "$DIR/watch/$key.json" 2>/dev/null) || st=''
+      # Of this PR: what was seen of one it replaced frees no slot.
+      st=$(jq -r --arg pr "$pr" 'select((.pr // $pr) == $pr) | .state // empty' "$DIR/watch/$key.json" 2>/dev/null) || st=''
       case "$st" in (merged|closed) continue ;; esac
     fi
     if [ -n "$d" ] && printf '%s\n' "$done" | grep -xF "$d" >/dev/null; then

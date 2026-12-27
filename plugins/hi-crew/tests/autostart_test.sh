@@ -60,6 +60,12 @@ has 'slots: open PR with a working worker and a running worker are busy; merged,
 bash "$C" autostart >/dev/null
 check 'slots: one start into the one free slot' "$(started_keys)" 'AB-1 '
 
+# What was seen of a PR another one replaced frees no slot (highness#731).
+reset; cfg '{"max_active": 3}'; mkdir -p "$S/watch"
+bash "$C" record X-6 '{"pr":"https://f/pr/6","dispatch":"ctx_x6","run":"run_aaa111"}'; echo '{"state":"merged","pr":"https://f/pr/1"}' >"$S/watch/X-6.json"
+bash "$C" record X-7 '{"pr":"https://f/pr/7","dispatch":"ctx_x7","run":"run_aaa111"}'; echo '{"state":"merged","pr":"https://f/pr/7"}' >"$S/watch/X-7.json"
+has 'slots: merged is the PR before this one: busy' "$(bash "$C" autostart --dry-run)" "busy: X-6"
+
 # --- the goal gate (highness#450): an unattended start is only on an open or driven goal, or under
 # the inbox. A ticket linked to none is a pointer under the inbox and starts.
 G="$HERE/../../hi/lib/goal.sh"
