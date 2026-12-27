@@ -77,3 +77,20 @@ f_head() { # <owner/repo> <branch>
   done
   die 5 "no pull request from $2 among the newest $((FJ_PAGES * 50)) of $1, and there are more: cannot tell"
 }
+
+f_mine() { # <owner/repo>
+  local page=1 me all='[]'
+  me=$(f_status) || exit $?
+  me=$(printf '%s' "$me" | jq -r '.user // empty'); [ -n "$me" ] || die 5 "forgejo at $FHOST did not say whose token this is"
+  fj_auth
+  while [ "$page" -le "$FJ_PAGES" ]; do
+    http GET "api/v1/repos/$1/pulls" '' -G --data-urlencode "state=open" --data-urlencode "page=$page" --data-urlencode "limit=50"
+    [ "$CODE" != 404 ] || die 5 "forgejo at $BASE has no repo $1 with pull requests, or the token cannot see it"
+    check; fj_json array
+    [ "$(printf '%s' "$RESP" | jq length)" != 0 ] || { printf '%s\n' "$all"; return 0; }
+    all=$(printf '%s' "$RESP" | jq -c --argjson all "$all" --arg me "$me" "\$all + [.[] | select(.user.login == \$me) | .updated_at as \$u | $FJ_NORM + {updated: \$u}]") \
+      || die 5 "forgejo at $BASE answered without a list of pull requests"
+    page=$((page + 1))
+  done
+  die 5 "more than $((FJ_PAGES * 50)) open pull requests in $1: cannot tell which are yours"
+}

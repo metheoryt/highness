@@ -393,7 +393,8 @@
 #                                     on a workspace of the same repo, a GitLab MR).
 #                                     Last it runs the queue of recurring background jobs
 #                                     (lib/jobs.sh tick; nothing when crew.jobs is unset) and, with
-#                                     `workspaces.auto_remove` on, the workspaces' sweep, then
+#                                     `workspaces.auto_remove` on, the workspaces' sweep, and with
+#                                     `begun.enabled` on, the search for begun work, then
 #                                     stamps the busy worker slots, their max and the jobs
 #                                     running for the status line's ⚙️ 2/3+1 (rise-check.sh slots).
 #                                     Up to HI_WATCH_AT_ONCE tickets (default 5) are looked at at a
@@ -1084,7 +1085,8 @@ cmd_groups() {
   local goals tickets entries risen past
   goals=$(cmd_goals) || exit $?
   tickets=$(cmd_list) || exit 2
-  entries=$(linked_entries) || exit 2
+  # Begun work found in the clones is one line of the sections (wt-begun.sh), not a line each.
+  entries=$(linked_entries | jq -c 'select(.source != "trace")') || exit 2
   # What rose to the person (register.sh rises), shown at the top of its goal's group.
   # An older hi without `rises` still gives the groups, with nothing risen, and says so.
   risen=$(reg rises --at person 2>/dev/null) || { warn 'groups: no rises from hi'"'"'s register.sh (update the hi plugin): nothing shown as risen'; risen=''; }
@@ -3539,6 +3541,8 @@ sections_raw() {
   bash "$HERE/channel.sh" section 2>/dev/null
   # The findings about how the work goes (lib/findings.sh), each until the person answers it.
   bash "$HERE/findings.sh" section 2>/dev/null
+  # Begun work found in the clones (lib/wt-begun.sh): one line, with what could not be read.
+  bash "$HERE/wt.sh" begun --section 2>/dev/null </dev/null
   # The weekly sheet (lib/weekly.sh): its lines until they are answered or the next one comes.
   bash "$HERE/weekly.sh" section "$root" 2>/dev/null
   # The built-in forge sections (lib/forge.sh): what the team's sections and the workers' PRs
