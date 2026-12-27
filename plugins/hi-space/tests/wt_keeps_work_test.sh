@@ -37,6 +37,24 @@ goes "a commit replaced by an amend that landed" "$P"
 P=$(landed side); (cd "$P" && git switch -q -c aside && echo idea > i.txt && git add i.txt && git commit -qm i && git switch -q work/side && git branch -q -D aside)
 keeps "a commit on a branch deleted since" "$P" left "is on no branch"; drop "$P"
 
+# side <key> <commands>: a commit on branch aside, then the commands; the workspace ends on its own landed branch
+side() {
+  P=$(landed "$1"); (cd "$P" && git switch -q -c aside && echo i > i.txt && git add i.txt && git commit -qm "i $1" && eval "$2"
+    git switch -q "work/$1"; git branch -q -D aside) >/dev/null 2>&1
+}
+side rebased 'git rebase -q --force-rebase origin/main'
+keeps "a finished rebase, its result on a branch deleted since" "$P" left "is on no branch"; drop "$P"
+side aborted 'git rebase -q -i --exec false origin/main; git rebase --abort'
+keeps "a rebase given up, the branch deleted since" "$P" left "is on no branch"; drop "$P"
+side undone 'a=$(git rev-parse HEAD); echo j > i.txt; git commit -q --amend -am j; git branch other; git reset -q --hard "$a"'
+keeps "an amend taken back, the branch deleted since" "$P" left "is on no branch"; drop "$P"; git branch -q -D other
+P=$(landed remade); (cd "$P" && git switch -q -c aside && echo i > i.txt && git add i.txt && git commit -qm i && git switch -q work/remade && git branch -q -D aside && git branch -q aside origin/main)
+keeps "a branch deleted and made again" "$P" left "is on no branch"; drop "$P"; git branch -q -D aside
+side replayed 'git switch -q work/replayed; git switch -q aside; GIT_SEQUENCE_EDITOR=: git rebase -q --force-rebase origin/main; git commit -q --allow-empty -m more; git push -q origin HEAD:main'
+goes "a commit replaced by a rebase that landed" "$P"
+P=$(landed loose); (cd "$P" && git switch -q --detach && echo l > l.txt && git add l.txt && git commit -qm l && c=$(git rev-parse HEAD) && git switch -q work/loose && git switch -q --detach "$c" && echo m > l.txt && git commit -q --amend -am m && git push -q origin HEAD:main && git switch -q work/loose)
+goes "a commit on no branch, amended, and that landed" "$P"
+
 P=$(landed midway); git -C "$P" rev-parse HEAD > "$R/.git/worktrees/midway/MERGE_HEAD"
 keeps "a merge under way" "$P" midway "MERGE_HEAD"
 drop "$P"
@@ -77,7 +95,11 @@ busy() { printf 'working\t%s\t-\t%s\t-\t-\t%s\t%s\t-\ts-1\t-\n' "$now" "$now" "$
 busy "$P" > "$ST/sessions/s-1"; keeps "a Claude session at work there, in no Orca" "$P" busy "busy"; rm "$ST/sessions/s-1"
 printf '#!/bin/sh\ncp "%s" "%s"\n' "$SANDBOX/s-1" "$ST/sessions/s-1" > "$SANDBOX/td"; busy "$P" > "$SANDBOX/s-1"
 export HI_WT_TEARDOWN="$SANDBOX/td"; ris "$P"; export HI_WT_TEARDOWN="$STUB/teardown"
-assert_eq "a session that begins during the teardown: not removed" "1 yes" "$rc $(there "$P")"; rm "$ST/sessions/s-1"; goes "nobody there any more" "$P"
+assert_eq "a session that begins during the teardown: not removed" "1 yes" "$rc $(there "$P")"; rm "$ST/sessions/s-1"
+printf '#!/bin/sh\necho joined > "%s"\n' "$FX/tmux-windows" > "$SANDBOX/td"
+export HI_WT_TEARDOWN="$SANDBOX/td"; ris "$P"; export HI_WT_TEARDOWN="$STUB/teardown"
+assert_eq "a tmux window of its name opened during the teardown: not removed" "1 yes" "$rc $(there "$P")"; rm "$FX/tmux-windows"
+goes "nobody there any more" "$P"
 
 # --- an agent that may be there -----------------------------------------------------------------------
 P=$(landed silent); orca_on; export FX_RM_PATH="$P"
