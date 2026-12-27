@@ -2256,8 +2256,8 @@ cmd_remove_if_safe() {
   if ! _broken "$(_col "$TROW" 1)" && _unsaved_now; then
     # Whether a commit is nowhere else rests on what origin has now, not at the last fetch.
     if [ "$SW_CODE" = left ] && git -C "$MAIN" remote get-url origin >/dev/null 2>&1; then
-      if _twice git -C "$MAIN" fetch -q origin 2>/dev/null </dev/null; then SW_CODE='' SW_TEXT=''; _unsaved_now || :
-      else sw_stay unknown 'origin could not be fetched, so what has landed is not known'; fi
+      if _twice sw_fetch; then SW_CODE='' SW_TEXT=''; _unsaved_now || :
+      else sw_stay unknown "$SW_TEXT"; fi
     fi
   fi
   if [ -n "$SW_CODE" ]; then

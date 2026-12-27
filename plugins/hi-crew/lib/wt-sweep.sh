@@ -178,7 +178,7 @@ _went_on() {
 # would be lost: a hidden file only when it was changed. Orca looks into submodules itself and refuses (1.4.324;
 # an older one, as git, refuses them all); what this user cannot delete is left behind and named.
 sw_unsaved() {
-  local p=$1 g=$2 l f sha rc h c
+  local p=$1 g=$2 l f sha rc h c was
   for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply sequencer; do
     [ ! -e "$g/$f" ] || { sw_stay midway "a merge, rebase or the like is under way in it ($f)"; return; }
   done
@@ -207,16 +207,20 @@ EOF
   # Where HEAD stood when a checkout, a reset or a rebase took it away: a commit there that nothing holds now is named
   # by this worktree's own log alone, whatever became of its branch (deleted, started over, made again).
   # A line is the commit, the branch whose rebase began there (or -), then where HEAD went after that, an amend as
-  # old>new; or the commit a rebase was given up at, and @ with the one it went back to.
+  # old>new. For a rebase given up, the commit is where it stood, or one amended in it, and @ has where it went back to
+  # and what it was put onto.
   h=$(sw_git "$p" rev-parse HEAD 2>/dev/null)
   while IFS=' ' read -r sha f l; do
     [ -n "$sha" ] && sw_git "$p" cat-file -e "$sha^{commit}" 2>/dev/null || continue
     ! _kept "$sha" "$h" || continue
     # Given up: its picks are copies of what it went back to, and only a commit made meanwhile is in no other.
     case "$f" in @*)
-      l=$(sw_git "$p" log --format='%ae %at %s' "${f#@}" -- 2>/dev/null)
-      for c in $(sw_git "$p" rev-list "$sha" --not --glob='refs/*' "$h" "${f#@}" -- 2>/dev/null); do
-        printf '%s\n' "$l" | grep -Fx -- "$(sw_git "$p" log -1 --format='%ae %at %s' "$c" --)" >/dev/null && continue
+      was=''
+      case "$f" in @amend) f=$sha^@ ;; *) f=${f#@}; was=$(sw_git "$p" log --format='%ae %at %s' "${f%,*}" -- 2>/dev/null); f="${f%,*} ${f#*,}" ;; esac
+      # shellcheck disable=SC2086  # two commits
+      for c in $(sw_git "$p" rev-list "$sha" --not --glob='refs/*' "$h" $f -- 2>/dev/null); do
+        printf '%s\n' "$was" | grep -Fx -- "$(sw_git "$p" log -1 --format='%ae %at %s' "$c" --)" >/dev/null && continue
+        ! _went_on "$p" "$c" "$h" "$l" || continue
         sw_stay left "the commit ${c%"${c#????????}"} made in it is on no branch"; return
       done
       continue ;;
@@ -229,10 +233,13 @@ EOF
 $(awk '{ to[NR] = $2; id[NR] = $2; if (!($2 in first)) first[$2] = NR }
        /\tcommit \(amend\)/ { to[NR] = $1 ">" $2 }
        /\t(reset: moving to|branch: Reset to|checkout: moving from) / { last[$1] = NR }
-       /\t(rebase|pull)[^:]*\(start\):/ { from = $1; last[from] = NR; began = NR }
+       /\t(rebase|pull)[^:]*\(start\):/ { from = $1; last[from] = NR; began = NR; onto = $2; split("", am) }
+       /\tcommit \(amend\)/ && from != "" { delete am[$1]; am[$2] = 1 }
        /\t(rebase|pull)[^:]*\(finish\): returning to refs\/heads\// { s = $0; sub(/^.*returning to refs\/heads\//, "", s); if (from != "") br[began] = s; from = "" }
-       /\t(rebase|pull)[^:]*\(abort\):/ { print $1, "@" $2; from = "" }
-       END { for (c in last) { l = c " " (last[c] in br ? br[last[c]] : "-"); for (i = last[c] + 1; i <= NR; i++) if (to[i] != to[i - 1]) l = l " " (first[id[i]] > last[c] ? "+" : "") to[i]; print l } }' "$g/logs/HEAD" 2>/dev/null)
+       /\t(rebase|pull)[^:]*\(abort\):/ { if (from != "") { up[$1] = "@" $2 "," onto; gave[$1] = NR; for (c in am) { up[c] = "@amend"; gave[c] = NR } }; from = "" }
+       function on(c, since,   i, l) { for (i = since + 1; i <= NR; i++) if (to[i] != to[i - 1]) l = l " " (first[id[i]] > since ? "+" : "") to[i]; return l }
+       END { for (c in up) print c, up[c] on(c, gave[c])
+             for (c in last) print c, (last[c] in br ? br[last[c]] : "-") on(c, last[c]) }' "$g/logs/HEAD" 2>/dev/null)
 EOF
   mount 2>/dev/null | grep -F " on $p/" >/dev/null && { sw_stay mount 'something is mounted inside it'; return; }
   l=$(find "$p" \( ! -user "$(id -u)" -o -type d ! -perm -200 \) -print 2>/dev/null) || [ -n "${3:-}" ] || { sw_stay unknown 'not all of its files can be read'; return; }

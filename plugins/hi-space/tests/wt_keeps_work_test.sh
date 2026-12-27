@@ -74,6 +74,12 @@ given() {
 }
 given stopped 'echo n > n.txt && git add n.txt && git commit -qm meanwhile'
 keeps "a commit made while a rebase stood still, then given up" "$P" left "is on no branch"; drop "$P"
+given reworked 'echo more > more.txt && git add more.txt && git commit -q --amend --no-edit'
+keeps "work amended into a pick of a rebase given up" "$P" left "is on no branch"; drop "$P"
+given returned 'echo n > n.txt && git add n.txt && git commit -qm meanwhile'
+git -C "$P" switch -q --detach origin/main
+(cd "$P" && c=$(git reflog --format='%H %gs' | sed -n 's/ commit: meanwhile$//p' | sed -n 1p) && git cherry-pick -n "$c" && echo other > n.txt && git add n.txt && git commit -q -C "$c" && git push -q origin HEAD:main && git switch -q work/returned)
+goes "a commit from a rebase given up, taken again otherwise, and that landed" "$P"
 given halfway :; goes "a rebase given up halfway, nothing made in it" "$P"
 P=$(landed stale); (cd "$P" && git switch -q --detach && echo s > st.txt && git add st.txt && git commit -qm st && git push -q origin HEAD:main && git update-ref refs/remotes/origin/main HEAD~1 && git switch -q work/stale)
 mv "$UP" "$UP.off"; ris "$P"; mv "$UP.off" "$UP"
