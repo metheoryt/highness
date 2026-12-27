@@ -92,6 +92,24 @@ shut "$(at 0)"; HI_NOW=$((HI_NOW + 30 * 86400)); run >/dev/null; check 'correcti
 for s in slower quicker; do jq -nc --arg w "$s" --arg c "$WS/$s" --arg at "$(at 2)" '{kind: "feedback", at: $at, session: $w, cwd: $c, text: "go \($w) again"}' | bash "$R" log append -; done
 fault '@slower @quicker' check | faults; run >/dev/null; hasnt 'no longer called known' "$(sed -n '/^KNOWN/,/^ANSWERED/p' "$FAKE/faults.in")" 'Other words'; check 'made twice more after the change: a fault anew' "$(logged weekly-fault | wc -l | tr -d ' ')" 2
 
+echo '--- stale text an agent met (claims.md)'
+for w in one two; do git -C "$T/um/api" worktree add -q "$T/tree/$w" -b "$w"; done
+reset; out=$(cd "$T/tree/one" && bash "$WK" stale 'docs/speed.md: says the limit is ten a minute, the code allows five')
+has 'no weekly look ran here: the agent is told to name it itself' "$out" 'name it in your pull request or report as well'
+fault '@speed' reword '' 'The page on speed is wrong' | faults
+run >/dev/null; has 'the pass is shown it' "$(sed -n '/^CASES/,/^TALK/p' "$FAKE/faults.in")" '"kind":"stale"'
+check 'met in one piece of work: no ticket' "$(issues)" 0
+out=$(cd "$T/tree/one" && bash "$WK" stale 'docs/speed.md: met there once more'); check 'one ran: nothing to say' "$out" ''; run >/dev/null; check 'twice in the same one: none either' "$(issues)" 0
+reset; for w in one two; do (cd "$T/tree/$w" && bash "$WK" stale "docs/$w.md: the page on speed says that the limit is ten a minute") >/dev/null; done
+(cd "$T/tree/one" && bash "$WK" stale 'docs/third.md: another text, logged in the same second') >/dev/null
+fault '@one @two' reword '' 'The page on speed says that the limit is ten a minute' | faults
+run >/dev/null; has 'in two: a ticket, whose text may repeat it, for these are no words of the person' "$(issues '.[0].body')" 'in 2 of'
+out=$(bash "$WK" show "$(logged weekly-fault | jq -r .fault)"); has 'its cases can be read here' "$(printf '%s\n' "$out" | tail -2)" 'docs/two.md: the page on speed'
+hasnt 'and no other text of the same second' "$out" 'docs/third.md'
+run >/dev/null; out=$(sed -n '/^CASES/,/^TALK/p' "$FAKE/faults.in"); has 'which the next pass still sees' "$out" 'docs/third.md'; hasnt 'without the known ones' "$out" 'docs/two.md'
+(cd "$T/tree/one" && bash "$WK" stale ' ') 2>/dev/null; check 'an empty line is refused' $? 2
+for w in one two; do git -C "$T/um/api" worktree remove --force "$T/tree/$w"; done
+
 echo '--- counted again'
 # many <n>: 100 sessions in 100 workspaces, the first n with the fault
 many() {
