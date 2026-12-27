@@ -10,7 +10,7 @@ SAY=$(HERE=$L; . "$L/words.sh"; printf '%s' "$JQ_SAY")
 say() { jq -rR --argjson words "$(jq -c . "$R")" "$SAY say"; }   # a text a line
 # latin <text>: the English words left in it, without commands with their <places>, paths, ids and what a test names as a name.
 latin() { printf '%s\n' "$1" | sed -E 's/crew\.sh [a-z-]+( (show|answer|seen|action-show))?( --head)?//g; s/<[^<>]*>//g; s#https?://[^ ]*##g; s#/[A-Za-z][^ ]*##g; s/[a-z]*-?[0-9a-f]{8,}[0-9-]*//g; s/K-[0-9]|--head|HEAD|Orca|Claude|ctx_[a-z]|o\/r#7|values\.md//g' \
-  | grep -oE '[A-Za-z]{2,}' | sort -u | tr '\n' ' '; }
+  | grep -oE '[A-Za-z]{2,}' | LC_ALL=C sort -u | tr '\n' ' '; }
 
 # --- the table
 check 'each pair is two texts with the same holes' "$(jq -r '.[] | select((length != 2) or (map([scan("\\{[0-9]\\}|<[0-9]>")] | sort) | .[0] != .[1])) | .[0]' "$R")" ''
