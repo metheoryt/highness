@@ -22,7 +22,7 @@
 # would show it is over. The pull request is never in `refs`: the live check would finish the entry with it, though
 # commits made after its merge are nowhere else. It rises nowhere (register.sh). It ends
 #   joined    a worker's entry has the work now
-#   done      it landed, or nothing uncommitted is left
+#   done      it landed, nothing uncommitted is left, or its branch holds other commits now (the log keeps the old tip)
 #   dropped   its branch or checkout was deleted, or its pull request closed: the log keeps the tip
 #   dropped   on the person's word (--drop). The same tip and changes are not brought again; anything new on it is
 #
@@ -91,7 +91,7 @@ bg_landed() {
   local pr oid
   BG_PR=''
   _in_trunk "$2" && return 0
-  [ -n "$BG_FORGE" ] && [ "$1" != "${BG_T#origin/}" ] || return 1
+  [ "$1" != "${BG_T#origin/}" ] || return 1
   # `-`: no workspace's facts speak for a bare branch.
   pr=$(_pr work '' "$1" - </dev/null); oid=$(_col "$pr" 3)
   case "$(_col "$pr" 1)" in
@@ -138,17 +138,18 @@ bg_scan() {
   tab=$(printf '\t'); now=$(bg_now); quiet=$((now - ${HI_BEGUN_QUIET:-259200}))
   BG_W=$(mktemp -d "${TMPDIR:-/tmp}/hi-begun.XXXXXX") || return 1
   trap 'rm -rf "$BG_W"' EXIT
-  BG_PR='' BG_FORGE=''; : >"$BG_W/seen"; : >"$BG_W/changes"
+  BG_PR=''; : >"$BG_W/seen"; : >"$BG_W/changes"
   jq -c --arg m "$MAIN" 'select(.clone == $m)' "${HI_BEGUN_KNOWN:-/dev/null}" >"$BG_W/entries" || return 1
   jq -r .unit "$BG_W/entries" >"$BG_W/known"
   trees=$(bg_trees); [ -n "$trees" ] || return 1
   BG_T=$(_trunk) || { BG_T=''; bg_note 'origin/HEAD is not set, so its branches were not looked at (git remote set-head origin -a)'; }
   kind=$(cd "$MAIN" && bash "$HERE/forge.sh" repo 2>/dev/null </dev/null | jq -r .kind)
   case "$kind" in
-    github|forgejo) BG_FORGE=1
+    github|forgejo)
       prs=$(cd "$MAIN" && bash "$HERE/forge.sh" pr mine 2>/dev/null </dev/null) && printf '%s' "$prs" | jq -e 'type == "array"' >/dev/null 2>&1 ||
         { prs=''; bg_note 'its open pull requests could not be read'; } ;;
-    unknown) bg_note 'its forge is not one highness knows, so its pull requests were not asked for' ;;
+    unknown) bg_note 'its forge is not one highness knows, so its open pull requests were not listed' ;;
+    *) bg_note 'its forge could not be told, so its open pull requests were not listed' ;;
   esac
 
   # What is not committed, by checkout. One on no branch is a piece of its own, with commits no branch holds.
@@ -187,7 +188,8 @@ EOF
     if [ -n "$pr" ]; then l=$(printf '%s' "$pr" | jq '.updated | fromdateiso8601? // 0'); [ "$l" -le "$at" ] || at=$l; fi
     [ "$at" -le "$quiet" ] || bg_known "$unit" || { bg_seen "$unit"; continue; }
     if [ -n "$BG_T" ] && bg_mine "$sha" "refs/heads/$b" "$MAIN"; then
-      if [ -n "$pr" ]; then _in_trunk "$sha"; else bg_landed "$b" "$sha"; fi; st=$?
+      # _in_trunk says no with any code but 0 (xargs's own among them); 2 is bg_landed's "cannot be told".
+      if [ -n "$pr" ]; then _in_trunk "$sha" || st=1; else bg_landed "$b" "$sha"; st=$?; fi
       [ "$st" -ne 1 ] || ahead=$(sw_git "$MAIN" rev-list --count "$BG_T..$sha" 2>/dev/null)
     elif [ -z "$BG_T" ] && bg_known "$unit"; then st=2
     fi
@@ -223,20 +225,28 @@ EOF
 }
 
 # bg_over <entry> <unit> <the person's open pull requests, empty when not read>: how work no longer found here ended:
-# landed | clean | deleted | closed. Exit 1 with the reason: it cannot be told.
+# landed | clean | replaced | kept | deleted | closed. Exit 1 with the reason: it cannot be told.
 bg_over() {
-  local tip b url st
+  local tip b url st p
   tip=$(printf '%s' "$1" | jq -r '.tip // ""'); b=$(printf '%s' "$1" | jq -r '.branch // ""'); url=$(printf '%s' "$1" | jq -r '.pr // ""')
   if [ -n "$tip" ]; then
     [ -n "$BG_T" ] || { echo "whether branch $b has landed could not be told"; return 1; }
-    if [ -n "$b" ]; then bg_landed "$b" "$tip"; else _in_trunk "$tip"; fi; st=$?
+    st=0; if [ -n "$b" ]; then bg_landed "$b" "$tip"; st=$?; else _in_trunk "$tip" || st=1; fi
     [ "$st" -ne 2 ] || { echo "whether branch $b has landed could not be told"; return 1; }
     [ "$st" -ne 0 ] || { echo landed; return 0; }
+    # The branch is there and nothing on it is left to land: it was rewritten, or set back.
+    [ -z "$b" ] || ! sw_git "$MAIN" rev-parse -q --verify "refs/heads/$b" >/dev/null 2>&1 || { echo replaced; return 0; }
     # On no branch when it was found, and a branch holds it now: that one is looked at by itself.
     [ -n "$b" ] || [ -n "$(sw_git "$MAIN" rev-list -n 1 "$tip" --not --branches --remotes 2>&1)" ] || { echo kept; return 0; }
     echo deleted; return 0
   fi
-  [ -n "$url" ] || { echo clean; return 0; }
+  if [ -z "$url" ]; then
+    p=$(printf '%s' "$1" | jq -r '.path // ""')
+    [ -n "$p" ] && [ ! -d "$p" ] || { echo clean; return 0; }
+    # Its changes went with the folder, or it is on a disk that is not here now.
+    ! bg_trees | cut -f1 | grep -Fx -- "$p" >/dev/null || { echo "the checkout $p is not there, though git still lists it"; return 1; }
+    echo deleted; return 0
+  fi
   st=$(_col "$(_ask_pr pr view "$url")" 1)
   case "$st" in merged) echo landed ;; closed) echo closed ;; *) echo "the state of $url could not be told"; return 1 ;; esac
 }
@@ -268,9 +278,9 @@ BG_PLAN='
             | if $by then (if $old then {do: "finish", id: $s.id, title: $old.title, state: "joined", why: "held by \($by.id)"} else {do: "held", id: $s.id, title: $e.title, why: "held by \($by.id)"} end)
               elif $old then (if ($old | {title, clone, unit, branch, path, tip, dirty, pr, touched, ends} | with_entries(select(.value != null))) == $e then {do: "keep", id: $s.id, title: $e.title}
                 else {do: "update", id: $s.id, title: $e.title, entry: ({branch: "", path: "", tip: "", dirty: "", pr: ""} + $e)} end)
-              # Given up on the person'"'"'s word, and nothing new on it since.
+              # Given up on the person'"'"'s word, and nothing new on it since; less of it is nothing new.
               elif ($past[$s.id] | . != null and .state == "dropped" and .by != "begun" and
-                  ([.facts | .tip // "", .dirty // "", .pr // ""] == [$e | .tip // "", .dirty // "", .pr // ""])) then {do: "given-up", id: $s.id, title: $e.title}
+                  (.facts as $f | all("tip", "dirty", "pr"; . as $k | $e[$k] == null or $e[$k] == $f[$k]))) then {do: "given-up", id: $s.id, title: $e.title}
               else {do: "add", id: $s.id, title: $e.title, again: ($past[$s.id] != null), entry: ({kind: "pointer", parent: "inbox", source: "trace", due: "2w"} + $e)} end
           end)
   # An empty field says a former value is gone; none is kept when there was none.

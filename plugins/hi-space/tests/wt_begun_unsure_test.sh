@@ -17,6 +17,14 @@ assert_contains "no origin/HEAD: said" "$branch2" "origin/HEAD is not set"
 assert_eq "no origin/HEAD: what is known stays" yes "$([ -n "$(of dark .id)" ] && echo yes)"
 git -C "$R" remote set-head origin main
 
+git -C "$R" branch -q -D dark; begun 4 >/dev/null; branch far-off; at=$(git -C "$R" config remote.origin.url)
+git -C "$R" config remote.origin.url https://git.example.com/acme/app.git; out=$(begun 4)
+assert_eq "a forge nobody knows: nothing is added on a guess" "" "$(of far-off .id)"
+assert_contains "and the branch is named" "$out" "whether branch far-off has landed could not be told"
+printf '{"forge":{"commands":{"pr_view":": {{BRANCH}}; printf \\"%%s\\" \\u0027{\\"state\\":\\"none\\"}\\u0027"}}}' >"$HIGHNESS_CONFIG"
+assert_eq "with a command of the person's that answers for it, it is" add "$(did "$(begun 4)" "branch far-off")"
+echo '{}' >"$HIGHNESS_CONFIG"; git -C "$R" config remote.origin.url "$at"; git -C "$R" branch -qD far-off; begun 4 >/dev/null; branch dark; begun 4 >/dev/null
+
 # ── who has it already ───────────────────────────────────────────────────────
 git -C "$R" worktree add -q "$SANDBOX/ws" dark
 reg add K-1 "$(jq -nc --arg w "R::$SANDBOX/ws" '{kind: "pointer", parent: "inbox", key: "K-1", workspace: $w}')"

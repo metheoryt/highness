@@ -38,4 +38,19 @@ assert_eq "given up: the same commits are not brought again" given-up "$(did "$(
 git -C "$R" checkout -q old; git -C "$R" commit -q --allow-empty -m new; echo n >"$R/n.txt"; git -C "$R" add n.txt; git -C "$R" commit -qm n; git -C "$R" checkout -q main
 assert_eq "new ones are" add "$(did "$(begun 4)" "branch old")"
 assert_eq "and it is open again" open "$(reg state "$(of old .id)" | jq -r .state)"
+mine old 8 0; echo x >"$R/x.txt"; git -C "$R" checkout -q old; begun 4 >/dev/null
+assert_eq "commits, changes and an open pull request of one branch are one entry, with all three" "app, branch old: 3 commits not in origin/main, 1 file not committed, pull request #8 is open" "$(of old .title)"
+begun 0 --drop "$(of old .id)" >/dev/null
+echo '[]' >"$FX/prs/.json"; assert_eq "given up, then its pull request closed: it stays given up" given-up "$(did "$(begun 4)" "branch old")"
+rm "$R/x.txt"; assert_eq "then its changes thrown away: the same" given-up "$(did "$(begun 4)" "branch old")"
+git -C "$R" checkout -q main
+
+# ── what became of it ────────────────────────────────────────────────────────
+branch re; begun 4 >/dev/null; git -C "$R" branch -qf re origin/main; begun 4 >/dev/null
+assert_eq "its branch set to other commits, all landed: not called deleted" "done replaced" "$(ended re)"
+git -C "$R" worktree add -q "$SANDBOX/gone" -b gone origin/main; echo g >"$SANDBOX/gone/g.txt"; begun 4 >/dev/null
+rm -rf "$SANDBOX/gone"; out=$(begun 4)
+assert_eq "the folder is not there, git lists it: the entry stays" yes "$([ -n "$(of gone .id)" ] && echo yes)"
+git -C "$R" worktree prune; begun 4 >/dev/null
+assert_eq "git lists it no more: the changes are gone, never clean" "dropped deleted" "$(ended gone)"
 assert_summary
