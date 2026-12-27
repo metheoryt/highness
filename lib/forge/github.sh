@@ -41,6 +41,11 @@ f_head() { # <owner/repo> <branch>
     || die 5 'gh answered without a list of pull requests'
 }
 
+f_mine() { # <owner/repo>
+  gh_ask pr list -R "$FHOST/$1" --author @me --state open --limit 500 --json "$GH_VIEW,updatedAt"
+  printf '%s' "$GH_OUT" | jq -ce "map($GH_NORM + {updated: .updatedAt})" || die 5 'gh answered without a list of pull requests'
+}
+
 # ---- the pulse's sections ----
 #
 # The person's open PRs that no worker owns, each with its next step in words, and the PRs waiting
