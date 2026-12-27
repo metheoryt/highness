@@ -477,8 +477,8 @@ pass_release() {
   n=$(git -C "$ws" rev-list --count HEAD --not refs/remotes/origin/HEAD 2>/dev/null) || deaf=${deaf:-'origin/HEAD is not set here, so what has landed is not known (git remote set-head origin -a)'}
   [ -n "$deaf" ] || [ "$n" != 0 ] || [ -n "$(git -C "$ws" status --porcelain 2>&1)" ] || nopr=--no-pr
   out=$(bash "$WT_SH" --repo "$ws" remove-if-safe "$ws" $nopr 2>&1 </dev/null); rc=$?
-  if [ "$rc" -eq 3 ] && [ -n "$deaf" ]; then   # these two rest on what origin did not say; any other reason stands
-    out=$(printf '%s\n' "$out" | WHY=$deaf awk -F'\t' '$1 == "unsafe" && ($2 == "no-pr" || $2 == "unpushed") { if (!n++) print "unsafe\tunknown\t" ENVIRON["WHY"]; next } { print }')
+  if [ "$rc" -eq 3 ] && [ -n "$deaf" ]; then   # these rest on what origin did not say; any other reason stands
+    out=$(printf '%s\n' "$out" | WHY=$deaf awk -F'\t' '$1 == "unsafe" && ($2 == "no-pr" || $2 == "unpushed" || $2 == "left") { if (!n++) print "unsafe\tunknown\t" ENVIRON["WHY"]; next } { print }')
   elif [ "$rc" -eq 3 ] && [ "$(printf '%s\n' "$out" | awk -F'\t' '$1 == "unsafe" { print $2 }')" = no-pr ]; then
     out="unsafe${TAB}no-pr${TAB}it has commits the trunk does not, and no pull request"
   fi

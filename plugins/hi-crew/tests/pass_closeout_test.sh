@@ -45,7 +45,7 @@ none 36; filed; printf 'no-pr dirty' >"$T/unsafe"; out; check 'uncommitted chang
 
 none 48; filed; mv "$O" "$O.off"; out; mv "$O.off" "$O"; check 'origin does not answer: nothing is claimed of its commits, asked again' "$(facts) $(place)" 'open there'
 none 49; filed; printf 'no-pr\tx\nunsafe\tunpushed' >"$T/unsafe"; mv "$O" "$O.off"; out; mv "$O.off" "$O"; check 'the same with commits it cannot place: asked again' "$(facts) $(place)" 'open there'
-none 51; filed; printf 'no-pr\tx\nunsafe\tbusy' >"$T/unsafe"; mv "$O" "$O.off"; out; mv "$O.off" "$O"; check 'the same with a session at work: asked again' "$(facts) $(place)" 'open there'
+none 51; filed; printf 'no-pr\tx\nunsafe\tleft\tx\nunsafe\tbusy' >"$T/unsafe"; mv "$O" "$O.off"; out; mv "$O.off" "$O"; check 'the same with a session at work: asked again' "$(facts) $(place)" 'open there'
 none 50; filed; git -C "$T/ws" config remote.origin.followRemoteHEAD never; git -C "$T/ws" remote set-head origin -d; out; check 'no origin/HEAD: asked again' "$(facts) $(place)" 'open there'
 none 47; filed; : >"$T/ws/new"; out; check 'a file no commit holds, begun after wt.sh looked: it stays' "$(facts) $(place)" 'closed there'
 

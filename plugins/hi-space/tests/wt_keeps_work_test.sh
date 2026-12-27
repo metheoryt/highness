@@ -55,6 +55,15 @@ goes "a commit replaced by a rebase that landed" "$P"
 P=$(landed loose); (cd "$P" && git switch -q --detach && echo l > l.txt && git add l.txt && git commit -qm l && c=$(git rev-parse HEAD) && git switch -q work/loose && git switch -q --detach "$c" && echo m > l.txt && git commit -q --amend -am m && git push -q origin HEAD:main && git switch -q work/loose)
 goes "a commit on no branch, amended, and that landed" "$P"
 
+P=$(landed swept); (cd "$P" && git switch -q --detach && echo x > x.txt && git add x.txt && git commit -qm x && git rebase -q --force-rebase origin/main work/swept)
+keeps "a commit on no branch, left by the rebase of another" "$P" left "is on no branch"; drop "$P"
+P=$(landed onto); (cd "$P" && git switch -q -c aside && echo x > x.txt && git add x.txt && git commit -qm x && git switch -q -c next && echo y > y.txt && git add y.txt && GIT_AUTHOR_DATE='2020-01-01T00:00:00Z' git commit -qm y && git rebase -q --onto origin/main aside && git push -q origin HEAD:main && git switch -q work/onto && git branch -q -D aside next)
+keeps "a commit a rebase left out" "$P" left "is on no branch"; drop "$P"
+# a conflict settled in the rebase changes the patch, so only the author's moment ties the two
+P=$(landed settled); (cd "$P" && git switch -q --detach && echo mine > same.txt && git add same.txt && git commit -qm same && c=$(git rev-parse HEAD) && git switch -q work/settled &&
+  git switch -q --detach && echo theirs > same.txt && git add same.txt && git commit -qm theirs && git push -q origin HEAD:main && git switch -q --detach "$c" && ! git rebase -q origin/main && echo both > same.txt && git add same.txt && GIT_EDITOR=: git rebase --continue && git push -q origin HEAD:main && git switch -q work/settled) >/dev/null 2>&1
+goes "a commit on no branch, rebased over a conflict, and that landed" "$P"
+
 P=$(landed midway); git -C "$P" rev-parse HEAD > "$R/.git/worktrees/midway/MERGE_HEAD"
 keeps "a merge under way" "$P" midway "MERGE_HEAD"
 drop "$P"
