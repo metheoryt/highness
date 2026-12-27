@@ -162,6 +162,7 @@ bash "$C" resume K-1 >/dev/null 2>&1; check 'heard: not sent again' "$(sent)" 1
 fresh "$LIVE"; relay "$T/r" >/dev/null; echo "$DEAD" >"$T/o/ctx_old"; : >"$T/o/down"
 err=$(bash "$C" resume K-1 2>&1 >/dev/null); check 'unread: not sent at the resume' "$(sent)" 1
 has 'unread: said, not passed over' "$err" 'cannot be read from Orca now; the watch looks again'
+bash "$C" deliver K-1 >/dev/null 2>&1; check 'unread: deliver says it is not done' "$?" 1
 rm "$T/o/down"; bash "$C" watch >/dev/null 2>&1; bash "$C" watch >/dev/null 2>&1
 check 'unread: the watch sends it once Orca is read, once' "$(sent)" 2
 has 'unread: as a repeat' "$(tail -n +2 "$T/o/sent")" 'send ctx_new q1 Sent again:'

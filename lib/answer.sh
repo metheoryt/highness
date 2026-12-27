@@ -103,12 +103,12 @@ ask_drop() {
   done
 }
 
-# answers_again: the watch sends what was kept for a worker that lives, which Orca did not take at the time, and looks
-# again at what Orca could not say was heard by a worker lost since. Orca is asked about no other answer.
+# answers_again: the watch sends what was kept for a worker that lives, which Orca did not take at the time, or of which
+# it could not say whether a worker lost since had heard it. Orca is asked about no other answer.
 answers_again() {
   local f key
   for f in "$DIR"/answers/*.jsonl; do
-    [ -f "$f" ] && jq -se 'any(.[]; .unsure == true or ((.mail == true or .retry == true or .for != null) and .status == "kept"))' "$f" >/dev/null 2>&1 || continue
+    [ -f "$f" ] && jq -se 'any(.[]; (.mail == true or .retry == true or .for != null) and .status == "kept")' "$f" >/dev/null 2>&1 || continue
     key=${f##*/}; key=${key%.jsonl}
     cmd_get --last "$key" >/dev/null 2>&1 && deliver "$key" >/dev/null 2>&1 </dev/null
   done

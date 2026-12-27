@@ -19,4 +19,7 @@ new; ask; say "$id" "$T/reply" >/dev/null; : >"$T/refuse"; next; bash "$C" close
 has 'a worker had it, and stopped: that is what is said' "$(stuck)" 'the worker that had what you said stopped'; hasnt 'not that none had it' "$(stuck)" 'reached no worker'
 new; ask; : >"$T/cut"; : >"$T/down"; say "$id" "$T/reply" >/dev/null; rm "$T/cut" "$T/down"; echo dead >"$T/d/ctx_a"; HI_MESSAGE_STUCK=0 look
 check 'that it had it is learnt after it was lost: not said to have reached no one' "$(stuck)" ''
+new; ask; say "$id" "$T/reply" >/dev/null; : >"$T/down"; next; HI_MESSAGE_STUCK=0 look
+has 'not known for too long whether it was heard: it stands still' "$(stuck)" 'the next one has not got it'
+rm "$T/down"; look; look; check 'known, and sent: gone' "$(stuck)" ''
 exit "$fail"

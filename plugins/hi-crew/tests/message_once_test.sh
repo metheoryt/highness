@@ -67,7 +67,16 @@ check 'of the worker itself Orca says nothing: marked too' "$(to 'Take A') $(uns
 rm "$T/silent.ctx_a"; look; check 'and sent once it does' "$(to 'Take A') $(unsure)" 'dispatch:ctx_a dispatch:ctx_b false'
 new; ask; say "$id" "$T/reply" >/dev/null; : >"$T/down"; next; rm "$T/down"
 jq '. + [{id: "m_done", run_id: "run_a", type: "worker_done", to_handle: "run:run_a", created_at: "2099-01-01T00:00:00Z", body: "Did it", payload: ({dispatchId: "ctx_a"} | tojson)}]' "$T/messages" >"$T/m" && mv "$T/m" "$T/messages"; look
-check 'it had acted on it: not sent again, and not looked at any more' "$(to 'Take A') $(unsure)" 'dispatch:ctx_a false'
+check 'it had acted on it: not sent again, and not looked at any more' "$(to 'Take A') $(row 'Take A' .status) $(unsure)" 'dispatch:ctx_a delivered false'
+new; ask; say "$id" "$T/reply" >/dev/null; : >"$T/down"; next; rm "$T/down"; echo running >"$T/d/ctx_a"; look
+check 'Orca still counts the lost one running: not known yet' "$(to 'Take A') $(unsure)" 'dispatch:ctx_a true'
+echo dead >"$T/d/ctx_a"; look; check 'then lost: sent' "$(to 'Take A')" 'dispatch:ctx_a dispatch:ctx_b'
+new; ask; say "$id" "$T/reply" >/dev/null; : >"$T/down"; next; say "$id" --add "$T/more" >/dev/null
+check 'a further word waits for it' "$(to 'mind the index')" ''; rm "$T/down"; look; look
+check 'and goes after it' "$(jq -r '[.[] | select(.to_handle == "dispatch:ctx_b") | if (.body | contains("Take A")) then "answer" else "word" end] | join(" ")' "$T/messages")" 'answer word'
+new; ask; say "$id" "$T/reply" >/dev/null; : >"$T/down"; next; rm "$T/down"
+jq -nc '[range(500) | {id: "x\(.)", run_id: "run_z", type: "status", created_at: "2099-01-01T00:00:00Z", body: "-"}]' >"$T/messages"; look
+check 'read again only past its reach: sent rather than lost' "$(to 'Take A')" dispatch:ctx_b
 
 echo '--- a question asked through Orca, its worker waiting in the ask'
 new; jq '. + [{id: "msg_q", run_id: "run_a", type: "question", from_handle: "dispatch:ctx_a", dispatch_id: "ctx_a", to_handle: "run:run_a", created_at: "2026-12-20T10:00:00Z", subject: "Which?", body: "Which?", payload: ({question: "Which?", dispatchId: "ctx_a"} | tojson)}]' "$T/messages" >"$T/m" && mv "$T/m" "$T/messages"; cp "$T/messages" "$T/m1"
