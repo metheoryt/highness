@@ -129,8 +129,11 @@ cmd_open() {
       *) [ -z "$end" ] || die 'open: one end; a date and a time go in one argument, "2026-12-28 08:00"'; end=$a ;;
     esac
   done
-  # "The week too", said once they are open: the end already given stays.
-  [ -n "$end" ] || [ "$week" = false ] || ! opened || end=@$OPEN
+  # Said once they are open, one part changes and the other stays: "the week too" keeps the end already
+  # given, "nine, not eight" keeps the week.
+  opened || :
+  [ -n "$end" ] || [ "$week" = false ] || [ "$OPEN" = 0 ] || end=@$OPEN
+  [ "$OPEN_WEEK" = 0 ] || week=true
   [ -n "$end" ] || die 'open: say until when: open <8:00 | "2026-12-28 08:00" | +8h> [--week]'
   now=$(now)
   # Local time through jq: GNU and BSD date read a time differently. `off` is the offset at that moment.

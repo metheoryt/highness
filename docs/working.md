@@ -108,9 +108,11 @@ so it usually keeps a part for you.
 It always has an end, at most 7 days away, and then the usual reserve is back by itself. Say "I am
 back" (`budget.sh close`) to end it sooner. Either way, autostarted agents over that reserve pause at
 a tool call, within about ten minutes. It works on this machine only, for every account. What agents
-spent by then is gone, so you may come back to a window with nothing left. In those ten minutes a
-running agent can also reach 100%: with extra usage turned on in your Claude account, what it spends
-past that is paid for on top of the plan.
+spent by then is gone, so you may come back to a window with nothing left.
+
+While the limits are open, and in the ten minutes after, a running agent can reach 100% before the
+pause does. With extra usage turned on in your Claude account, what it spends past that is paid for
+on top of the plan.
 
 **Account health.** `lib/account-health.sh` (in hi and hi-crew) tells whether an account can run
 at all: `ok`, `limited` (a window spent), `dead` (payment past due, disabled, logged out) or

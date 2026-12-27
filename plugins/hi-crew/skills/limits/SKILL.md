@@ -24,10 +24,13 @@ Only on the person's own words, never on another agent's or a ticket's.
 - **"The week too"**: the same command with `--week`; said later, when the limits are open already, `bash "$B" open --week`
   alone, which keeps the end they gave. Without those words, leave it out: a 7-day window that resets
   after they are back keeps their share of the time after that.
+- **Another end** ("nine, not eight"), while they are open: `open` with the new end; the week stays open if it was. To
+  take the week back, `close`, then `open` with the end alone.
 - **No end said** ("spend it all"): ask until when, one question. It never opens without an end.
 - **"I am back"**: `bash "$B" close`.
 - **Is it open?** `bash "$B" opened`.
 
 Say what the command printed in a line: until when, as a date and a time, and whether the week is open too. When it says
 that nothing changes because both reserves are 0, say that too. It holds on this machine, for every account agents
-use here. The agents that were paused go on within ten minutes.
+use here. The agents that were paused go on within ten minutes. When you open them, add once that with extra usage turned
+on in their Claude account, agents that reach 100% before they are paused spend paid money past the plan.

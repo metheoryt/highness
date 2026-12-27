@@ -73,6 +73,10 @@ check '...and from 23:30 the evening before: the next morning, not the one after
 # "The week too", said later: the end they gave stays.
 bash "$B" open +3h >/dev/null; HI_NOW=$((HI_NOW + 3600)) bash "$B" open --week >/dev/null
 check 'the week added an hour later keeps the end' "$(jq -c '[.until, .week]' "$T/state/limits-open.json")" "[$((HI_NOW + 3 * H)),true]"
+bash "$B" open +4h >/dev/null
+check 'another end, said while open, keeps the week' "$(jq -c '[.until, .week]' "$T/state/limits-open.json")" "[$((HI_NOW + 4 * H)),true]"
+HI_NOW=$((HI_NOW + 5 * H)) bash "$B" open +1h >/dev/null
+check 'opened anew after the end: the week is not carried over' "$(jq -c .week "$T/state/limits-open.json")" false
 bash "$B" close >/dev/null; echo '{"until":1,"week":false}' >"$T/state/limits-open.json"
 before=$(cat "$T/state/limits-open.json")
 for e in '' eight 25:00 '2033-05-17 08:00' +200h '2033-05-20'; do
