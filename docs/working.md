@@ -714,7 +714,7 @@ bash lib/jobs.sh add look-trials '{"run": "\"${HIGHNESS_BIN_DIR:-$HOME/.local/bi
 
 - **When it spends:** the job asks every day, and calls a model only when the reader's instructions or model changed since the last score, or that score is 28 days old.
   A run is two calls for each change of the set and one for the score: 17 for the eight changes here, all changes at once, about three minutes. It does not start
-  once your plan is past the budget line.
+  once your plan is past the budget line, and when the plan has no room or does not say, it asks again the next day.
 - **The score** is how many of the known defects were named, and how many defects were named in changes that have none (false alarms). `crew.sh look-trials show` lists every score, and beside each
   how many of the reader's remarks on real changes workers fixed or made a ticket of.
 - **A fall** is three known defects fewer than the average since the last fall, or none named at all, or three false alarms more: four runs of the same reader named 10 to 13 of 13. The set then runs once more; when that is a fall too, the weekly sheet gets one line.

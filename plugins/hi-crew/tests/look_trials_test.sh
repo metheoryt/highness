@@ -44,7 +44,7 @@ check 'the score: defects named, clean changes flagged' "$(score '[.known, .foun
 has 'the scorer is given the known defects' "$(cat "$T/scored")" 'empty is lost'
 hasnt '…and no clean change' "$(cat "$T/scored")" "${good:0:12}"
 fresh; out=$(trials); check 'nothing changed: not due, no call' "$out $(calls)" 'not due 0'
-check '…after 28 days it is' "$(HI_NOW=$(($(date +%s) + 29 * 86400)) trials >/dev/null; calls)" 5
+out=$(HI_NOW=$(($(date +%s) + 29 * 86400)) trials); check '…after 28 days it is, and says why' "$(calls) $(printf '%s' "$out" | sed -n 1p)" '5 the look is tried on past changes: the last score is 28 days old'
 
 # --- a model or its instructions changed
 fresh; jq -nc '{kind: "report", crew: "look", look: "l1", key: "k", status: "looked", model: "claude-next", prompt: "1", items: []}' | bash "$R" log append -
@@ -59,7 +59,7 @@ echo '{"found": []}' >"$T/judged"; fresh; out=$(trials)
 check 'a fall: the set runs once more before it counts' "$(calls) $(score '[.found, .settled, .fell]')" '10 [0,true,true]'
 check '…and is one line for the weekly sheet' "$(offers 'map(.type) | join(" ")')" look
 has '…with the score before it' "$(offers '.[0].text')" 'of 3 known defects it named 0, on average 3 before'
-has '…and what changed' "$(offers '.[0].text')" 'its instructions changed, its model went from claude-next to claude-last.'
+has '…and what changed' "$(offers '.[0].text')" "Changed in that time: its instructions, $(date -u +%Y)"
 fresh; check 'told once: not due again' "$(trials) $(calls)" 'not due 0'
 has 'the scores stand side by side' "$(bash "$C" look-trials show | tail -1)" 'named 0 of 3 known defects'
 
@@ -79,6 +79,7 @@ named() { jq -nc --arg c "${bad:0:12}" --argjson n "$1" '{found: [range(1; $n + 
 for n in 6 4 2; do named $n; six; done
 check 'a slow slide is held against the average: a fall' "$(score '[.found, .fell]') $(offers length)" '[2,true] 1'
 named 3; six; named 2; six; check '…and once told, it is not told again' "$(score .fell) $(offers length)" 'false 1'
+rm -rf "$T/state"; named 6; six; named 0; six; named 6; six; named 3; six; check 'repaired, a new fall is told: the old low score is no part of the measure' "$(offers length)" 2
 
 # Two models in turn: each is tried once, not at every turn.
 rm -rf "$T/state"; echo "$both" >"$T/judged"
@@ -122,9 +123,9 @@ echo claude-opus-5-6 >"$T/model"; echo "$both" >"$T/judged"
 
 # --- what fails is not a miss
 rm -rf "$T/state"; fresh; out=$(HI_BUDGET_RESPONSE=fail trials); rc=$?
-check 'the room in the plan is not known: asked again later, no change is tried' "$rc $(calls)" "75 0"; has '…and said' "$out" 'not now:'
+check 'the room in the plan is not known: no failure, no change is tried' "$rc $(calls)" "0 0"; has '…and said' "$out" 'not now:'
 jq -nc '{five_hour: {utilization: 7, resets_at: null}, seven_day: {utilization: 30, resets_at: null}, limits: [{kind: "weekly_scoped", percent: 100, scope: {surface: null}, scope_key: "opus"}]}' >"$T/usage"
-out=$(trials); rc=$?; usage 30; check 'its window is spent: a failure, so the queue waits longer' "$rc $(calls)" '1 0'
+out=$(trials); rc=$?; usage 30; check 'nor when its window is spent' "$rc $(calls) $(score .)" '0 0 '
 rm -rf "$T/state"; : >"$T/broken-two"; out=$(trials); rc=$?; rm -f "$T/broken-two"
 check 'a trial cut short: no score' "$rc $(score .)" '1 '; has '…and named' "$out" "${bad:0:12} was not tried"
 echo "{\"found\": [{\"change\": \"${bad:0:12}\", \"known\": 1, \"by\": \"d9\"}, {\"change\": \"${bad:0:12}\", \"known\": 7, \"by\": \"d1\"}]}" >"$T/judged"

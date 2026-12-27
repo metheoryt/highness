@@ -20,7 +20,7 @@
 # Record: {kind: report, crew: look-score, score: <id>, set, model, prompt, known, found, clean, flagged (clean
 # changes with a defect named), alarms (defects named on them), settled, fell, against: {found, alarms}, runs: [{head,
 # look, known, found: [<its number>], defects}]}. A trial counts for the first score logged after it, so a run
-# cut off goes on where it was. Exit 0: scored or not due; 75: the budget line, or the plan's figures cannot be read; 1: no room in the plan, a trial or the scoring
+# cut off goes on where it was. Exit 0: scored, not due, or no room in the plan is known now; 75: the budget line; 1: a trial or the scoring
 # failed, what was done is kept; 2: refused.
 # From the average so far. Four runs of the same reader named 11, 13, 11 and 10 of 13 defects, and 0, 0, 1 and 2
 # on the clean changes (2026-12-27).
@@ -30,21 +30,22 @@ LOOK_AGAIN=28
 # lt_state <set> <prompt> <{<head>: <its ticket's checksum>}>: {why (null: not due), confirm, model, prev, done: {<head>:
 # its trial}}. prev, what a score is held against, is the average since the last fall that was told: against the last
 # one alone a slow slide would never be a fall, against the best one a lucky run would make falls of ordinary ones.
-# last: the newest score, for what has changed since.
 lt_state() {
   reg log read --kind report | jq -cs --arg set "$1" --arg p "$2" --argjson heads "$3" --argjson now "${HI_NOW:-$(date +%s)}" --argjson days "$LOOK_AGAIN" '
     ([.[] | select((.crew == "look" or .crew == "look-trial") and .status == "looked" and .model != "unknown") | .model] | last) as $m
     | [.[] | select(.crew == "look-score" and .set == $set)] as $s | ($s | last) as $last
     | [$s[] | select(.settled)] as $ok | ($ok | last) as $new
+    | $ok[(($ok | map(.prompt != $p) | rindex(true)) // -1) + 1:] as $same   # since the prompts are what they are
+    # A fall that was told is the measure only until the next score: a repaired look is held against what it does now.
+    | ($ok[(($ok | map(.fell) | rindex(true)) // -1) + 1:] | if . == [] then $ok[-1:] else . end) as $base
     | ($last != null and $last.settled == false and $last.prompt == $p and $last.model == $m) as $confirm
-    | {model: $m, confirm: (if $confirm then $last.score else null end),
-       last: $new, prev: ($ok[(($ok | map(.fell) | rindex(true)) // 0):]
-         | if . == [] then null else {found: (map(.found) | add / length), alarms: (map(.alarms) | add / length)} end),
+    | {model: $m, now: $now, confirm: (if $confirm then $last.score else null end),
+       prev: ($base | if . == [] then null else {found: (map(.found) | add / length), alarms: (map(.alarms) | add / length), runs: map({at, prompt, model})} end),
        why: (if $confirm then "to see whether its fall repeats" elif $new == null then "this set has no score yet"
          elif $new.prompt != $p then "its instructions changed"
          # One tried lately with these prompts is not tried again at each turn between two models.
-         elif $m != null and all($ok[(($ok | map(.prompt != $p) | rindex(true)) // -1) + 1:][]; .model != $m or .at <= ($now - $days * 86400 | todate)) then "the model behind it is now \($m)"
-         elif $new.at > ($now - $days * 86400 | todate) then null
+         elif $m != null and all($same[]; .model != $m) then "the model behind it is now \($m)"
+         elif any($same[]; ($m == null or .model == $m) and .at > ($now - $days * 86400 | todate)) then null
          else "the last score is \($days) days old" end),
        done: (.[((map(.score == $last.score and .crew == "look-score") | rindex(true)) // -1) + 1:]
          | map(select(.crew == "look-trial" and .status == "looked" and .second == null and .prompt == $p and .model == $m and .ticket != null and .ticket == $heads[.head]
@@ -91,11 +92,8 @@ cmd_look_trials() {
     [ "$(printf '%s' "$st" | jq -r '.why // empty')" ] || { echo 'not due'; return 0; }
     printf 'the look is tried on past changes: %s\n' "$(printf '%s' "$st" | jq -r .why)"
     lt_room || { echo 'stopped at the budget line'; exit 75; }
-    bad=$(look_room opus); case $? in
-      0) ;;
-      3) echo "not now: $bad"; exit 75 ;;
-      *) echo "crew: look-trials: $bad" >&2; exit 1 ;;   # not over at the next tick: the queue waits its `retry`
-    esac
+    # No failure, which would come to the person, nor a try at every tick: the job asks again on its next day.
+    bad=$(look_room opus) || { echo "not now: $bad"; return 0; }
     while IFS= read -r c <&3; do
       k=$(printf '%s' "$c" | jq -r .commit); t=$(printf '%s' "$c" | jq -r .ticket)
       [ "$(printf '%s' "$st" | jq --arg h "$k" '.done | has($h)')" = false ] || continue
@@ -122,17 +120,19 @@ cmd_look_trials() {
         found: [$f[0][] | select(.change == $c.commit[:12]) | .known], defects: ([$t.items[] | select(.kind == "defect")] | length)}) as $r
       | {kind: "report", crew: "look-score", score: $id, set: $set, model: $s.model, prompt: $p, known: ($r | map(.known) | add), found: ($r | map(.found | length) | add),
          clean: ([$r[] | select(.known == 0)] | length), flagged: ([$r[] | select(.known == 0 and .defects > 0)] | length),
-         alarms: ([$r[] | select(.known == 0) | .defects] | add // 0), against: $s.prev, runs: $r}
+         alarms: ([$r[] | select(.known == 0) | .defects] | add // 0), against: ($s.prev | if . then {found, alarms} else null end), runs: $r}
       | .fell = ($s.prev != null and ((.found == 0 and $s.prev.found > 0) or .found <= $s.prev.found - $by or .alarms >= $s.prev.alarms + $by))
       | .settled = (.fell == false or $s.confirm != null)' "$w/cases") || die 'look-trials: the score could not be counted'
     if [ "$(printf '%s' "$score" | jq '.fell and .settled')" = true ]; then
       # Offered before it is logged: a line that could not be kept is tried again, and its key brings it once.
-      line=$(printf '%s' "$score" | jq -c --argjson s "$st" '$s.prev as $p | $s.last as $l | {type: "look", key: $s.confirm,
-        text: ("The fresh agent that reads a change before its merge got worse, twice: of \(.known) known defects it named \(.found), on average \($p.found | . * 10 | round / 10) before; false ones on clean changes \(.alarms), \($p.alarms | . * 10 | round / 10) before. Since the last score "
-          + ([(select(.prompt != $l.prompt) | "its instructions changed"), (select(.model != $l.model) | "its model went from \($l.model) to \(.model)")]
-            | if . == [] then "neither its instructions nor the name of its model changed" else join(", ") end) + "."),
-        do: ("File a ticket to repair it: " + (if .prompt != $l.prompt then "go through what changed in lib/look-prompt.md and lib/look-again.md since \($l.at[:10]), or put it back"
-          else "pin the earlier model in lib/look.sh while there is one, or fit its instructions to the new one" end) + ". The scores: crew.sh look-trials show")}')
+      line=$(printf '%s' "$score" | jq -c --argjson s "$st" '$s.prev as $p
+        # What changed among the scores it is held against and since, each with the day of the first score that had it.
+        | ($p.runs + [{prompt, model, at: ($s.now | todate)}]) as $r
+        | def seen(f): [range(1; $r | length) as $i | select(($r[$i] | f) != ($r[$i - 1] | f)) | $r[$i].at[:10]] | last // empty;
+        {type: "look", key: $s.confirm,
+        text: ("The fresh agent that reads a change before its merge got worse, twice: of \(.known) known defects it named \(.found), on average \($p.found | . * 10 | round / 10) before; false ones on clean changes \(.alarms), \($p.alarms | . * 10 | round / 10) before. Changed in that time: "
+          + ([(seen(.prompt) | "its instructions, \(.)"), (seen(.model) | "its model, \(.)")] | if . == [] then "neither its instructions nor its model" else join("; ") end) + "."),
+        do: "File a ticket to repair it, from what changed last: go through or put back lib/look-prompt.md and lib/look-again.md, or pin the earlier model in lib/look.sh while there is one. The scores: crew.sh look-trials show"}')
       bash "$HERE/weekly.sh" offer "$line" >/dev/null || { echo 'crew: look-trials: the line for the weekly sheet could not be kept' >&2; exit 1; }
     fi
     printf '%s' "$score" | look_log || exit 2
