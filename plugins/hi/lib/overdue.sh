@@ -235,27 +235,51 @@ answer_entry() {
   rm -f "$DIR/inbox/.entries/$1.json"
 }
 
+# od_unswept: how many loose ends lie where no sweep job goes (each covers its project: `dir`, an umbrella's clones with it).
+od_unswept() {
+  local ends d c in=''
+  ends=$(printf '%s\n' "$OD_ALL" | jq -c 'select(.kind == "pointer" and .source == "turns" and (has("key") | not) and ((.refs // []) | length) == 0) | {id, d: ((.clone // "") as $c | if $c != "" then $c else .cwd // "" end)}')
+  [ -n "$ends" ] || { echo 0; return 0; }
+  in=$(bash "$CONFIG" get --user .crew.jobs 2>/dev/null | jq -r '.[]? | select(type == "object" and .recommended == "sweep") | .dir // empty' \
+    | while IFS= read -r d; do
+        case "$d" in ("~"|"~/"*) d="$HOME${d#\~}" ;; esac
+        d=$(cd "$d" 2>/dev/null && pwd -P) || continue
+        # As sweep.sh, loose_items, has it: an umbrella's sweep goes through any checkout under it as well.
+        printf '%s\n' "$d"; [ ! -f "$d/repos.txt" ] || printf '%s/\n' "$d"
+        bash "$HERE/umbrella.sh" project "$d" 2>/dev/null </dev/null | cut -f1
+      done)
+  printf '%s\n' "$ends" | jq -r .d | sort | uniq -c | while read -r c d; do
+    # Its folder is gone: no sweep goes through it (sweep.sh).
+    [ -d "$d" ] || { echo "$c"; continue; }
+    d=$( . "$HERE/threads-read.sh"; r=$(_repo "$d"); cd "${r:-$d}" 2>/dev/null && pwd -P)
+    printf '%s\n' "$in" | D=${d:-?} awk '$0 == ENVIRON["D"] || (/\/$/ && index(ENVIRON["D"], $0) == 1) { ok = 1 } END { exit !ok }' || echo "$c"
+  done | awk '{ n += $1 } END { print n + 0 }'
+}
+
 # overdue_line: under the listing, of the whole machine: how much is open, how much is held back, when the searches last ran
 # and what they could not read, so that a list that is not whole, or a search that stopped, is seen. In the words of WORDS.
 overdue_line() {
-  local rest last jobs ran on='' j
+  local unswept=0 rest last jobs ran on='' j
   if { [ -z "$OD_READ" ] && ! od_load; } || ! rest=$(od_unraised); then echo 'begun work: the register could not be read' | said_lines; return 0; fi
   [ "$(bash "$CONFIG" get --user '.begun.enabled' 2>/dev/null)" != true ] || on=1
   jobs=$(bash "$CONFIG" get --user .crew.jobs 2>/dev/null | jq -c '[to_entries[]? | select((.value | type) == "object" and .value.recommended == "sweep") | .key]' 2>/dev/null); [ -n "$jobs" ] || jobs='[]'
   # A job's entry is there after a failed run too: only one that ended well (register.sh, `failed`)
   # went through them, and only one of the entry as it is now.
   ran=$(printf '%s' "$jobs" | jq -r '.[]' | while IFS= read -r j; do reg log read --entry "$j" --kind report </dev/null | jq -c 'select(if (.exit | type) == "number" then .exit == 0 else .confirmed_by != "exit" end) | {(.entry): .at}'; done | jq -sc 'reduce .[] as $r ({}; . + $r)'); [ -n "$ran" ] || ran='{}'
+  [ "$jobs" = '[]' ] || unswept=$(od_unswept)
   last=$(jq -c 'objects' "${DIR%/crew}/begun/last.json" 2>/dev/null); [ -n "$last" ] || last='{}'
-  printf '%s\n' "$OD_ALL" | jq -rs --argjson l "$last" --argjson now "$(od_now)" --arg on "$on" --argjson jobs "$jobs" --argjson ran "$ran" --argjson held "$(printf '%s\n' "$rest" | grep -c .)" --argjson words "${WORDS:-[]}" "$JQ_SAY"'
+  printf '%s\n' "$OD_ALL" | jq -rs --argjson l "$last" --argjson now "$(od_now)" --arg on "$on" --argjson jobs "$jobs" --argjson ran "$ran" --argjson unswept "${unswept:-0}" --argjson held "$(printf '%s\n' "$rest" | grep -c .)" --argjson words "${WORDS:-[]}" "$JQ_SAY"'
     [(map(select(.kind == "pointer")) | "begun work: \(length) open"), "\($held) overdue and held back",
      (if $on == "" then "the clones are not searched, that is off" elif $l.at == null then "the clones were not searched yet"
       elif $now - ($l.at | fromdateiso8601) >= 259200 then "the search of the clones has STOPPED, last on \($l.at[:10])"
       else "the clones searched on \($l.at[:10])" end),
      (if $on == "" then empty else ($l.unread // []) | map(.repo | split("/") | last) | unique | select(length > 0) | "not read in full: \(join(", "))" end),
+     (if $on == "" then empty else ([$l.unsure[]?.id] - map(.id) | unique | length) | select(. > 0) | "\(.) more it could not tell of" end),
      (map(select(.kind == "recurring-job" and (($ran[.id] // "") >= (.created_at // "") and $ran[.id] != null))) as $s
       | if $jobs == [] then (if any(.[]; .source == "turns") then "no job goes through the loose ends" else empty end)
         else (if ($jobs - ($s | map(.id))) != [] then "a sweep of the loose ends has NOT RUN yet" else empty end), if $s == [] then empty else ($s | map(.reported_at // "") | min | if . == "" then "?" else .[:10] end) as $d
-          | if any($s[]; (.missed // 1) > 0) then "the sweep of the loose ends has STOPPED, last on \($d)" else "the loose ends gone through on \($d)" end end end)]
+          | if any($s[]; (.missed // 1) > 0) then "the sweep of the loose ends has STOPPED, last on \($d)" else "the loose ends gone through on \($d)" end end end),
+     (if $unswept > 0 then "\($unswept) loose ends lie where no sweep goes" else empty end)]
     | map(say) | join("; ")'
 }
 

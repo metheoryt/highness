@@ -227,7 +227,7 @@ States: open → driven ⇄ parked → done | dropped.
 - A dropped goal carries its reason. `plugins/hi-crew/tests/goal_test.sh::drop needs a reason`
 - A goal another entry names as parent is neither done nor dropped. `plugins/hi-crew/tests/goal_test.sh::a goal that is the parent of another entry is not done`
 - Any number of goals may be driven: driven and parked mark the person's focus, and driving one never warns about a count. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/goal_test.sh::driving a third says nothing`, `plugins/hi-crew/tests/goal_test.sh::five driven at once`
-- A goal's plan is an ordered list of links, and the order of its work is written nowhere else; a script shows a closed ticket still in it, an open one it lacks, and a ticket whose "after" contradicts it. (metheoryt, 2026-12-24) Held by: nothing; not built: #595.
+- A goal's plan is an ordered list of links, and the order of its work is written nowhere else; a script shows a closed ticket still in it, an open one it lacks, and a ticket whose "after" contradicts it. It changes nothing, and what it could not read is said. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/plan_order_test.sh`
 
 ## Small items
 The direction "settle small items", parent the person: where a pointer to work lands until it
@@ -838,7 +838,7 @@ Leans on: git worktrees, Orca. (metheoryt, 2026-12-22)
 - Removed only when every check answers: what cannot be told is a reason to stay, and no removal here is by force. `plugins/hi-space/tests/wt_sweep_holds_test.sh::processes cannot be listed: stays`, `plugins/hi-space/tests/wt_sweep_timer_test.sh::orca: never by force`
 - One with no work done in it is not landed until it stood untouched for a day and its ticket is done: its agent may be about to begin, or have asked and lost its session. (metheoryt, 2026-12-23) `plugins/hi-space/tests/wt_sweep_holds_test.sh::fresh, nothing done in it: stays`
 - A file git ignores holds a removal unless it can be made again: dependencies, a cache, a link, the main checkout's copy, what the setup made and nobody edited. (metheoryt, 2026-12-23) `plugins/hi-space/tests/wt_sweep_holds_test.sh::notes in an ignored folder`
-- Unlanded and forgotten, it comes up as a piece of work past its due, never as a question about a folder. (metheoryt, 2026-12-23) Held by: nothing; not built: #607.
+- Unlanded and forgotten, it comes up as a piece of work past its due, never as a question about a folder. (metheoryt, 2026-12-23) `plugins/hi-space/tests/wt_begun_forgotten_test.sh`
 
 ## Return
 Coming back to a piece of work by a few words: what it was about, what was decided, what is left, the
