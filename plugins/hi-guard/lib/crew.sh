@@ -921,20 +921,21 @@ cmd_worker_flags() {
 # the worker's pane when one shows, and that starting it again would run the task twice. With `brief`, it was
 # the worker's brief: how to give it to a worker the question kept it from.
 unseen_start() {
-  local d pane=${1:-} k='' at say
+  local d pane=${1:-} k='' at say held=''
   d=$(printf '%s' "$OC_OUT" | jq -r '.result.dispatchId // ""' 2>/dev/null)
   [ -n "$pane" ] || pane=$(worker_show "$d" \
     | jq -r '.result.terminal // empty | strings' 2>/dev/null) || pane=''
   [ -z "$pane" ] || k=$(screen_settled "$(orca_cmd)" "$pane") || k=''
   at=${pane:+ (pane $pane)}
   case "$(printf '%s' "$OC_OUT" | jq -r '.result.state // ""' 2>/dev/null)" in
-    starting) printf 'its new Dispatch %s%s is recorded, but the agent was not ready: Orca still holds the brief and hands it over once it is' "$d" "$at" ;;
+    starting) held=1; printf 'its new Dispatch %s%s is recorded, but the agent was not ready: Orca still holds the brief and hands it over once it is' "$d" "$at" ;;
     *) printf 'its new Dispatch %s%s is recorded, but Orca did not see the worker take the brief' "$d" "$at" ;;
   esac
   [ -z "$OC_ERR" ] || printf ' (%s)' "$(printf '%s\n' "$OC_ERR" | sed -n 1p)"
   if [ -n "$k" ]; then
-    printf '. That pane waits on %s. Only the person can answer it, there; the brief may be lost to it' "$(screen_say "$k")"
-    [ "${2:-}" != brief ] || ! say=$(brief_again "$d") || printf '. Once they have, and it sits idle with no brief, this gives it: %s' "$say"
+    printf '. That pane waits on %s. Only the person can answer it, there' "$(screen_say "$k")"
+    [ -n "$held" ] || printf '; the brief may be lost to it'
+    [ -n "$held" ] || [ "${2:-}" != brief ] || ! say=$(brief_again "$d") || printf '. Once they have, and it sits idle with no brief, this gives it: %s' "$say"
   else
     printf '. Look at the worker before anything else'
   fi
@@ -3595,12 +3596,16 @@ find_pr() { # <facts json>
   [ -n "$branch" ] || branch=$(printf '%s' "$1" | jq -r '.branch // empty')
   [ -n "$branch" ] || return 1
   url=$(cd "$ws" && bash "$HERE/forge.sh" pr view --head "$branch" 2>/dev/null </dev/null) || url=''
-  # No answer, no login or no tool is not the same as none. A host no one configured never answers: nothing to wait for.
-  printf '%s' "$url" | jq -e '.state | IN("none", "unknown")' >/dev/null 2>&1 || none=2
+  # No answer, no login, no tool or a team's command that cannot tell is not the same as none. A host no one
+  # configured never answers: nothing to wait for.
+  printf '%s' "$url" | jq -e '.state == "none" or (.state == "unknown" and (.reason // "" | startswith("unknown forge ")))' >/dev/null 2>&1 || none=2
   printf '%s' "$url" | jq -er '.url // empty' 2>/dev/null && return 0
   [ "$(git -C "$ws" remote 2>/dev/null | grep -c .)" -gt 1 ] || return $none
-  # Asked of both repositories, so its silence is no "none" either.
-  url=$(cd "$ws" && gh pr list --head "$branch" --state all --limit 20 --json number,url 2>/dev/null) || return 2
+  # Its silence is no "none" either, but of remotes it knows nothing of, where it never answers.
+  if ! url=$(cd "$ws" && gh pr list --head "$branch" --state all --limit 20 --json number,url 2>/dev/null); then
+    git -C "$ws" remote -v 2>/dev/null | grep -i github >/dev/null && return 2
+    return $none
+  fi
   printf '%s' "$url" | jq -er 'max_by(.number) | .url // empty' 2>/dev/null || return $none
 }
 
@@ -5872,7 +5877,7 @@ EOF
   } >"$sf"
   # Kept for a question on the pane that takes the text (brief_again).
   cp "$sf" "$DIR/specs/$key.note.md" 2>/dev/null || warn "resume: $key: the note it gets could not be kept ($DIR/specs/$key.note.md)"
-  start_run resume "$key" "$(facts_root "$facts")" "$(jq -nc --argjson f "$facts" --arg d "$d" --arg p "$pane" --arg s "$sid" --arg n "$DIR/specs/$key.note.md" '
+  resume_run "$ws" resume "$key" "$(facts_root "$facts")" "$(jq -nc --argjson f "$facts" --arg d "$d" --arg p "$pane" --arg s "$sid" --arg n "$DIR/specs/$key.note.md" '
     {resumed_in: $p, session: $s, reopened: null, resumed_note: $n, resumed: (($f.resumed // []) + (if $d != "" then [$d] else [] end))}')" --spec-file "$sf" \
     --task-title "$key: $title (resumed)" --terminal "$pane" --run "$run" ${handle:+--from "$handle"}
   rc=$?
@@ -5885,6 +5890,19 @@ EOF
   [ $rc -eq 0 ] || { warn "resume: $key: $(unseen_start "$pane" brief)"; return 5; }
   printf 'crew: resume: %s got a new Dispatch %s, its chat kept\n' "$key" "$where" >&2
   return 0
+}
+
+# resume_run <workspace> <start_run's arguments…>: start_run with the workspace's budget pause gone first: markers are
+# by workspace, and the new worker may be paused at its first call. Nothing started: the pause is there again, for a
+# session that still runs.
+resume_run() {
+  local ws=$1 kept rc; shift
+  kept=$(mktemp -d "${TMPDIR:-/tmp}/hi-crew-held.XXXXXX") || die 'resume: no temp file'
+  bash "$HERE/hold.sh" drop "$ws" "$kept" >/dev/null 2>&1
+  start_run "$@"; rc=$?
+  [ $rc -ne 1 ] || bash "$HERE/hold.sh" back "$kept" >/dev/null 2>&1
+  rm -rf "$kept"
+  return $rc
 }
 
 # ws_orphaned <workspace> [<orphaned paths>]: whether Orca left that workspace with only orphaned
@@ -6132,7 +6150,7 @@ cmd_resume() {
   # compaction; `spec` stays the original (the next resume builds on it).
   noted="$DIR/specs/$key.resumed.md"
   cp "$sf" "$noted" 2>/dev/null || { warn "resume: $key: its spec with the note could not be kept ($noted)"; noted=''; }
-  start_run resume "$key" "$root" "$(jq -nc --argjson f "$facts" --arg d "$d" --arg pr "$pr" --arg n "$noted" '
+  resume_run "$ws" resume "$key" "$root" "$(jq -nc --argjson f "$facts" --arg d "$d" --arg pr "$pr" --arg n "$noted" '
     {reopened: null, resumed_note: null, resumed: (($f.resumed // []) + (if $d != "" then [$d] else [] end))}
     + (if $n != "" then {resumed_spec: $n} else {} end)
     + (if $pr != "" and ($f.pr // "") == "" then {pr: $pr} else {} end)')" --spec-file "$sf" --task-title "$key: $title (resumed)" \

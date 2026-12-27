@@ -551,6 +551,9 @@ has 'and that names its Task and its spec' "$out" "Task task_new, Dispatch ctx_n
 has 'and that file is the note it was sent, the kept answer in it' "$(cat "$S/specs/AB-1.note.md")" '  > Yes, rename it'
 inpane FAKE_START=1 FAKE_STATE=starting FAKE_WARN='agent_not_ready: the agent is still starting'
 unseen 'agent not ready'
+inpane FAKE_START=1 FAKE_STATE=starting FAKE_WARN='agent_not_ready: the agent is still starting' FAKE_SCREEN_STARTED="$T/account.scr"
+has 'still starting, a question on its pane: named' "$out" 'This session belongs to another account'
+hasnt 'still starting: Orca gives the brief itself, so no command gives it twice' "$out" 'orchestration send --to'
 inpane FAKE_START=1 FAKE_STATE=
 unseen 'a receipt with no state'
 fresh; rm -rf "$T/proc" "$P"/*.jsonl; rm -f "$FAKE_LOG.send" "$FAKE_LOG.create"

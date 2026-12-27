@@ -15,6 +15,10 @@ check "the new worker's own pause stays" "$(ls "$T/state/held")" 'new.json'
 rm -f "$T/state/held"/*
 lose; paused; live 20 20; FAKE_FAIL=1 run
 check 'the resume started nothing: its pause is there again' "$(ls "$T/state/held")" '1.json'
+lose; paused; live 20 20; FAKE_NOSAY=1 run
+check 'whether it started a worker is not known: the pause of the dead one stays gone' "$(ls "$T/state/held" | grep -c .)" 0
+lose; paused; ORCA_TERMINAL_HANDLE=term_1 bash "$C" resume AB-1 >/dev/null 2>&1
+check 'resumed by hand: the pause of the dead one is gone too' "$(starts) $(ls "$T/state/held" | grep -c .)" '1 0'
 rm -f "$T/state/held"/*
 
 # --- no PR recorded, and the forge does not answer: not the same as no PR
@@ -29,7 +33,11 @@ run; idle 'no PR recorded, no login for its forge: not now'
 # A second remote may be the fork's parent: gh is asked of both, and says nothing.
 G remote add upstream https://github.com/up/app.git; printf '#!/bin/sh\nexit 4\n' >"$T/bin/gh.new"; chmod +x "$T/bin/gh.new"
 [ ! -e "$T/bin/gh" ] || mv "$T/bin/gh" "$T/gh.was"; mv "$T/bin/gh.new" "$T/bin/gh"
+lose; noted; forge "echo '{\"state\":\"unknown\"}'"; G remote remove upstream; run; idle "the team's own command cannot tell: not now"
+G remote add upstream https://github.com/up/app.git
 lose; noted; forge "echo '{\"state\":\"none\"}'"; run; idle 'none in its own repo, and the parent is not known: not now'
+G remote set-url upstream https://git.example/up/app.git
+lose; noted; run; check 'no remote gh knows: its silence is not waited for' "$(starts)" 1
 rm "$T/bin/gh"; [ ! -e "$T/gh.was" ] || mv "$T/gh.was" "$T/bin/gh"; G remote remove upstream
 G remote set-url origin https://github.com/acme/app.git
 lose; noted; forge "echo '{\"state\":\"none\"}'"; run; check 'the forge says there is none: resumed' "$(starts)" 1

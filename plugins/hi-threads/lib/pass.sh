@@ -436,7 +436,7 @@ pass_gone() {
       inbox "$(printf '%s' "$t" | jq -c '[.run]')" | jq -e --arg d "$d" --argjson at "${which#* }" \
         'any(.[]; .type == "worker_done" and .dispatch == $d and (.created_at | '"$MAIL_AT"' // 0) > $at)' >/dev/null 2>&1 ;;
     approval) jq -e '(.state | IN("merged", "closed")) or .approvals == []' "$snap" >/dev/null 2>&1 ;;
-    lost|failed) [ "$d" != "$which" ] ;;
+    lost|failed|take) [ "$d" != "$which" ] ;;
     # Its pull request was found since: the ticket goes on from that.
     unclosed) [ "$d" != "$which" ] || { [ -n "$(fact "$t" pr)" ] && jq -e '.state | IN("open", "merged")' "$snap" >/dev/null 2>&1; } ;;
     unseen) [ "$d" != "$which" ] || worker_show "$d" | jq -e '.result | .stage == "input_accepted" or .state == "succeeded"' >/dev/null 2>&1 ;;
