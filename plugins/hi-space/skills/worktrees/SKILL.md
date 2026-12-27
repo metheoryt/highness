@@ -57,7 +57,8 @@ Render one table. A child (its col 8 is another row's col 1) goes right under it
   branch, new work since · `dirty` uncommitted changes · `unpushed` HEAD not on any remote ·
   `nested` a clone made inside it holds work that is nowhere else ·
   `ignored` a file git ignores that nothing says can be made again ·
-  `busy` an agent (an Orca terminal or chat) is busy there · `open-window` its tmux window is open ·
+  `busy` an agent (an Orca terminal or chat) is busy there · `agent-unknown` Orca is on this machine and did not say who is in it ·
+  `open-window` its tmux window is open ·
   `broken` the folder lost its `.git` file, so nothing in it can be checked (cols 11–13 and 16 are
   `-`): mark it ❓ whatever col 14 says. `remove <path>` only clears git's record and keeps the
   folder and branch; `git worktree repair <path>` from the main checkout brings it back instead.
@@ -118,7 +119,7 @@ The table asks nothing: finished workspaces go by the sweep (§2, "Clean up").
   the trunk in the main checkout and pushes it. The test command is `land.test` from the highness
   config (the repo's own `.claude/highness.json` first, never an umbrella's for its clones), or
   `--test '<cmd>'`. Exit 3 is a refusal — `land.via: pr`, a dirty main checkout or one off the trunk,
-  a dirty workspace, a review workspace, no test command — say why in words; exit 1 (a conflict,
+  a dirty workspace, a review workspace, a settings file that cannot be read, no test command — say why in words; exit 1 (a conflict,
   failing tests, the trunk kept moving, a push the server refused): show stderr's last line. Never land from a review workspace or with the tests skipped.
 - **"Clean up"** → `bash "$L/wt.sh" sweep`, with no question first: it removes every workspace whose work
   has landed, whatever its kind, never by force, and keeps each one where something could be lost or
@@ -129,7 +130,9 @@ The table asks nothing: finished workspaces go by the sweep (§2, "Clean up").
   machine can do this by itself: `{"workspaces": {"auto_remove": true}}` in their own highness config.
 - **"Remove X"** → `bash "$L/wt.sh" remove-if-safe <path>`; exit 3 → show its `unsafe` lines in words,
   and only on a yes to them `bash "$L/wt.sh" remove <path>` (it also takes the folder or name, and refuses
-  one that names several). Report `wt.sh`'s own `removed "…"` line: what happened to the branch, and how
+  one that names several). It asks a little more than the table shows: `hidden` a change git was told to
+  overlook · `left` a commit on no branch · `midway` an unfinished merge or rebase · `submodule` · `nested` ·
+  `mount` · `moved` · `unknown`. Exit 1: Orca or git refused, nothing is forced; say its words. Report `wt.sh`'s own `removed "…"` line: what happened to the branch, and how
   to resume the chat.
 
 ## 3. Rules

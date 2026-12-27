@@ -154,23 +154,73 @@ sw_people() {
   esac
 }
 
-# sw_unsaved <workspace> <its git dir>: exit 0 with the reason when a removal could lose something in it.
+# SW_STEP: awk's step(), what a line of git's log says a rebase did ("start", "pick", "abort"), or "". It is the first
+# word in brackets with a colon after it: a pull's arguments before it may hold brackets, a subject after it both.
+SW_STEP='function step(  s) {
+  s = substr($0, index($0, "\t") + 1)
+  return s ~ /^(rebase|pull)/ && match(s, /\([a-z]+\): /) ? substr(s, RSTART + 1, RLENGTH - 4) : "" }'
+
+# _went_on <ws> <sha> <HEAD> <where HEAD went later>: exit 0 when a later commit that is kept holds <sha>, or a version of
+# it: what an amend made of it, or a commit of the same author, moment and subject (a rebase keeps
+# those three; so does an amend, so only one HEAD had not been on before counts, marked +, and none for what
+# an amend made: it may be the original picked again).
+_went_on() {
+  local p=$1 h=$3 as=$2 who c v
+  who=$(sw_git "$p" log -1 --format='%ae %at %s' "$2" -- 2>/dev/null) || return 1
+  for c in $4; do
+    v=${c%%[!+]*}; c=${c#+}
+    case "$c" in *'>'*) case " $as " in *" ${c%>*} "*) as="$as ${c#*>}" ;; esac; c=${c#*>} ;; esac
+    [ -z "$v" ] || [ "$(sw_git "$p" log -1 --format='%ae %at %s' "$c" -- 2>/dev/null)" != "$who" ] || as="$as $c"
+    for v in $as; do
+      sw_git "$p" merge-base --is-ancestor "$v" "$c" 2>/dev/null || continue
+      ! _kept "$c" "$h" || return 0
+      break
+    done
+  done
+  return 1
+}
+
+# _copied <ws> <sha> <commit>,<base>: exit 0 when <sha> is in one of the two, or its change is one <commit> has since
+# <base>, or one the trunk has: to the letter, but for the line numbers, which differ by the base (patch-id would
+# overlook spaces, and in an older git what a binary file became). A merge is no copy. Only commits of the same
+# author's moment, which a pick keeps, are compared: the trunk may have thousands since, with large files.
+_copied() {
+  local p=$1 to=${3%,*} on=${3#*,} v t
+  for v in "$to" "$on"; do ! sw_git "$p" merge-base --is-ancestor "$2" "$v" 2>/dev/null || return 0; done
+  ! sw_git "$p" rev-parse -q --verify "$2^2" >/dev/null 2>&1 || return 1
+  t=$(_trunk) || t=$on
+  v=$(sw_git "$p" log -1 --format=%at "$2" -- 2>/dev/null) || return 1
+  { printf '%s\n' "$2"; sw_git "$p" log --no-merges --format='%at %H' "$to" "$t" --not "$on" -- 2>/dev/null | sed -n "s/^$v //p"; } |
+    sw_git "$p" diff-tree --stdin --always --root -p --binary --full-index --no-ext-diff --no-textconv 2>/dev/null |
+    LC_ALL=C awk 'function done() { if (n == 1) want = d; else if (n && d == want) hit = 1; d = "" }
+      length($0) == 40 && !/[^0-9a-f]/ { done(); n++; next }
+      /^index / { next } /^@@ / { $0 = "@@" } { d = d $0 "\n" }
+      END { done(); exit !(n && (hit || want == "")) }'
+}
+
+# sw_unsaved <workspace> <its git dir> [orca|git]: exit 0 with the reason when a removal could lose something in it.
+# The third says who removes it, for remove-if-safe: a workspace somebody asked to remove stays only for what
+# would be lost: a hidden file only when it was changed. Orca looks into submodules itself and refuses (1.4.324;
+# an older one, as git, refuses them all); what this user cannot delete is left behind and named.
 sw_unsaved() {
-  local p=$1 g=$2 l f sha rc
+  local p=$1 g=$2 l f sha rc h
   for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply sequencer; do
     [ ! -e "$g/$f" ] || { sw_stay midway "a merge, rebase or the like is under way in it ($f)"; return; }
   done
   l=$(sw_status "$p") || { sw_stay unknown 'git could not say whether it is clean'; return; }
   [ -z "$l" ] || { sw_stay dirty "uncommitted: $(printf '%s\n' "$l" | sed -n 1p | cut -c4-)"; return; }
   # assume-unchanged and skip-worktree: status says nothing of a change in these.
-  l=$(sw_git "$p" ls-files -v 2>/dev/null) || { sw_stay unknown 'git could not list its files'; return; }
+  # -z: without it git spells a name that is not ASCII its own way, and no such file is found.
+  l=$(sw_git "$p" ls-files -v -z 2>/dev/null | tr '\012\000' '?\012') || { sw_stay unknown 'git could not list its files'; return; }
   while IFS= read -r f; do
-    [ -z "$f" ] || [ ! -e "$p/$f" ] || { sw_stay hidden "git is told to overlook changes in $f"; return; }
+    [ -n "$f" ] && [ -e "$p/$f" ] || continue
+    [ -z "${3:-}" ] || [ -L "$p/$f" ] || [ "$(sw_git "$p" hash-object -- "$f" 2>/dev/null)" != "$(sw_git "$p" ls-files -s -- ":(literal)$f" 2>/dev/null | cut -d' ' -f2)" ] || continue
+    { sw_stay hidden "git is told to overlook changes in $f"; return; }
   done <<EOF
 $(printf '%s\n' "$l" | sed -n 's/^[a-zS] //p')
 EOF
   l=$(sw_git "$p" ls-files -s 2>/dev/null) || { sw_stay unknown 'git could not list its files'; return; }
-  if [ -d "$g/modules" ] || printf '%s\n' "$l" | grep '^160000 ' >/dev/null; then
+  if [ "${3:-}" != orca ] && { [ -d "$g/modules" ] || { [ -z "${3:-}" ] && printf '%s\n' "$l" | grep '^160000 ' >/dev/null; }; }; then
     sw_stay submodule 'it has a submodule, and git removes such a worktree only by force'; return
   fi
   l=$(ws_unknown "$p" "$MAIN"); rc=$?
@@ -179,24 +229,46 @@ EOF
     1) ;;
     *) sw_stay unknown 'git could not list the files it ignores'; return ;;
   esac
-  # A commit made on no branch and then left by a checkout, or dropped by a reset: only this worktree's own log
-  # still has it. One replaced by an amend or a rebase does not count: its work went on in the next.
-  while IFS= read -r sha; do
+  # Where HEAD stood when a checkout, a reset or a rebase took it away: a commit there that nothing holds now is named
+  # by this worktree's own log alone, whatever became of its branch (deleted, started over, made again).
+  # A line is the commit, the branch whose rebase began there (or -), then where HEAD went after that, an amend as
+  # old>new. For a rebase given up: each commit it stood on, then @, where it went back to, a comma and what it was put onto.
+  h=$(sw_git "$p" rev-parse HEAD 2>/dev/null)
+  while IFS=' ' read -r sha f l; do
     [ -n "$sha" ] && sw_git "$p" cat-file -e "$sha^{commit}" 2>/dev/null || continue
-    l=$(sw_git "$p" rev-list -n 1 "$sha" --not --all 2>/dev/null) || { sw_stay unknown "git could not say whether the commit $sha is kept"; return; }
-    [ -z "$l" ] || _in_trunk "$sha" || { sw_stay left "the commit ${sha%"${sha#????????}"} made in it is on no branch"; return; }
+    ! _kept "$sha" "$h" || continue
+    # Given up: what it stood on is a copy of what it went back to, or was made or changed meanwhile.
+    case "$f" in @*)
+      _copied "$p" "$sha" "${f#@}" && continue
+      sw_stay left "the commit ${sha%"${sha#????????}"} made in it is on no branch"; return ;;
+    esac
+    # The branch's own log says that this commit is what its rebase replaced: whoever ran it chose what to drop.
+    [ "$f" = - ] || ! S=$sha awk "$SW_STEP"' $1 == ENVIRON["S"] && step() == "finish" { hit = 1 } END { exit !hit }' "$COMMON/logs/refs/heads/$f" 2>/dev/null || continue
+    ! _went_on "$p" "$sha" "$h" "$l" || continue
+    sw_stay left "the commit ${sha%"${sha#????????}"} made in it is on no branch"; return
   done <<EOF
-$(awk '/\treset: moving to / { print $1; next }
-       /\tcheckout: moving from [0-9a-f]+ to / { s = $0; sub(/^.*\tcheckout: moving from /, "", s); sub(/ .*$/, "", s); if (length(s) >= 40) print $1 }' "$g/logs/HEAD" 2>/dev/null)
+$(awk "$SW_STEP"'
+       { did = step(); to[NR] = $2; id[NR] = $2; if (!($2 in first)) first[$2] = NR }
+       /\tcommit \(amend\)/ { to[NR] = $1 ">" $2; made[$2] = 1 }
+       /\t(reset: moving to|branch: Reset to|checkout: moving from) / { last[$1] = NR }
+       did == "start" { from = $1; last[from] = NR; began = NR; onto = $2 }
+       did == "finish" && / returning to refs\/heads\// { s = $0; sub(/^.*returning to refs\/heads\//, "", s); if (from != "") br[began] = s; from = "" }
+       did == "abort" { if (from != "") for (i = began + 1; i < NR; i++) up[id[i]] = "@" $2 "," onto; from = "" }
+       function on(c, since,   i, l) { for (i = since + 1; i <= NR; i++) if (to[i] != to[i - 1]) l = l " " (first[id[i]] > since && !(c in made) ? "+" : "") to[i]; return l }
+       END { for (c in up) print c, up[c]
+             for (c in last) print c, (last[c] in br ? br[last[c]] : "-") on(c, last[c]) }' "$g/logs/HEAD" 2>/dev/null)
 EOF
   mount 2>/dev/null | grep -F " on $p/" >/dev/null && { sw_stay mount 'something is mounted inside it'; return; }
-  l=$(find "$p" \( ! -user "$(id -u)" -o -type d ! -perm -200 \) -print 2>/dev/null) || { sw_stay unknown 'not all of its files can be read'; return; }
-  [ -z "$l" ] || { sw_stay undeletable "$(printf '%s\n' "$l" | sed -n 1p) cannot be deleted by this user"; return; }
+  l=$(find "$p" \( ! -user "$(id -u)" -o -type d ! -perm -200 \) -print 2>/dev/null) || [ -n "${3:-}" ] || { sw_stay unknown 'not all of its files can be read'; return; }
+  [ -z "$l" ] || [ -n "${3:-}" ] || { sw_stay undeletable "$(printf '%s\n' "$l" | sed -n 1p) cannot be deleted by this user"; return; }
   # What an ignored folder of dependencies may hold: a clone somebody works in.
-  l=$(find "$p" -mindepth 2 -name .git -prune -print 2>/dev/null) || { sw_stay unknown 'not all of its files can be read'; return; }
+  l=$(find "$p" -mindepth 2 -name .git -prune -print 2>/dev/null) || [ -n "${3:-}" ] || { sw_stay unknown 'not all of its files can be read'; return; }
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     f=${f%/.git}
+    if [ "${3:-}" = orca ] && [ -f "$f/.git" ]; then   # a submodule: Orca's to judge
+      case "$(sw_git "$f" rev-parse --absolute-git-dir 2>/dev/null)/" in "$g/modules/"*) continue ;; esac
+    fi
     ws_repo_saved "$f" "$MAIN${f#"$p"}" || { sw_stay nested "the repository $f inside it has something that is nowhere else"; return; }
   done <<EOF
 $l
