@@ -13,6 +13,9 @@ check 'and its pause is over' "$(ls "$T/state/held" | grep -c .)" 0
 lose; paused; live 20 20; FAKE_PAUSES="$T/state/held/new.json" run
 check "the new worker's own pause stays" "$(ls "$T/state/held")" 'new.json'
 rm -f "$T/state/held"/*
+lose; paused; live 20 20; FAKE_FAIL=1 run
+check 'the resume started nothing: its pause is there again' "$(ls "$T/state/held")" '1.json'
+rm -f "$T/state/held"/*
 
 # --- no PR recorded, and the forge does not answer: not the same as no PR
 G() { git -C "$WS" "$@" >/dev/null 2>&1; }
@@ -21,8 +24,14 @@ forge() { jq -n --arg c "cat '$T/prstate'" --arg v "$1 # {{BRANCH}}" '{crew: {pr
 noted() { bash "$C" record AB-1 '{"pr": null}'; }
 lose; noted; forge 'exit 1'; run; idle 'no PR recorded, the forge is down: not now'
 HI_NOW=$(($(date +%s) + 4000)) run; check 'down for over an hour: resumed all the same' "$(starts)" 1
-lose; noted; jq -n --arg c "cat '$T/prstate'" '{crew: {pr_state: $c}}' >"$HIGHNESS_CONFIG"; G remote set-url origin https://git.example/acme/app.git
-run; idle 'no PR recorded, no login for its forge: not now'; G remote set-url origin https://github.com/acme/app.git
+lose; noted; jq -n --arg c "cat '$T/prstate'" '{crew: {pr_state: $c}, forges: {"git.example": {kind: "forgejo"}}}' >"$HIGHNESS_CONFIG"; G remote set-url origin https://git.example/acme/app.git
+run; idle 'no PR recorded, no login for its forge: not now'
+# A second remote may be the fork's parent: gh is asked of both, and says nothing.
+G remote add upstream https://github.com/up/app.git; printf '#!/bin/sh\nexit 4\n' >"$T/bin/gh.new"; chmod +x "$T/bin/gh.new"
+[ ! -e "$T/bin/gh" ] || mv "$T/bin/gh" "$T/gh.was"; mv "$T/bin/gh.new" "$T/bin/gh"
+lose; noted; forge "echo '{\"state\":\"none\"}'"; run; idle 'none in its own repo, and the parent is not known: not now'
+rm "$T/bin/gh"; [ ! -e "$T/gh.was" ] || mv "$T/gh.was" "$T/bin/gh"; G remote remove upstream
+G remote set-url origin https://github.com/acme/app.git
 lose; noted; forge "echo '{\"state\":\"none\"}'"; run; check 'the forge says there is none: resumed' "$(starts)" 1
 lose; noted; forge "echo '{\"state\":\"closed\",\"url\":\"https://forge/pr/1\",\"number\":1}'"; echo '{"state":"closed"}' >"$T/prstate"
 run; idle 'its unrecorded PR was closed'
@@ -37,7 +46,7 @@ check 'the runner keeps its lock fresh from ticket to ticket' "$(cut -d' ' -f2 "
 
 # --- Orca did not see it take the brief: how to give it is said with it
 lose; FAKE_RSTATE=outcome_unknown FAKE_NSTAGE=input_typed HI_LOST_TAKEN=0 run
-check 'the brief not seen taken: told, with the command that gives it' "$(state) $(cut -f5 "$W/events" | grep -c "this gives it: .*orchestration send --to 'dispatch:ctx_new1'")" '1|1 1'
+check 'the brief not seen taken: told, with the command that gives it' "$(state) $(cut -f5 "$W/events" | grep -c "this gives it: .*orchestration send --to 'dispatch:ctx_new1' --from 'term_1'")" '1|1 1'
 
 # --- whether the resume made a worker is not known
 lose; FAKE_NOSAY=1 run

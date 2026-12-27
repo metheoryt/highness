@@ -944,13 +944,15 @@ unseen_start() {
 # brief_again <dispatch>: the command that tells that worker to read its spec. Exit 1 when no open facts name it
 # with a spec that is there.
 brief_again() {
-  local t key spec
+  local t key spec from
   t=$(reg list --kind pointer 2>/dev/null </dev/null | jq -c --arg d "$1" 'select(.dispatch == $d)' | sed -n 1p)
   [ -n "$t" ] || return 1
   key=$(fact "$t" key); spec=$(fact "$t" resumed_note)   # resumed in its own chat, its brief is that note alone
   [ -n "$spec" ] && [ -f "$spec" ] || spec=$(facts_spec "$t")
   [ -f "$spec" ] || return 1
-  printf '%s orchestration send --to %s --type status --subject %s --body %s' "$(orca_cmd)" "$(q "dispatch:$1")" "$(q "$key: your brief")" \
+  # Orca begins its round only for its Run's coordinator, and the person may stand anywhere.
+  from=$(as_coordinator "$(fact "$t" run)") && from=${from#*"$TAB"} || from=''
+  printf '%s orchestration send --to %s%s --type status --subject %s --body %s' "$(orca_cmd)" "$(q "dispatch:$1")" "${from:+ --from $(q "$from")}" "$(q "$key: your brief")" \
     "$(q "You are the worker of $key: Task $(fact "$t" task), Dispatch $1. Your brief did not reach you. Read $spec and carry it out.")"
 }
 # facts_spec <facts json>: the spec its worker of now was given.
@@ -3593,12 +3595,13 @@ find_pr() { # <facts json>
   [ -n "$branch" ] || branch=$(printf '%s' "$1" | jq -r '.branch // empty')
   [ -n "$branch" ] || return 1
   url=$(cd "$ws" && bash "$HERE/forge.sh" pr view --head "$branch" 2>/dev/null </dev/null) || url=''
-  # No answer, no login, no tool or a host no one configured: not the same as none.
-  printf '%s' "$url" | jq -e '.state == "none"' >/dev/null 2>&1 || none=2
+  # No answer, no login or no tool is not the same as none. A host no one configured never answers: nothing to wait for.
+  printf '%s' "$url" | jq -e '.state | IN("none", "unknown")' >/dev/null 2>&1 || none=2
   printf '%s' "$url" | jq -er '.url // empty' 2>/dev/null && return 0
   [ "$(git -C "$ws" remote 2>/dev/null | grep -c .)" -gt 1 ] || return $none
-  (cd "$ws" && gh pr list --head "$branch" --state all --limit 20 --json number,url 2>/dev/null) \
-    | jq -er 'max_by(.number) | .url // empty' 2>/dev/null || return $none
+  # Asked of both repositories, so its silence is no "none" either.
+  url=$(cd "$ws" && gh pr list --head "$branch" --state all --limit 20 --json number,url 2>/dev/null) || return 2
+  printf '%s' "$url" | jq -er 'max_by(.number) | .url // empty' 2>/dev/null || return $none
 }
 
 # stdin with {{PR}}, {{ROOT}}, {{MARKER}}, {{TRACKER}}, {{BOTS}}, {{FINDING_PATTERNS}} and

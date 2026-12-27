@@ -169,7 +169,7 @@ lost_ticket() {
   mkdir "$c/claimed" 2>/dev/null || return 0
   lost_plugin
   # The dead worker's pause goes first: markers are by workspace, and the new worker may be paused at its first call.
-  bash "$HERE/hold.sh" drop "$(printf '%s' "$t" | jq -r "$WS_PATH")" >/dev/null 2>&1
+  bash "$HERE/hold.sh" drop "$(printf '%s' "$t" | jq -r "$WS_PATH")" "$c/claimed" >/dev/null 2>&1
   err=$(bash "$HERE/crew.sh" resume "$key" --lost "$d" --from "${rh#*"$TAB"}" 2>&1 >/dev/null </dev/null); rc=$?
   # Exit 5 is Orca's answer as it typed the brief; measured, it often sees the turn start seconds later.
   [ $rc -ne 5 ] || ! lost_taken || rc=0
@@ -180,9 +180,12 @@ lost_ticket() {
       return 0 ;;
     5) o=$(start_raw "$key" 2>/dev/null | jq -r '.dispatch // empty')
       why='the watch resumed it, but Orca did not see the worker take its brief: look at its pane; never resume it again before that'
-      ! err=$(brief_again "$o") || why="$why. If it sits idle there with no brief, once any question on it is answered, this gives it: $err"
+      # Still starting: Orca holds the brief and gives it by itself.
+      worker_show "$o" | jq -e '.result.state == "starting"' >/dev/null 2>&1 || ! err=$(brief_again "$o") || why="$why. If it sits idle there with no brief, once any question on it is answered, this gives it: $err"
       EV_CAUSE="unseen $o" lost_tell "$why"; return 0 ;;
   esac
+  # Nothing was started: a session that still runs there, and was the one paused, is told when its pause is over.
+  bash "$HERE/hold.sh" back "$c/claimed" >/dev/null 2>&1
   # Someone else gave it a worker meanwhile, or is doing it now: theirs to tell.
   [ "$(start_raw "$key" 2>/dev/null | jq -r '.dispatch // empty')" = "$d" ] || { : >"$c/told"; return 0; }
   case "$err" in *"another session is starting $key"*) : >"$c/told"; return 0 ;; esac
