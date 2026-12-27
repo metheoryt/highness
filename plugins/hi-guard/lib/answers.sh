@@ -14,7 +14,7 @@
 # Store: $DIR/answers/<KEY>.jsonl, one answer per line:
 #   {id, key, at, ask, asked_by, run, question, ask_body, body, choices, action?,
 #    status: kept | delivered | superseded | noted, to?, delivered_at?, mail?, retry?, again?, allows?, said?,
-#    from?, for?, re?, adds?, after?, on?, tried?, tried_at?, begins?, unseen?, repeat?, since?}
+#    from?, for?, re?, adds?, after?, on?, tried?, tried_at?, begins?, unseen?, repeat?, since?, unsure?}
 # mail: the question is a file (inbox.sh), so ask is the item's id and the answer goes as mail alone.
 # retry: given through `inbox answer`, so the watch sends one that Orca did not take.
 # again: it replaces an earlier answer, which its mail says.
@@ -38,6 +38,8 @@
 #     round is seen nothing else goes to the ticket: it would begin a second one
 #   - what Orca did not take the watch sends again; kept for too long, it stands still (message.sh)
 #   - one that is due again, its worker lost, is kept again (repeat, since), so all of this holds for it too
+# unsure: kept again, with `to` still the lost worker that had it: whether that one acted on it could not be read from Orca
+# (ans_due). It is sent, or delivered as it was, once that is known. It gets a `for`, so the rules above hold for it.
 # adds: a further word on what was answered (inbox answer --add); its ask is its own id, and after is the ask of the
 # answer it adds to, which goes first. on: "report" when it is no
 # question it answers. noted: said once the ticket was closed: for the record alone, never sent.
@@ -116,19 +118,42 @@ ans_choices() {
 # ans_due <KEY> <current dispatch>: the ids of the answers to send, oldest first: the kept ones, and
 # each delivered one that died with its worker: the Dispatch it went to was lost, nothing came from
 # it after the answer, and the ticket has another Dispatch now. Only while Orca's inbox still
-# reaches back to the question: past that, silence is not known.
+# reaches back to the question: past that, silence is not known. While Orca does not say, of the worker
+# or of its mail, the answer is kept as `unsure`, never taken for not due (highness#701). One kept so
+# is due as any is, and also when the inbox's reach moved past the moment it was kept, unless something still there
+# shows it was heard: a repeat is harmless, a lost answer is not.
 ans_due() {
-  local f m='' id st to at ask
+  local f m='' id st to at ask was since past e
   f=$(ans_file "$1")
-  jq -r 'select(.status == "kept" or .status == "delivered") | [.id, .status, .to // "-", .delivered_at // "-", .ask] | @tsv' "$f" \
-    | while IFS="$TAB" read -r id st to at ask; do
-      if [ "$st" = kept ]; then printf '%s\n' "$id"; continue; fi
-      [ -n "$2" ] && [ "$to" != "$2" ] && [ "$(dispatch_end "$to")" = lost ] || continue
-      [ -n "$m" ] || m=$(inbox 2>/dev/null </dev/null) || m=''
-      [ -n "$m" ] || m='[]'
-      ! printf '%s' "$m" | jq -e --arg d "$to" --arg at "$at" --arg ask "$ask" '
-        any(.[]; (.id == $ask or (.item_ticket != null and .thread_id == $ask)) and .unsure == null) and all(.[]; (.dispatch != $d and .asker != $d) or .created_at <= $at
-          or ((.payload // "{}" | fromjson? // {}) .stopReason // "") == "lost")' >/dev/null 2>&1 || printf '%s\n' "$id"
+  jq -r 'select(.status == "kept" or .status == "delivered") | [.id, .status, .to // "-", .delivered_at // "-", .ask, .unsure // "-", .since // "-"] | @tsv' "$f" \
+    | while IFS="$TAB" read -r id st to at ask was since; do
+      if [ "$st" = kept ] && [ "$was" != true ]; then printf '%s\n' "$id"; continue; fi
+      [ -n "$2" ] && [ "$to" != "$2" ] || continue
+      e=$(dispatch_end "$to")
+      # `live` is also what it says when Orca did not answer: the failed try just kept tells them apart.
+      [ "$e" != live ] || worker_show "$to" 5 >/dev/null || e=unread
+      if [ "$e" = lost ]; then
+        [ -n "$m" ] || m=$(inbox 2>/dev/null </dev/null) || m=''
+        [ -n "$m" ] || m=unread
+        [ "$m" != unread ] || e=unread
+      fi
+      if [ "$e" = unread ]; then
+        [ "$was" = true ] || ans_set "$1" "$id" "$(jq -nc --arg k "$1" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+          '{status: "kept", repeat: true, since: $now, unsure: true, for: {role: "ticket", id: $k}}')" \
+          || warn "deliver: $1: $id cannot be marked to be looked at again: $f cannot be written"
+        warn "deliver: $1: whether $to acted on the answer to $ask before it was lost cannot be read from Orca now; the watch looks again"
+        continue
+      fi
+      past=''
+      if [ "$e" = lost ] && [ "$was" = true ]; then
+        past=$(ev_mail | jq -r --arg s "$since" '[.[].created_at | strings] | min // "" | if . > $s then "true" else "" end') || continue
+      fi
+      if [ "$e" = lost ] && ! printf '%s' "$m" | jq -e --arg d "$to" --arg at "$at" --arg ask "$ask" --arg past "$past" '
+        ($past == "true" or any(.[]; (.id == $ask or (.item_ticket != null and .thread_id == $ask)) and .unsure == null)) and all(.[]; (.dispatch != $d and .asker != $d) or .created_at <= $at
+          or ((.payload // "{}" | fromjson? // {}) .stopReason // "") == "lost")' >/dev/null 2>&1; then e=heard; fi
+      if [ "$e" = lost ]; then printf '%s\n' "$id"
+      # Orca still counts it running: not known yet.
+      elif [ "$was" = true ] && [ "$e" != live ]; then ans_set "$1" "$id" '{"status": "delivered", "unsure": null, "repeat": null, "since": null}'; fi
     done
 }
 
@@ -140,7 +165,7 @@ msg_arrived() {
 }
 # ans_again <KEY> <message id>: it is kept again, for the worker after the lost one that had it.
 ans_again() {
-  ans_set "$1" "$2" "$(jq -nc --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{status: "kept", repeat: true, since: $now, to: null, tried: null, tried_at: null, begins: null, unseen: null}')" \
+  ans_set "$1" "$2" "$(jq -nc --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{status: "kept", repeat: true, since: $now, to: null, tried: null, tried_at: null, begins: null, unseen: null, unsure: null}')" \
     || { warn "deliver: $1: $2 is not sent again: $(ans_file "$1") cannot be written"; return 1; }
 }
 # msg_pane <dispatch>: the question on that worker's pane that only the person may answer (screen.sh); exit 1: none.
@@ -187,7 +212,7 @@ EOF
   for id in $(ans_due "$key" "$cur"); do
     a=$(jq -c --arg id "$id" 'select(.id == $id)' "$f")
     IFS="$TAB" read -r st by ask run aid mail retry env tried <<EOF
-$(printf '%s' "$a" | jq -r '(.for != null) as $env | [(if .repeat and .status == "kept" then "repeat" else .status end), .asked_by // "-", .ask, .run // "-", .action // "-", .mail // "-", .retry // (if $env then true else "-" end), $env, .tried // "-"] | @tsv')
+$(printf '%s' "$a" | jq -r '(.for != null) as $env | [(if .unsure then "delivered" elif .repeat and .status == "kept" then "repeat" else .status end), .asked_by // "-", .ask, .run // "-", .action // "-", .mail // "-", .retry // (if $env then true else "-" end), $env, .tried // "-"] | @tsv')
 EOF
     to='' why='' unseen='' at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     if [ "$env" = true ]; then
@@ -321,5 +346,7 @@ EOF
     printf 'delivered %s %s → %s\n' "$key" "$ask" "$to"
   done
   rm -f "$bf"
+  # Kept, for Orca could not say whether it was heard: ans_due said so.
+  ! jq -se 'any(.[]; .status == "kept" and .unsure == true)' "$f" >/dev/null 2>&1 || rc=1
   exit "$rc"
 )
