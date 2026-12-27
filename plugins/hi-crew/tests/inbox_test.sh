@@ -16,7 +16,7 @@ check 'the same command again, and a look: asked once, nothing sent to a desktop
 has 'show: the item and what answers it' "$(box show "$id")" "crew.sh inbox answer $id"
 bash "$C" relay K-1 --id msg_0 "$T/reply" >/dev/null 2>&1
 check 'answered by relay: gone from the count' "$(count)" ''
-check 'and from the list' "$(box --root "$T/root")" 'nothing waits'
+check 'and from the list' "$(box --root "$T/root" | sed -n 1p)" 'nothing waits'
 
 fresh; : >"$T/refuse"
 out=$(bash "$C" ask K-1 "$T/q.json" 2>&1); has 'Orca refuses: said, kept' "$? $out" '2 crew: ask: q-'

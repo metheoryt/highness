@@ -110,7 +110,7 @@ bg_landed() {
   return 1
 }
 
-bg_note() { NOTES="$NOTES$1$NL"; }
+bg_note() { printf '%s\n' "$1" >>"$BG_W/notes"; }  # a file: bg_over runs in a subshell
 bg_known() { grep -Fx -- "$1" "$BG_W/known" >/dev/null 2>&1; }  # <unit>: an open entry is about it
 bg_seen() { printf '%s\n' "$1" >>"$BG_W/seen"; }
 
@@ -142,11 +142,11 @@ bg_unsure() { # <unit> <why>: of this one piece; what bg_note says is of the clo
 # after which (`asked`), and the next one starts from it, so every branch has its turn. A branch that landed once is
 # remembered with its tip (`landed`) and not asked about again.
 bg_scan() {
-  local tab now quiet trees row p h b c st sha at moved up l ahead pr prs='[]' kind unit asks=0 asked='' full='' NOTES=''
+  local tab now quiet trees row p h b c st sha at moved up l ahead pr prs='[]' kind unit asks=0 asked='' full=''
   tab=$(printf '\t'); now=$(bg_now); quiet=$((now - ${HI_BEGUN_QUIET:-259200}))
   BG_W=$(mktemp -d "${TMPDIR:-/tmp}/hi-begun.XXXXXX") || return 1
   trap 'rm -rf "$BG_W"' EXIT
-  BG_PR=''; : >"$BG_W/seen"; : >"$BG_W/changes"; : >"$BG_W/claimed"; : >"$BG_W/landed"
+  BG_PR=''; : >"$BG_W/notes"; : >"$BG_W/seen"; : >"$BG_W/changes"; : >"$BG_W/claimed"; : >"$BG_W/landed"
   awk -F'\t' -v m="$MAIN" '$1 == m { print $2 "\t" $3 }' "$BG_DIR/landed" >"$BG_W/landed-before" 2>/dev/null
   jq -c --arg m "$MAIN" 'select(.clone == $m)' "${HI_BEGUN_KNOWN:-/dev/null}" >"$BG_W/entries" || return 1
   jq -r .unit "$BG_W/entries" >"$BG_W/known"
@@ -197,7 +197,9 @@ EOF
     pr=''
     if [ -n "$prs" ]; then
       pr=$(printf '%s' "$prs" | jq -c --arg b "$b" '[.[] | select((.fork | not) and .branch == $b)] | max_by(.number) // empty')
-      up=$(sw_git "$MAIN" for-each-ref --format='%(upstream:lstrip=3)' "refs/heads/$b" 2>/dev/null)
+      # Only one on origin: a branch of the same name in somebody's fork is not the person's pull request.
+      up=$(sw_git "$MAIN" for-each-ref --format='%(upstream)' "refs/heads/$b" 2>/dev/null)
+      case "$up" in refs/remotes/origin/*) up=${up#refs/remotes/origin/} ;; *) up='' ;; esac
       if [ -z "$pr" ] && [ -n "$up" ] && [ "$up" != "${BG_T#origin/}" ]; then
         pr=$(printf '%s' "$prs" | jq -c --arg b "$up" '[.[] | select((.fork | not) and .branch == $b)] | max_by(.number) // empty')
         # Its head may never have been fetched; what was last fetched of the tracked branch says as much.
@@ -267,7 +269,7 @@ EOF
     l=$(bg_over "$row" "$unit" "$prs") || { bg_unsure "$unit" "$l"; continue; }
     jq -nc --arg id "$(bg_id "$unit")" --arg h "$l" '{id: $id, is: "over", how: $h}'
   done <"$BG_W/entries"
-  jq -nc --arg r "$MAIN" --arg t "$(printf '%s\n' "$trees" | cut -f1)" --arg n "$NOTES" --rawfile l "$BG_W/landed" --arg f "$full" '{repo: $r, asked: $f, trees: ($t | split("\n")), landed: ($l | split("\n") | map(select(. != ""))), notes: ($n | split("\n") | map(select(. != "")) | unique)}'
+  jq -nc --arg r "$MAIN" --arg t "$(printf '%s\n' "$trees" | cut -f1)" --rawfile n "$BG_W/notes" --rawfile l "$BG_W/landed" --arg f "$full" '{repo: $r, asked: $f, trees: ($t | split("\n")), landed: ($l | split("\n") | map(select(. != ""))), notes: ($n | split("\n") | map(select(. != "")) | unique)}'
 }
 
 # bg_over <entry> <unit> <the person's open pull requests, empty when not read>: how work no longer found here ended:
@@ -311,10 +313,14 @@ BG_PLAN='
   # A pull request with no branch here, seen from a second clone of its repo, or beside the branch in another: once.
   | def bare: .is == "begun" and (.entry | .path == null and .tip == null);
     ([$scan[] | select(.is == "begun" and .entry.pr != null)] | group_by(.entry.pr) | map({key: .[0].entry.pr, value: ((map(select(bare | not)) + sort_by(.id))[0].id)}) | from_entries) as $first
-  | $scan[] | select(.id) | . as $s
+  # The same when that other clone is not in this pass, by its open entry.
+  | def elsewhere: .entry.pr as $pr | .id as $id | if bare then first($mine[] | select(.pr == $pr and .id != $id and (.clone as $c | $trees | has($c) | not)) | .id) // null else null end;
+    $scan[] | select(.id) | . as $s | elsewhere as $other
   | $mine[$s.id] as $old | $s.entry as $e
   | (if (bare and $first[$e.pr] != $s.id) then
             (if $old then {do: "finish", id: $s.id, title: $old.title, state: "joined", why: "held by \($first[$e.pr])"} else empty end)
+          elif $other then
+            (if $old then {do: "finish", id: $s.id, title: $old.title, state: "joined", why: "held by \($other)"} else {do: "held", id: $s.id, title: $e.title, why: "held by \($other)"} end)
           elif $s.is == "unknown" then (if $old then {do: "keep", id: $s.id, title: $old.title} else empty end)
           elif $s.is == "over" then
             (if $old then {do: "finish", id: $s.id, title: $old.title, why: $s.how, state: ({deleted: "dropped", closed: "dropped", carried: "joined"}[$s.how] // "done")} else empty end)
@@ -326,8 +332,8 @@ BG_PLAN='
             | if $by then (if $old then {do: "finish", id: $s.id, title: $old.title, state: "joined", why: "held by \($by.id)"} else {do: "held", id: $s.id, title: $e.title, why: "held by \($by.id)"} end)
               elif $old then (if ($old | {title, clone, unit, branch, path, tip, dirty, pr, touched, ends} | with_entries(select((.value // "") != ""))) == $e then {do: "keep", id: $s.id, title: $e.title}
                 else {do: "update", id: $s.id, title: $e.title, entry: ({branch: "", path: "", tip: "", dirty: "", pr: ""} + $e)} end)
-              # Given up on the person'"'"'s word, and nothing new on it since; less of it is nothing new.
-              elif ($past[$s.id] | . != null and .state == "dropped" and .by != "begun" and
+              # Given up or called over on the person'"'"'s word, and nothing new on it since; less of it is nothing new.
+              elif ($past[$s.id] | . != null and (.state == "dropped" or .state == "done") and .by != "begun" and
                   (.facts as $f | all("tip", "dirty", "pr"; . as $k | $e[$k] == null or $e[$k] == $f[$k]))) then {do: "given-up", id: $s.id, title: $e.title}
               else {do: "add", id: $s.id, title: $e.title, again: ($past[$s.id] != null), entry: ({kind: "pointer", parent: "inbox", source: "trace", due: "2w"} + $e)} end
           end)

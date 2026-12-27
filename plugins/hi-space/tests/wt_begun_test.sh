@@ -32,6 +32,9 @@ assert_eq "its branch deleted: given up, the log keeps the tip" "dropped deleted
 # ── given up by the person ───────────────────────────────────────────────────
 branch old; begun 4 >/dev/null
 reg add K-9 '{"kind":"pointer","parent":"inbox","key":"K-9"}'; begun 0 --drop K-9 >/dev/null
+reg finish "$(of old .id)" '{"state":"done","overdue":"done"}'; begun 4 >/dev/null
+assert_eq "called over by the person, the branch still there: not brought again" "" "$(of old .id)"
+reg add "$(reg log read --kind decision | jq -r 'select(.facts.branch == "old") | .entry' | tail -1)" "$(reg log read --kind decision | jq -c 'select(.facts.branch == "old") | .facts' | tail -1)"
 assert_eq "--drop takes only begun work" K-9 "$(reg get K-9 | jq -r .id)"
 begun 0 --drop "$(of old .id)" >/dev/null; assert_eq "--drop: it leaves, the branch stays" "dropped person yes" "$(ended old) $(git -C "$R" rev-parse -q --verify old >/dev/null && echo yes)"
 assert_eq "given up: the same commits are not brought again" given-up "$(did "$(begun 4)" "branch old")"
