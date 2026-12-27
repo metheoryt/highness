@@ -13,7 +13,10 @@
 #   hold.sh repoint <config dir>   the stopped sessions moved to that account: their markers follow,
 #                                  then its budget is checked and they resume (cmd_repoint). Not those
 #                                  of another organization: they did not move (account.sh same-org)
-#   hold.sh drop <workspace>       the session stopped there is gone for good: forget it
+#   hold.sh drop <workspace> [<dir>]   the session stopped there is gone for good: forget it, its marker
+#                                  kept in <dir> when named
+#   hold.sh back <dir>             it was not gone after all: the markers kept there again, but where the
+#                                  session of that workspace was stopped since
 #   hold.sh vacant <config dir> [now|look|dry|back]  exit 0 when the place of the one that goes on with an unknown
 #                                  figure (claim_one) is free, and keep it for a worker about to start
 #
@@ -334,11 +337,22 @@ cmd_repoint() {
 
 cmd_drop() {
   local m w
-  [ $# -eq 1 ] && [ -n "$1" ] || { printf 'usage: hold.sh drop <workspace>\n' >&2; return 2; }
+  [ $# -ge 1 ] && [ $# -le 2 ] && [ -n "$1" ] || { printf 'usage: hold.sh drop <workspace> [<dir>]\n' >&2; return 2; }
   for m in "$HELD"/*.json; do
     [ -f "$m" ] && w=$(jq -r '.workspace // empty' "$m" 2>/dev/null) || continue
     [ "$w" = "$1" ] || [ "$w" -ef "$1" ] || continue
+    [ -z "${2:-}" ] || cp "$m" "$2/" 2>/dev/null || return 1
     rm -f "$m"; log "dropped	$w"
+  done
+  return 0
+}
+
+cmd_back() {
+  local m
+  [ $# -eq 1 ] && [ -d "$1" ] || { printf 'usage: hold.sh back <dir>\n' >&2; return 2; }
+  for m in "$1"/*.json; do
+    [ -f "$m" ] && [ ! -e "$HELD/${m##*/}" ] || continue
+    mv "$m" "$HELD/" && log "back	$(jq -r '.workspace // empty' "$HELD/${m##*/}" 2>/dev/null)"
   done
   return 0
 }
@@ -378,6 +392,7 @@ case "$sub" in
   held) cmd_held ;;
   repoint) cmd_repoint "$@" ;;
   drop) cmd_drop "$@" ;;
+  back) cmd_back "$@" ;;
   vacant) vacant "$(dir_of "${1:-}")" "${2:-}" ;;
-  *) printf 'usage: hold.sh pass|mark|hook|resume|held|repoint <config dir>|drop <workspace>|vacant <config dir> [now|look|dry|back]\n' >&2; exit 2 ;;
+  *) printf 'usage: hold.sh pass|mark|hook|resume|held|repoint <config dir>|drop <workspace> [<dir>]|back <dir>|vacant <config dir> [now|look|dry|back]\n' >&2; exit 2 ;;
 esac

@@ -244,6 +244,7 @@ JQ_OPENS='
       elif $c == "closeout" then "The work on \($on) is finished, but its ticket is not closed yet: it stays open until what is named below is settled." | say
       elif $c == "issue" then "The work on \($on) is over, but its issue is still open: to everyone who looks there it is unfinished." | say
       elif $c | IN("start", "again", "begun", "promise") then "An agent was to start on \($on), and it did not, or nobody knows if it did: the ticket may stand until you look, or have a session of yours look." | say
+      elif $c | IN("unlocked", "take") then "An agent works on \($on), but the ticket may not be marked as taken: until it is, somebody else may start the same work." | say
       elif $c == "dialog" then "The agent on \($on) waits at a question on its own screen, which only a person can answer: it goes no further until then." | say
       elif $c == "help" then "The agent on \($on) asks for help: it may go no further until you give it, or have a session of yours give it." | say
       elif $c == "unclosed" then "The agent on \($on) has reported and has no pull request, so nothing closes its ticket: it stays open until you, or a session of yours, read the report and close it." | say
