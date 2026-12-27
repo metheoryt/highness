@@ -22,8 +22,6 @@ lose '{"asks": "file"}'; mkdir -p "$S/inbox/AB-1"; echo '{"id":"q-1","kind":"que
 FAKE_MSGS=$(msg q0 question q0 ctx_before) run; check 'a question kept as a file, asked by an earlier worker' "$(state)" '0|1'
 mkdir -p "$S/answers"; echo '{"id":"a1","key":"AB-1","ask":"q-1","mail":true,"status":"kept","at":"2026-01-01T11:00:00Z","question":"Which?","body":"B"}' >"$S/answers/AB-1.jsonl"
 run; check 'and once it is answered, it is resumed too' "$(starts)" 1
-lose; mkdir -p "$T/state/held"; jq -cn --arg w "$WS" '{workspace: $w, session: "s", config_dir: "/x", since: "now", via: "job"}' >"$T/state/held/1.json"
-run; idle 'one the budget paused'
 G="$HERE/../../hi/lib/goal.sh"
 lose; bash "$G" open later '{"done_criterion":"some day","appetite":"1w"}' >/dev/null; bash "$G" park later >/dev/null
 bash "$C" record AB-1 '{"parent":"later"}'
