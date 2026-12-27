@@ -33,9 +33,18 @@ assert_not_contains "reuse: no second setup" "$(logged)" "setup "
 
 # adopt an origin branch
 git branch task/dev/AB-202-billing main && git push -q origin task/dev/AB-202-billing && git branch -D -q task/dev/AB-202-billing
+real=$(command -v git)
+cat > "$SHIM/git" <<EOF
+#!/usr/bin/env bash
+# Another fetch of the clone holds the ref's lock the first time.
+case " \$* " in *" fetch --quiet origin "*) [ -e "$SANDBOX/locked" ] || { : > "$SANDBOX/locked"; echo "error: cannot lock ref" >&2; exit 1; } ;; esac
+exec "$real" "\$@"
+EOF
+chmod +x "$SHIM/git"
 out=$(bash "$WT" create --kind ticket --key AB-202 --name 'AB-202 · Billing' --base main \
         --adopt task/dev/AB-202-billing 2>/dev/null); rc=$?
-assert_status "adopt: exit 0" 0 "$rc"
+rm "$SHIM/git"; hash -r
+assert_status "adopt, with the ref locked at first: exit 0" 0 "$rc"
 assert_eq "adopt: on the origin branch" task/dev/AB-202-billing "$(col "$out" 3)"
 assert_eq "adopt: tracks origin" origin/task/dev/AB-202-billing \
   "$(git -C "$(col "$out" 1)" rev-parse --abbrev-ref '@{upstream}')"
