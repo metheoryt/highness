@@ -64,7 +64,13 @@ fresh() { [ -n "$RES" ] && [ $((RES + JEVERY)) -gt "$(now)" ]; }
 base() { max "$(num "$(st "$1" .last_ok)")" "$(num "$(st "$1" .since)")"; }
 
 # missed <name> <why>: the failure, once: its time is the first one's, its words the newest.
-missed() { st_set "$1" ".miss = ({at: $(now)} + (.miss // {}) + {why: $(jq -nc --arg w "$2" '$w')})"; }
+# One after its ticket was closed is a new failure, with a ticket of its own: the repair did not hold.
+missed() {
+  if [ -n "$(st "$1" .miss.closed)" ]; then
+    st_set "$1" 'del(.miss)'; reg add "$1" '{"repair": null}' >/dev/null 2>>"$J/$1.log" || :
+  fi
+  st_set "$1" ".miss = ({at: $(now)} + (.miss // {}) + {why: $(jq -nc --arg w "$2" '$w')})"
+}
 CUT='its last run was cut off'
 EMPTY='its last run ended well, but its result is not there'
 TARDY='its result did not come in its time'
@@ -162,8 +168,10 @@ ask() {
 }
 
 late() {
-  local n b last why wait t e; n=$(now); b=$(base "$1"); last=$(num "$(st "$1" .last_ok)")
-  if [ "$n" -lt $((b + 2 * $(max "$JEVERY" 3600))) ]; then rm -f "$J/asks/$(ask_id "$1" late).json"; return 0; fi
+  local n b last why wait t e p slack=0; p=$(max "$JEVERY" 3600); n=$(now); b=$(base "$1"); last=$(num "$(st "$1" .last_ok)")
+  # A run comes at any hour from two periods on, and a repeated one at two: it gets the time to bring its result.
+  [ -z "$JRUN" ] || slack=$(min "$AWAKE" $((p / 2)))
+  if [ "$n" -lt $((b + 2 * p + slack)) ]; then rm -f "$J/asks/$(ask_id "$1" late).json"; return 0; fi
   awake || return 0
   why=$(st "$1" .miss.why); wait=$(st "$1" .wait); t=$(st "$1" .miss.ticket); e=$(st "$1" .miss.error)
   [ -z "$(st "$1" .unread)" ] || why='its result cannot be read'

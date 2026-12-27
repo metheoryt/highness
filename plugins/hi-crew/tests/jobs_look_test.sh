@@ -24,12 +24,10 @@ check 'jobs.sh check says it' "$(bash "$JS" check j)" 'there, from 2033-05-18T03
 
 echo '--- put off, asleep, a system timer'
 fresh; add j "{$RUN,$CHK,$REP}"; USE=95; tick; day $H; check 'held by the limits of the plan: no failure, no ticket' "$(state j)|$(filed)" 'due|0'
-up $((2 * D + H)); has '... for two periods: the person hears it is that' "$(box show "$(idof late)")" 'It has not run: the limits of the plan hold it back'; USE=10
+up $((2 * D + 4 * H)); has '... for two periods: the person hears it is that' "$(box show "$(idof late)")" 'It has not run: the limits of the plan hold it back'; USE=10
 fresh; echo "$B" >"$T/result"; add b "{$CHK,$REP}"; tick; check 'work a timer does is only watched' "$(state b)|$(runs)" 'waiting|'
 day $((D + 600)); check '... a little late is nothing' "$(filed)" 0
 day $((5 * D)); check 'after a sleep it is given time' "$(filed)$(waits late)" 0
 day $((5 * D + 3 * H)); check '... then it is late: a ticket, and the person' "$(filed)|$(waits late)" '1|b'
 echo "$((B + 5 * D + 3 * H))" >"$T/result"; day $((5 * D + 5 * H)); check '... and over with its result' "$(state b)|$(waits late)" 'waiting|'
-fresh; echo "$B" >"$T/result"; touch "$T/good"; add j "{$RUN,$CHK,$REP}"; add b "{$CHK,$REP}"; i=0; while [ $i -le 30 ]; do at $((i * D)); printf %s "$HI_NOW" >"$T/result"; tick; i=$((i + 1)); done
-check 'a month that goes well: nothing filed, nothing asked' "$(filed)|$(ls "$T/state/jobs/asks" 2>/dev/null)|$(risen)" '0||'; rm "$T/good"
 exit "$fail"

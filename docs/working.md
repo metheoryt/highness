@@ -510,7 +510,7 @@ starts on it by itself. The ticket holds no output of the run, which may be priv
 it on that machine. The job goes on at its usual times meanwhile, unless `"rerun": false` says a second run could do harm.
 Once the ticket is closed it runs again at its next chance.
 
-You hear of it when two periods have passed since the last result: for a daily job that failed on Monday, on Tuesday. Your inbox
+You hear of it when two periods and up to three hours have passed since the last result: for a daily job that failed on Monday, on Tuesday. Your inbox
 then gets one item with what stands in the way, and it goes when the result is there; where `crew.inbox` is off, the pulse has
 it. With no `repair`, a failed run is in the pulse at once.
 A run held back by the plan's limits is no failure, and a machine that slept gets three hours to catch up.

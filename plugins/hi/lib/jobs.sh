@@ -373,7 +373,8 @@ cmd_tick() {
     due=$(due_at "$e")
     [ "$n" -ge "$due" ] || { printf '%s\twait\tnot due for %s min\n' "$e" $(( (due - n + 59) / 60 )); continue; }
     if held "$e"; then printf '%s\twait\tdue, held until its repair is done\n' "$e"; waits "$e" 'no second run until the repair is done'; continue; fi
-    late=$((n - due)); [ "$due" -gt 0 ] || late=0  # never ran: due, not overdue
+    late=$((n - due)); [ "$due" -gt 0 ] || late=$((n - $(num "$(st "$e" .since)")))  # never ran: overdue from when it was first seen
+    [ "$due" -gt 0 ] || [ -n "$(st "$e" .since)" ] || late=0
     when=$JWHEN; [ -n "$when" ] || { [ "$JSIZE" = long ] && when=off; }
     [ "$when" = off ] && when=$(off_hours)
     if [ -n "$when" ] && ! in_hours "$h" "$when" && [ "$late" -lt "$JEVERY" ]; then

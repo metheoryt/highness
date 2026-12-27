@@ -10,7 +10,7 @@ has '... it says what went wrong and how to read the rest' "$(cat "$T/body")" 'i
 has '... by a command, not by the output' "$(cat "$T/body")" 'highness jobs failure j'
 check '... nothing of it is at the person' "$(risen)$(waits late)" ''
 up $((2 * D + 1200)); check 'the next run goes on while the repair is open, with no second ticket' "$(runs)|$(filed)" '3|1'
-check 'a full period more: the inbox has it' "$(waits late)" j
+up $((2 * D + 4 * H)); check 'a full period more: the inbox has it' "$(waits late)" j
 up $((3 * D + 1200)); check '... once' "$(grep -l . "$T/state/jobs/asks"/*.json | wc -l | tr -d ' ')" 1
 ID=$(idof late); has '... and says what is needed' "$(box show "$ID")" 'Left for you: find what stops it'; has '... with the ticket' "$(box show "$ID")" 'https://github.com/o/r/issues/1'
 has 'it stands still in the listing' "$(box)" 'The regular job j has brought no result since 2033-05-18'
@@ -22,10 +22,12 @@ rm "$T/good"; day $((5 * D + 1200)); day $((5 * D + 1800)); check 'a new failure
 touch "$T/closed" "$T/good"; day $((5 * D + 3 * H)); check 'its ticket closed: the next run comes at once' "$(state j)" waiting
 fresh; touch "$T/refuse"; echo 3 >"$T/rc"; add j "{$RUN,$REP}"; tick; day 600
 check 'a ticket that is refused: the person has it at once' "$(risen)" 'j:failed '
-up $((2 * D + 600)); has '... and hears why' "$(box show "$(idof late)")" 'could not be filed: tracker: no such label'
-rm "$T/refuse" "$T/rc"; day $((2 * D + 2 * H)); check '... tried again later' "$(filed)" "$(grep -c create "$T/calls")"
+up $((2 * D + 4 * H)); has '... and hears why' "$(box show "$(idof late)")" 'could not be filed: tracker: no such label'
+rm "$T/refuse" "$T/rc"; day $((2 * D + 6 * H)); check '... tried again later' "$(filed)" "$(grep -c create "$T/calls")"
 fresh; echo 3 >"$T/rc"; add j "{$RUN,$REP,\"rerun\":false}"; tick; day 600; day $((2 * D)); check 'where a second run could do harm none starts' "$(runs)" 1
-touch "$T/closed"; day $((2 * D + 2 * H)); check '... until the ticket is closed' "$(runs)" 2; rm "$T/rc"
+touch "$T/closed"; day $((2 * D + 2 * H)); check '... until the ticket is closed' "$(runs)" 2
+rm "$T/closed"; day $((2 * D + 2 * H + 600)); check 'that run failed too: a failure of its own, with its own ticket' "$(filed)" 2
+day $((5 * D)); day $((5 * D + 2 * H)); check '... which holds it again' "$(runs)" 2; rm "$T/rc"
 fresh; add j "{$RUN,$CHK,$REP}"; mkdir -p "$T/state/jobs"; echo "{\"pid\":999999999,\"started\":$((B - 60)),\"since\":$((B - 60))}" >"$T/state/jobs/j.json"; tick
 check 'a run that was cut off is a failure too' "$(jq -r .miss.why "$T/state/jobs/j.json")|$(filed)" 'its last run was cut off|1'
 exit "$fail"
