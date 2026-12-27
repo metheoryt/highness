@@ -2227,6 +2227,9 @@ _remove_unless() {
 # files do not count: a fast-forward that would overwrite one fails on its own, loudly.
 _tracked_dirty() { [ -n "$(git -C "$1" status --porcelain --untracked-files=no 2>/dev/null)" ]; }
 
+# The refresh of the clones (clones.sh) may be fetching the same refs: git then fails on their lock.
+_land_fetch() { git -C "$1" fetch -q origin 2>/dev/null || { sleep 1; git -C "$1" fetch -q origin; }; }
+
 # land [<path>] [--test CMD]: lands a workspace's branch on the trunk while other agents move it.
 # Loop: fetch; merge origin/<trunk> into the branch; run the test command in the workspace; fetch
 # again; when origin/<trunk> is no longer an ancestor of HEAD (it moved during the tests), loop
@@ -2300,7 +2303,7 @@ cmd_land() {
         say "land: $tb in the main checkout holds commits not on $t yet; the next land pushes them"
       return 1
     fi
-    git -C "$p" fetch -q origin || { say 'land: git fetch failed'; return 1; }
+    _land_fetch "$p" || { say 'land: git fetch failed'; return 1; }
     if ! git -C "$p" merge-base --is-ancestor "$t" HEAD; then
       git -C "$p" merge -q --no-edit "$t" >&2 || {
         git -C "$p" merge --abort >/dev/null 2>&1
@@ -2309,7 +2312,7 @@ cmd_land() {
     fi
     say "land: try $n — running the tests in $p: $tcmd"
     (cd "$p" && bash -c "$tcmd") >&2 || { say 'land: the tests failed: nothing landed'; return 1; }
-    git -C "$p" fetch -q origin || { say 'land: git fetch failed'; return 1; }
+    _land_fetch "$p" || { say 'land: git fetch failed'; return 1; }
     if ! git -C "$p" merge-base --is-ancestor "$t" HEAD; then
       say "land: $t moved during the tests: merging it again"; continue
     fi

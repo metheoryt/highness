@@ -39,6 +39,21 @@ assert_eq       "moved: the other agent's commit is kept" yes \
   "$(git -C "$R" cat-file -e HEAD:moved 2>/dev/null && echo yes || echo no)"
 assert_eq       "moved: the work is on main" yes "$(git -C "$R" cat-file -e HEAD:w1 2>/dev/null && echo yes || echo no)"
 
+# --- another fetch of the clone holds its refs at that moment: tried again ----------------------
+P=$(mk AB-9); work "$P" w9; : > "$RUNS"; real=$(command -v git)
+cat > "$SHIM/git" <<EOF
+#!/usr/bin/env bash
+case " \$* " in *" fetch -q origin "*) n=\$(cat "$SANDBOX/fetches" 2>/dev/null); echo \$((n + 1)) > "$SANDBOX/fetches"
+  # The first and the third: once before the suite, once after it.
+  case "\$n" in ''|2) echo "error: cannot lock ref 'refs/remotes/origin/main'" >&2; exit 1 ;; esac ;; esac
+exec "$real" "\$@"
+EOF
+chmod +x "$SHIM/git"
+out=$(bash "$WT" land "$P" --test "$TEST_OK" 2>&1); rc=$?
+rm "$SHIM/git"; hash -r
+assert_status "refs locked by another fetch: landed all the same" 0 "$rc"
+assert_eq     "refs locked by another fetch: the suite ran once" 1 "$(runs)"
+
 # --- main checkout dirty: refused before anything runs ------------------------------------------
 P=$(mk AB-2); work "$P" w2; : > "$RUNS"; before=$(origin_main)
 printf 'local edit\n' >> "$R/a.txt"

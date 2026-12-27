@@ -173,27 +173,33 @@ person's own repos, moves under the team's owner (and leaves the top level, or i
 ## Fresh clones
 
 An agent answers from the clones it reads, and a session stays open for days. So with `hi-space`, when
-your message comes 15 minutes or more after the last refresh, the clones of the place of work are
-fetched and fast-forwarded to their trunks before the agent starts (`lib/clones.sh`, a
-`UserPromptSubmit` hook). The place is the umbrella above the clone, with the clones its `repos.txt`
-lists, or the one repository; a session in a workspace refreshes the clones it was made from, never
-its own branch.
+your message comes 15 minutes or more after the last refresh, the clones are fetched and
+fast-forwarded to their trunks before the agent starts (`lib/clones.sh` of the plugin, a
+`UserPromptSubmit` hook).
 
-- **The wait** is at most 30 seconds, and only when a refresh is due. One that takes longer finishes in
-  the background. Sessions opened together share one refresh.
-- **What stayed old is told to the agent** in one line: which clones could not be refreshed and since
-  when. With no network it tries again after 3 minutes, and then waits 10 seconds at most.
+**Which clones:** in an umbrella (a folder of clones with a `repos.txt`), those `repos.txt` lists,
+from wherever in the folder you write; never the umbrella's own checkout, and never a clone the list
+lacks (one you deploy from, say). A repository in no umbrella is refreshed itself. A session in a
+workspace refreshes the clones it was made from, never its own branch.
+
 - **Local work is never touched.** Only a clone on its trunk, with no changes git tracks and no commits
-  of its own, moves. Any other gets no fetch either, and the agent hears its name once a session. An
-  untracked file stays and does not hold the clone back. The clone's own git hooks (`post-merge`) do not run.
-- **A clone in the folder that `repos.txt` does not list is left alone,** and so is a listed one outside the folder.
+  of its own, moves. Any other is not even fetched, and the agent hears its name once a session. An
+  untracked file does not hold the clone back; when the trunk brings one of the same name, the clone
+  stays as it is. The clone's own git hooks (`post-merge`) do not run. No branch is deleted.
+- **The wait** is at most 30 seconds, and only when a refresh is due; then your message goes on and the
+  refresh finishes in the background. Sessions opened together share one refresh.
+- **With no network** your message goes on too. The next try comes with a message 3 minutes or more
+  later, and holds it for 10 seconds at most.
+- **What stayed old is told to the agent,** not to you, in one line: which clones could not be refreshed, and
+  since when.
 - **Refreshed by something else already?** A clone whose trunk was fetched in the last 10 minutes, by a
-  team's start-up step or a timer, is not fetched again. A team that refreshes on each message itself
-  turns this off.
+  team's start-up step or a timer, is not fetched again. If your team has a hook of its own that
+  refreshes on each message, drop it or turn this one off: both would run.
 
-`{"clones": {"refresh": false}}` turns it off, in the umbrella's (or the one repository's) shared file for
-everyone, or in your own file for you; a `false` in either holds over a `true` in the other. Headless
-runs (`claude -p`) refresh nothing. Another agent, or you, can run `bash lib/clones.sh refresh`, which prints the same line.
+To turn it off, write `{"clones": {"refresh": false}}` in `~/.config/highness/config.json` for yourself,
+or in the committed `.claude/highness.json` of the umbrella (or of the one repository) for everyone. Unlike other
+keys, a `false` in either holds over a `true` in the other. Headless runs (`claude -p`) refresh nothing.
+Another agent, or you, can run `clones.sh refresh`, which prints the line the agent would get.
 
 ## Tracker
 

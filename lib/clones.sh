@@ -39,6 +39,8 @@ now() { date +%s; }
 # cl_place: PLACE, and D its state dir. Exit 1 when there is nothing here to refresh.
 cl_place() {
   PLACE=$(. "$HERE/threads-read.sh"; th_project "$PWD") && [ -n "$PLACE" ] || return 1
+  # A repos.txt in a folder that is no checkout makes no umbrella: the repository is its own place.
+  [ -d "$PLACE/.git" ] || PLACE=$(. "$HERE/threads-read.sh"; _repo "$PWD")
   if [ ! -d "$PLACE/.git" ]; then return 1; fi
   # A planted repos.txt must not name what is moved.
   [ ! -f "$PLACE/repos.txt" ] || [ -O "$PLACE/repos.txt" ] || return 1
@@ -129,7 +131,10 @@ cl_tell() {
     return 0
   fi
   if [ -n "$told" ]; then
-    key="$RUNNING|$(cut -f1,3,4 "$D/result" 2>/dev/null | sed 1d)"
+    # An age that has doubled since is news: a session lives for days.
+    key="$RUNNING|$(awk -F'\t' -v t="$(now)" 'NR > 1 { n = 0
+      if ($1 == "old" && $2 > 0) for (h = (t - $2) / 3600; h >= 1; h /= 2) n++
+      print $1, $3, $4, n }' "$D/result" 2>/dev/null)"
     [ "$(cat "$told" 2>/dev/null)" != "$key" ] || return 0
     mkdir -p "$D/told" 2>/dev/null && printf '%s\n' "$key" >"$told" 2>/dev/null
   fi
@@ -147,8 +152,11 @@ cl_lock() {
   now >"$D/lock/at" && printf '%s\n' "$$" >"$D/lock/pid"
 }
 
-cl_off() {
-  [ "$(bash "$HERE/config.sh" get .clones.refresh 2>/dev/null)" = false ] ||
+cl_off() { # a false in any file; the team's is read by name too, since a local file's true hides it
+  local team
+  team=$(bash "$HERE/config.sh" team 2>/dev/null | sed -n 1p)
+  [ -n "$team" ] && jq -e '.clones.refresh == false' "$team" >/dev/null 2>&1 ||
+    [ "$(bash "$HERE/config.sh" get .clones.refresh 2>/dev/null)" = false ] ||
     [ "$(bash "$HERE/config.sh" get --personal .clones.refresh 2>/dev/null)" = false ]
 }
 
@@ -197,27 +205,30 @@ cl_fetched() {
 NET='Could not resolve|emporary failure in name|nodename nor servname|[Nn]etwork is (unreachable|down)|No route to host|[Tt]imed out|[Cc]onnection (refused|reset|closed)|(Could not|Failed to) connect'
 
 cl_one() { # <work dir> <clone>: prints its row
-  local w=$1 last why='' branch trunk seen host down out rc st pre f g
+  local w=$1 last why='' trunk seen host down out rc pre f g
   CLONE=$2   # not a local: timed has names of its own, and g runs under it
   . "$HERE/hi-lib.sh"
   row() { printf '%s\t%s\t%s\t%s\n' "$1" "${last:-0}" "$2" "$CLONE"; }
   # Looks only: --no-optional-locks keeps status from writing the index.
   g() { git --no-optional-locks -C "$CLONE" -c core.hooksPath=/dev/null -c core.fsmonitor=false \
     -c submodule.recurse=false -c gc.auto=0 -c maintenance.auto=false -c merge.autoStash=false "$@"; }
+  cl_work() { # why: what in the clone holds it where it is
+    local st
+    if [ "$(g symbolic-ref -q --short HEAD 2>/dev/null)" != "$trunk" ]; then why='not on its trunk'
+    elif [ -e "$CLONE/.git/MERGE_HEAD" ] || [ -e "$CLONE/.git/CHERRY_PICK_HEAD" ] || [ -e "$CLONE/.git/REVERT_HEAD" ]; then why='a merge under way'
+    # Submodules keep the commit they are at, so they read as changed after a fast-forward.
+    elif ! st=$(g status --porcelain --untracked-files=no --ignore-submodules=all 2>/dev/null); then why='git cannot read it'
+    elif [ -n "$st" ]; then why='uncommitted changes'
+    elif ! g merge-base --is-ancestor HEAD "refs/remotes/origin/$trunk" 2>/dev/null; then why='commits its remote trunk lacks'; fi
+  }
   last=$(awk -F'\t' -v p="$CLONE" 'NR > 1 && $4 == p { print $2 }' "$w/before" 2>/dev/null)
 
   g config --get remote.origin.url >/dev/null 2>&1 || { row ok 'no origin'; return; }
   trunk=$(g symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null); trunk=${trunk#refs/remotes/origin/}
-  branch=$(g symbolic-ref -q --short HEAD 2>/dev/null)
   if [ ! -d "$CLONE/.git" ]; then why='not a clone of its own'
   elif [ "$(g rev-parse --is-shallow-repository 2>/dev/null)" != false ]; then why='a shallow clone'
   elif [ -z "$trunk" ]; then why='origin/HEAD not set'
-  elif [ "$branch" != "$trunk" ]; then why='not on its trunk'
-  elif [ -e "$CLONE/.git/MERGE_HEAD" ] || [ -e "$CLONE/.git/CHERRY_PICK_HEAD" ] || [ -e "$CLONE/.git/REVERT_HEAD" ]; then why='a merge under way'
-  # Submodules keep the commit they are at, so they read as changed after a fast-forward.
-  elif ! st=$(g status --porcelain --untracked-files=no --ignore-submodules=all 2>/dev/null); then why='git cannot read it'
-  elif [ -n "$st" ]; then why='uncommitted changes'
-  elif ! g merge-base --is-ancestor HEAD "refs/remotes/origin/$trunk" 2>/dev/null; then why='commits its remote trunk lacks'; fi
+  else cl_work; fi
   [ -z "$why" ] || { row left "$why"; return; }
 
   seen=$(cl_fetched "$CLONE" "$trunk")
@@ -246,13 +257,15 @@ cl_one() { # <work dir> <clone>: prints its row
       else row old refused; fi
       return
     fi
+    # The local ref outlives a trunk the remote renamed or removed, and looks current for ever.
+    grep -F "branch '$trunk' of " "$CLONE/.git/FETCH_HEAD" >/dev/null 2>&1 || { row old 'trunk gone'; return; }
     seen=$(now)
   fi
   last=$seen
   if [ "$(g rev-parse HEAD)" != "$(g rev-parse "refs/remotes/origin/$trunk")" ]; then
-    # HEAD may have moved off the trunk while the fetch ran.
-    [ "$(g symbolic-ref -q --short HEAD)" = "$trunk" ] &&
-      g merge -q --ff-only --no-overwrite-ignore "refs/remotes/origin/$trunk" >/dev/null 2>&1 </dev/null ||
+    # The fetch may have taken minutes, with the session at work in the clone.
+    cl_work; [ -z "$why" ] || { row left "$why"; return; }
+    g merge -q --ff-only --no-overwrite-ignore "refs/remotes/origin/$trunk" >/dev/null 2>&1 </dev/null ||
       { row left 'cannot be fast-forwarded'; return; }
   fi
   row ok ''

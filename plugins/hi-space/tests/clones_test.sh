@@ -151,6 +151,19 @@ assert_contains "…and told so" "$(cat "$SANDBOX/o")" 'still being refreshed'
 later; mkdir -p "$(ls -d "$STATE"/*/ | sed -n 1p)lock"; for d in "$STATE"/*/lock; do echo 1 >"$d/at"; (exit 0) & p=$!; wait $p; echo $p >"$d/pid"; done
 push alpha v10; say "$UMB" >/dev/null
 assert_eq "a dead pass's lock is taken over" v10 "$(cat "$UMB/alpha/f")"
+later; push alpha new other; : >"$SANDBOX/hang"; HI_CLONES_WAIT=1 say "$UMB" >/dev/null
+n=0; while [ "$(calls)" -lt 2 ] && [ $((n += 1)) -lt 600 ]; do sleep 0.1; done
+echo mine >"$UMB/alpha/f"; was=$(git -C "$UMB/alpha" rev-parse HEAD); rm "$SANDBOX/hang"; quiet
+assert_eq "edited while the refresh ran on: the clone does not move" "$was mine" "$(git -C "$UMB/alpha" rev-parse HEAD) $(cat "$UMB/alpha/f")"
+git -C "$UMB/alpha" checkout -q f
+later; : >"$SANDBOX/refuse"; say "$UMB" days >/dev/null
+assert_eq "still refused: not told again" '' "$(say "$UMB" days)"
+for r in "$STATE"/*/result; do awk -F'\t' -v OFS='\t' -v t="$(($(date +%s) - 200000))" 'NR > 1 { $2 = t } 1' "$r" >"$r.t" && mv "$r.t" "$r"; done
+assert_contains "…until the clones are far older than it was told" "$(say "$UMB" days)" 'alpha (last refreshed 2 days ago'
+rm "$SANDBOX/refuse"
+mkclone gamma gamma; echo 'gamma git@forge.test:gamma.git' >>"$UMB/repos.txt"; git -C "$UP/gamma.git" branch -m main trunk
+later; assert_contains "a trunk the remote renamed: told, not taken for current" "$(say "$UMB")" 'gamma (last'
+git -C "$UMB" checkout -q repos.txt
 later; : >"$SANDBOX/refuse"
 assert_contains "refused by the remote: told" "$(say "$UMB" r)" 'alpha (last refreshed '
 rm "$SANDBOX/refuse"
@@ -162,9 +175,16 @@ assert_eq "one repository: fresh, silent" "|v11" "$(say "$SANDBOX/lone")|$(cat "
 later; echo mine >"$SANDBOX/lone/f"
 assert_eq "one repository: the person's own work there is no news" "|0" "$(say "$SANDBOX/lone")|$(calls)"
 
+git -C "$SANDBOX/lone" checkout -q f; echo 'x y' >"$SANDBOX/repos.txt"; later; push beta v12; say "$SANDBOX/lone" >/dev/null
+assert_eq "a repos.txt above it in a folder that is no checkout: fresh all the same" v12 "$(cat "$SANDBOX/lone/f")"
+rm "$SANDBOX/repos.txt"
+
 # --- turned off, and what is not a place ---
 later; mkdir -p "$UMB/.claude"; echo '{"clones":{"refresh":false}}' >"$UMB/.claude/highness.json"
 say "$UMB" >/dev/null; assert_eq "a team turns it off" 0 "$(calls)"
+echo '{"clones":{"refresh":true}}' >"$UMB/.claude/highness.local.json"
+later; say "$UMB" >/dev/null; assert_eq "…over a local file's yes" 0 "$(calls)"
+rm "$UMB/.claude/highness.local.json"
 echo '{"clones":{"refresh":true}}' >"$UMB/.claude/highness.json"
 mkdir -p "$XDG_CONFIG_HOME/highness"; echo '{"clones":{"refresh":false}}' >"$XDG_CONFIG_HOME/highness/config.json"
 later; say "$UMB" >/dev/null; assert_eq "a person turns it off, over the team's yes" 0 "$(calls)"
