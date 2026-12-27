@@ -1640,7 +1640,7 @@ cmd_release() {
   [ -n "$ws" ] || die "$1 has no workspace recorded"
   if [ ! -d "$ws" ]; then printf 'crew: %s: its workspace %s is already gone\n' "$1" "$ws" >&2; return 0; fi
   # git run there would answer for a checkout around it, or for none.
-  [ -e "$ws/.git" ] || { printf 'crew: %s: its workspace %s is broken: its .git is gone, so what is in it cannot be checked. git worktree repair %s in the main checkout brings it back; wt.sh --repo <main checkout> remove %s clears git'"'"'s record and leaves the folder\n' "$1" "$ws" "$(q "$ws")" "$(q "$ws")" >&2; return 3; }
+  [ -e "$ws/.git" ] || { printf 'crew: %s: its workspace %s is broken: its .git is gone, so what is in it cannot be checked. git worktree repair %s in the main checkout brings it back; wt.sh --repo <main checkout> remove %s clears the record git has of it and leaves the folder\n' "$1" "$ws" "$(q "$ws")" "$(q "$ws")" >&2; return 3; }
   [ -n "$pr" ] || { printf 'crew: %s has no PR recorded: its workspace stays (removed only once its PR merged)\n' "$1" >&2; return 3; }
   st=$(wait_state "$t" "$pr" </dev/null) || { printf 'crew: %s: cannot read the state of %s: its workspace stays\n' "$1" "$pr" >&2; return 3; }
   [ "$st" = merged ] || { printf 'crew: %s: %s is %s, not merged: its workspace stays\n' "$1" "$pr" "$st" >&2; return 3; }
