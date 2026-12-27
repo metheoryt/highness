@@ -34,7 +34,9 @@ fresh; touch "$T/refuse" "$T/lost"; echo 3 >"$T/rc"; add j "{$RUN,$REP}"; tick; 
 check 'an attempt with no answer that filed it all the same: found, not filed twice' "$(filed)|$(jq -r .miss.ticket "$T/state/jobs/j.json")" '1|https://github.com/o/r/issues/9'
 fresh; echo 3 >"$T/rc"; add j "{$RUN,$REP}"; mkdir -p "$T/state/jobs"; echo "{\"since\":$B,\"failed_at\":$B,\"miss\":{\"at\":$B,\"why\":\"x\",\"tried\":$B}}" >"$T/state/jobs/j.json"; day $((2 * H))
 check 'a tick cut off before it was filed: filed later' "$(filed)" 1
-fresh; add j "{$RUN,\"repair\":{}}"; tick; day $H; day $((3 * H)); check 'its ticket is read where it was filed' "$(cut -d' ' -f3-5 "$T/read")" '--github o/r read'; rm "$T/rc"
+fresh; add j "{$RUN,\"repair\":{}}"; tick; day $H; day $((3 * H)); check 'its ticket is read where it was filed' "$(sed 's/.*--github/--github/; s/ read .*/ read/' "$T/read")" '--github o/r read'; rm "$T/rc"
 fresh; echo "$B" >"$T/result"; add b "{$CHK,$REP}"; tick; up $((2 * D)); touch "$T/closed"; up $((2 * D + 6 * H)); check "a timer's ticket closed: it has its time" "$(filed)" 1
 rm "$T/closed"; up $((4 * D)); day $((4 * D + 600)); check '... and still nothing is a new failure, with its own ticket' "$(filed)" 2
+fresh; echo "$B" >"$T/result"; touch "$T/refuse" "$T/lost"; add b "{$CHK,$REP}"; tick; up $((2 * D)); echo "$((B + 2 * D + H))" >"$T/result"; day $((2 * D + 2 * H))
+has 'one filed with no answer is told of the result too' "$(tail -n 1 "$T/calls")" 'comment r-9'
 exit "$fail"

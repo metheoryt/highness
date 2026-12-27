@@ -11,13 +11,14 @@
 #   highness sweep <args…>       lib/sweep.sh: a pass over a project's loose ends (the job's command)
 #   highness jobs <args…>        lib/jobs.sh: the regular work (what a repair ticket names)
 #   highness weekly <args…>      lib/weekly.sh: the weekly look at how the work goes (the job's command)
+#   highness look-trials <args…> lib/crew.sh look-trials: the look before a merge, measured (the job's command)
 #   highness root                the plugin root (lib/, reference/ live under it)
 #   highness version             the plugin version
 set -u
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P) || exit 1
 
 usage() {
-  echo 'usage: highness worktree-setup | worktree-teardown | wt <args…> | tab-title <title> | sweep <args…> | jobs <args…> | weekly <args…> | root | version' >&2
+  echo 'usage: highness worktree-setup | worktree-teardown | wt <args…> | tab-title <title> | sweep <args…> | jobs <args…> | weekly <args…> | look-trials <args…> | root | version' >&2
   exit 2
 }
 
@@ -30,6 +31,7 @@ case "$cmd" in
   sweep)             exec bash "$ROOT/lib/sweep.sh" "$@" ;;
   jobs)              exec bash "$ROOT/lib/crew.sh" jobs "$@" ;;   # which keeps a worker from answering for the person
   weekly)            exec bash "$ROOT/lib/weekly.sh" "$@" ;;
+  look-trials)       exec bash "$ROOT/lib/crew.sh" look-trials "$@" ;;
   root)              printf '%s\n' "$ROOT" ;;
   version)
     v=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" 2>/dev/null | sed -n 1p)

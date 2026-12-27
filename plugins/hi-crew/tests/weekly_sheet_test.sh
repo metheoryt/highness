@@ -160,6 +160,8 @@ hasnt 'a coordinator in a worker session is not the person' "$(cat "$FAKE/faults
 echo '--- another part brings a goal'
 reset; (cd "$T/um" && bash "$WK" offer '{"type": "goal", "key": "g", "text": "Ship the thing?", "do": "open the goal"}') >/dev/null
 run >/dev/null; has 'on the same sheet' "$(sheet)" 'Ship the thing?'
+reset; (cd "$T/um" && bash "$WK" offer '{"type": "look", "key": "l", "text": "The look got worse", "do": "repair it"}') >/dev/null
+run >/dev/null; has 'and a look that got worse' "$(sheet)" 'The look got worse'
 
 echo '--- stopped and failed passes'
 reset; ease cost; ideas a; touch "$FAKE/down"; out=$(run); check 'a model that fails fails the pass' $? 1

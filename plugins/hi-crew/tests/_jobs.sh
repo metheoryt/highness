@@ -21,6 +21,7 @@ command -v jq >/dev/null || { echo '  skip: no jq'; exit 0; }
 cat >"$T/tracker" <<'SH'
 case " $* " in
   *" create "*) echo "$*" >>"$FAKE/calls"; [ ! -e "$FAKE/refuse" ] || { [ ! -e "$FAKE/lost" ] || { s="$*"; printf "%s\n" "${s##* -- }"; } >"$FAKE/made"; echo 'tracker: no such label' >&2; exit 5; }; cat >"$FAKE/body"; echo "r-$(grep -c ' create ' "$FAKE/calls") https://github.com/o/r/issues/$(grep -c ' create ' "$FAKE/calls")" ;;
+  *" search --filed "*) exit 3 ;;
   *" search "*) [ ! -e "$FAKE/made" ] || jq -Rc '{key: "r-9", url: "https://github.com/o/r/issues/9", title: .}' "$FAKE/made" ;;
   *" read "*) echo "$*" >"$FAKE/read"; if [ -e "$FAKE/closed" ]; then echo '{"closed":true}'; else echo '{"closed":false}'; fi ;;
   *) echo "$*" >>"$FAKE/calls"; cat >"$FAKE/said" ;;

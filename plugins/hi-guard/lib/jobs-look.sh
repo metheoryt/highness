@@ -78,6 +78,8 @@ TARDY='its result did not come in its time'
 # there <name>: the result is there again: the failure is over, and everyone who was told of it is told so.
 there() {
   local t k; t=$(st "$1" .miss.ticket); k=$(st "$1" .miss.key)
+  # Filed by an attempt that never heard so: an agent may have it, and is told as well.
+  if [ -z "$t" ] && [ -n "$(st "$1" .miss.tried)" ] && find_ticket "$(repair_title "$1")" && [ -n "$FILED" ]; then k=${FILED%% *} t=${FILED#* }; fi
   if [ -n "$t" ]; then
     reg add "$1" '{"repair": null}' >/dev/null 2>>"$J/$1.log" || :
     if [ -z "$(st "$1" .miss.closed)" ]; then
@@ -114,22 +116,32 @@ EOT
   return "$rc"
 }
 
+# find_ticket <title>: FILED, the ticket an attempt that did not end well may have left; empty for none. Exit 1: not known.
+find_ticket() {
+  local found rc; FILED=''
+  # --filed: where `create` files, however many there are. GitHub has no such search (exit 3), and gives the best matches first.
+  found=$(tracker search --filed "$1" 2>"$J/file.err"); rc=$?
+  [ "$rc" -ne 3 ] || { found=$(tracker search "$1" 2>"$J/file.err"); rc=$?; }
+  [ "$rc" -eq 0 ] || return 1
+  FILED=$(printf '%s\n' "$found" | jq -rs --arg t "$1" '[.[] | select(.title == $t)] | first // empty | "\(.key) \(.url)"' 2>/dev/null)
+}
+repair_title() { printf 'The regular job %s has not brought its result (%s)\n' "$1" "$(jq -nr --argjson t "$(st "$1" .miss.at)" '$t | strftime("%Y-%m-%d %H:%M UTC")')"; }
+
 # repair <name>: the failure's one ticket. What the run printed is not in it: the repo may be public, and the words are
 # a stranger's to the agent who reads it. An agent on this machine reads it with `highness jobs failure`.
 # An attempt that did not end well may have filed it all the same (a tick cut off, no answer, a gateway's error), so the
 # next one looks for it first, by its title, which carries the failure's time.
 repair() {
-  local n rc title tried found; n=$(now)
+  local n rc title tried; n=$(now)
   [ -n "$(st "$1" .miss.at)" ] && [ -n "$(field '.repair | objects | "yes"')" ] || return 0
   if [ -n "$(st "$1" .miss.ticket)" ]; then repair_closed "$1"; return; fi
   tried=$(num "$(st "$1" .miss.tried)"); [ "$n" -ge $((tried + LOOK_EVERY)) ] || return 0
-  title="The regular job $1 has not brought its result ($(jq -nr --argjson t "$(st "$1" .miss.at)" '$t | strftime("%Y-%m-%d %H:%M UTC")'))"
+  title=$(repair_title "$1")
   # Noted first: a tick cut off here must be known to the next.
   st_set "$1" ".miss.tried = $n"
   if [ "$tried" != 0 ]; then
-    found=$(tracker search "regular job $1 has not brought its result" 2>"$J/file.err") \
+    find_ticket "$title" \
       || { [ -n "$(st "$1" .miss.error)" ] || st_set "$1" '.miss.error = "whether it was filed could not be read"'; return 0; }
-    FILED=$(printf '%s\n' "$found" | jq -rs --arg t "$title" '[.[] | select(.title == $t)] | first // empty | "\(.key) \(.url)"' 2>/dev/null)
     [ -z "$FILED" ] || { filed "$1"; return; }
   fi
   file_ticket "$title" <<EOT; rc=$?
@@ -323,7 +335,7 @@ cmd_failure() {
 
 # answer <name> keep|narrow|drop '<their words>': carried out here and now, or nothing is kept.
 cmd_answer() {
-  local n; n=$(now)
+  local n title; n=$(now)
   [ $# -eq 3 ] && [ -n "$3" ] || die "usage: jobs.sh answer <name> keep|narrow|drop '<their words>'"
   load "$1" || die "answer: no job $1 (jobs.sh list)"
   case "$2" in
@@ -332,7 +344,11 @@ cmd_answer() {
       [ -n "$(field '.repair | objects | "yes"')" ] || die "answer: nothing kept: $1 has no \`repair\`, so it is not known where its tickets go. Add one to its entry, or file the ticket yourself and answer keep"
       mkdir -p "$J"
       printf '(agent) The person was asked whether the regular job `%s` is still needed, and wants it narrowed. Their words:\n\n%s\n\nIt goes on as it is until then. On its machine, `highness jobs failure %s` shows what it runs.\n\n**Done when** it does only what these words leave, and its next run brought its result.\n' "$1" "$(printf '%s\n' "$3" | sed 's/^/> /')" "$1" >"$J/narrow.$$"
-      file_ticket "Narrow the regular job $1" <"$J/narrow.$$" || { rm -f "$J/narrow.$$"; die "answer: nothing kept: the ticket could not be filed: $(tail -n 1 "$J/file.err")"; }
+      # As with a repair: an attempt that heard no answer may have filed it.
+      title="Narrow the regular job $1 (asked $(day "$(num "$(st "$1" .needed.at)")"))"
+      [ -z "$(st "$1" .needed.tried)" ] || find_ticket "$title" || { rm -f "$J/narrow.$$"; die "answer: nothing kept: an earlier try may have filed the ticket, and that could not be read: $(tail -n 1 "$J/file.err")"; }
+      st_set "$1" ".needed.tried = $n"
+      [ -n "$FILED" ] || file_ticket "$title" <"$J/narrow.$$" || { rm -f "$J/narrow.$$"; die "answer: nothing kept: no word that the ticket was filed: $(tail -n 1 "$J/file.err"). Answer again in some minutes: it is looked for first"; }
       rm -f "$J/narrow.$$"; printf 'filed: %s\n' "${FILED#* }" ;;
     drop)
       if [ -n "$JSTOP" ]; then timed "$LIMIT" job_do "$JSTOP" >>"$J/$1.log" 2>&1 || die "answer: nothing kept: its \`stop\` failed: $(tail -n 1 "$J/$1.log")"

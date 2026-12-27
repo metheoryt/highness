@@ -627,6 +627,9 @@ It never uses force, and a workspace stays whenever something in it could be los
 unlanded work, a file git ignores that nothing can make again, a session or a process in it, a worker that may come
 back to it. One with nothing done in it stays until it has stood a day untouched and its ticket, if any, is done.
 
+Before a removal the repo's own teardown runs (`.worktree/teardown.sh` and the like); when it fails, the workspace
+stays and its row says so. On Orca the archive hook runs after it, so a teardown must bear a second run.
+
 By itself it runs only when your own file (`~/.config/highness/config.json`) says so; a repo's file never turns it on.
 Look at the list first: `highness wt sweep --all --dry-run`.
 
@@ -744,6 +747,30 @@ bash lib/jobs.sh add weekly '{"run": "\"${HIGHNESS_BIN_DIR:-$HOME/.local/bin}/hi
 `weekly run --dry-run` files and writes nothing; `weekly readout` says what became of it all. At most four model calls a pass:
 a dry run over 384 sessions took 5.4 minutes, 1.6 million tokens (most read from cache), $3.81 at API prices. Under the queue it stops at the plan's budget line
 and goes on from there.
+
+## The look, measured
+
+Before a worker merges its own change, a fresh agent reads it and names defects (`crew.sh look`, [configuration.md](configuration.md)). That reader can get worse
+unseen, when its instructions change or the model behind the name does: it then finds nothing, which looks the same as a change with nothing wrong. `look-trials` shows it past
+changes whose defects are known, and counts how many it names. Without this job looks go on as before, and nobody hears of a decline.
+
+It is a job of the queue above (`lib/jobs.sh`), off until you add it. From a clone of highness:
+
+```
+bash lib/jobs.sh add look-trials '{"run": "\"${HIGHNESS_BIN_DIR:-$HOME/.local/bin}/highness\" look-trials <clone>/tests/look-trials/cases.json", "every": "daily", "size": "short", "retry": "12h", "dir": "<project dir>"}'
+```
+
+`<clone>` is that clone's full path. `<project dir>` is the same directory as in the job of the weekly look (above): its sheet is where a fall is told.
+
+- **When it spends:** the job asks every day, and calls a model only when the reader's instructions or model changed since the last score, or that score is 28 days old.
+  A run is two calls for each change of the set and one for the score: 17 for the eight changes here, all changes at once, about three minutes. It does not start
+  once your plan is past the budget line, and when the plan has no room or does not say, it asks again the next day.
+- **The score** is how many of the known defects were named, and how many defects were named in changes that have none (false alarms). `crew.sh look-trials show` lists every score, and beside each
+  how many of the reader's remarks on real changes workers fixed or made a ticket of.
+- **A fall** is three known defects fewer than the average since the last fall, or none named at all, or three false alarms more: four runs of the same reader named 10 to 13 of 13. The set then runs once more; when that is a fall too, the weekly sheet gets one line.
+- **The set** here is past changes of highness, in `tests/look-trials/`. Another repo can carry its own, a `cases.json` with the text of each ticket in a file beside it:
+  `{"cases": [{"commit": "<all 40 digits>", "ticket": "12.md", "known": ["<a defect of it, in a sentence>"]}]}`, with `"known": []` for a clean change. The commit is the whole change, as a squash merge leaves it.
+  After any edit the scores start anew: two sets are not compared.
 
 ## A ticket's close
 
