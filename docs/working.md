@@ -282,7 +282,7 @@ they stay English. Tickets, pull requests and messages between agents are not to
 
 Each item opens, under its title, with one plain sentence: what it is, and what your answer or the news changes. An agent that
 leaves it out is refused and told what to add; what the watch writes gets it from the script. With
-`--for-person` the list has it under each item too. An item kept before 0.1.175 has none.
+`--for-person` the list has it under each item too. An item kept before 0.1.176 has none.
 
 `/hi-crew:inbox` ("what waits for me") goes through them in any session: it reads the ticket, says first where it
 disagrees with the recommendation, and takes your word. The answer is kept, then mailed to the ticket's current worker,
@@ -539,6 +539,32 @@ Look at the list first: `highness wt sweep --all --dry-run`.
 The hi-crew watch then runs it about once an hour. Without Orca, one timer does (cron, systemd):
 `highness wt sweep --timer`. On a machine with Orca, a timer whose `PATH` lacks Orca's CLI removes nothing.
 Under Git Bash on Windows nothing is removed: it cannot see which Windows programs work in a folder. What went is in `~/.local/state/highness/workspaces/removed.tsv`, with each branch and commit.
+
+## Begun work is found by itself
+
+A branch you left in a clone, changes you never committed, a pull request nobody finished: `highness wt begun --all`
+looks for them in every repo known on the machine, and gives each an entry of the register once nothing of it has moved
+for three days. It asks no model, fetches nothing, and changes nothing in a clone: no commit, no deletion. Work that a
+ticket's worker or another entry already holds is left to it.
+
+```sh
+highness wt begun --all --dry-run   # what it would add, and what it cannot read
+highness wt begun --list            # the open ones
+highness wt begun --drop <id>       # you give one up: its entry goes, the branch stays
+```
+
+An entry leaves when its work lands, when its branch is deleted, or when you give it up. What you gave up comes back
+only with something new on it. When the forge does not answer or a clone has no `origin/HEAD`, nothing is added or closed on a guess, and the output says
+which clone was not read. Stashes, and branches that exist only on the remote, are not looked at.
+
+It runs once a day by itself when your own file (`~/.config/highness/config.json`) says so; a repo's file never turns it on:
+
+```json
+{"begun": {"enabled": true}}
+```
+
+The hi-crew watch then starts it, and `/hi-crew:pulse` shows one line: how many pieces lie there, what could not be
+read, and whether the search has stopped. Without the watch, a timer can run `highness wt begun --timer`.
 
 ## The sweep
 
