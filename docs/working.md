@@ -91,17 +91,28 @@ and it shrinks as the window nears its reset — a leftover about to reset is lo
     agents may run while  used% < 100 - reserve × (time left / window length)
 
 The reserve is `crew.budget.five_hour_reserve` and `crew.budget.seven_day_reserve` in your own
-config, 50 by default: a fresh 5-hour window lets agents reach 50%, one with an hour left 90%.
+config, 15 by default: a fresh 5-hour window lets agents reach 85%, one with an hour left 97%.
+The default was 50 before (highness#604); to keep that, set both keys to 50.
 The figures come live from the plan's usage endpoint (no tokens spent, every machine on the account
 counted); a figure that cannot be read holds the start (`crew.budget.on_unknown: "go"` to change
-that).
+that). A manual `/hi-crew:start` never holds.
 
-A manual `/hi-crew:start` (one ticket or several) never holds, but first shows the same figures:
-`budget.sh starts <n>` prints each window's remainder above your reserve, how many starts it
-fits, and warns when the n starts would pass the reserve. A worker is counted as
-`crew.budget.five_hour_per_start` points of the 5-hour window (20 by default: five workers
-started at once spent a whole window) and `crew.budget.seven_day_per_start` of the 7-day one (2);
-both are estimates, so tune them to what your workers take.
+**Giving the agents your share for a while.** Say "I am off till eight, spend it all" to any session
+with hi-crew; add "the week too" to have the 7-day window spent as well. (The skill is
+`/hi-crew:limits`; it runs `budget.sh open 8:00`, the next 8:00 on your clock, with `--week` for the
+week.) Until then your reserve is 0 in a window that resets by eight. In one that resets later, the time left in the formula is
+counted from eight: with the default 15, a 5-hour window that resets at ten lets agents reach
+100 - 15 × 2/5 = 94%. The 7-day window follows the same rule unless you said "the week too",
+so it usually keeps a part for you.
+
+It always has an end, at most 7 days away, and then the usual reserve is back by itself. Say "I am
+back" (`budget.sh close`) to end it sooner. Either way, autostarted agents over that reserve pause at
+a tool call, within about ten minutes. It works on this machine only, for every account. What agents
+spent by then is gone, so you may come back to a window with nothing left.
+
+While the limits are open, and in the ten minutes after, a running agent can reach 100% before the
+pause does. With extra usage turned on in your Claude account, what it spends past that is paid for
+on top of the plan.
 
 **Account health.** `lib/account-health.sh` (in hi and hi-crew) tells whether an account can run
 at all: `ok`, `limited` (a window spent), `dead` (payment past due, disabled, logged out) or
@@ -484,8 +495,8 @@ process by then.
 
 **No daily cap on the agents' weekly share.** The stage-1 spend that led to this call is in
 highness#37. `jobs.sh runs` records each job's own spend. Revisit the cap if the queue's jobs pass
-about a seventh of the agents' weekly share in a day, which is about 7 points at the default
-reserve of 50.
+about a seventh of the agents' weekly share in a day, which is about 12 points at the default
+reserve of 15.
 
 ## Corrections and loose ends
 
