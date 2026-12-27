@@ -80,7 +80,7 @@ REPORT='[{"id":"m1","run_id":"run_a","type":"worker_done","created_at":"2026-01-
 on() { printf '{"crew":{"close_out":true}}' >"$HIGHNESS_CONFIG"; }
 # A merged and reported ticket on issue <n>, its PR closing it; everything else at rest.
 setup() { # <KEY number>
-  rm -rf "$T/state" "$T/down" "$T/norun" "$T/restart" "$T/nogh" "$T/slow" "$T"/kill.*; mkdir -p "$S/handles" "$S/watch" "$T/ws"; on
+  rm -rf "$T/state" "$T/down" "$T/norun" "$T/restart" "$T/nogh" "$T/slow" "$T"/kill.*; mkdir -p "$S/handles" "$S/watch" "$T/ws/.git"; on
   echo "[]" >"$T/comments"; rm -f "$T/pr.json" "$T/noforge"
   : >"$T/sent"; : >"$T/gh.log"; : >"$T/wt.log"; : >"$T/unsafe"; : >"$T/reason"
   echo term_c >"$S/handles/run_a"; echo t_w >"$T/agents"; echo ctx_a >"$T/disp"; echo succeeded >"$T/dstate"
