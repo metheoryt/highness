@@ -313,6 +313,15 @@ check 'pulse: says the shared commands wait' \
   "$(printf '%s\n' "$ag" | jq -r 'select(.section == "threads check") | (.id | split("|")[2]) as $k | [.group, (.next | test("^threads: threads.check.\($k) in .* is not accepted yet"))] | @tsv' | sort -u)" "you	true"
 check 'pulse: one line per project and kind' "$(printf '%s\n' "$ag" | jq -r 'select(.section == "threads check") | .id' | sort | tr '\n' ' ')" "left-out|$CK/proj|pr left-out|$CK/proj|ticket "
 check 'check: and on stderr, for a run by hand' "$(ck check --ttl 0 2>&1 >/dev/null | grep -c 'is not accepted yet')" '2'
+# Accepted since, while the pass covers another project: no longer said. With nothing linked left, none is.
+cp -R "$CK/state" "$CK/state2"
+(cd "$CK/proj" && HIGHNESS_CONFIG="$CK/person.json" HIGHNESS_STATE="$CK/state2" bash "$HERE/../lib/accept.sh" accept threads.check.pr threads.check.ticket 2>&1 | sed -n 's/.*on their yes: //p' | HIGHNESS_STATE="$CK/state2" bash) >/dev/null
+mkdir -p "$CK/third"
+says() { (cd "$CK/third" && HIGHNESS_STATE="$CK/state2" HIGHNESS_CONFIG="$CK/person.json" bash "$TH" pulse 2>/dev/null | grep -c '"threads check"'); }
+check 'pulse: accepted from another project, the line is gone' "$(says)" 0
+cp -R "$CK/state/threads/check" "$CK/state2/threads/"; rm -f "$CK/state2/threads/threads.json"
+rm -rf "$CK/state2/accepted" "$CK/state2/"accept*
+check 'pulse: no journal and no linked work, no line' "$(says)" 0
 # The person accepts them: from here on they run.
 echo '{}' >"$CK/person.json"
 for d in proj other; do (cd "$CK/$d" && HIGHNESS_STATE="$CK/state" bash "$HERE/../lib/accept.sh" accept threads.check.pr threads.check.ticket 2>&1 | sed -n 's/.*on their yes: //p' | HIGHNESS_STATE="$CK/state" bash) >/dev/null; done

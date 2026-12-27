@@ -150,7 +150,7 @@ th_check() {
   command -v jq >/dev/null 2>&1 || return 0
   linked=$(_tr_linked "${proj:-$(th_project "$PWD")}")
   [ -n "$linked" ] || rm -f "$TH_DIR/check/unread"
-  [ -f "$TH_JOURNAL" ] || [ -n "$linked" ] || return 0
+  [ -f "$TH_JOURNAL" ] || [ -n "$linked" ] || { rm -f "$TH_DIR"/check/left-out/*.json; return 0; }
   [ "$all" = 1 ] || [ -n "$proj" ] || proj=$(th_project "$PWD")
   _lock check "$tries" || return 0
   mkdir -p "$TH_DIR/check"
@@ -292,8 +292,14 @@ _tr_command() {
 }
 
 # The check commands that wait for the person's yes (_tr_command), one pulse line each, for as long
-# as they do.
+# as they do: each is looked up again, since a pass covers one project and the yes may be another's.
 _tr_say_left_out() {
+  local f p k
+  for f in "$TH_DIR"/check/left-out/*.json; do
+    [ -f "$f" ] || continue
+    p=$(jq -r '.project // empty' "$f" 2>/dev/null); k=$(jq -r '.kind // empty' "$f" 2>/dev/null)
+    [ -z "$p" ] || [ -z "$k" ] || _tr_command "$p" "$k" >/dev/null 2>&1
+  done
   cat "$TH_DIR"/check/left-out/*.json 2>/dev/null | jq -c '{section: "threads check", group: "you",
     title: "the threads.check.\(.kind) command of \(.project) waits for your yes", next: .line,
     id: "left-out|\(.project)|\(.kind)"}' 2>/dev/null

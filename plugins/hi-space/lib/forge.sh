@@ -153,7 +153,8 @@ fi
 
 # The origin → URL_HOST, SLUG. Never printed: it may carry a password.
 if [ -z "$PR" ]; then
-  url=$(git remote get-url origin 2>/dev/null) && [ -n "$url" ] || die 4 'this tree has no origin remote'
+  # HI_FORGE_REMOTE: another remote than origin, a fork's upstream (crew.sh find_pr; HI_FORGE_FROM: forge/forgejo.sh).
+  url=$(git remote get-url "${HI_FORGE_REMOTE:-origin}" 2>/dev/null) && [ -n "$url" ] || die 4 'this tree has no origin remote'
   url=${url%/}; url=${url%.git}
   ssh=''
   case "$url" in

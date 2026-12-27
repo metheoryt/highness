@@ -175,6 +175,15 @@ reset
 prview MERGED; refused 'merged PR' 'is merged, not open' --pr "$PR"
 prview OPEN true; refused 'a fork' 'from a fork' --pr "$PR"
 prview OPEN
+# A team's own pr_view that says nothing of a fork: the branch in the repo itself is looked at.
+own_view() { jq -nc --arg v "echo '{\"state\":\"open\",\"number\":42,\"url\":\"$PR\",\"head\":\"$1\",\"branch\":\"feat/x\",\"base\":\"release\",\"title\":\"T\"}' # {{PR}}" \
+  --slurpfile u "$T/user.json" '$u[0] * {forge: {commands: {pr_view: $v}}}' >"$T/own.json"; }
+own_view 1111111111111111111111111111111111111111
+HIGHNESS_CONFIG="$T/own.json" refused 'fork not said, the branch here is another' 'may come from a fork' --pr "$PR"
+own_view "$HEADX"; rm -f "$T/starts"
+HIGHNESS_CONFIG="$T/own.json" bash "$C" adopt AB-7 --pr "$PR" >/dev/null 2>&1; rc=$?
+check 'fork not said, the branch here is at the head: handed over' "$rc $(grep -c . "$T/starts")" '0 1'
+reset; rm -f "$T/starts"
 refused 'not a PR url' 'is not a pull request url' --pr https://forge.example/pr/1
 refused 'a host no one configured' 'unknown forge forge.example (name the host under "forges"' --pr https://forge.example/own/repo/pulls/1
 check 'refusals: no facts recorded' "$(bash "$C" get AB-7 2>/dev/null)" ''
