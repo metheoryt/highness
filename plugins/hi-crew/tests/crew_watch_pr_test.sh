@@ -210,7 +210,7 @@ JSON
 EOF
 chmod +x "$W/bin/gh"
 GS=$(PATH="$W/bin:$PATH" bash -c 'eval "$(sed -n "/^gh_state()/,/^}/p" "$1")"; gh_state x "(agent)"' _ "$C")
-check 'gh_state' "$GS" '{"state":"open","draft":false,"head":"abc","ci":"failure","people_at":"2026-01-02T00:00:00Z","people":2,"findings":0,"bot_comments":0,"approvals":[],"rerequested":[]}'
+check 'gh_state' "$GS" '{"state":"open","draft":false,"head":"abc","ci":"failure","people_at":"2026-01-02T00:00:00Z","people":2,"findings":0,"bot_comments":0,"finding_ids":[],"bot_comment_ids":[],"approvals":[],"rerequested":[]}'
 # A worker answering a review bot mentions it before the marker: still its own (highness#123).
 cat >"$W/bin/gh" <<'EOF'
 #!/bin/sh
@@ -224,7 +224,7 @@ cat <<'JSON'
 JSON
 EOF
 GS=$(PATH="$W/bin:$PATH" bash -c 'eval "$(sed -n "/^gh_state()/,/^}/p" "$1")"; gh_state x "(agent)"' _ "$C")
-check 'gh_state: a leading @mention before the marker is own' "$GS" '{"state":"open","draft":false,"head":"abc","ci":"","people_at":"2026-01-04T00:00:00Z","people":3,"findings":0,"bot_comments":0,"approvals":[],"rerequested":[]}'
+check 'gh_state: a leading @mention before the marker is own' "$GS" '{"state":"open","draft":false,"head":"abc","ci":"","people_at":"2026-01-04T00:00:00Z","people":3,"findings":0,"bot_comments":0,"finding_ids":[],"bot_comment_ids":[],"finding_ids":[],"bot_comment_ids":[],"approvals":[],"rerequested":[]}'
 # A bot summons cannot carry the marker (CodeRabbit ignores a command with other text on its
 # line): the gh login's comment that is only one is no one's; one with anything more, or another
 # login's, is a person's (highness#150).
@@ -257,7 +257,7 @@ cat >"$W/bin/gh" <<'EOF'
 if [ "$1" = api ]; then
   case "$*" in *'repos/o/r/pulls/3/comments'*) ;; *'repos/o/r/issues/3/comments'*|*'repos/o/r/pulls/3/reviews'*) echo '[]'; exit 0 ;; *) exit 1 ;; esac
   # --paginate prints one array per page
-  echo '[{"user":{"login":"reviewer-x[bot]","type":"Bot"},"body":"nit: rename","updated_at":"2026-01-10T00:00:00Z"}]'
+  echo '[{"id":31,"user":{"login":"reviewer-x[bot]","type":"Bot"},"body":"nit: rename","updated_at":"2026-01-10T00:00:00Z"}]'
   echo '[{"user":{"login":"rev","type":"User"},"body":"rename?","updated_at":"2026-01-03T12:00:00Z"},
          {"user":{"login":"me","type":"User"},"body":"(agent) renamed","updated_at":"2026-01-11T00:00:00Z"}]'
   exit 0
@@ -266,10 +266,10 @@ sed "s|RR|${RR:-[]}|" <<'JSON'
 {"state":"OPEN","isDraft":true,"headRefOid":"abc","statusCheckRollup":[],
  "comments":[{"author":{"login":"me"},"body":"(agents disagree here","updatedAt":"2026-01-02T00:00:00Z"},
              {"author":{"login":"forgejo-actions"},"body":"summary, rewritten on push","updatedAt":"2026-01-06T00:00:00Z"},
-             {"author":{"login":"gatekeeper"},"body":"ok to merge","updatedAt":"2026-01-07T00:00:00Z"}],
+             {"id":"C7","author":{"login":"gatekeeper"},"body":"ok to merge","updatedAt":"2026-01-07T00:00:00Z"}],
  "reviews":[{"author":{"login":"rev"},"body":"why?","state":"COMMENTED","submittedAt":"2026-01-01T00:00:00Z"},
             {"author":{"login":"rev"},"body":"LGTM","state":"APPROVED","submittedAt":"2026-01-08T00:00:00Z"},
-            {"author":{"login":"gatekeeper"},"body":"fix the tests","state":"CHANGES_REQUESTED","submittedAt":"2026-01-09T00:00:00Z"},
+            {"id":"R9","author":{"login":"gatekeeper"},"body":"fix the tests","state":"CHANGES_REQUESTED","submittedAt":"2026-01-09T00:00:00Z"},
             {"author":{"login":"reviewer-x"},"body":"Reviewed 3 files, no comments","state":"COMMENTED","submittedAt":"2026-01-09T00:00:00Z"},
             {"author":{"login":"lead"},"body":"","state":"APPROVED","submittedAt":"2026-01-08T00:00:00Z"},
             {"author":{"login":"ops"},"body":"","state":"APPROVED","submittedAt":"2026-01-08T00:00:00Z"}],
@@ -280,7 +280,7 @@ JSON
 EOF
 gs3() { RR=$1 PATH="$W/bin:$PATH" bash -c 'eval "$(sed -n "/^gh_state()/,/^}/p" "$1")"; gh_state https://github.com/o/r/pull/3 "(agent)" "[\"forgejo-actions\",\"gatekeeper\",\"reviewer-x\"]"' _ "$C"; }
 GS=$(gs3 '[]')
-check 'gh_state: bots, findings, approvals' "$GS" '{"state":"open","draft":true,"head":"abc","ci":"","people_at":"2026-01-03T12:00:00Z","people":3,"findings":2,"bot_comments":1,"approvals":["lead","rev"],"rerequested":[]}'
+check 'gh_state: bots, findings, approvals' "$GS" '{"state":"open","draft":true,"head":"abc","ci":"","people_at":"2026-01-03T12:00:00Z","people":3,"findings":2,"bot_comments":1,"finding_ids":["31","R9"],"bot_comment_ids":["C7"],"approvals":["lead","rev"],"rerequested":[]}'
 # Asked again: lead, who approved (no longer counted), and ops, whose approval GitHub already
 # dropped from latestReviews; a first request (new), a team and a bot are not re-requests.
 GS=$(gs3 '[{"__typename":"User","login":"lead"},{"__typename":"User","login":"ops"},{"__typename":"User","login":"new"},{"__typename":"Team","name":"Devs","slug":"devs"},{"__typename":"User","login":"gatekeeper"}]')
@@ -294,7 +294,7 @@ GS=$(PATH="$W/bin:$PATH" bash -c 'eval "$(sed -n "/^gh_state()/,/^}/p" "$1")"; g
 check 'gh_state: no inline comments, no state' "$GS" ''
 # gh pr view reads comments and reviews through GraphQL: a bot's login has no [bot] and no type.
 # REST names the same accounts with the suffix and type Bot, so they are not people, with no
-# crew.bots entry; a person's comment beside them still counts.
+# crew.bots entry; a person's comment beside them still counts.  A finding without an id: no list of ids.
 cat >"$W/bin/gh" <<'EOF'
 #!/bin/sh
 if [ "$1" = api ]; then
@@ -321,7 +321,7 @@ cat <<'JSON'
 JSON
 EOF
 GS=$(PATH="$W/bin:$PATH" bash -c 'eval "$(sed -n "/^gh_state()/,/^}/p" "$1")"; gh_state https://github.com/o/r/pull/5 "(agent)" "[]"' _ "$C")
-check 'gh_state: GraphQL bot logins are not people' "$GS" '{"state":"open","draft":false,"head":"abc","ci":"","people_at":"2026-02-02T00:00:00Z","people":2,"findings":1,"bot_comments":0,"approvals":[],"rerequested":[]}'
+check 'gh_state: GraphQL bot logins are not people' "$GS" '{"state":"open","draft":false,"head":"abc","ci":"","people_at":"2026-02-02T00:00:00Z","people":2,"findings":1,"bot_comments":0,"finding_ids":[],"bot_comment_ids":[],"finding_ids":null,"bot_comment_ids":[],"approvals":[],"rerequested":[]}'
 GS=$(FAIL_TYPED=1 PATH="$W/bin:$PATH" bash -c 'eval "$(sed -n "/^gh_state()/,/^}/p" "$1")"; gh_state https://github.com/o/r/pull/5 "(agent)" "[]"' _ "$C")
 check 'gh_state: authors untyped, no state' "$GS" ''
 # A review bot that puts findings only in its review body: a body matching crew.finding_patterns is
