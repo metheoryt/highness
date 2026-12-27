@@ -66,9 +66,10 @@ bash "$L/goal.sh" open docs '{"title":"Better docs","done_criterion":"read once"
   rej 86 'use the Edit tool'; u 85 'see <pasted_content id="1">PASTED always use tabs</pasted_content> ok'; } >"$P/s1.jsonl"; quiet s1
 reply 'Here: {"feedback":[{"n":1,"quote":"never push to main","tag":"working-with-him"},{"n":2,"quote":"use the Edit tool","tag":"highness"},
  {"n":3,"quote":"always use tabs","tag":"highness"},{"n":9,"quote":"orchestration message","tag":"highness"},{"n":1,"quote":"never push","tag":"other"}],
- "loose_ends":[{"title":"Add the login test","goal":null,"refs":["acme/app#12","not a ref"]},{"title":"Rewrite the intro","goal":"docs","refs":[]},{"title":"Lost","goal":"nope"}],"refs":["acme/app#12"]}'
+ "loose_ends":[{"title":"Add the login test","ends":7,"promised":"2027-02-30","goal":null,"refs":["acme/app#12","not a ref"]},{"title":"Rewrite the intro","goal":"docs","refs":[],"ends":"The intro is  one page","promised":"2027-02-28"},{"title":"Lost","goal":"nope"}],"refs":["acme/app#12"]}'
 bash "$R" add begun-app-1 '{"kind":"pointer","parent":"inbox","source":"trace","title":"app, branch zebra"}'
 bash "$TU" run; bash "$R" remove begun-app-1
+check 'what would show it is done, and a date of its own when it is one' "$(items 'sort_by(.title) | map([.title, .ends, .promised]) | tojson')" '[["Add the login test",null,null],["Lost",null,null],["Rewrite the intro","The intro is one page","2027-02-28"]]'
 check 'one model call' "$(calls)" 1
 check 'begun work found in the clones is not among the open work it reads' "$(last | grep -c zebra)" 0
 check 'the person'"'"'s turn is numbered' "$(last | grep -c '^\[USER #1\] no, never push to main$')" 1

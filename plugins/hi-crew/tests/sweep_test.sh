@@ -158,6 +158,11 @@ HIGHNESS_NOW=2033-05-18T03:33:20Z bash "$SW" back loose-u >/dev/null
 check 'back: on the register again, open, where it was' "$(entry u '.title + "|" + .parent + "|" + (.sweep | tostring)')|$(bash "$R" state loose-u | jq -r .state)" 'a riddle|inbox|null|open'
 run >/dev/null; run >/dev/null
 check 'its 7 days start again' "$(entry u .sweep.verdict)" unclear
+loose f 'a riddle with a date' 30; bash "$R" add loose-f '{"promised":"2033-05-18"}'; model '[{"id":"loose-f","verdict":"unclear","why":"No trace."}]'; run >/dev/null; run >/dev/null
+check 'one promised for a day does not go to the log on that day' "$(entry f .sweep.verdict)" unclear
+loose v 'another riddle' 30; model '[{"id":"loose-v","verdict":"unclear","why":"No trace."}]'; echo '{"crew":{"inbox":true}}' >"$T/inbox-on"
+HIGHNESS_CONFIG="$T/inbox-on" run >/dev/null; check 'with the inbox on, once is not enough either' "$(entry v '.sweep.aged // "no"')" no
+HIGHNESS_CONFIG="$T/inbox-on" run >/dev/null; check 'twice: it stays, marked for the person, and does not go to the log' "$(entry v '"\(.sweep.verdict) \(.sweep.aged)"')" 'unclear true'
 bash "$SW" back loose-none >/dev/null 2>&1; check 'back: what the log does not have is refused' "$?" 2
 
 reset; loose p 'choose a colour' 30
