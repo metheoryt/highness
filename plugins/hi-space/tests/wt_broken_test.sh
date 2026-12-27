@@ -61,6 +61,32 @@ out=$(bash "$WT" remove "$SANDBOX/det" 2>&1); rc=$?
 assert_status "detached: exit 0" 0 "$rc"
 assert_contains "detached: names the commit" "$out" "$sha"
 
+# git keeps a worktree's submodule repositories in the record `remove` clears: a commit that is only there
+# would go with it (highness#613).
+git init -q --bare "$SANDBOX/lib.git"; git clone -q "$SANDBOX/lib.git" "$SANDBOX/lib-src" 2>/dev/null
+(cd "$SANDBOX/lib-src" && git checkout -q -b main && git commit -q --allow-empty -m l1 && git push -q origin main) 2>/dev/null
+git --git-dir="$SANDBOX/lib.git" symbolic-ref HEAD refs/heads/main
+sub_ws() { # <key>: a workspace with that submodule checked out
+  local p; p=$(mk "$1" sub)
+  (cd "$p" && git -c protocol.file.allow=always submodule add -q "$SANDBOX/lib.git" vendor/lib && git commit -q -m sub) >/dev/null 2>&1
+  printf '%s\n' "$p"
+}
+P=$(sub_ws AB-520); m=$(git -C "$P/vendor/lib" rev-parse --absolute-git-dir)
+git -C "$P/vendor/lib" commit -q --allow-empty -m only-here; c=$(git -C "$P/vendor/lib" rev-parse HEAD); rm "$P/.git"
+out=$(bash "$WT" remove "$P" 2>&1); rc=$?
+assert_status "submodule with an unpushed commit: exit 1" 1 "$rc"
+assert_contains "submodule with an unpushed commit: names it" "$out" "vendor/lib"
+assert_eq "submodule with an unpushed commit: the commit is kept" commit "$(git --git-dir="$m" cat-file -t "$c" 2>/dev/null)"
+assert_eq "submodule with an unpushed commit: the record stays" yes "$(listed "$P")"
+git --git-dir="$m" reset -q --soft HEAD~1 2>/dev/null || git --git-dir="$m" update-ref --no-deref HEAD HEAD~1
+git --git-dir="$m" update-ref refs/heads/main refs/remotes/origin/main; git --git-dir="$m" update-ref refs/stash "$c"
+bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?
+assert_status "submodule with a stash: exit 1" 1 "$rc"
+git --git-dir="$m" update-ref -d refs/stash
+bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?
+assert_status "submodule with everything pushed: exit 0" 0 "$rc"
+assert_eq "submodule with everything pushed: the record goes" no "$(listed "$P")"
+
 # removing another workspace never drops a broken record on the way
 P=$(broken AB-503 three 53)
 S=$(mk AB-504 sound); done_pr AB-504-sound "$S" 54

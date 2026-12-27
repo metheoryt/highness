@@ -68,6 +68,13 @@ git -C "$R" checkout -q main
 out=$(bash "$WT" land "$P" 2>&1); rc=$?
 assert_status   "no test command: exit 3" 3 "$rc"
 assert_contains "no test command: names the key" "$out" "land.test"
+# the person's own local file sets it, with no shared file there (highness#613)
+: > "$RUNS"; mkdir -p "$R/.claude"
+printf '{"land":{"test":"echo mine >> \\"%s\\""}}\n' "$RUNS" > "$R/.claude/highness.local.json"
+bash "$WT" land "$P" >/dev/null 2>&1; rc=$?
+assert_status   "local land.test, no shared file: exit 0" 0 "$rc"
+assert_eq       "local land.test, no shared file: it ran" mine "$(cat "$RUNS")"
+rm "$R/.claude/highness.local.json"
 mkdir -p "$P/.claude"; printf '{"land":{"test":"echo cfg >> \\"%s\\""}}\n' "$RUNS" > "$P/.claude/highness.json"
 (cd "$P" && git add .claude/highness.json && git commit -q -m cfg)
 : > "$RUNS"
