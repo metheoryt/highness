@@ -91,17 +91,18 @@ and it shrinks as the window nears its reset — a leftover about to reset is lo
     agents may run while  used% < 100 - reserve × (time left / window length)
 
 The reserve is `crew.budget.five_hour_reserve` and `crew.budget.seven_day_reserve` in your own
-config, 50 by default: a fresh 5-hour window lets agents reach 50%, one with an hour left 90%.
+config, 15 by default: a fresh 5-hour window lets agents reach 85%, one with an hour left 97%.
+Until 0.1.173 the default was 50; to keep it, set both keys to 50.
 The figures come live from the plan's usage endpoint (no tokens spent, every machine on the account
 counted); a figure that cannot be read holds the start (`crew.budget.on_unknown: "go"` to change
-that).
+that). A manual `/hi-crew:start` never holds.
 
-A manual `/hi-crew:start` (one ticket or several) never holds, but first shows the same figures:
-`budget.sh starts <n>` prints each window's remainder above your reserve, how many starts it
-fits, and warns when the n starts would pass the reserve. A worker is counted as
-`crew.budget.five_hour_per_start` points of the 5-hour window (20 by default: five workers
-started at once spent a whole window) and `crew.budget.seven_day_per_start` of the 7-day one (2);
-both are estimates, so tune them to what your workers take.
+**Off till eight, spend it all.** `/hi-crew:limits` takes that phrase (`budget.sh open 8:00`): until
+the time you named, your reserve counts only the time after it. A window that resets before you are
+back is open in full, and a later one still keeps what you need on return. "The week too" (`--week`)
+opens the 7-day window in full as well. It always has an end, at most 7 days away, and the usual
+reserve comes back by itself; "I am back" (`budget.sh close`) ends it at once. It holds on this
+machine, for every account. With both windows spent on your word, you may come back to an empty one.
 
 **Account health.** `lib/account-health.sh` (in hi and hi-crew) tells whether an account can run
 at all: `ok`, `limited` (a window spent), `dead` (payment past due, disabled, logged out) or
@@ -476,8 +477,8 @@ process by then.
 
 **No daily cap on the agents' weekly share.** The stage-1 spend that led to this call is in
 highness#37. `jobs.sh runs` records each job's own spend. Revisit the cap if the queue's jobs pass
-about a seventh of the agents' weekly share in a day, which is about 7 points at the default
-reserve of 50.
+about a seventh of the agents' weekly share in a day, which is about 12 points at the default
+reserve of 15.
 
 ## Corrections and loose ends
 

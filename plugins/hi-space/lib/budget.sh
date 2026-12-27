@@ -4,19 +4,27 @@
 #   budget.sh check [<config dir>]   one line saying why; exit 0 = go, 1 = hold
 #   budget.sh show  [<config dir>]   window<TAB>used%<TAB>line%<TAB>resets_at (epoch or -), one per window
 #   budget.sh room                   Orca's other Claude accounts under their line now (cmd_room)
-#   budget.sh starts <n> [<config dir>]
-#                                    before n manual starts: each window's remainder above the
-#                                    reserve and how many starts it fits (cmd_starts); exit 0 =
-#                                    they fit, 1 = a warning. It never decides: the person's
-#                                    "start" wins.
+#   budget.sh open <end> [--week]    the person gives the agents their share until <end>: 8:00 (the
+#                                    next one), "2026-12-28 08:00" (local time) or +8h (cmd_open)
+#   budget.sh close                  they are back: their share counts again now
+#   budget.sh opened                 "open until <time>", and the week too or not; exit 1 when not
 #
 # The person keeps a reserve of each plan window for their own sessions, and the reserve shrinks
 # as the window nears its reset — the leftover of a window about to reset is lost anyway:
 #
 #   agents may run while  used% < 100 - reserve × (time left / window length)
 #
-# With the default reserve of 50, a fresh 5-hour window lets agents run up to 50%; with 1 hour
-# left, up to 90%. Same for the 7-day window.
+# With the default reserve of 15, a fresh 5-hour window lets agents run up to 85%; with 1 hour
+# left, up to 97%. Same for the 7-day window.
+#
+# "I am off till eight, spend it all" (highness#604): until then the share counts only the time after
+# it. A window that resets before that is open in full; a later one keeps what they need on return:
+#
+#   agents may run while  used% < 100 - reserve × ((reset - end) / window length)
+#
+# With the week too, the 7-day window is open in full. It is kept in
+# ${HIGHNESS_STATE:-~/.local/state/highness}/limits-open.json, {until, week}, on this machine and for
+# every account, always with an end: past it the file says nothing, whoever is there to remove it.
 #
 # The figures come from lib/account-health.sh: live from the plan's usage endpoint (no tokens
 # spent), with the account's own OAuth token; with no figures (401, 429, any error) one tiny
@@ -28,16 +36,10 @@
 # hold: an agent that cannot see the budget does not spend it.
 #
 # Config (the person's own, `config.sh get --user`):
-#   crew.budget.five_hour_reserve   the person's share of a fresh 5-hour window, % (default 50)
-#   crew.budget.seven_day_reserve   the person's share of a fresh 7-day window, % (default 50)
+#   crew.budget.five_hour_reserve   the person's share of a fresh 5-hour window, % (default 15)
+#   crew.budget.seven_day_reserve   the person's share of a fresh 7-day window, % (default 15)
 #   crew.budget.cache_max_age_min   how old the statusline cache may be (default 30)
 #   crew.budget.on_unknown          "hold" (default) or "go" when no figure can be read
-#   crew.budget.five_hour_per_start points of the 5-hour window one worker takes, for `starts`
-#                                   (default 20: five workers started by hand at once spent a
-#                                   whole window, highness#37)
-#   crew.budget.seven_day_per_start points of the 7-day window one worker takes (default 2: the
-#                                   memory pass took about ten times more of the 5-hour window
-#                                   than of the 7-day one, #37). Both are estimates; tune them.
 #
 # Fixtures: HI_NOW (epoch seconds), HI_BUDGET_RESPONSE (a file holding the endpoint's JSON, or
 # the word "fail"), HI_BUDGET_REFRESH=0 (no refresh probe); account-health.sh lists the rest.
@@ -54,6 +56,7 @@ command -v jq >/dev/null 2>&1 || die 'jq is required'
 
 now() { printf '%s' "${HI_NOW:-$(date +%s)}"; }
 num() { case "$1" in ''|*[!0-9.]*) printf '%s' "$2" ;; *) printf '%s' "$1" ;; esac; }
+OPEN_FILE="${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/limits-open.json"
 cfg() { bash "$CONFIG" get --user ".crew.budget.$1" 2>/dev/null; }
 
 # The statusline cache: {five_hour: {used_percentage, resets_at (epoch)}, ..., updated_at}.
@@ -79,17 +82,30 @@ windows() { # <config dir>
   SRC=''; return 1
 }
 
+# opened: sets OPEN, the end of the person's word (epoch), or 0; OPEN_WEEK is 1 when it opens the week too.
+OPEN=0; OPEN_WEEK=0
+opened() {
+  local r
+  OPEN=0; OPEN_WEEK=0
+  r=$(jq -r --argjson now "$(now)" 'select((.until | type) == "number" and .until > $now)
+    | "\(.until | floor) \(if .week == true then 1 else 0 end)"' "$OPEN_FILE" 2>/dev/null) || return 1
+  [ -n "$r" ] || return 1
+  OPEN=${r% *}; OPEN_WEEK=${r#* }
+}
+
 # window used reset → window used line reset, the line being the most agents may reach.
 lines() {
   local r5 r7
-  r5=$(num "$(cfg five_hour_reserve)" 50); r7=$(num "$(cfg seven_day_reserve)" 50)
-  awk -F'\t' -v now="$(now)" -v r5="$r5" -v r7="$r7" 'BEGIN { OFS = "\t" }
+  r5=$(num "$(cfg five_hour_reserve)" 15); r7=$(num "$(cfg seven_day_reserve)" 15)
+  opened || :
+  awk -F'\t' -v now="$(now)" -v r5="$r5" -v r7="$r7" -v open="$OPEN" -v week="$OPEN_WEEK" 'BEGIN { OFS = "\t" }
     NF >= 3 {
       len = ($1 == "five_hour") ? 18000 : 604800; res = ($1 == "five_hour") ? r5 : r7
       # A window already reset, or none running yet, starts from zero, under the line of a fresh window.
       reset = ($3 != "-" && $3 <= now)
       left = ($3 == "-" || reset) ? len : $3 - now
       if (left > len) left = len
+      if (open > now) { left -= open - now; if (left < 0 || (week && $1 != "five_hour")) left = 0 }
       line = 100 - res * left / len
       used = reset ? 0 : $2
       print $1, used, line, $3
@@ -97,6 +113,52 @@ lines() {
 }
 
 span() { ah_span "$@"; }
+
+# at <epoch>: that time as the person reads it.
+at() { jq -nr --argjson t "$1" '$t | localtime | strftime("%Y-%m-%d %H:%M")'; }
+
+# open <end> [--week]. An end is never left out, nor more than 7 days away: a share given for good is
+# the setting's (crew.budget.*_reserve).
+cmd_open() {
+  local end='' week=false now t a
+  for a in "$@"; do
+    case "$a" in
+      --week) week=true ;;
+      -*) die "open: unknown argument '$a'" ;;
+      *) [ -z "$end" ] || die 'open: one end; a date and a time go in one argument, "2026-12-28 08:00"'; end=$a ;;
+    esac
+  done
+  [ -n "$end" ] || die 'open: say until when: open <8:00 | "2026-12-28 08:00" | +8h> [--week]'
+  now=$(now)
+  # Local time through jq: GNU and BSD date read a time differently. `off` is the offset at that moment.
+  t=$(jq -nr --arg e "$end" --argjson now "$now" '
+    def off: (localtime | mktime) - .;
+    def utc: (. - ($now | off)) as $t | . - ($t | off);
+    def clock($d): ($d | strftime("%Y-%m-%d")) as $day | "\($day)T\($e | if test("^[0-9]:") then "0" + . else . end):00Z" | fromdateiso8601 | utc;
+    if $e | test("^[+][0-9]+[hm]$") then $now + ($e[1:-1] | tonumber) * (if $e | endswith("h") then 3600 else 60 end)
+    elif $e | test("^([01]?[0-9]|2[0-3]):[0-5][0-9]$") then
+      ($now | localtime) as $d | clock($d) | if . > $now then . else clock($now + 86400 | localtime) end
+    elif $e | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}[ T]([01][0-9]|2[0-3]):[0-5][0-9]$") then
+      "\($e | sub(" "; "T")):00Z" | fromdateiso8601 | utc
+    else empty end' 2>/dev/null)
+  [ -n "$t" ] || die "open: '$end' is no time: 8:00, \"2026-12-28 08:00\" or +8h"
+  [ "$t" -gt "$now" ] || die "open: $(at "$t") has passed"
+  [ "$t" -le $((now + 604800)) ] || die "open: $(at "$t") is more than 7 days away; a share given for good is crew.budget.*_reserve"
+  mkdir -p "${OPEN_FILE%/*}" && printf '{"until":%s,"week":%s,"at":%s}\n' "$t" "$week" "$now" >"$OPEN_FILE.$$" \
+    && mv "$OPEN_FILE.$$" "$OPEN_FILE" || die "open: $OPEN_FILE cannot be written"
+  cmd_opened
+  if awk -v a="$(num "$(cfg five_hour_reserve)" 15)" -v b="$(num "$(cfg seven_day_reserve)" 15)" 'BEGIN { exit !(a + b == 0) }'; then
+    echo 'It changes nothing: both reserves are 0 in your config (crew.budget.five_hour_reserve, seven_day_reserve), so nothing is kept for you at any time.'
+  fi
+}
+cmd_opened() {
+  opened || { echo 'not open: the usual reserve counts'; return 1; }
+  printf 'open until %s%s\n' "$(at "$OPEN")" "$([ "$OPEN_WEEK" = 1 ] && echo ', the week too' || echo '; a window that resets later keeps your share of the time after that')"
+}
+cmd_close() {
+  rm -f "$OPEN_FILE" || die "close: $OPEN_FILE cannot be removed"
+  echo 'closed: the usual reserve counts; agents over it pause within ten minutes'
+}
 
 dir_of() { printf '%s' "${1:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}"; }
 
@@ -131,60 +193,10 @@ cmd_check() {
   done <<EOF
 $(printf '%s\n' "$ROWS" | lines)
 EOF
+  ! opened || out="$out, open until $(at "$OPEN")$([ "$OPEN_WEEK" != 1 ] || echo ' with the week')"
   if [ "$hold" = 1 ]; then printf '%s on %s [%s]; hold\n' "$out" "$d" "$SRC"; return 1; fi
   printf '%s on %s [%s]; go\n' "$out" "$d" "$SRC"
 }
-
-# starts <n> [<config dir>]: what a manual start shows first (highness#174). One line per window:
-#   5h 34% used, agents up to 62% (resets in 3h10m): 28 points left, room for 1 start at ~20 each
-# then one verdict line. Exit 0 when the n starts fit under the reserve, 1 when they would pass it
-# or nothing can be read (a dead or limited account, unknown usage). It only warns: the caller
-# starts anyway. on_unknown does not apply here: it is autostart's rule.
-cmd_starts() {
-  local n=${1:-} d k=-1 w u l r part left cost fit p5 p7 v
-  case "$n" in ''|*[!0-9]*|0) die 'starts: <n> must be a whole number above 0' ;; esac
-  d=$(dir_of "${2:-}")
-  if ! windows "$d"; then
-    case "$AH_STATE" in
-      dead) printf 'account dead on %s (%s): a worker would stop at once. Starting anyway is your call.\n' "$d" "$AH_DETAIL" ;;
-      limited) printf 'account limited on %s (%s): a worker would wait for the reset. Starting anyway is your call.\n' "$d" "$AH_DETAIL" ;;
-      *) printf 'usage unknown on %s: cannot say what is left of the plan. Starting anyway is your call.\n' "$d" ;;
-    esac
-    return 1
-  fi
-  p5=$(num "$(cfg five_hour_per_start)" 20); p7=$(num "$(cfg seven_day_per_start)" 2)
-  v=$(now)
-  while IFS="$(printf '\t')" read -r w u l r; do
-    [ -n "$w" ] || continue
-    case "$w" in five_hour) part=5h; cost=$p5 ;; *) part=7d; cost=$p7 ;; esac
-    left=$(awk -v u="$u" -v l="$l" 'BEGIN { x = l - u; if (x < 0) x = 0; printf "%d", x }')
-    # A cost of 0 counts nothing against this window.
-    fit=$(awk -v x="$left" -v c="$cost" 'BEGIN { if (c + 0 <= 0) print -1; else printf "%d", x / c }')
-    part="$part $(awk -v u="$u" 'BEGIN { printf "%g", u }')% used, agents up to $(awk -v l="$l" 'BEGIN { printf "%d", l }')%"
-    [ "$r" = - ] || [ "$r" -le "$v" ] || part="$part (resets in $(span $((r - v))))"
-    part="$part: $left points left"
-    if [ "$fit" -ge 0 ]; then
-      if [ "$fit" = 1 ]; then part="$part, room for 1 start"; else part="$part, room for $fit starts"; fi
-      part="$part at ~$cost each"
-      if [ "$k" -lt 0 ] || [ "$fit" -lt "$k" ]; then k=$fit; fi
-    fi
-    printf '%s\n' "$part"
-  done <<EOF
-$(printf '%s\n' "$ROWS" | lines)
-EOF
-  if [ "$k" -ge 0 ] && [ "$n" -gt "$k" ]; then
-    if [ "$k" = 0 ]; then
-      printf '%s on %s [%s] would pass your reserve: the remainder fits none. Starting anyway is your call.\n' \
-        "$(plural "$n")" "$d" "$SRC"
-    else
-      printf '%s on %s [%s] would pass your reserve: the remainder fits %s. Starting anyway is your call.\n' \
-        "$(plural "$n")" "$d" "$SRC" "$k"
-    fi
-    return 1
-  fi
-  printf '%s on %s [%s] fit under your reserve.\n' "$(plural "$n")" "$d" "$SRC"
-}
-plural() { if [ "$1" = 1 ]; then echo '1 start'; else echo "$1 starts"; fi; }
 
 # room: Orca's other Claude accounts that are under their line now, one per line:
 # email<TAB>account id<TAB>config dir<TAB>the check's line. Each account without room gets one
@@ -218,6 +230,8 @@ case "$sub" in
   check) cmd_check "$@" ;;
   show) cmd_show "$@" ;;
   room) cmd_room ;;
-  starts) cmd_starts "$@" ;;
-  *) die 'usage: budget.sh check|show [<config dir>] | room | starts <n> [<config dir>]' ;;
+  open) cmd_open "$@" ;;
+  close) cmd_close ;;
+  opened) cmd_opened ;;
+  *) die 'usage: budget.sh check|show [<config dir>] | room | open <end> [--week] | close | opened' ;;
 esac

@@ -80,8 +80,8 @@ Below, `$O` stands for that executable.
   start the watch takes the ticket (its lock, step 6 below) so no other machine or
   session takes it meanwhile; a take that fails stops the worker.
   Before a start the watch asks `lib/budget.sh check` whether the account may
-  spend: the person keeps a reserve of each plan window (`crew.budget.*`, 50% of a fresh window),
-  shrinking toward its reset. Over it, or with no figure, nothing starts, and an autostarted
+  spend: the person keeps a reserve of each plan window (`crew.budget.*`, 15% of a fresh window),
+  shrinking toward its reset, unless they opened the limits for a while (`budget.sh opened`). Over it, or with no figure, nothing starts, and an autostarted
   worker already running is paused at its next tool call until the account is back under the
   line (`lib/hold.sh`; `bash lib/hold.sh held` lists the paused ones). A repo whose main checkout
   is not trusted (step 3 below) is never trusted by the watch: its tickets wait, their one try
@@ -103,15 +103,10 @@ Below, `$O` stands for that executable.
    **Someone else's?** `bash "$C" take --check <KEY>`. Exit 2: the tracker (or, with none, its
    GitHub issue) has it in progress under someone else; show the line it printed and do not start it (step 6 would refuse the
    take and stop the worker). The user's own ticket in progress is fine: step 6 locks it.
-   **Then the budget, once for the whole request** (all the tickets that passed step 1; a resume
-   is no new start and is not counted):
-   `bash "${CLAUDE_PLUGIN_ROOT}/lib/budget.sh" starts <N> "$(bash "$C" account)"`. It prints each
-   plan window's remainder above the person's reserve (the line Autostart above describes), how
-   many starts it fits (`crew.budget.five_hour_per_start`, `seven_day_per_start`: points one
-   worker takes, 20 and 2 by default), and a verdict. Show those lines to the user as they are,
-   before the starts. Exit 1 is a warning (the starts would pass the reserve, the account is dead
-   or limited, or the usage is unknown): put it first in what you say, then start all N anyway.
-   It never stops a start and never becomes a question: the person's "start" wins.
+   **Then the budget, once for the whole request:**
+   `bash "${CLAUDE_PLUGIN_ROOT}/lib/budget.sh" check "$(bash "$C" account)"`. Exit 1 (over the person's reserve, the
+   account dead or limited, the usage unknown): say its line first, then start anyway. It never stops a start
+   and never becomes a question: the person's "start" wins.
 2. **Read the ticket** with the team's tracker tool (the process text names it) or what the session
    has: its title, and a brief of three to six lines (what, why, constraints, links). Do not paste
    the whole ticket: the worker reads it itself.
@@ -252,8 +247,8 @@ fit; one command does the whole start:
 1. `bash "$C" get <KEY>`: open facts mean hi-crew already has a worker on it (a lost one is
    `resume`, step 1 above). Close the old session first if it still runs in the PR's workspace: two
    sessions in one workspace confuse each other and the watch.
-2. This session's Run, as step 4 above. The budget as after step 1 above (`budget.sh starts`,
-   counting this hand-over with any other starts of the request): show it, warn, never refuse.
+2. This session's Run, as step 4 above. The budget as after step 1 above, once for the
+   whole request: warn, never refuse.
    The PR repo's folder trust as in step 3 above (`bash "$C" trust <its clone's path>`), asked
    with the other starts' questions, and its `loads` warning.
 3. A brief, only when there is something to add: the team's per-ticket notes (which base the PR
