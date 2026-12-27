@@ -35,7 +35,8 @@ does (they keep it in their own config) and stop.
 
    - **a question**: `{"body": "<their decisions, said to be theirs>", "points": [{"took": "option"|"own"|"reframed",
      "picked": "<the option's name>"|null, "reply": "<their words, unchanged>"}]}`, one point per point of the item, in its
-     order. `bash "$C" inbox answer <id> <reply-file>`.
+     order. One yes to the whole list is `{"body": …, "reply": "<their words>"}` with no `points`: it takes every
+     recommendation and is kept as a yes to all, so never copy it into each point. `bash "$C" inbox answer <id> <reply-file>`.
    - **a step**: `bash "$C" action-show <KEY> <id>`, and show its script, its `HEAD now`, the commits since and its check
      line as printed. On a yes: `{"body": "<their words>", "reply": "<their whole message, unchanged>"}` and
      `bash "$C" inbox answer <id> --head <the HEAD shown> <reply-file>`. On a no, the same without `--head`.
