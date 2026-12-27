@@ -49,6 +49,10 @@ none 37; filed; echo '{"url":"https://github.com/team/proj/pull/7","state":"open
 check 'its branch has a pull request after all: not closed out' "$(facts) $(place)" 'open there'
 none 38; filed; : >"$T/noforge"; out; check 'the forge does not say: not now' "$(facts) $(place) $(items)" 'open there '
 out; out; has 'the third time: an item' "$(items)" 'could not close it out'; rm "$T/noforge"
+# Its .git gone, inside another checkout: git there would answer for that one's branch (highness#613).
+none 39; filed; rm -rf "$T/ws/.git"; git init -q -b main "$T"; out
+check 'a broken workspace: not closed out' "$(facts) $(place)" 'open there'
+out; out; has 'the third time: an item that says why' "$(cat "$S"/inbox/*/*.json)" 'workspace is broken'; rm -rf "$T/.git"
 # With a second remote it may be a fork, whose pull request is in the parent: GitHub is asked of both.
 none 46; filed; git -C "$T/ws" remote add upstream https://github.com/up/proj.git; out
 check 'a fork, and GitHub did not say: not now' "$(facts) $(place)" 'open there'

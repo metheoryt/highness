@@ -86,6 +86,27 @@ git --git-dir="$m" update-ref -d refs/stash
 bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?
 assert_status "submodule with everything pushed: exit 0" 0 "$rc"
 assert_eq "submodule with everything pushed: the record goes" no "$(listed "$P")"
+# A tag fetched from the remote whose commit is on no branch there is not this workspace's work.
+P=$(sub_ws AB-521); m=$(git -C "$P/vendor/lib" rev-parse --absolute-git-dir); rm "$P/.git"
+git --git-dir="$m" --work-tree=/ tag released "$(git --git-dir="$m" --work-tree=/ commit-tree -m r 'HEAD^{tree}')"
+bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?
+assert_status "submodule with a tag on no branch: exit 0" 0 "$rc"
+# The submodule's folder is gone too: its repository is still read.
+P=$(sub_ws AB-522); rm -rf "$P/.git" "$P/vendor"
+bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?
+assert_status "submodule folder gone, everything pushed: exit 0" 0 "$rc"
+# One that cannot be read is said to be that, not to hold commits.
+P=$(sub_ws AB-523); m=$(git -C "$P/vendor/lib" rev-parse --absolute-git-dir); rm "$P/.git"; echo junk >"$m/HEAD"
+out=$(bash "$WT" remove "$P" 2>&1); rc=$?
+assert_status "submodule that cannot be read: exit 1" 1 "$rc"
+assert_contains "submodule that cannot be read: says so" "$out" "cannot be read"
+# A removal that stops halfway, its .git gone: the record stays, and why is said.
+P=$(sub_ws AB-524); git -C "$P/vendor/lib" commit -q --allow-empty -m only-here
+printf 'rm -f .git\n' >"$SANDBOX/td"
+out=$(HI_WT_TEARDOWN="$SANDBOX/td" bash "$WT" remove "$P" 2>&1); rc=$?
+assert_status "removal cut halfway over an unpushed submodule: exit 1" 1 "$rc"
+assert_contains "removal cut halfway over an unpushed submodule: says why" "$out" "vendor/lib has commits"
+assert_eq "removal cut halfway over an unpushed submodule: the record stays" yes "$(listed "$P")"
 
 # removing another workspace never drops a broken record on the way
 P=$(broken AB-503 three 53)

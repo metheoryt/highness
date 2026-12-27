@@ -1640,7 +1640,7 @@ cmd_release() {
   [ -n "$ws" ] || die "$1 has no workspace recorded"
   if [ ! -d "$ws" ]; then printf 'crew: %s: its workspace %s is already gone\n' "$1" "$ws" >&2; return 0; fi
   # git run there would answer for a checkout around it, or for none.
-  [ -e "$ws/.git" ] || { printf 'crew: %s: its workspace %s is broken: its .git is gone, so what is in it cannot be checked. git worktree repair %s in the main checkout brings it back; wt.sh --repo <main checkout> remove %s clears the record git has of it and leaves the folder\n' "$1" "$ws" "$(q "$ws")" "$(q "$ws")" >&2; return 3; }
+  [ -e "$ws/.git" ] || { printf 'crew: %s: its workspace %s is broken: its .git is gone, so what is in it cannot be checked. git worktree repair %s in the main checkout brings it back; wt.sh --repo <main checkout> remove %s clears the record git has of it and leaves the folder; once you delete the folder, nothing of it is left to release\n' "$1" "$ws" "$(q "$ws")" "$(q "$ws")" >&2; return 3; }
   [ -n "$pr" ] || { printf 'crew: %s has no PR recorded: its workspace stays (removed only once its PR merged)\n' "$1" >&2; return 3; }
   st=$(wait_state "$t" "$pr" </dev/null) || { printf 'crew: %s: cannot read the state of %s: its workspace stays\n' "$1" "$pr" >&2; return 3; }
   [ "$st" = merged ] || { printf 'crew: %s: %s is %s, not merged: its workspace stays\n' "$1" "$pr" "$st" >&2; return 3; }
@@ -3375,7 +3375,7 @@ EOF
 find_pr() { # <facts json>
   local ws branch url
   ws=$(printf '%s' "$1" | jq -r "$WS_PATH")
-  [ -n "$ws" ] && [ -d "$ws" ] || return 1
+  [ -n "$ws" ] && [ -e "$ws/.git" ] || return 1   # without it git answers for a checkout around it
   branch=$(git -C "$ws" branch --show-current 2>/dev/null) || branch=''
   [ -n "$branch" ] || branch=$(printf '%s' "$1" | jq -r '.branch // empty')
   [ -n "$branch" ] || return 1

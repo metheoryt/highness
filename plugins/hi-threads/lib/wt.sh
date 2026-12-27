@@ -340,7 +340,7 @@ EOF
 
 # _drop_record <path>: delete git's record of the worktree at <path> and nothing else (git has no
 # verb for one broken tree). Exit 1: no record names it, or it could not be deleted; 2: locked; 3: a
-# submodule's repository in it, named in DROP_KEPT, holds work that is nowhere else.
+# submodule's repository in it holds work that is nowhere else, or cannot be read (DROP_KEPT says which).
 DROP_KEPT=''
 _drop_record() {
   local e g d
@@ -356,17 +356,21 @@ _drop_record() {
   return 1
 }
 
-# _sub_unpushed <a worktree record's modules dir>: the first submodule whose repository there has a commit
-# or a stash no remote has, or cannot be read. git keeps a worktree's submodule repositories in its
-# record, so they go with it (highness#613).
+# _sub_unpushed <a worktree record's modules dir>: what keeps it: the first submodule whose repository
+# there has a commit or a stash no remote has, or cannot be read. git keeps a worktree's submodule
+# repositories in its record, so they go with it (highness#613). Tags are not asked: a fetched one may
+# point at a commit no remote branch has. --work-tree: the one in its config may be gone by now.
 _sub_unpushed() {
-  local h m out
+  local h m out st
   [ -d "$1" ] || return 0
   find "$1" -type f -name HEAD 2>/dev/null | sort | while IFS= read -r h; do
     m=${h%/HEAD}
     [ -d "$m/objects" ] || continue
-    out=$(git --git-dir="$m" rev-list -n 1 --all --not --remotes 2>/dev/null) || out=unreadable
-    [ -z "$out" ] || { printf '%s\n' "${m#"$1/"}"; break; }
+    st=$(git --git-dir="$m" --work-tree="$1" rev-parse --verify --quiet refs/stash 2>/dev/null) || st=''
+    if ! out=$(git --git-dir="$m" --work-tree="$1" rev-list -n 1 HEAD --branches $st --not --remotes 2>/dev/null); then
+      printf 'the repository of its submodule %s cannot be read (%s)\n' "${m#"$1/"}" "$m"; break
+    fi
+    [ -z "$out" ] || { printf 'its submodule %s has commits or a stash that no remote has, kept only in %s\n' "${m#"$1/"}" "$m"; break; }
   done
 }
 
@@ -2081,7 +2085,7 @@ _gone() {
   local end=$(( $(date +%s) + $2 ))
   while :; do
     _prune_missing "$1"
-    ! _broken "$1" || _drop_record "$1"
+    ! _broken "$1" || _drop_record "$1" || [ $? -ne 3 ] || return 1   # waiting changes nothing
     [ -d "$1" ] || _is_wt "$1" || return 0
     [ "$(date +%s)" -lt "$end" ] || return 1
     sleep 0.5
@@ -2105,7 +2109,7 @@ _remove_broken() {
   _drop_record "$1" || rc=$?
   case "$rc" in
     2) say "$1 is broken and locked: \`git worktree unlock $(_q "$1")\`, then remove again — nothing removed"; return 1 ;;
-    3) say "$1 is broken, and its submodule $DROP_KEPT has commits or a stash that no remote has, kept only in git's record of this workspace: \`git worktree repair $(_q "$1")\` in the main checkout brings it back, then push them — nothing removed"; return 1 ;;
+    3) say "$1 is broken, and $DROP_KEPT. \`git worktree repair $(_q "$1")\` in the main checkout brings the workspace back; save what is there, then remove again — nothing removed"; return 1 ;;
     1) say "$1 is broken, but git's record of it could not be deleted — nothing removed"; return 1 ;;
   esac
   _forget_record "$4" "$5" "$1"
@@ -2174,8 +2178,10 @@ _do_remove() {
   # backends answer once the tree is gone (Orca 1.4.245+, measured ~2.5 s on 1.4.252); the
   # short wait only covers a slow filesystem and ends as soon as the tree is gone.
   wait=${HI_WT_RM_WAIT:-15}
+  DROP_KEPT=''
   _gone "$p" "$wait"
   if [ -d "$p" ]; then
+    [ -z "$DROP_KEPT" ] || { say "removal stopped halfway: $p is broken now, and $DROP_KEPT. \`git worktree repair $(_q "$p")\` in the main checkout brings the workspace back"; return 1; }
     if _is_wt "$p"; then
       say "removal failed: $p is still a worktree after ${wait}s${code:+ (orca: $code $(printf '%s' "$js" | jq -r '.error.message // empty' 2>/dev/null))}"
       return 1
