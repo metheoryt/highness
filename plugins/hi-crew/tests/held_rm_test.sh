@@ -40,9 +40,12 @@ check "a worker's held rm: denied at once" \
   "$(printf '%s' "$out" | jq -r '.hookSpecificOutput | [.hookEventName, .decision.behavior, (.decision.interrupt // false)] | join(" ")')" 'PermissionRequest deny false'
 has 'it names a fresh folder in the scratch dir' "$(said "$out")" 'd=$(mktemp -d "/tmp/claude-1/s/9/scratchpad/x.XXXXXX")'
 has 'and the form for a removal that is needed' "$(said "$out")" '"${d:?}"/name'
+chat "$T/dispatched.jsonl" 'Read /home/u/.local/state/hi/briefs/AB-1.md and follow it.'
+has 'a session wt.sh dispatch started: the same' "$(hook "$T/dispatched.jsonl" "$HELD")" '"deny"'
 has 'a brief that came pasted: the same' "$(hook "$O" "$HELD")" '"deny"'
 for c in 'cd /tmp/x && rm -rf *' "sh -c 'rm -f /w/a'" '/bin/rm -rf $S' $'echo a\nrm $S/*.o' 'ls $S | xargs rm' 'ls $S | xargs -0 rm -f' 'for x in a b; do rm -rf $x/*; done' 'x=1; \rm $S/*' 'if rm -rf $S/*; then :; fi' \
-  '! rm $S/*' 'X=1 rm $S/*' 'timeout 60 rm -rf $S/*' 'ls $S | xargs -n 1 rm' 'find $S -name a -exec rm {} +'; do
+  '! rm $S/*' 'X=1 rm $S/*' 'timeout 60 rm -rf $S/*' 'ls $S | xargs -n 1 rm' 'find $S -name a -exec rm {} +' \
+  'ls | xargs rm' 'timeout -s KILL 60 rm -rf $S/*' 'cd /tmp/x && rm -f part[0-9]'; do
   has "held: $c" "$(hook "$W" "$c")" '"deny"'
 done
 has 'no scratch dir in the payload: the temp dir' "$(said "$(SCR='' hook "$W" "$HELD")")" 'mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX"'
@@ -68,7 +71,8 @@ check "a tab the person forked from a worker's session: the dialog stays" "$(hoo
 check 'another mode: the dialog stays' "$(MODE=default hook "$W" "$HELD")" ''
 check 'another tool: the dialog stays' "$(TOOL=Write hook "$W" "$HELD")" ''
 for c in 'gh pr ready 5' 'docker run --rm img' 'npm run confirm' 'echo $rm_x' 'cat a.rm' 'git rm x' 'docker volume rm v' 'gh pr ready 5 --body "about rm"' \
-  'gh pr ready 5 --body "rm the old cache"' 'rm -rf /srv/protected'; do
+  'gh pr ready 5 --body "rm the old cache"' 'rm -rf /srv/protected' \
+  'echo "$x"; rm -rf /srv/protected || echo $?' "gh pr ready 5 --body 'drops the \`rm -rf\` call'"; do
   check "no rm in it: the dialog stays: $c" "$(hook "$W" "$c")" ''
 done
 check 'not JSON: silent' "$(echo '{broken' | bash "$H" hook 2>&1; echo "$?")" 0
