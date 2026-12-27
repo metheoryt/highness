@@ -61,6 +61,76 @@ out=$(bash "$WT" remove "$SANDBOX/det" 2>&1); rc=$?
 assert_status "detached: exit 0" 0 "$rc"
 assert_contains "detached: names the commit" "$out" "$sha"
 
+# git keeps a worktree's submodule repositories in the record `remove` clears: a commit that is only there
+# would go with it (highness#613).
+git init -q --bare "$SANDBOX/lib.git"; git clone -q "$SANDBOX/lib.git" "$SANDBOX/lib-src" 2>/dev/null
+(cd "$SANDBOX/lib-src" && git checkout -q -b main && git commit -q --allow-empty -m l1 && git push -q origin main) 2>/dev/null
+git --git-dir="$SANDBOX/lib.git" symbolic-ref HEAD refs/heads/main
+sub_ws() { # <key>: a workspace with that submodule checked out
+  local p; p=$(mk "$1" sub)
+  (cd "$p" && git -c protocol.file.allow=always submodule add -q "$SANDBOX/lib.git" vendor/lib && git commit -q -m sub) >/dev/null 2>&1
+  printf '%s\n' "$p"
+}
+P=$(sub_ws AB-520); m=$(git -C "$P/vendor/lib" rev-parse --absolute-git-dir)
+git -C "$P/vendor/lib" commit -q --allow-empty -m only-here; c=$(git -C "$P/vendor/lib" rev-parse HEAD); rm "$P/.git"
+out=$(bash "$WT" remove "$P" 2>&1); rc=$?
+assert_status "submodule with an unpushed commit: exit 1" 1 "$rc"
+assert_contains "submodule with an unpushed commit: names it" "$out" "vendor/lib"
+assert_eq "submodule with an unpushed commit: the commit is kept" commit "$(git --git-dir="$m" cat-file -t "$c" 2>/dev/null)"
+assert_eq "submodule with an unpushed commit: the record stays" yes "$(listed "$P")"
+git --git-dir="$m" reset -q --soft HEAD~1 2>/dev/null || git --git-dir="$m" update-ref --no-deref HEAD HEAD~1
+git --git-dir="$m" update-ref refs/heads/main refs/remotes/origin/main; git --git-dir="$m" update-ref refs/stash "$c"
+bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?
+assert_status "submodule with a stash: exit 1" 1 "$rc"
+git --git-dir="$m" update-ref -d refs/stash
+bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?
+assert_status "submodule with everything pushed: exit 0" 0 "$rc"
+assert_eq "submodule with everything pushed: the record goes" no "$(listed "$P")"
+# A tag: one the remote has too is not this workspace's work, though no branch there has its commit; one that is
+# only here is.
+P=$(sub_ws AB-521); m=$(git -C "$P/vendor/lib" rev-parse --absolute-git-dir); rm "$P/.git"
+G=(git --git-dir="$m" --work-tree=/ -c protocol.file.allow=always)
+"${G[@]}" tag released "$("${G[@]}" commit-tree -m r 'HEAD^{tree}')"
+bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?
+assert_status "submodule with a tag that is only here: exit 1" 1 "$rc"
+"${G[@]}" push -q origin released 2>/dev/null
+bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?
+assert_status "submodule with a tag the remote has: exit 0" 0 "$rc"
+# More tags on the remote than one argument or variable of a command holds.
+P=$(sub_ws AB-526); m=$(git -C "$P/vendor/lib" rev-parse --absolute-git-dir); rm "$P/.git"
+G=(git --git-dir="$m" --work-tree=/ -c protocol.file.allow=always); c=$("${G[@]}" rev-parse HEAD)
+awk -v c="$c" 'BEGIN { for (i = 0; i < 2500; i++) print "create refs/tags/a-release-of-this-library-" i " " c }' | git --git-dir="$SANDBOX/lib.git" update-ref --stdin
+"${G[@]}" tag mine "$("${G[@]}" commit-tree -m r 'HEAD^{tree}')"
+bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?
+assert_status "submodule with its own tag, thousands on the remote: exit 1" 1 "$rc"
+"${G[@]}" tag -d mine >/dev/null
+# A damaged ref: git only warns of it and leaves it out.
+echo >"$m/refs/heads/work"
+out=$(bash "$WT" remove "$P" 2>&1); rc=$?
+assert_status "submodule with a damaged ref: exit 1" 1 "$rc"
+assert_contains "submodule with a damaged ref: says it cannot be read" "$out" "cannot be read"
+rm "$m/refs/heads/work"; bash "$WT" remove "$P" >/dev/null 2>&1
+# On a branch with no commit yet, all else pushed.
+P=$(sub_ws AB-525); git -C "$P/vendor/lib" checkout -q --orphan new; rm "$P/.git"
+bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?
+assert_status "submodule on an unborn branch, everything pushed: exit 0" 0 "$rc"
+# The submodule's folder is gone too: its repository is still read.
+P=$(sub_ws AB-522); rm -rf "$P/.git" "$P/vendor"
+bash "$WT" remove "$P" >/dev/null 2>&1; rc=$?
+assert_status "submodule folder gone, everything pushed: exit 0" 0 "$rc"
+# One that cannot be read is said to be that, not to hold commits.
+P=$(sub_ws AB-523); m=$(git -C "$P/vendor/lib" rev-parse --absolute-git-dir); rm "$P/.git"; echo junk >"$m/HEAD"
+out=$(bash "$WT" remove "$P" 2>&1); rc=$?
+assert_status "submodule that cannot be read: exit 1" 1 "$rc"
+assert_contains "submodule that cannot be read: says so" "$out" "cannot be read"
+# A removal that stops halfway, its .git gone: the record stays, and why is said.
+P=$(sub_ws AB-524); git -C "$P/vendor/lib" commit -q --allow-empty -m only-here
+printf 'rm -f .git\n' >"$SANDBOX/td"
+out=$(HI_WT_TEARDOWN="$SANDBOX/td" bash "$WT" remove "$P" 2>&1); rc=$?
+assert_status "removal cut halfway over an unpushed submodule: exit 1" 1 "$rc"
+assert_contains "removal cut halfway over an unpushed submodule: says why" "$out" "vendor/lib has commits"
+assert_eq "removal cut halfway over an unpushed submodule: the record stays" yes "$(listed "$P")"
+
 # removing another workspace never drops a broken record on the way
 P=$(broken AB-503 three 53)
 S=$(mk AB-504 sound); done_pr AB-504-sound "$S" 54

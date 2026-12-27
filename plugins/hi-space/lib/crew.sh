@@ -1651,6 +1651,8 @@ cmd_release() {
   pr=$(printf '%s' "$t" | jq -r '.pr // empty')
   [ -n "$ws" ] || die "$1 has no workspace recorded"
   if [ ! -d "$ws" ]; then printf 'crew: %s: its workspace %s is already gone\n' "$1" "$ws" >&2; return 0; fi
+  # git run there would answer for a checkout around it, or for none.
+  [ -e "$ws/.git" ] || { printf 'crew: %s: its workspace %s is broken: its .git is gone, so what is in it cannot be checked. git worktree repair %s in the main checkout brings it back; wt.sh --repo <main checkout> remove %s clears the record git has of it and leaves the folder; once you delete the folder, nothing of it is left to release\n' "$1" "$ws" "$(q "$ws")" "$(q "$ws")" >&2; return 3; }
   [ -n "$pr" ] || { printf 'crew: %s has no PR recorded: its workspace stays (removed only once its PR merged)\n' "$1" >&2; return 3; }
   st=$(wait_state "$t" "$pr" </dev/null) || { printf 'crew: %s: cannot read the state of %s: its workspace stays\n' "$1" "$pr" >&2; return 3; }
   [ "$st" = merged ] || { printf 'crew: %s: %s is %s, not merged: its workspace stays\n' "$1" "$pr" "$st" >&2; return 3; }
@@ -2059,7 +2061,7 @@ cmd_run() {
     [ -n "${ORCA_TERMINAL_HANDLE:-}${ORCA_AGENT_SESSION_ID:-}" ] || return 1
     # A terminal Orca no longer has gets the same answer every time.
     case "$cur" in stable_pane_required|terminal_handle_stale|terminal_not_found|terminal_gone)
-        cur="$cur): it no longer knows this session's terminal, so asking again changes nothing. Resume the session in an Orca tab, or name the root (--root <dir>) where a command takes one" ;;
+        cur="$cur): it no longer knows this session's terminal, so asking again changes nothing. Resume the session in an Orca tab" ;;
       *) cur="${cur:-no answer}): run the same command again" ;; esac
     warn "run: Orca did not say which Run this session holds ($cur"; return 3 ;;
   esac
@@ -2106,11 +2108,12 @@ cmd_root() {
     pin_root "$run" "$1"; cp "$DIR/roots/$run" "$DIR/roots/$run.named"; cat "$DIR/roots/$run"; return
   fi
   [ $# -eq 0 ] || die 'usage: root [<dir>]'
-  run=$(cmd_run); rc=$?
+  # What it says is passed on only with a refusal: with nothing pinned the cwd is the answer, as ever.
+  run=$(cmd_run 2>&1); rc=$?; [ "$rc" -eq 3 ] || run=${run##*"$NL"}
   if [ "$rc" -eq 0 ] && [ -s "$DIR/roots/$run" ]; then cat "$DIR/roots/$run"; return; fi
   if [ "$rc" -eq 3 ]; then
     for f in "$DIR"/roots/*; do
-      [ ! -s "$f" ] || die 'root: Orca did not say which Run this session holds, so whose rules apply is not known (above: why, and what to do). The cwd is not taken for its root'
+      [ ! -s "$f" ] || { printf '%s\n' "$run" >&2; die 'root: Orca did not say which Run this session holds, so whose rules apply is not known (above: why, and what to do). The cwd is not taken for its root'; }
     done
   fi
   derive_root
@@ -2849,7 +2852,7 @@ reentry_coordinator() {
   brief=$(run_brief "$run" 2>/dev/null) || brief=''
   # A ticket whose entry does not read is one the brief leaves out, maybe the only one.
   (cmd_list) >/dev/null 2>&1 && register_whole reentry 2>/dev/null \
-    || brief="$brief${brief:+$NL}Its tickets could not all be read, so there may be more: \`$(q "$HERE/crew.sh") list\` names the file."
+    || brief="Its tickets could not all be read, so there may be more: \`$(q "$HERE/crew.sh") list\` names the file.${brief:+$NL$brief}"
   [ -n "$brief" ] || return 0
   printf 'hi-crew: this session coordinates the Run %s, and the compaction kept only a summary of it.\n%s\n' "$run" "$brief"
 }
@@ -3542,7 +3545,7 @@ EOF
 find_pr() { # <facts json>
   local ws branch url
   ws=$(printf '%s' "$1" | jq -r "$WS_PATH")
-  [ -n "$ws" ] && [ -d "$ws" ] || return 1
+  [ -n "$ws" ] && [ -e "$ws/.git" ] || return 1   # without it git answers for a checkout around it
   branch=$(git -C "$ws" branch --show-current 2>/dev/null) || branch=''
   [ -n "$branch" ] || branch=$(printf '%s' "$1" | jq -r '.branch // empty')
   [ -n "$branch" ] || return 1
@@ -3674,9 +3677,9 @@ sections_raw() {
   # by name (`crew.sh root <dir>`) counts as named: a pin taken at registration, like a derived
   # root, may be any clone.
   # Not known while Orca is silent: said, and what is read at the root is left out, never read at the cwd.
-  root=$(cmd_root 2>/dev/null) || root=''
+  if root=$(cmd_root 2>&1); then root=${root##*"$NL"}; else line=$root root=''; fi
   named=$(root_pinned)
-  [ -n "$root" ] || jq -nc '{section: "sections", error: "Orca did not say which Run this session holds, so the sections read at its root are left out: run it again", rest: true}'
+  [ -n "$root" ] || printf '%s' "$line" | jq -Rsc '{section: "sections", error: "the sections read at the root of this session are left out: \(split("\n")[0] | sub("^crew: "; ""))", rest: true}'
   # The person's open work threads from the hi-threads journal, when that plugin keeps one here.
   bash "$HERE/threads-read.sh" pulse 2>/dev/null | jq -c '{section: "threads"} + .' 2>/dev/null
   # `agenda.sections` is the old name a team config may still use; `pulse.sections` wins when set.
@@ -4034,6 +4037,7 @@ cmd_watch() {
     step answers_again </dev/null || :
     step msg_overdue </dev/null || :
     step pass_sweep </dev/null || :
+    step overdue_pass </dev/null || :
   fi
   # The budget hold (lib/hold.sh): pause the autostarted workers of an account over the person's
   # reserve, resume them when it is back. Detached: a resume types into a worker or relaunches it, so
@@ -5902,6 +5906,8 @@ cmd_resume() {
   ws=$(printf '%s' "$facts" | jq -r "$WS_PATH")
   run=$(printf '%s' "$facts" | jq -r '.run // empty')
   [ -n "$ws" ] && [ -d "$ws" ] || die "resume: $key's workspace is gone (${ws:-none recorded}); start it afresh with /hi-crew:start"
+  # Its .git gone, inside another checkout: a worker there would work on that one.
+  [ -e "$ws/.git" ] || ! git -C "$ws" rev-parse --git-dir >/dev/null 2>&1 || die "resume: $key: its workspace $ws is broken: its .git is gone, so git there works on the checkout around it; \`git worktree repair $(q "$ws")\` in the main checkout brings it back, or, once git has no record of it: look at what is in the folder, delete it, close the ticket (crew.sh close $key) and start it afresh with /hi-crew:start; nothing started"
   [ -n "$run" ] || die "resume: no Run recorded for $key"
   spec=$(printf '%s' "$facts" | jq -r '.spec // empty'); [ -n "$spec" ] || spec="$DIR/specs/$key.md"
   [ -f "$spec" ] || die "resume: no spec copy for $key ($spec); build one with crew.sh spec and record it as \"spec\""
@@ -6307,6 +6313,7 @@ cmd_dispatch() {
 
 . "$HERE/action.sh"
 . "$HERE/inbox.sh"
+. "$HERE/overdue.sh"
 . "$HERE/message.sh"
 . "$HERE/look.sh"
 . "$HERE/answers.sh"

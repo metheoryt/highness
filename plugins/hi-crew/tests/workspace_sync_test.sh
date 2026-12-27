@@ -15,6 +15,7 @@ export HIGHNESS_STATE="$T/state" HIGHNESS_CONFIG="$T/user.json"
 export LOG="$T/log"; : >"$LOG"
 mkdir -p "$T/bin" "$T/root/.claude" "$T/ws"
 git -C "$T/root" init -q
+: >"$T/ws/.git"
 ROOT=$(cd "$T/root" && git rev-parse --show-toplevel); WS=$(cd "$T/ws" && pwd -P)
 
 # orca: worktree show answers FAKE_PROJECT / FAKE_LINKED; worktree set is logged; the rest is quiet.
@@ -90,6 +91,10 @@ st '{"state":"merged"}'
 FAKE_RM_RC=3 bash "$C" release K-1 >"$T/out" 2>/dev/null; rc=$?
 check 'release: an unsafe tree stays, exit 3' "$rc" 3
 check 'release: the unsafe lines are shown' "$(cut -f1,2 "$T/out")" "$(printf 'unsafe\tdirty')"
+rm -f "$WS/.git"; : >"$LOG"; bash "$C" release K-1 2>"$T/err"; rc=$?
+check 'release: a broken workspace stays, exit 3' "$rc" 3
+case "$(cat "$T/err")" in *'broken: its .git'*) ok 'release: says it is broken' ;; *) no "release, broken: $(cat "$T/err")" ;; esac
+: >"$WS/.git"
 : >"$LOG"; bash "$C" release K-1; rc=$?
 check 'release: merged, removed through wt.sh' "$(grep '^wt ' "$LOG")" "wt --repo $WS remove-if-safe $WS"
 check 'release: exit 0' "$rc" 0
@@ -100,7 +105,7 @@ bash "$C" close K-1 2>/dev/null
 check 'close: the link note is gone' "$(ls "$T/state/crew/watch" | grep -c '^K-1\.linked$')" 0
 : >"$LOG"; bash "$C" release K-1
 check 'release: works after close' "$(logged 'remove-if-safe')" 1
-rmdir "$WS"; bash "$C" release K-1 2>"$T/err"
+rm -r "$WS"; bash "$C" release K-1 2>"$T/err"
 check 'release: a workspace already gone is exit 0' "$?" 0
 case "$(cat "$T/err")" in *'already gone'*) ok 'release: says it is gone' ;; *) no "gone message: $(cat "$T/err")" ;; esac
 bash "$C" release NOPE 2>/dev/null

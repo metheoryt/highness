@@ -58,7 +58,7 @@ echo '[]' >"$T/messages"
 root() { (cd "$T/clone" && bash "$C" root 2>"$T/err"); }
 # The start skill's own command.
 spec() { (cd "$T/clone" && bash "$C" spec --key K-9 --title T --root "$(bash "$C" root 2>/dev/null)" 2>/dev/null); }
-down "$DEAF"; check 'silent, no root pinned on this machine: the cwd, as ever' "$(root)" "$T/clone"; up
+down "$DEAF"; check 'silent, no root pinned on this machine: the cwd, as ever, and nothing said' "$(root) $(cat "$T/err")" "$T/clone "; up
 (cd "$T/umb" && bash "$C" run run_a)
 check 'the pinned root, from inside a clone' "$(root)" "$T/umb"
 has 'the spec forbids the merge' "$(spec)" 'Never merge'
@@ -71,7 +71,9 @@ done
 down "$DEAF"
 root >/dev/null; has 'the root names what Orca answered' "$(cat "$T/err")" '(runtime_unavailable): run the same command again'
 down '{"ok":false,"error":{"code":"stable_pane_required"}}'; root >/dev/null
-has 'a terminal Orca no longer has: asking again is not the advice' "$(cat "$T/err")" 'asking again changes nothing'; down "$DEAF"
+has 'a terminal Orca no longer has: asking again is not the advice' "$(cat "$T/err")" 'asking again changes nothing'
+hasnt 'nor is a root to be named by guess' "$(cat "$T/err")" '--root'
+has 'the pulse says why too' "$(cd "$T/clone" && bash "$C" sections 2>/dev/null)" 'asking again changes nothing'; down "$DEAF"
 out=$(cd "$T/clone" && bash "$C" root "$T/umb" 2>&1); has 'what needs a Run never says there is none yet' "$out" 'Register no new Run'
 out=$(cd "$T/clone" && bash "$C" run 2>/dev/null); check 'run: silence is not "no Run"' "$? $out" '3 '
 out=$(cd "$T/clone" && bash "$C" sections 2>/dev/null)

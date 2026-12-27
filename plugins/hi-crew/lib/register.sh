@@ -73,6 +73,9 @@ DUES='
   def last_reports: {batches: [.[] | select(.kind == "report" and .crew == "batch") | .at | strings | epoch | values], at: (reduce (.[] | select(.kind == "report" and (.entry | type) == "string" and (failed | not))
       | {e: .entry, t: (.at | if type == "string" then epoch else null end)} | select(.t != null)) as $r
     ({}; .[$r.e] = ([.[$r.e] // $r.t, $r.t] | max)))};
+  # A promise with a date of its own (`promised`) is due on it, and by its period from then on.
+  # $settled: when it was last reported or decided, null for never: a date already past when the entry was made still holds.
+  def owed($from; $d; $settled): ((.promised | strings | . + "T00:00:00Z" | epoch) // null) as $by | if $by != null and ($settled == null or $by >= $settled) then $by else $from + $d end;
   def dues($m; $now):
     ($m.at[.id]) as $last |
     ((.created_at | if type == "string" then epoch else null end) as $c
@@ -80,7 +83,7 @@ DUES='
     | ((.due // "1d") | period) as $d
     | if $r == null or $d == null then {reported_at: null, owed_at: null, missed: null}
       else (if .id == "coordinator" then [($m.batches // [])[] | select(. > $r)] | min else $r end) as $from
-        | if $from == null then {reported_at: ($r | todate), owed_at: null, missed: 0} else ($from + $d) as $o
+        | if $from == null then {reported_at: ($r | todate), owed_at: null, missed: 0} else owed($from; $d; (if $last != null and $last > (.created_at | epoch) then $last else null end)) as $o
         | {reported_at: ($r | todate), owed_at: ($o | todate),
            missed: (if $now > $o then (($now - $o) / $d | floor) else 0 end)} end end;'
 
@@ -112,6 +115,8 @@ ENTRY_RULES='
        then "parent is required: an entry id or person" else empty end),
     (if (.due | type) != "string" or (.due | test("^[1-9][0-9]*[hdw]$") | not)
        then "due must be a period such as 1d, 12h or 2w" else empty end),
+    (if has("promised") and ((.promised | type) != "string" or (.promised | test("^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$") | not))
+       then "promised must be a date such as 2027-01-31" else empty end),
     (if .kind == "goal" then
        # A goal always has an end: its done criterion. A bar belongs to a direction.
        (if has("done_criterion") | not then "a goal carries a done_criterion: a goal always has an end (ongoing work is a direction, with a bar)"
@@ -209,10 +214,11 @@ cmd_list() {
   local last t; last=$(last_reports) || die "list: could not read $LOG"; t=$(now_epoch) || exit 2
   for f in "$REG"/*.json; do
     [ -f "$f" ] || continue
-    # One that does not read hides no other, and is named: left out in silence, it would read as "no such work".
+    # One that does not read hides no other, and is named, an empty one too: left out in silence, it would read as
+    # "no such work". One that left since the glob is no fault.
     [ -s "$f" ] && jq -c --arg k "$kind" --arg p "$parent" --argjson m "$last" --argjson now "$t" "$FOLD$DUES"'
       fold | select(($k == "" or .kind == $k) and ($p == "" or .parent == $p)) | . + dues($m; $now)' "$f" 2>/dev/null \
-      || printf 'register: list: cannot read %s, so it is not in the list\n' "$f" >&2
+      || [ ! -e "$f" ] || printf 'register: list: cannot read %s, so it is not in the list\n' "$f" >&2
   done
   return 0
 }
@@ -402,7 +408,7 @@ cmd_rises() {
     | (if .kind == "pointer" and .parent == "inbox" and $p != null then
          ([(.created_at | if type == "string" then epoch else null end), ($dec[.id] // null | if type == "string" then epoch else null end)]
            | map(select(. != null)) | if length == 0 then null else max end) as $s
-         | if $s == null then 0 elif $now > $s + $p then (($now - $s - $p) / $p | floor) else 0 end
+         | if $s == null then 0 else owed($s; $p; ((.created_at | strings | epoch) as $c | $dec[.id] | if type == "string" then epoch | select(. > $c) else null end) // null) as $o | if $now > $o then (($now - $o) / $p | floor) else 0 end end
        else 0 end) as $u
     # Begun work found in a clone (wt-begun.sh) rises nowhere: there may be many at once.
     | (.source == "trace") as $found

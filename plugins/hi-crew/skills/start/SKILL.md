@@ -60,8 +60,8 @@ Below, `$O` stands for that executable.
   | `crew.bot_quiet` | minutes the review bots' counts and the PR head must stand still before their findings and comments go to the worker, all in one round: a bot that posts one finding at a time is not a round per finding, and a push restarts the wait. A CI failure, people's comments and approvals are never held. Longer than the gap between two posts of the slowest bot; 0 sends on the pass that sees them | 15 |
 
   Read them at that root: `r=$(bash "$C" root) && (cd "$r" && bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get '.crew.<key>')`.
-  When `root` prints nothing and exits 2, Orca did not say which Run this session holds: run it again, never go on
-  with the directory you stand in.
+  When `root` prints nothing and exits 2, Orca did not say which Run this session holds: do what its error line
+  says, and never go on with the directory you stand in, nor name it as `--root`.
 - **The watch.** Workers report on their own, but nobody tells the person when a PR is merged,
   CI fails or a person comments while the worker is idle. `bash "$C" watch-install` sets up an
   Orca automation, "hi-crew watch", that looks at every open ticket's PR every 10 minutes and
@@ -144,7 +144,7 @@ Below, `$O` stands for that executable.
    that worker (its dialogs, its state and its rules restated after a compaction are
    lost); offer `/hi-crew:setup` for it.
 4. **This session's Run.** `bash "$C" run` prints it when this session already has one; use it. Exit 3
-   is Orca not answering, not "none": run it again, and create no Run for it.
+   is Orca not answering, not "none": do what its error line says, and create no Run for it.
    None yet: `$O orchestration run-create --objective "hi-crew" --json`, then
    `bash "$C" run <run_id>` to register it; that also pins the coordinator root from the cwd, so
    register it from the umbrella or the repo whose team file applies. Never take another session's Run to start a
