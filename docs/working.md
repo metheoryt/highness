@@ -658,6 +658,23 @@ bash lib/jobs.sh add weekly '{"run": "\"${HIGHNESS_BIN_DIR:-$HOME/.local/bin}/hi
 a dry run over 384 sessions took 5.4 minutes, 1.6 million tokens (most read from cache), $3.81 at API prices. Under the queue it stops at the plan's budget line
 and goes on from there.
 
+## The look, measured
+
+The fresh agent that reads a worker's change before its merge (`crew.sh look`) can get worse unseen: its instructions change, or the model
+behind the name does. `crew.sh look-trials <cases.json>` shows it a fixed set of past changes, some with known defects among clean ones, and scores it: known defects
+named, clean changes flagged. It runs when the instructions or the model changed since the last score, or 28 days passed; otherwise it calls no model. As a job:
+
+```
+bash lib/jobs.sh add look-trials '{"run": "\"${HIGHNESS_BIN_DIR:-$HOME/.local/bin}/highness\" look-trials <highness clone>/tests/look-trials/cases.json", "every": "daily", "size": "short", "retry": "12h", "dir": "<the weekly look's project dir>"}'
+```
+
+- **The set** is `tests/look-trials/`: the commits, their known defects, and each ticket's text. Your own repo can carry one of the same form.
+  Editing it starts the scores anew: two sets are not compared.
+- **The scores**: `crew.sh look-trials show`, each with the share of remarks workers fixed or ticketed on the same model and instructions.
+- **A fall** of two or more, in defects named or in false ones, makes the set run once more; when that falls too, it is one line of the weekly sheet.
+
+A run is two model calls a change and one for the score, all changes at once: about three minutes for the eight here. Under the queue it does not start past the plan's budget line.
+
 ## A ticket's close
 
 `crew.sh close` ends a settled ticket's facts. A GitHub issue that stays open after its pull request (a live proof, a later stage)

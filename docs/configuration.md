@@ -423,7 +423,8 @@ against the enforcers (hi-guard, Claude Code permissions, the forge); it enforce
   the pull request, and where a person merges; `"crew": {"look": true}`, at the root or in the clone, turns it on there, `false` at either turns it off. On a forge other than GitHub only the
   listed bots are known. A look that could not run (no room in the plan, no answer) is said in the
   pull request as `NOT LOOKED AT`. Items and answers stay in the register's log; `crew.sh look-trial`
-  runs the same look on a past change, to measure it (`lib/look.sh`).
+  runs the same look on a past change, to measure it (`lib/look.sh`), and `look-trials` a set of them by itself
+  ([working.md](working.md#the-look-measured)).
 - **No list: highness's default** (`lib/authority.json`). It is the asks the spec always listed, plus
   `judges-work` at `veto` (a change to what judges the work, beyond the tests of what the ticket changes: the worker
   makes it and says so in the pull request) and `file-ticket` at `pick`: filing a ticket for a problem the worker
