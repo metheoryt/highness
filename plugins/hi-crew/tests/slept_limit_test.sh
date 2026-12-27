@@ -4,6 +4,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/_slept.sh"
+export FAKE_HOLDER=term_coord
 
 NOW=$(date +%s) PAST=1000000000 LATER=4000000000
 limit() { # <uuid> <resetsAt, or null> [<sidechain>] [<timestamp>] [<model>]
@@ -25,7 +26,10 @@ limit l3 $PAST; watch; check '...and is told once more' "$(told)" 2
 start; limit l1 null; watch; check 'no reset named, an old error: told' "$(told)" 1
 start; limit l1 null false "$(jq -nr --argjson n "$NOW" '$n | todate')"; watch; quiet 'no reset named, a fresh error: it waits'
 
-start; limit l1 $PAST; FAKE_HOLDER='' watch; check 'Orca does not say who holds the Run (a chat): told all the same' "$(told)" 1
+start; limit l1 $PAST; FAKE_HOLDER='' watch; quiet 'Orca does not say who holds the Run: the next look asks again'
+H="$HIGHNESS_STATE/crew/handles/run_s1"; mv "$H" "$H-other"; FAKE_HOLDER='' watch
+check 'a coordinator with no terminal (a chat): it hears that nobody was told' "$(told)|$(events | grep -c '(no coordinator terminal)')" '0|1'
+mv "$H-other" "$H"
 start; limit l1 $PAST; FAKE_HOLDER=term_old FAKE_GONE=term_old watch; quiet 'the Run on a terminal a restart closed: not yet'
 FAKE_HOLDER=term_new watch; check '...and once another holds it, told from that one' "$(told)|$(grep -c -- '--from term_new' "$SENT")" '1|1'
 
@@ -42,7 +46,6 @@ watch; quiet 'one the budget pause holds: it goes on with that'; rm -f "$HIGHNES
 start; limit l1 $LATER
 jq -cn '{type: "user", isSidechain: false, uuid: "n1", origin: {kind: "task-notification"}, message: {role: "user",
   content: "<task-notification>\n<task-id>b1</task-id>\n<status>stopped</status>\n<summary>Background shell command didn'"'"'t finish before the previous session ended</summary>\n</task-notification>"}}' >>"$TR"
-export FAKE_HOLDER=term_coord
 watch; quiet 'its tasks died in a restart meanwhile: it still waits for the reset'
 sed "s/$LATER/$PAST/" "$TR" >"$TR.n" && mv "$TR.n" "$TR"
 FAKE_HOLDER=term_old FAKE_GONE=term_old watch; quiet '...then for a session to hold the Run the restart left on a dead terminal'
