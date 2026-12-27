@@ -174,9 +174,13 @@ check 'path: from a worktree of the clone'              "$(p listed-wt .docs.con
 check 'path: from the umbrella itself'                  "$(p umb .docs.conventions)" "$UP/docs/writing.md"
 printf '{"repos":{"someone":{"reflect":{"where":"docs/where.md"}}}}' >"$PF"
 check "path: the person's overlay takes the same base"  "$(p umb/listed .reflect.where)" "$UP/docs/where.md"
+mkdir -p "$U/listed/.claude"
+printf '{"docs":{"conventions":"docs/mine.md"}}' >"$U/listed/.claude/highness.local.json"
+check "path: a clone's local file takes the same base"  "$(p umb/listed .docs.conventions)" "$UP/docs/mine.md"
+rm "$U/listed/.claude/highness.local.json"
 printf '{"docs":{"conventions":"own.md"}}' >"$U/mine/.claude/highness.json"
 check "path: a clone's own file is relative to it"      "$(p umb/mine .docs.conventions)" "$UP/mine/own.md"
-printf '{"a":"rel.md","home":"~/n/x.md","abs":"/n/x.md","empty":""}' >"$PF"
+printf '{"a":"rel.md","home":"~/n/x.md","abs":"/n/x.md","drive":"C:/n/x.md","drive2":"C:\\\\n\\\\x.md","empty":""}' >"$PF"
 mkdir -p "$T/umb/unlisted/deep"
 check 'path: no team file: the git toplevel'            "$(p umb/unlisted/deep .a)" "$(top_of umb/unlisted)/rel.md"
 git -C "$U/unlisted" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
@@ -184,6 +188,8 @@ git -C "$U/unlisted" worktree add -q "$T/unlisted-wt" 2>/dev/null
 check 'path: no team file: the worktree, not its main'  "$(p unlisted-wt .a)" "$(top_of unlisted-wt)/rel.md"
 check 'path: ~/ is the home directory'                  "$(p umb/listed .home)" "$HOME/n/x.md"
 check 'path: an absolute path as it is'                 "$(p umb/listed .abs)" /n/x.md
+check 'path: a Windows drive path as it is, /'          "$(p umb/listed .drive)" C:/n/x.md
+check 'path: a Windows drive path as it is, \'          "$(p umb/listed .drive2)" 'C:\n\x.md'
 check 'path: unset exits 1'                             "$(prc umb/listed .nothing)" 1
 check 'path: empty exits 1'                             "$(prc umb/listed .empty)" 1
 mkdir -p "$T/norepo"

@@ -286,7 +286,7 @@ _path() {
   local v base
   v=$(_get "$1") && [ -n "$v" ] || return 1
   case "$v" in
-    /*) printf '%s\n' "$v"; return 0 ;;
+    /*|[A-Za-z]:[/\\]*) printf '%s\n' "$v"; return 0 ;;   # C:/…: Git Bash
     '~/'*) printf '%s\n' "$HOME/${v#??}"; return 0 ;;
   esac
   base=$(_root) || base=$(git rev-parse --show-toplevel 2>/dev/null) || base=''
