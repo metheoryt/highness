@@ -92,17 +92,22 @@ and it shrinks as the window nears its reset — a leftover about to reset is lo
 
 The reserve is `crew.budget.five_hour_reserve` and `crew.budget.seven_day_reserve` in your own
 config, 15 by default: a fresh 5-hour window lets agents reach 85%, one with an hour left 97%.
-Until 0.1.173 the default was 50; to keep it, set both keys to 50.
+Up to and including 0.1.173 the default was 50; to keep it, set both keys to 50.
 The figures come live from the plan's usage endpoint (no tokens spent, every machine on the account
 counted); a figure that cannot be read holds the start (`crew.budget.on_unknown: "go"` to change
 that). A manual `/hi-crew:start` never holds.
 
-**Off till eight, spend it all.** `/hi-crew:limits` takes that phrase (`budget.sh open 8:00`): until
-the time you named, your reserve counts only the time after it. A window that resets before you are
-back is open in full, and a later one still keeps what you need on return. "The week too" (`--week`)
-opens the 7-day window in full as well. It always has an end, at most 7 days away, and the usual
-reserve comes back by itself; "I am back" (`budget.sh close`) ends it at once. It holds on this
-machine, for every account. With both windows spent on your word, you may come back to an empty one.
+**Off till eight, spend it all.** Say that to any session with hi-crew, or type `/hi-crew:limits off
+till eight` (it runs `budget.sh open 8:00`, the next 8:00 on your clock). Until then your reserve is
+0 in a window that resets by eight. In one that resets later, the time left in the formula is
+counted from eight: with the default 15, a 5-hour window that resets at ten lets agents reach
+100 - 15 × 2/5 = 94%. The 7-day window follows the same rule, so it usually keeps a part for you;
+to have it spent too, say "the week too" (`--week`).
+
+It always has an end, at most 7 days away, and then the usual reserve is back by itself. Say "I am
+back" (`budget.sh close`) to end it sooner: agents over the usual line pause at a tool call, within
+about ten minutes. It works on this machine only, for every account. What agents spent by then is
+gone, so you may come back to a window with nothing left.
 
 **Account health.** `lib/account-health.sh` (in hi and hi-crew) tells whether an account can run
 at all: `ok`, `limited` (a window spent), `dead` (payment past due, disabled, logged out) or
