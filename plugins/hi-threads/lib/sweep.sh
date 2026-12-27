@@ -410,7 +410,8 @@ act() {
       else note person "$WHY; to file: $(f .file.title) ($(f .why))"; fi ;;
     unclear:loose)
       age=$(f .item.age_days); seen=$(f .item.before.verdict)
-      if [ "$seen" = unclear ] && [ "$age" -ge "$DAYS" ]; then
+      # One promised for a day still to come waits for that day.
+      if [ "$seen" = unclear ] && [ "$age" -ge "$DAYS" ] && ! [[ "$(f '.item.promised | strings')" > "$(jq -nr --argjson t "$(now)" '$t | todate[:10]')" ]]; then
         if [ "$INBOX" = true ]; then note unclear "$(f .why)" true; else leave dropped aged; fi
       else note unclear "$(f .why)"; fi ;;
     *) note "$v" "$(f .why)" ;;

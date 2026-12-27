@@ -72,7 +72,8 @@ DUES='
       | {e: .entry, t: (.at | if type == "string" then epoch else null end)} | select(.t != null)) as $r
     ({}; .[$r.e] = ([.[$r.e] // $r.t, $r.t] | max)))};
   # A promise with a date of its own (`promised`) is due on it, and by its period from then on.
-  def owed($from; $d): ((.promised | strings | . + "T00:00:00Z" | epoch) // null) as $by | if $by != null and $by >= $from then $by else $from + $d end;
+  # $settled: when it was last reported or decided, null for never: a date already past when the entry was made still holds.
+  def owed($from; $d; $settled): ((.promised | strings | . + "T00:00:00Z" | epoch) // null) as $by | if $by != null and ($settled == null or $by >= $settled) then $by else $from + $d end;
   def dues($m; $now):
     ($m.at[.id]) as $last |
     ((.created_at | if type == "string" then epoch else null end) as $c
@@ -80,7 +81,7 @@ DUES='
     | ((.due // "1d") | period) as $d
     | if $r == null or $d == null then {reported_at: null, owed_at: null, missed: null}
       else (if .id == "coordinator" then [($m.batches // [])[] | select(. > $r)] | min else $r end) as $from
-        | if $from == null then {reported_at: ($r | todate), owed_at: null, missed: 0} else owed($from; $d) as $o
+        | if $from == null then {reported_at: ($r | todate), owed_at: null, missed: 0} else owed($from; $d; (if $last != null and $last > (.created_at | epoch) then $last else null end)) as $o
         | {reported_at: ($r | todate), owed_at: ($o | todate),
            missed: (if $now > $o then (($now - $o) / $d | floor) else 0 end)} end end;'
 
@@ -392,7 +393,7 @@ cmd_rises() {
     | (if .kind == "pointer" and .parent == "inbox" and $p != null then
          ([(.created_at | if type == "string" then epoch else null end), ($dec[.id] // null | if type == "string" then epoch else null end)]
            | map(select(. != null)) | if length == 0 then null else max end) as $s
-         | if $s == null then 0 else owed($s; $p) as $o | if $now > $o then (($now - $o) / $p | floor) else 0 end end
+         | if $s == null then 0 else owed($s; $p; ($dec[.id] | if type == "string" then epoch else null end)) as $o | if $now > $o then (($now - $o) / $p | floor) else 0 end end
        else 0 end) as $u
     # Begun work found in a clone (wt-begun.sh) rises nowhere: there may be many at once.
     | (.source == "trace") as $found

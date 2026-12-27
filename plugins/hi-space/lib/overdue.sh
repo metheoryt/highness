@@ -30,7 +30,14 @@ od_now() { if [ -n "${HIGHNESS_NOW:-}" ]; then jq -nr 'env.HIGHNESS_NOW | fromda
 
 # od_load: one reading of the register and the decisions, for all that a command asks below. Exit 1: they cannot be read.
 OD_ALL='' OD_LOG='' OD_READ=''
-od_load() { OD_READ=''; OD_ALL=$(reg list) && OD_LOG=$(reg log read --kind decision) && OD_READ=1; }
+# One damaged entry too: `list` names it on stderr and goes on, and it would be taken for one that left.
+od_load() {
+  local err rc=0; OD_READ=''
+  err=$(mktemp "${TMPDIR:-/tmp}/hi-overdue.XXXXXX") || return 1
+  OD_ALL=$(reg list 2>"$err") && [ ! -s "$err" ] && OD_LOG=$(reg log read --kind decision 2>"$err") || rc=1
+  [ ! -s "$err" ] || cat "$err" >&2
+  rm -f "$err"; [ "$rc" -eq 0 ] && OD_READ=1
+}
 
 # od_past: the entries past their due that only the person can settle, one JSON object a line, those they must act on
 # first, then the oldest. `drop`: it looks given up. Exit 1: the register or its log cannot be read.
@@ -45,16 +52,18 @@ od_past() {
         and (.waits_on // []) == [])
       | (.touched | epoch) as $touched | (.sweep.verdict // "") as $v
       | ([(.created_at | epoch), $said[.id], $touched, (if .source == null then .reported_at | epoch else null end)] | max // 0) as $from
+      | ($touched // $from) as $moved
+      | ([$said[.id], (if .source == null and .reported_at != .created_at then .reported_at | epoch else null end)] | max) as $settled
       | ($now - $from) as $age | ((.promised | strings | . + "T00:00:00Z" | epoch) // null) as $by
       | select(($by == null or $now >= $by) and
-          if $by != null and $by >= $from then true
+          if $by != null and ($settled == null or $by >= $settled) then true
           elif .source != "turns" or $v == "person" then $age >= (.due | secs)
           elif .sweep.aged == true then true
           elif $v == "" and (.refs // []) == [] then $age >= 604800
           else $age >= 2592000 end)
-      | {entry: .id, title: (.title // .id), source, at: ($from | todate), dir: (.clone // .cwd // ""), pr: (.pr // ""), refs: (.refs // []),
+      | {entry: .id, title: (.title // .id), source, at: ($moved | todate), dir: (.clone // .cwd // ""), pr: (.pr // ""), refs: (.refs // []),
          why: (.sweep.why // ""), ends: (.ends // ""), promised: (.promised // ""), session: (.session // ""),
-         drop: ($by == null and if .source == "trace" then $age >= 5184000 or (.title // "" | contains("was closed without a merge"))
+         drop: ($by == null and if .source == "trace" then $now - $moved >= 5184000 or (.title // "" | contains("was closed without a merge"))
                 else .source == "turns" and (.sweep.aged == true or ($age >= 2592000 and ($v == "" or $v == "unclear"))) end),
          advice: (if .source == "trace" then "land it, or make it a ticket for a worker" elif $v == "waiting" then "look whether what it waits for is still to come"
                   elif $v == "person" or .source == null then "do it, then say it is done" else "make it a ticket, if it is still wanted" end),
@@ -89,7 +98,9 @@ od_full() {
       (if .dir != "" then "It lies in \(.dir)." | say else empty end), (if .session != "" then "It was said in the session \(.session)." | say else empty end),
       (if .ends != "" then "\("It is over once" | say): \(if .source == "trace" then .ends | said("; ") else .ends end)" else empty end);
     if .kind != "entry" then . else
-      (.entries | map(.entry)) as $ids | .entries = [$p[] | select(.entry as $e | $ids | index([$e]))] | select(.entries != [])
+      (.entries | map(.entry)) as $ids | .entries = [$p[] | select(.entry as $e | $ids | index([$e]))]
+      # One that looks given up no more is no part of that question.
+      | if .several then .entries |= map(select(.drop)) else . end | select(.entries != [])
       | if .several then .title = ("\(.entries | length) pieces of begun work look given up" | say)
           | .text = ([("Nobody has come back to these for long. On your yes they leave the list, but for those you name; nothing in a clone is deleted." | say),
               (.entries[] | "", "- \(name)", "  \(.entry)", (facts | "  " + .))] | join("\n"))
@@ -139,11 +150,12 @@ overdue_pass() {
   mkdir -p "$DIR/overdue" "$DIR/inbox/.entries" && echo "$now" >"$DIR/overdue/at" || return 1
   # Nothing is judged gone, and nothing raised, by a register that does not read.
   od_load && past=$(od_past) || { warn 'overdue: the register could not be read: nothing was raised'; return 1; }
-  past="$NL$(printf '%s\n' "$past" | jq -r .entry)$NL"
   for f in "$DIR"/inbox/.entries/*.json; do
     [ -f "$f" ] && it=$(jq -c 'select(.kind == "entry")' "$f" 2>/dev/null) && [ -n "$it" ] || continue
-    n=''; for e in $(printf '%s' "$it" | jq -r '.entries[].entry'); do case "$past" in *"$NL$e$NL"*) n="$n $e" ;; esac; done
+    n=$(printf '%s\n' "$past" | jq -r --argjson i "$it" 'select((.entry as $e | $i.entries | any(.entry == $e)) and ($i.several != true or .drop)) | .entry')
     if [ -n "$n" ]; then
+      # What is no part of it any more may come by itself.
+      inbox_set "$f" ".entries |= map(select(.entry | IN($(printf '%s\n' "$n" | jq -Rnc '[inputs][]' | paste -sd, -))))" || return 1
       [ $((now - $(printf '%s' "$it" | jq '.at | fromdateiso8601'))) -ge "$OD_WEEK" ] || continue
       for e in $n; do od_rest "$e" || return 1; done
     fi
@@ -223,17 +235,18 @@ answer_entry() {
 # overdue_line: under the listing, of the whole machine: how much is open, how much is held back, when the searches last ran
 # and what they could not read, so that a list that is not whole, or a search that stopped, is seen. In the words of WORDS.
 overdue_line() {
-  local rest last on=''
+  local rest last jobs on=''
   if { [ -z "$OD_READ" ] && ! od_load; } || ! rest=$(od_unraised); then echo 'begun work: the register could not be read' | said_lines; return 0; fi
   [ "$(bash "$CONFIG" get --user '.begun.enabled' 2>/dev/null)" != true ] || on=1
+  jobs=$(bash "$CONFIG" get --user .crew.jobs 2>/dev/null | jq -c '[to_entries[]? | select((.value | type) == "object" and .value.recommended == "sweep") | .key]' 2>/dev/null); [ -n "$jobs" ] || jobs='[]'
   last=$(jq -c 'objects' "${DIR%/crew}/begun/last.json" 2>/dev/null); [ -n "$last" ] || last='{}'
-  printf '%s\n' "$OD_ALL" | jq -rs --argjson l "$last" --argjson now "$(od_now)" --arg on "$on" --argjson held "$(printf '%s\n' "$rest" | grep -c .)" --argjson words "${WORDS:-[]}" "$JQ_SAY"'
+  printf '%s\n' "$OD_ALL" | jq -rs --argjson l "$last" --argjson now "$(od_now)" --arg on "$on" --argjson jobs "$jobs" --argjson held "$(printf '%s\n' "$rest" | grep -c .)" --argjson words "${WORDS:-[]}" "$JQ_SAY"'
     [(map(select(.kind == "pointer")) | "begun work: \(length) open"), "\($held) overdue and held back",
      (if $on == "" then "the clones are not searched, that is off" elif $l.at == null then "the clones were not searched yet"
       elif $now - ($l.at | fromdateiso8601) >= 259200 then "the search of the clones has STOPPED, last on \($l.at[:10])"
       else "the clones searched on \($l.at[:10])" end),
      (if $on == "" then empty else ($l.unread // []) | map(.repo | split("/") | last) | unique | select(length > 0) | "not read in full: \(join(", "))" end),
-     (map(select(.kind == "recurring-job" and (.id | test("^sweep(-|$)")))) as $s
+     (map(select(.kind == "recurring-job" and (.id as $i | $jobs | index([$i])))) as $s
       | if $s == [] then (if any(.[]; .source == "turns") then "no job goes through the loose ends" else empty end)
         else ($s | map(.reported_at // "") | min | if . == "" then "?" else .[:10] end) as $d
           | if any($s[]; (.missed // 1) > 0) then "the sweep of the loose ends has STOPPED, last on \($d)" else "the loose ends gone through on \($d)" end end)]

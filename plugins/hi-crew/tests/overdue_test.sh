@@ -8,8 +8,9 @@ look() { bash "$C" inbox overdue 2>&1; }
 day() { at "$1"; look; }
 clean() { unset HIGHNESS_NOW; rm -rf "$T/state"; echo '[]' >"$T/messages"; on; mkdir -p "$T/state/crew"; at 0; }
 put() { bash "$R" add "$1" "$(jq -nc --arg c "$T/root" --argjson x "$2" '{kind: "pointer", parent: "inbox", title: "the work", clone: $c} + $x')"; }
-trace() { put "$1" "$(jq -nc --arg t "$2" --argjson x "${3:-{\}}" '{source: "trace", due: "2w", title: "app, branch \($t): 1 commit not in origin/main", touched: "2026-01-01T00:00:00Z", ends: "its commits are in origin/main, or its branch is deleted"} + $x')"; }
-loose() { put "$1" "$(jq -nc --argjson x "${2:-{\}}" --arg i "$1" '{source: "turns", session: "s1", title: "loose \($i)"} + $x')"; }
+or() { printf '%s' "${1:-"{}"}"; }
+trace() { put "$1" "$(jq -nc --arg t "$2" --argjson x "$(or "${3:-}")" '{source: "trace", due: "2w", title: "app, branch \($t): 1 commit not in origin/main", touched: "2026-01-01T00:00:00Z", ends: "its commits are in origin/main, or its branch is deleted"} + $x')"; }
+loose() { put "$1" "$(jq -nc --argjson x "$(or "${2:-}")" --arg i "$1" '{source: "turns", session: "s1", title: "loose \($i)"} + $x')"; }
 ME='{"sweep":{"verdict":"person","why":"Pick a or b."}}'
 items() { cat "$E"/*.json 2>/dev/null | jq -s length; }
 up() { cat "$E"/*.json 2>/dev/null | jq -rs '[.[].entries[].entry] | sort | join(" ")'; }
@@ -39,6 +40,10 @@ clean; loose d1 '{"promised":"2026-01-20","sweep":{"verdict":"person","why":"x"}
 day 18.9; check 'a promise is not due before its date' "$(up)" ''; check 'and nothing of it rises' "$(bash "$R" rises | jq -r 'select(.id | startswith("d")) | .id')" ''
 day 19.1; check 'and is on it' "$(up)" 'd1 d2'
 check 'a date that is none is refused' "$(bash "$R" add d3 '{"kind":"pointer","parent":"inbox","promised":"soon"}' 2>&1 | grep -c 'promised must be a date')" 1
+
+clean; at 10; loose d1 '{"promised":"2026-01-10"}'; put d2 '{"due":"9w","promised":"2026-01-05"}'
+look; check 'a date that had passed when it was written down: due at once' "$(up)" 'd1 d2'
+has 'by the register too' "$(bash "$R" list | jq -r 'select(.id == "d2") | .owed_at')" 2026-01-05
 
 echo '--- a few at a time'
 clean; for i in 1 2 3 4 5 6 7; do loose "p$i" "$ME"; done
@@ -73,6 +78,13 @@ say drop '["a2"]'; box answer "$i" "$T/say" >/dev/null
 check 'a yes drops them all but those named, and never one touched since' "$(left a1) $(left a2) $(left a3) $(left t1)" 'gone there gone there'
 clean; loose a1 '{"sweep":{"verdict":"unclear","why":"No trace.","aged":true}}'; day 1; has 'one alone is asked about by itself, with the same advice' "$(box show "$(item a1)")" 'Recommended: give it up'
 
+clean; loose a1 '{"sweep":{"verdict":"unclear","why":"No trace.","aged":true}}'; loose a2 '{"sweep":{"verdict":"unclear","why":"No trace.","aged":true}}'; day 2; i=$(item a1)
+bash "$R" add a2 "$ME"; say drop; box answer "$i" "$T/say" >/dev/null; check 'one the person has to do after all is not given up with the rest' "$(left a1) $(left a2)" 'gone there'
+clean; loose a1 '{"sweep":{"verdict":"unclear","why":"No trace.","aged":true}}'; loose a2 '{"sweep":{"verdict":"unclear","why":"No trace.","aged":true}}'; day 2
+bash "$R" add a2 "$ME"; day 2.1; check 'it comes by itself' "$(items) $(up)" '2 a1 a2'
+clean; trace t1 old1 '{"touched":"2025-01-01T00:00:00Z"}'; trace t2 old2 '{"touched":"2025-02-01T00:00:00Z"}'; day 15
+S=$(box show "$(item t1)"); has 'found late, untouched for a year: they look given up' "$S" '2 pieces of begun work'; has 'and it says when it was touched, not when it was found' "$S" 'Last touched on 2025-01-01'
+
 echo '--- not raised twice'
 clean; ticket K-1 "$T/root" ctx_a; bash "$C" record K-1 '{"refs":["o/r#8"],"pr":"https://github.com/o/r/pull/9"}'
 jq -c '.depends_on = []' <<<"$Q" >"$T/q0.json"; bash "$C" ask K-1 "$T/q0.json" >/dev/null 2>&1
@@ -84,9 +96,9 @@ echo '--- the line below'
 clean; loose p1; line() { list | tail -1; }
 has 'nothing waits: it is there all the same' "$(line)" 'begun work: 1 open'; has 'the search is off: said' "$(line)" 'the clones are not searched'
 has 'and that nobody goes through the loose ends' "$(line)" 'no job goes through'
-echo '{"crew":{"inbox":true},"begun":{"enabled":true}}' >"$HIGHNESS_CONFIG"; has 'on, and never ran' "$(line)" 'the clones were not searched yet'
+echo '{"crew":{"inbox":true,"jobs":{"mondays":{"run":"x","recommended":"sweep"}}},"begun":{"enabled":true}}' >"$HIGHNESS_CONFIG"; has 'on, and never ran' "$(line)" 'the clones were not searched yet'
 mkdir -p "$T/state/begun"; echo '{"at":"2026-01-01T00:00:00Z","unread":[{"repo":"/x/app","why":"gone"}]}' >"$T/state/begun/last.json"
-bash "$R" add sweep-app '{"kind":"recurring-job","parent":"inbox","due":"1w"}'
+bash "$R" add mondays '{"kind":"recurring-job","parent":"inbox","due":"1w"}'
 at 1; has 'when each ran' "$(line)" 'the clones searched on 2026-01-01'; has 'the sweep too' "$(line)" 'the loose ends gone through on 2026-01-01'; has 'what was not read' "$(line)" 'not read in full: app'
 at 4; has 'a search that stopped' "$(line)" 'the search of the clones has STOPPED'; at 15; has 'a sweep that stopped' "$(line)" 'the sweep of the loose ends has STOPPED'
 
@@ -94,6 +106,9 @@ echo '--- a register that does not read'
 clean; loose p1 "$ME"; day 2; echo broken >"$T/state/log.jsonl"
 has 'it says so' "$(list)" 'the register could not be read'; has 'what was raised is still shown' "$(list)" 'loose p1'
 has 'and nothing is judged gone' "$(day 20) $(up)" 'nothing was raised p1'
+
+clean; loose p1 "$ME"; loose p2 "$ME"; day 2; echo '{' >"$T/state/register/p1.json"
+has 'one damaged entry: said' "$(list)" 'the register could not be read'; day 3 >/dev/null; check 'and its item stays' "$(up)" 'p1 p2'
 
 echo '--- off'
 clean; loose p1 "$ME"; echo '{}' >"$HIGHNESS_CONFIG"; at 2; bash "$C" watch >/dev/null 2>&1; check 'crew.inbox off: the watch raises nothing' "$(items)" 0
