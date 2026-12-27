@@ -19,6 +19,9 @@
 #   forge.sh [--root DIR] sections             the pulse's built-in sections, always GitHub's
 #                                              (forge/github.sh, which describes them)
 #
+# With HI_FORGE_SINCE=<UTC time>, pr view --head leaves out a PR that was merged or closed before it (crew.sh
+# find_pr: an earlier round's on a branch of the same name). One whose end the forge does not tell stays.
+#
 # pr view prints one object: state (open | merged | closed), number, url, head (the head commit),
 # base (the base branch), branch (the head branch), draft, title, fork (its branch is in another repo;
 # null when the team's own command does not say). Two more states are answers too, exit 0:
@@ -40,6 +43,7 @@
 # A team's own script can answer instead of a backend: `forge.commands.<verb>` (lib/config.sh;
 # verbs status, pr_view, sections), a shell command run at the root, with {{PR}} (the url, empty by
 # branch), {{BRANCH}} (empty by url) and {{ROOT}} filled in, quoted. It prints what the verb prints.
+# By branch, a pr_view command may add `ended`, when a merged or closed PR ended, for HI_FORGE_SINCE.
 # A pr_view command without the placeholder for what was asked leaves that question to the backend.
 # It is read from the person's file, an umbrella's team file, or the file at a --root the caller
 # names; never from the clone the cwd happens to be in. So pass --root the coordinator's root, as
@@ -138,6 +142,12 @@ run_own() { # <verb> <jq filter that keeps a good answer>
   printf '%s' "$out" | jq -ce "$2" 2>/dev/null || die 5 "forge.commands.$1 did not print the answer forge.sh documents"
   exit 0
 }
+# past(t): a PR that ended at t is left out (HI_FORGE_SINCE). Forgejo writes a time with its server's offset.
+[ -n "$BRANCH" ] || unset HI_FORGE_SINCE
+SINCE='def epoch: try (capture("^(?<d>[0-9-]{10})T(?<h>[0-9:]{8})([.][0-9]+)?(Z|(?<s>[+-])(?<zh>[0-9]{2}):(?<zm>[0-9]{2}))$")
+    | ("\(.d)T\(.h)Z" | fromdateiso8601) - (if .s then (if .s == "-" then -1 else 1 end) * ((.zh | tonumber) * 3600 + (.zm | tonumber) * 60) else 0 end))
+    catch null;
+  def past(t): (t | epoch) as $e | (env.HI_FORGE_SINCE | epoch) as $s | $e != null and $s != null and $e < $s;'
 VIEW='{state, number, url, head, base, branch, draft, title, fork}'
 if [ "$VERB" = status ]; then
   run_own status 'select(type == "object" and (.kind | type) == "string")'
@@ -145,8 +155,8 @@ elif [ -n "$PR$BRANCH" ]; then
   t=$(own_template pr_view) || t=''
   [ -n "$PR" ] && want='{{PR}}' || want='{{BRANCH}}'
   case "$t" in *"$want"*)
-    run_own pr_view "select(type == \"object\") | .state as \$s
-      | if \$s == \"none\" then {state} elif \$s == \"unknown\" then {state, reason: (.reason // \"the team's command cannot tell\")}
+    run_own pr_view "$SINCE"" select(type == \"object\") | .state as \$s
+      | if \$s == \"none\" or ((\$s == \"merged\" or \$s == \"closed\") and past(.ended)) then {state: \"none\"} elif \$s == \"unknown\" then {state, reason: (.reason // \"the team's command cannot tell\")}
         elif \$s == \"open\" or \$s == \"merged\" or \$s == \"closed\" then $VIEW else empty end" ;;
   esac
 fi

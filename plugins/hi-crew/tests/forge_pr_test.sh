@@ -109,6 +109,16 @@ check 'github head: the newest PR from the repo itself, before a fork with the s
 has 'github head: every state, in the origin' "$(cat "$FAKE/gh")" 'pr list -R github.com/acme/widgets --head fix/x --state all'
 reset; gh_says "[$(ghpr 9 OPEN true)]"
 check 'github head: a fork PR when there is no other, marked as one' "$(run pr view --head fix/x | jq -c '[.number, .fork]')" '[9,true]'
+# An earlier round's, on a branch of the same name (highness#731).
+at() { jq -c --arg k "$1" --arg t "$2" '.[$k] = $t'; }
+export HI_FORGE_SINCE=2026-05-01T00:00:00Z
+reset; gh_says "[$(ghpr 9 MERGED false | at closedAt 2026-04-30T23:59:59Z),$(ghpr 5 OPEN false),$(ghpr 4 CLOSED false | at closedAt 2026-05-02T00:00:00Z)]"
+check 'github head, since: one that ended before is passed over, an open one is not' "$(run pr view --head fix/x | jq .number)" 5
+reset; gh_says "[$(ghpr 9 MERGED false | at closedAt 2026-04-30T23:59:59Z)]"
+check 'github head, since: that one alone is none' "$(run pr view --head fix/x)" '{"state":"none"}'
+reset; gh_says "$(ghpr 9 MERGED false | at closedAt 2026-04-30T23:59:59Z)"
+check 'github view, since: a PR asked for by its url is answered' "$(run pr view https://github.com/acme/widgets/pull/9 | jq .number)" 9
+unset HI_FORGE_SINCE
 reset; gh_says '[]'
 out=$(run pr view --head nope); check 'github head: none' "$out|$?" '{"state":"none"}|0'
 for o in git@github.com:acme/widgets.git ssh://git@github.com:22/acme/widgets https://user:pw@GitHub.com/acme/widgets/ git@gh-work:acme/widgets.git; do
@@ -177,6 +187,11 @@ reset; { fj 31 open false fix/y fix/y acme/widgets; fj 29 closed true fix/y fix/
 route "/$P" '&page=1&' 200 p1.json; route "/$P" - 200 empty.json
 check 'forgejo head: from one fork alone' "$(HI_FORGE_FROM=fork/widgets run pr view --head fix/y | jq .number)" 27
 check 'forgejo head: none from that fork' "$(HI_FORGE_FROM=ada/widgets run pr view --head fix/y)" '{"state":"none"}'
+# Forgejo writes its server's offset: 02:00 at +05:00 is 21:00 the day before.
+reset; { fj 31 closed true fix/y fix/y acme/widgets | at closed_at 2026-05-01T02:00:00+05:00; fj 30 closed false fix/y fix/y acme/widgets | at closed_at 2026-04-30T22:00:00-05:00; } | list >"$FAKE/p1.json"
+route "/$P" '&page=1&' 200 p1.json; route "/$P" - 200 empty.json
+check 'forgejo head, since: one that ended before is passed over' "$(HI_FORGE_SINCE=2026-05-01T00:00:00Z run pr view --head fix/y | jq .number)" 30
+check 'forgejo head, since: none left' "$(HI_FORGE_SINCE=2026-06-01T00:00:00Z run pr view --head fix/y)" '{"state":"none"}'
 reset; fj 30 open false other other acme/widgets | list >"$FAKE/p1.json"; fj 3 open false fix/y fix/y acme/widgets | list >"$FAKE/p2.json"
 route "/$P" '&page=1&' 200 p1.json; route "/$P" '&page=2&' 200 p2.json; route "/$P" - 200 empty.json
 check 'forgejo head: on a later page' "$(run pr view --head fix/y | jq .number)" 3
@@ -261,6 +276,9 @@ reset; route "/$P" '&page=1&' 200 p2.json
 check 'own command that takes no {{BRANCH}}: the backend answers by branch' "$(run --root "$T/root" pr view --head fix/y | jq .number)" 3
 own '{"forge": {"commands": {"pr_view": "sh \"$FAKE/own.sh\" [{{PR}}] {{BRANCH}}"}}}'
 run --root "$T/root" pr view --head "it's" >/dev/null; check 'own command: {{BRANCH}}, {{PR}} empty' "$(cat "$FAKE/own" | tr '\n' '|')" "[]|it's|"
+echo '{"state":"merged","url":"u","ended":"2026-04-01T00:00:00Z"}' >"$FAKE/ended.json"
+own '{"forge": {"commands": {"pr_view": "cat \"$FAKE/ended.json\" # {{BRANCH}}"}}}'
+check 'own command, since: one that says when it ended is passed over' "$(HI_FORGE_SINCE=2026-05-01T00:00:00Z run --root "$T/root" pr view --head x)|$(run --root "$T/root" pr view --head x | jq -r .state)" '{"state":"none"}|merged'
 own '{"forge": {"commands": {"pr_view": "echo {{PR}} >/dev/null; exit 3"}}}'
 out=$(run --root "$T/root" pr view https://git.example.com/acme/widgets/pulls/5); check 'own command: its failure is a failure' "$out|$?" '|5'
 echo '{"kind":"own","user":"ada"}' >"$FAKE/own.json"  # a file: unquoted braces expand where sh is bash (macOS)
