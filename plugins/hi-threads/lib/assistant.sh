@@ -207,6 +207,8 @@ desk_check() (
     # The question stands in its own file and in its asker: neither is ground for its answer.
     | ([$i | .. | strings | one] | join(" ")) as $own
     | (.ground // [] | found(($lines | sources($look)) + [{call: "", from: "what the script gave it", text: $given}]; $own)) as $g
+    # A search stands there with its pattern: the person needs the place.
+    | ($g | map(.from |= if test(" in [/~]") then (split(" in ") | last) else . end)) as $g
     | def option($n; $k): any($p[$n - 1].options[]?; .name == $k);
       def pointed: objects | select((.point | type) == "number" and .point >= 1 and .point <= ($p | length) and .point == (.point | floor));
       ([$r.answers | arrays | .[] | pointed | select(.pick as $k | .point as $n | ($k | type) == "string" and option($n; $k)) | {point, pick}] | unique_by(.point)) as $a

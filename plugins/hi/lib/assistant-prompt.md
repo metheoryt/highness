@@ -50,8 +50,8 @@ Only a JSON object, no prose, no code fence:
  "why": "one plain sentence: why this outcome",
  "to": "routed only: the ticket key from WORKERS, or owner/repo#N",
  "case": "routed only: what that work should take in, for its agent, who has not seen the question: the question, what you found, what the asker needs from it",
- "meanwhile": "routed only: what the asker can do until then",
- "kind": "the id from AUTHORITY this decision falls under, or null",
+ "meanwhile": "routed only: what the asker can do until then; never that an option is as good as chosen",
+ "kind": "the id from AUTHORITY of what would be done if your answer were followed, or null",
  "answers": [{"point": 1, "pick": "an option's name exactly as given, or null when you would take none"}],
  "found": "what you found that the question does not say; short",
  "fell": [{"point": 1, "option": "its name", "why": "one sentence"}],
@@ -62,6 +62,8 @@ Only a JSON object, no prose, no code fence:
 
 - `answers`: one for each point when `settled`, each an option as given. When no option fits, it is
   `enriched`: say so in `found`.
+- `kind`: by what the answer would have done, not by the subject. An answer that keeps to what the person decided changes
+  nothing they agreed to; how a thing is done by a written rule is not the decision to do it.
 - `ground`: at least one line for `routed` and `settled`, better for `enriched` too: 12 characters or
   more, from one line, without the line number Read adds, never the question's own words. The program looks
   each one up; a line it does not find does not count, and without one the question goes to the person.
