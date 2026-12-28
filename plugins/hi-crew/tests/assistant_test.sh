@@ -9,6 +9,9 @@ has 'off: consider is refused' "$(bash "$C" consider "$T/q.json" 2>&1)" 'crew.as
 mkdir -p "$T/root/.claude"; echo '{"crew":{"assistant":true}}' >"$T/root/.claude/highness.json"
 has "a repo's file does not turn it on" "$(cd "$T/root" && bash "$C" consider "$T/q.json" 2>&1)" 'crew.assistant is not true'; rm -r "$T/root/.claude"
 
+spec() { bash "$C" spec --key K-1 --title T --root "$T/root" --repo "path:$T/ws" --no-profile 2>/dev/null; }
+hasnt 'off: no word of it in the spec' "$(spec)" 'A fresh agent looks each question'; desk; s=$(spec); has 'on: the spec says it' "$s" 'A fresh agent looks each question'; hasnt 'on: no marks left' "$s" '{{'
+
 echo '--- settled: it comes to be signed'
 new; says .; out=$(ask); has 'the worker is told what happens' "$out" 'a fresh agent looks it through first'
 check 'kept with its outcome, open' "$(of '"\(.work.outcome) \(.closed) \(.folder)"')" 'settled null sign'

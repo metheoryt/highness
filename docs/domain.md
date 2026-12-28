@@ -520,7 +520,7 @@ Leans on: Orca. (metheoryt, 2026-12-22)
 - A worker's ask is written to the log when it is asked, not only with its answer. (metheoryt, 2026-12-22) `plugins/hi-crew/tests/ticket_reports_test.sh::ask: written to the log when it is asked, unanswered`, `plugins/hi-crew/tests/ticket_reports_test.sh::ask: written once, across looks`
 - An ask is put in the person's terms: what they see and pay if the choice is wrong, the agent's uncertainty in the first person, and what a wrong choice would look like; it is short. (metheoryt, 2026-12-20) `plugins/hi-crew/tests/crew_test.sh::ask: loses says what the person will see and pay`, `plugins/hi-crew/tests/crew_test.sh::ask: the agent's doubt, first person, one sentence`, `plugins/hi-crew/tests/crew_test.sh::ask: what a wrong choice would look like`, `plugins/hi-crew/tests/crew_test.sh::ask: short, and why`
 - How much an agent takes on is read first from the person's questions; a note of where they are strong is only a start, weighed against the record of their corrections. (metheoryt, 2026-12-20) Held by: nothing; not built: #502.
-- One sieve stands before every fork, whoever brings it: the list, then "would another answer from this person change what happens?"; a no is settled by the agent and shows among what was decided without them. (metheoryt, 2026-12-23) Held by: nothing; not built: #609.
+- One sieve stands before every fork, whoever brings it: the list, then "would another answer from this person change what happens?"; a no is settled by the agent and shows among what was decided without them. (metheoryt, 2026-12-23) Held by: nothing; built so far for what would reach the person (*Assistant*): #609.
 - A fork has one form, in one file: what it is about from zero, the options, what each loses, the rule, the advice, where the independent look disagreed. (metheoryt, 2026-12-23) Held by: nothing; not built: #609.
 - The agent asks when a wrong guess is about to get expensive, not when the question comes up; until then it goes on by its guess, written down. (metheoryt, 2026-12-24) Held by: nothing; not built: #609.
 
@@ -528,13 +528,18 @@ Leans on: Orca. (metheoryt, 2026-12-22)
 The post between the staff and the person. An agent holding it is started for one fork that the
 authority list did not settle, and has not seen it before: it reads the code, the goal's plan, past
 decisions and sessions, and the web where needed. The fork ends **settled**, **enriched** (what was
-found, which options fell away, what is left to the person) or **dropped** (stale, repeated, wrongly put).
-Not: the *Coordinator* (a session one talks to), a standing session, or a judge of a question's text alone. Code: none yet.
+found, which options fell away, what is left to the person), **routed** (work under way covers it: it goes there as a
+case, and the person sees the answer with that work's result) or **dropped** (stale, repeated, wrongly put).
+Not: the *Coordinator* (a session one talks to), a standing session, or a judge of a question's text alone.
+Built so far, only with `crew.assistant` and `crew.inbox` true in the person's own config: it looks for work under way first; all it
+would settle comes to be signed, what it would drop too, with that as the ground; no web. Code: `assistant.sh`, `assistant-prompt.md`.
 Makes up for: an agent brings the first fork it meets, unworked; a person says yes to what they had no time to look into.
 
-- Settled only on a ground that can be shown: a past decision of the person, a rule, or a check after which the choice is plain. The agent's own confidence is no ground. (metheoryt, 2026-12-24) Held by: nothing; not built: #609.
-- What cannot be undone, and what the list leaves to the person's pick or keeps for them, is never settled by the assistant. (metheoryt, 2026-12-24) Held by: nothing; not built: #609.
+- Settled only on a ground that can be shown: a past decision of the person, a rule, or a check after which the choice is plain. The agent's own confidence is no ground. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/assistant_test.sh::a ground that stands nowhere`, `plugins/hi-crew/tests/assistant_test.sh::the question's own words`
+- What cannot be undone, and what the list leaves to the person's pick or keeps for them, is never settled by the assistant. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/assistant_test.sh::a kind the list keeps for the person, by its worker`, `plugins/hi-crew/tests/assistant_test.sh::and by the look`
 - A fork reaches the person only when different answers lead to different actions. (metheoryt, 2026-12-24) Held by: nothing; not built: #609.
+- What work under way covers goes to that work, never to the person, and its asker hears when that work ends. A routed fork is no decision: it allows its asker nothing. (metheoryt, 2026-12-28) `plugins/hi-crew/tests/assistant_route_test.sh::the person is not shown it`, `plugins/hi-crew/tests/assistant_route_test.sh::it allows its asker nothing`, `plugins/hi-crew/tests/assistant_route_test.sh::once it is over the asker hears`
+- A fork nobody could look through reaches the person as it was asked, and says so. `plugins/hi-crew/tests/assistant_fail_test.sh::shown, with that nobody looked`, `plugins/hi-crew/tests/assistant_fail_test.sh::past the limit it shows, whatever became of the look`
 - A live session that leads the goal is asked for its view first, and its disagreement is shown. (metheoryt, 2026-12-24) Held by: nothing; not built: #609.
 - A fork names what it depends on (tickets, pull requests, files, other forks), or a script refuses it. It is looked at again when one of those changes, as a script sees without a model, and just before it is shown; never on a timer alone, but for a talk, once a week. (metheoryt, 2026-12-24) Held by: nothing; not built: #609.
 - A prepared step for a yes gets no research: only whether it is still needed and whether the list already allows it. (metheoryt, 2026-12-24) Held by: nothing; not built: #609.
@@ -617,7 +622,7 @@ Code: `register.sh` (`log`), `goal.sh`.
 - What an agent decided without the person is logged with its rung and its undo, and one view shows it by rung: asked, decided without them, later undone. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/inbox_done_test.sh::counted by kind`, `plugins/hi-crew/tests/inbox_done_test.sh::taken back: counted` (in part: that the worker writes it is the worker spec's text, only with `crew.inbox` on; an ask names its rung only when its worker did)
 - The view reads in a minute: what left its ticket or plan comes first, with its way back, merges are counted by goal, and more than one can follow is a sign, not a longer list. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/inbox_done_test.sh::departures come first`, `plugins/hi-crew/tests/inbox_done_test.sh::a sign, and the way to stop it`, `plugins/hi-crew/tests/inbox_done_test.sh::not a longer list`
 - A merge no agent wrote a line about is shown as that. (metheoryt, 2026-12-23) `plugins/hi-crew/tests/inbox_done_test.sh::a merge no one wrote down is shown as that, once`
-- A question dropped or settled without the person is logged too, or it was decided behind their back. (metheoryt, 2026-12-24) Held by: nothing; not built: #609.
+- A question dropped or settled without the person is logged too, or it was decided behind their back. (metheoryt, 2026-12-24) `plugins/hi-crew/tests/assistant_route_test.sh::it stands in the log, shown by inbox done` (nothing is settled or dropped without the person yet: #609)
 
 ## Irreversible action
 One that cannot be undone: a merge into what others use that no revert takes back, a message in the

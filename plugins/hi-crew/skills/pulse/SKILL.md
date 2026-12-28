@@ -194,6 +194,8 @@ this skill" printed above, two levels up.
    by itself ("Whose loss it is", in step 3). A `lost` one is also an escalation in `asks`: show it once, by that line.
 3. **Last reports**: `bash "$C" reports` — the latest `worker_done` per dispatch. A report no
    session handled lands here; record what it names (`pr`, `head`).
+   When `bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get --user .crew.assistant` is `true`, a question you would raise yourself goes
+   through `bash "$C" consider <file.json>` first (`hi-crew:start`, "A question of your own").
    When `bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get --user .crew.inbox` is `true`, also `bash "$C" inbox`: what
    waits for the person as files, `to sign`, `to talk over` and `stands still`. An item is the same thing as the ask, step,
    report or finding it came from: show it once, under "Waiting on you". One that only the inbox still has (a closed ticket's

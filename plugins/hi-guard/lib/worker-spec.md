@@ -258,6 +258,10 @@ What the person says comes to you ending in `[message <id>]`: the same id again 
 twice. It asks for no reply. When what you ask or report next answers it, name it in that file: `"re": "<id>"`. What was said on this
 ticket before you, whole: `{{CREW}} inbox thread {{KEY}}`.
 {{/INBOX}}
+{{#DESK}}
+A fresh agent looks each question through before the person sees it. You may hear instead that work under way has it in hand: do
+as that message says. A question you would leave open in a spec or another document is one to ask too.
+{{/DESK}}
 
 - A person's answer takes a while: the coordinator shows them your ask and ends its turn while
   they read. Orca may then send you, threaded to your ask, a status that says your coordinator
