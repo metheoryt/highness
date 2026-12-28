@@ -6188,7 +6188,7 @@ EOF
       had=$(pane_list "$ws") || had='"unlisted"'
       # Before it is asked: this resume may be cut off with the terminal there (highness#730).
       start_put "$key" "$START_ID" "$(jq -nc --argjson h "$had" '{reopening: $h}')" || :
-      orca_call terminal create --worktree "path:$ws" --keep-open --title "$key (resumed)" --command "$line" </dev/null
+      orca_call terminal create --worktree "path:$ws" --keep-open --command "$line" </dev/null
       pane=$(printf '%s' "$OC_OUT" | jq -r 'select(.ok == true) | .result.terminal.handle // .result.handle // empty' 2>/dev/null) || pane=''
       if [ -z "$pane" ]; then
         ! start_refused || { start_put "$key" "$START_ID" '{"reopening": null}' || :; return 1; }

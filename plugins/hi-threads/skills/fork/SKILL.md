@@ -34,7 +34,7 @@ bash "$TH" fork "<topic>"
 
 It copies this conversation into a new session (`claude --resume <this session> --fork-session`;
 this session is left as it is), registers that session as its own thread with this session's
-thread as its parent, and opens it in a new Orca terminal, titled after the topic, with an opening
+thread as its parent, and opens it in a new Orca terminal, named after the topic, with an opening
 that tells it to stay on the side topic. One line comes back:
 
 - `opened <terminal> <session>`: say in one line that the side topic is open in the tab named

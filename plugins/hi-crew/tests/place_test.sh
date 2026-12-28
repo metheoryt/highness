@@ -110,7 +110,7 @@ jq '.crew.autostart |= (.max_active = 9 | .candidates |= . + "; " + (. | gsub("A
 one=$(HI_CLAUDE="$TOP/bin/claude-counted" bash "$C" autostart --dry-run 2>&1 | grep -c 'goes to the account a@x')
 check 'two tickets of one repository: both there, each account asked for its plugins as for one' "$one $(grep -c x "$TOP/listed")" '2 2'
 start_one org-a '[]' ''
-has '...for real: its pane opened on that account, in a workspace of its own' "$(grep 'terminal create' "$T/log" | tail -1)" "--worktree path:$T/ws2 --keep-open --title ws2 --command CLAUDE_CONFIG_DIR='$T/old' claude --dangerously-skip-permissions"
+has '...for real: its pane opened on that account, in a workspace of its own' "$(grep 'terminal create' "$T/log" | tail -1)" "--worktree path:$T/ws2 --keep-open --command CLAUDE_CONFIG_DIR='$T/old' claude --dangerously-skip-permissions"
 check '...its Dispatch there, the account in its facts' "$(grep -c -- '--terminal term_c' "$T/starts") $(bash "$C" get --last AB-2 | jq -r '.account')" "1 $T/old"
 TAKE='exit 4' start_one org-a '[]' ''; check 'another machine took it first: its pane is closed too' "$(starts) $(grep -c 'terminal close --terminal term_c1' "$T/log")" '1 1'
 HI_CLAUDE="$TOP/bin/claude-new" HI_ACCOUNT="$TOP/world/new" start_one org-a '[]' ''; check 'an account without hi-crew: nothing starts there, though the selected one has it' "$(starts)" 0

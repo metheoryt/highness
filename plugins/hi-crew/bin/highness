@@ -7,7 +7,7 @@
 #   highness worktree-setup      lib/worktree-setup.sh in the cwd's worktree; always exits 0
 #   highness worktree-teardown   lib/worktree-teardown.sh; always exits 0
 #   highness wt <args…>          lib/wt.sh (its own usage and exit codes)
-#   highness tab-title <title>   name this session's Orca tab (lib/tab-title.sh set); exits 0 unless the title is empty
+#   highness tab-title <title>   name this session (lib/tab-title.sh set); exits 0 unless the title is empty
 #   highness sweep <args…>       lib/sweep.sh: a pass over a project's loose ends (the job's command)
 #   highness jobs <args…>        lib/jobs.sh: the regular work (what a repair ticket names)
 #   highness weekly <args…>      lib/weekly.sh: the weekly look at how the work goes (the job's command)
