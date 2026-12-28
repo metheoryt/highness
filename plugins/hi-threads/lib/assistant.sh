@@ -142,7 +142,7 @@ EOT
   l=$(person_language)
   { cat "$W/asked"; printf '\n'; cat "$W/given"
     printf '\nLOOK: %s\nLANGUAGE: %s\nREAD:\n%s\n' "$look" "${l:-English}" "$place"; printf '%s\n' "${dirs[@]}"; } >"$W/in"
-  set=$(jq -nc --arg s "/$STATE" '{disableAllHooks: true, permissions: {deny: ([".env*", "*.pem", "*.key", "id_*", "credentials*", ".netrc", ".npmrc", ".pypirc"] | map("Read(//**/\(.))"))}}')
+  set=$(jq -nc '{disableAllHooks: true, permissions: {deny: ([".env*", "*.pem", "*.key", "id_*", "credentials*", ".netrc", ".npmrc", ".pypirc"] | map("Read(//**/\(.))"))}}')
   add=(); for d in "${dirs[@]}"; do add+=(--add-dir "$d"); done
   (cd "$place" && HI_THREADS_INNER=1 timed "${HI_DESK_TIMEOUT:-480}" claude -p --model "$m" \
     --restricted --permission-mode dontAsk --strict-mcp-config --no-session-persistence --output-format stream-json --verbose \
