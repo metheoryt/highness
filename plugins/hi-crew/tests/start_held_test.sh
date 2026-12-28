@@ -12,7 +12,7 @@ meanwhile() { export FAKE_AT=$1; printf 'jq -c ".starting.id = \\"thief\\"" "%s"
 
 # --- another process took the start over
 clean; meanwhile 'repo show'
-FAKE_SETUP=0 start --branch fix/eight >/dev/null; rc=$?
+FAKE_SETUP=0 start --branch fix/eight --setup-timeout 1 >/dev/null; rc=$?
 check 'a start whose reservation was taken: asks for no worker' "$rc $(starts) $(fact .starting.id)" '2 0 thief'
 has 'a start whose reservation was taken: said' "$(cat "$T/err")" 'its reservation was taken by another session'
 clean; (FAKE_KILL=after kstart) 2>/dev/null; meanwhile 'orchestration task-list'

@@ -171,13 +171,13 @@ case "$1 $2" in
     d="$FAKE_WS/c$(wc -l <"$FAKE_LOG.create" | tr -d ' ')"
     git init -q "$d" && git -C "$d" symbolic-ref HEAD "refs/heads/$br"
     # FAKE_SETUP=<seconds>|gate: Orca writes a runner and starts it, as its Setup terminal does; gate: it runs
-    # until the test makes <runner>.go (released), so no case hangs on how fast the box is.
+    # until the test makes <runner>.go (released), so no case hangs on how fast the box is. later: it is written, and not begun yet.
     [ -z "${FAKE_YAML:-}" ] || printf 'setupAgentStartupPolicy: "wait-for-setup"\n' >"$d/orca.yaml"
     if [ -n "${FAKE_SETUP:-}" ]; then
       mkdir -p "$d/.git/orca"; r="$d/.git/orca/setup-runner.sh"
       if [ "$FAKE_SETUP" = gate ]; then echo 'i=0; until [ -e "$0.go" ] || [ ! -e "$0" ] || [ $i -ge 3000 ]; do sleep 0.1; i=$((i + 1)); done' >"$r"; else echo "sleep $FAKE_SETUP" >"$r"; fi
-      echo "$d/.git/orca/setup-runner.sh" >"$FAKE_WS/typed"
-      [ "$FAKE_SETUP" = 0 ] || (nohup bash "$d/.git/orca/setup-runner.sh" >/dev/null 2>&1 &)
+      [ "$FAKE_SETUP" = later ] || echo "$d/.git/orca/setup-runner.sh" >"$FAKE_WS/typed"
+      [ "$FAKE_SETUP" = 0 ] || [ "$FAKE_SETUP" = later ] || (nohup bash "$d/.git/orca/setup-runner.sh" >/dev/null 2>&1 &)
     fi
     printf '{"ok":true,"result":{"worktree":{"path":"%s","branch":"refs/heads/%s"}}}\n' "$d" "$br" ;;
   "repo show")
@@ -272,6 +272,10 @@ check 'setup done before the first look (typed, no process): returns' "$rc $out"
 
 out=$(FAKE_POLICY=wait-for-setup ws); rc=$?
 check 'no runner written (setup off): returns' "$rc $out" "0 $T/ws/c1"
+
+# Orca types the runner a while after it has written it: until then nothing is done.
+out=$(FAKE_POLICY=wait-for-setup FAKE_SETUP=later ws --setup-timeout 3); rc=$?
+check 'a runner written and not begun yet: not taken for done' "$rc $out" "3 $T/ws/c1"
 
 out=$(FAKE_POLICY=wait-for-setup FAKE_SETUP=gate ws --setup-timeout 1); rc=$?
 check 'still running past the timeout: the path, exit 3' "$rc $out" "3 $T/ws/c1"
