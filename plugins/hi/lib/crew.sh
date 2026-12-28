@@ -2295,7 +2295,7 @@ cmd_asks() {
       terminal_open "$(printf '%s' "$line" | cut -f7)" && continue
     fi
     printf '%s\n' "$line" | cut -f1-5,8
-  done
+  done | desk_asks
   [ -z "$unread" ]
 }
 
@@ -4199,6 +4199,7 @@ cmd_watch() {
   # What waits for the person as files (lib/inbox.sh): off by default, and then it costs one config read.
   if inbox_on; then
     step inbox_cmd_sweep </dev/null || :
+    step desk_tick </dev/null || :
     step msg_overdue </dev/null || :
     step pass_sweep </dev/null || :
     step overdue_pass </dev/null || :
@@ -6792,6 +6793,7 @@ cmd_dispatch() {
 }
 
 . "$HERE/action.sh"
+. "$HERE/assistant.sh"
 . "$HERE/inbox.sh"
 . "$HERE/overdue.sh"
 . "$HERE/message.sh"
@@ -6824,6 +6826,8 @@ case "$sub" in
   action-check) cmd_action_check "$@" ;;
   action-run) cmd_action_run "$@" ;;
   look) cmd_look "$@" ;;
+  consider) cmd_consider "$@" ;;
+  desk-run) cmd_desk_run "$@" ;;
   look-answer) cmd_look_answer "$@" ;;
   look-trial) cmd_look_trial "$@" ;;
   look-trials) cmd_look_trials "$@" ;;

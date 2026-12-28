@@ -15,6 +15,21 @@ CLEAN='
   def clean: mask | swap($home; "~") | gsub("/(home|Users)/[A-Za-z0-9._-]+"; "~")
     | if ($host | length) < 3 then . else gsub("(?<![A-Za-z0-9-])" + ($host | gsub("(?<c>[.])"; "[.]")) + "(?![A-Za-z0-9-])"; "this-machine") end;
   def one: gsub("\\s+"; " ") | gsub("^ | $"; "");'
+# What a model's run looked at, and whether a line it gives as evidence stands there.
+#   sources($look)  the run's stream-json events, an array, to what each tool call was and what it returned: {call, from, text}
+#   found($src; $own)  the quotes, an array, that stand in a source, each with where: {quote, from}. Not a short one, nor one
+#                   of the item's own words ($own), nor one that only the call itself holds.
+FOUND="$CLEAN"'
+  def sources($look): ([.[] | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use") | {key: .id, value: .input}] | from_entries) as $in
+    | [.[] | select(.type == "user") | .message.content | arrays | .[] | select(.type == "tool_result" and .is_error != true)
+      | ($in[.tool_use_id] // {}) as $i
+      | {call: ([$i | .. | strings] | join(" ")),
+         from: ($i.command // $i.file_path // ([$i.pattern, $i.path] | map(strings) | join(" in ")) | ltrimstr($look)),
+         text: (.content | if type == "array" then map(.text? // "") | join("\n") else tostring end)}];
+  def found($src; $own): ([$src[] | {from, call: (.call | one), text: (.text | one)}]) as $s
+    | [arrays | .[] | strings | one | select(length >= 12)] | unique
+    | map(. as $q | select($own | contains($q) | not)
+        | first($s[] | select((.text | contains($q)) and (.call | contains($q) | not))) as $f | {quote: ($q | .[:500] | mask), from: ($f.from | .[:300] | mask)});'
 HOST=$(uname -n 2>/dev/null); HOST=${HOST%%.*}
 cleaned() { jq -Rrs --arg home "$HOME" --arg host "$HOST" "$CLEAN clean"; }
 
