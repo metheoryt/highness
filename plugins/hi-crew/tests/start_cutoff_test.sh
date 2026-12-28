@@ -69,22 +69,25 @@ check 'a workspace left is used, at the base as it is now' "$rc $(fact '.workspa
 check 'and on the branch this start names' "$(git -C "$left" branch --show-current) $(fact .branch)" 'task/8-new task/8-new'
 
 # --- a worker of another ticket in the same workspace is not this one's
-disp() { (cd "$T/root" && bash "$C" dispatch rv-2 --kind review --title t --workspace "$T/ws/rv" --task-file "$T/spec" --root "$T/root" >/dev/null 2>"$T/err"); }
-fresh; mkdir -p "$T/ws/rv"; export FAKE_KEY=rv-2
-bash "$C" record rv-1 "$(jq -nc --arg w "$T/ws/rv" '{run: "run_aaa111", workspace: $w, worker_kind: "review", dispatch: "ctx_other"}')"
-printf '{"id":"task_9","run":"run_aaa111","task_title":"rv-1: t","dispatch_id":"ctx_other","ws":"repo1::%s","created_at":"2099-01-01 00:00:00"}\n' "$T/ws/rv" >"$T/tasks"
+# RV: as Orca and dispatch both name it. Under a TMPDIR that is a link the two paths would differ, and no
+# worker would ever be found by its workspace.
+mkdir -p "$T/ws/rv"; RV=$(cd "$T/ws/rv" && pwd -P)
+disp() { (cd "$T/root" && bash "$C" dispatch rv-2 --kind review --title t --workspace "$RV" --task-file "$T/spec" --root "$T/root" >/dev/null 2>"$T/err"); }
+fresh; export FAKE_KEY=rv-2
+bash "$C" record rv-1 "$(jq -nc --arg w "$RV" '{run: "run_aaa111", workspace: $w, worker_kind: "review", dispatch: "ctx_other"}')"
+printf '{"id":"task_9","run":"run_aaa111","task_title":"rv-1: t","dispatch_id":"ctx_other","ws":"repo1::%s","created_at":"2099-01-01 00:00:00"}\n' "$RV" >"$T/tasks"
 (FAKE_KILL=before disp) 2>/dev/null
 disp; rc=$?
 check "another key's worker in the workspace is not taken for it" "$rc $(bash "$C" get --last rv-2 | jq -r .dispatch)" '0 ctx_new1'
 # The same once that ticket is closed: its last facts still name the worker.
-fresh; bash "$C" record rv-1 "$(jq -nc --arg w "$T/ws/rv" '{run: "run_aaa111", workspace: $w, worker_kind: "review", dispatch: "ctx_other"}')"
-printf '{"id":"task_9","run":"run_aaa111","task_title":"rv-1: t","dispatch_id":"ctx_other","ws":"repo1::%s","created_at":"2099-01-01 00:00:00"}\n' "$T/ws/rv" >"$T/tasks"
+fresh; bash "$C" record rv-1 "$(jq -nc --arg w "$RV" '{run: "run_aaa111", workspace: $w, worker_kind: "review", dispatch: "ctx_other"}')"
+printf '{"id":"task_9","run":"run_aaa111","task_title":"rv-1: t","dispatch_id":"ctx_other","ws":"repo1::%s","created_at":"2099-01-01 00:00:00"}\n' "$RV" >"$T/tasks"
 (FAKE_KILL=before disp) 2>/dev/null; bash "$C" close rv-1 2>/dev/null
 disp; rc=$?
 check "a closed key's worker in the workspace is not taken for it" "$rc $(bash "$C" get --last rv-2 | jq -r .dispatch)" '0 ctx_new1'
 # Both cut off: rv-1 is unfinished too, and that worker is what its own look will find.
-fresh; bash "$C" record rv-1 "$(jq -nc --arg w "$T/ws/rv" '{run: "run_aaa111", workspace: $w, worker_kind: "review", starting: {id: "s1", pid: 1, at: "2099-01-01T00:00:00Z", asked: "2099-01-01T00:00:00Z"}}')"
-printf '{"id":"task_9","run":"run_aaa111","task_title":"rv-1: t","dispatch_id":"ctx_other","ws":"repo1::%s","created_at":"2099-01-01 00:00:00"}\n' "$T/ws/rv" >"$T/tasks"
+fresh; bash "$C" record rv-1 "$(jq -nc --arg w "$RV" '{run: "run_aaa111", workspace: $w, worker_kind: "review", starting: {id: "s1", pid: 1, at: "2099-01-01T00:00:00Z", asked: "2099-01-01T00:00:00Z"}}')"
+printf '{"id":"task_9","run":"run_aaa111","task_title":"rv-1: t","dispatch_id":"ctx_other","ws":"repo1::%s","created_at":"2099-01-01 00:00:00"}\n' "$RV" >"$T/tasks"
 (FAKE_KILL=before disp) 2>/dev/null
 disp; rc=$?
 check "the worker of another key's unfinished start is not taken for it" "$rc $(bash "$C" get --last rv-2 | jq -r .dispatch)" '0 ctx_new1'

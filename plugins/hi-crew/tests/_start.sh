@@ -10,6 +10,8 @@ git -C "$T/root" remote add origin https://github.com/acme/widgets.git
 # FAKE_KILL=unmade|made|setup: everything the start runs dies as Orca is asked for its branch's workspace,
 # once Orca made it and before the answer, or in the wait for its setup (FAKE_SETUP: how long that runs).
 # FAKE_CREATE: what Orca answers then, the workspace made. Orca suffixes a branch name that is taken.
+# FAKE_AT="<call>": $T/at runs once, as Orca is asked that: what another process does meanwhile. FAKE_SHOW_DOWN:
+# worker-show is silent.
 cat >"$T/bin/fakeorca" <<'EOF'
 #!/bin/sh
 die9() { kill -9 "$(jq -r .starting.pid "$HIGHNESS_STATE/register/$FAKE_KEY.json")"; exit 1; }
@@ -22,6 +24,7 @@ settled() {
   jq -nc --arg n "$1" --arg r "$2" --arg w "repo1::$4" --arg g "${5:-worktree_create}" --arg h "${6:-}" --arg s "${7:-failed}" '{run: $r, dispatchId: "ctx_new\($n)",
     taskId: "task_\($n)", state: $s, stage: $g, liveness: "unverifiable", workspace: $w} + (if $h != "" then {terminal: $h} else {} end)' >>"$FAKE_T/workers"
 }
+[ "$1 $2" != "${FAKE_AT:-}" ] || [ ! -f "$FAKE_T/at" ] || { mv "$FAKE_T/at" "$FAKE_T/at.ran"; sh "$FAKE_T/at.ran"; }
 case "$1 $2" in
   fake\ settled) shift 2; settled "$@" ;;
   "orchestration worker-start")
@@ -68,7 +71,8 @@ case "$1 $2" in
     jq -sc --argjson t "${FAKE_TREES_PART:-false}" '{ok: true, result: {worktrees: ., truncated: $t}}' "$FAKE_T/trees" ;;
   "repo show") [ "${FAKE_KILL:-}" != setup ] || dieall
     echo '{"ok":true,"result":{"repo":{"hookSettings":{"setupAgentStartupPolicy":"wait-for-setup"}}}}' ;;
-  "orchestration worker-show") w=$(jq -c --arg d "$(opt --dispatch "$@")" 'select(.dispatchId == $d)' "$FAKE_T/workers")
+  "orchestration worker-show") [ -z "${FAKE_SHOW_DOWN:-}" ] || exit 1
+    w=$(jq -c --arg d "$(opt --dispatch "$@")" 'select(.dispatchId == $d)' "$FAKE_T/workers")
     [ -z "$w" ] || { printf '{"ok":true,"result":%s}\n' "$w"; exit; }
     jq -sc --arg d "$(opt --dispatch "$@")" --arg s "${FAKE_STATE:-ready}" '
     first(.[] | select(.dispatch_id == $d) | {ok: true, result: {dispatchId: $d, taskId: .id, workspace: .ws, state: $s}})

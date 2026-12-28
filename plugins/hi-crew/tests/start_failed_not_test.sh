@@ -16,6 +16,10 @@ start --workspace "$T/ws/w1" >/dev/null; check 'uncommitted work, named by the p
 failed; git -C "$T/ws/w1" -c user.name=t -c user.email=t@t commit -q --allow-empty -m mine
 unfit 'a commit of its own' 'it has commits that origin/main has not'
 git -C "$T/ws/w1" update-ref refs/remotes/origin/w1 HEAD; unfit 'a commit of its own, pushed' 'it has commits that origin/main has not'
+failed; git -C "$T/ws/w1" -c user.name=t -c user.email=t@t commit -q --allow-empty -m mine
+start --base origin/gone >/dev/null; rc=$?
+check 'a base git does not have: nothing started' "$rc $(starts) $(trees)" '2 1 w1 '
+has 'a base git does not have: said' "$(cat "$T/err")" 'git cannot compare it with origin/gone'
 failed; rm "$T/ws/w1/.git"; unfit 'a broken worktree' 'git cannot read it'
 failed; git -C "$T/other" -c user.name=t -c user.email=t@t commit -q --allow-empty -m one
 start --repo "path:$T/other" >/dev/null; rc=$?
@@ -26,6 +30,7 @@ failed; unfit 'an agent in it' 'an agent still runs in' "FAKE_AGENT=$T/ws/w1"
 held() { start >/dev/null; rc=$?; check "$1" "$rc $(starts) $(fact '.starting != null')" '3 1 true'; }
 failed; export FAKE_LIST_DOWN=1; held 'worker-list silent'; unset FAKE_LIST_DOWN
 failed; export FAKE_READ_DOWN=1; held 'worker-read silent'; unset FAKE_READ_DOWN
+failed; export FAKE_SHOW_DOWN=1; held 'worker-show silent'; unset FAKE_SHOW_DOWN
 failed; : >"$T/workers"; held 'no worker listed for the Task'
 failed; export HI_START_SETTLE=100; held 'settled moments ago'; export HI_START_SETTLE=0
 failed; ran worktree_create '' starting; held 'Orca is still making it'
