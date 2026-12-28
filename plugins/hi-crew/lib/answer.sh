@@ -211,7 +211,8 @@ inbox_cmd_answer() {
   [ -n "$again" ] || ! said=$(answer_said "$key" "$id" "$msg") || answer_twice "$said"
   said=$(jq -r '(.closed // .item.closed // empty) | "\(.at): \(.how)"' "$f")
   # Answered in Orca is an answer all the same, so it can be given anew.
-  case "$again$said" in --again*': answered in Orca') said='' ;; esac
+  # And one that was sent on to other work can still be answered by the person.
+  case "$again$said" in --again*': answered in Orca'|--again*': sent on to '*) said='' ;; esac
   [ -z "$said" ] || answer_twice "$said"
   [ "$kind" != step ] || [ "$(jq -r .status "$f")" = prepared ] || answer_twice "$(act_said "$f")"
   if ! cmd_get --last "$key" >/dev/null 2>&1; then
@@ -245,6 +246,7 @@ answer_points() {
   out=$(jq -nc --slurpfile r <(printf '%s' "$1") --slurpfile i "$2" "$JQ_LOWER"'def nm: tostring | lower | gsub("^\\s+|\\s+$"; "");
     def sq: nm | gsub("\\s+"; " ");
     def stray($g; $p): first(range($g | length) as $n | ($g[$n].question // "" | sq) as $s | select($s != "" and $s != ($p[$n].question | sq)) | $n) // null;
+    ($i[0].work // {}) as $w | def after($n): first($w.answers[]? | select(.point == $n + 1) | .pick) // null;
     $r[0] as $r | ($i[0].points // []) as $p | ($r.points // []) as $g
     | if $p == [] then $r
       elif ($g | type) != "array" or ($g != [] and ($g | length) != ($p | length)) then {no: "it has \($p | length) points, in this order: \([$p[].question] | join(" | ")). Give each its own"}
@@ -253,11 +255,16 @@ answer_points() {
       elif stray($g; $p) != null then stray($g; $p) as $n
         | {no: "point \($n + 1) answers \"\($g[$n].question)\", and point \($n + 1) of the item is \"\($p[$n].question)\". Its points, in this order: \([$p[].question] | join(" | ")). Put each answer to its own, the question word for word"}
       else [range($p | length) as $n | $p[$n] as $q | ($g[$n] // {}) as $a
-          | $a + (if $a.took == null and $a.picked != null then {took: "option"} else {} end) + {question: $q.question, options: $q.options, recommended: $q.recommended} + (if $q.rung then {rung: $q.rung} else {} end)] as $all
+          | $a + (if $a.took == null and $a.picked != null then {took: "option"} else {} end) + {question: $q.question, options: $q.options, recommended: $q.recommended} + (if $q.rung then {rung: $q.rung} else {} end)
+            # What the look at it proposed (assistant.sh). A plain yes to an answer it found takes that one.
+            | if $w.outcome == null then . else . + {desk: $w.outcome, proposed: after($n)} end
+            | if (.took // "option") == "option" and .picked == null and (.reply // "") == "" and .proposed != null then
+                (if .desk == "settled" then .took = "option" | .picked = .proposed elif .proposed != .recommended then .two = true else . end) else . end] as $all
+        | (first($all[] | select(.two) | "\"\(.question)\" has two advices, \"\(.recommended)\" of its worker and \"\(.proposed)\" after the look at it, and the reply takes neither by name: `picked`") // null) as $two
         | ([$all[] | select((.took // "option") == "option") | . as $a | (.picked // .recommended) as $k | select(any($a.options[]; (.name | nm) == ($k | nm)) | not) | "\"\($k)\" is no option of \"\(.question)\""][0]) as $bad
         # Never guessed: their words beside no pick may well say none of them.
         | (first($all[] | select((.took // "option") == "option" and .picked == null and (.reply // "") != "") | .question) // null) as $mute
-        | if $mute then {no: "\"\($mute)\" has their words but not what they chose: took \"option\" with `picked`, or took \"own\""}
+        | if $two then {no: $two} elif $mute then {no: "\"\($mute)\" has their words but not what they chose: took \"option\" with `picked`, or took \"own\""}
           elif $bad then {no: "\($bad); their own answer is took: \"own\""} else $r + {points: $all} end end') && [ -n "$out" ] || die 'inbox answer: the reply file could not be read'
   [ -z "$(fact "$out" no)" ] || die "inbox answer: nothing sent: $(fact "$out" no)"
   printf '%s\n' "$out"
@@ -364,7 +371,7 @@ record_jq() {
     jq -nc --arg r "$f" --arg p "$(inbox_place "$f" </dev/null)" '{($r): $p}'
   done | jq -sc 'add // {}')
   jq -rn -L "$HERE" "$@" --arg root "$root" --argjson places "$places" \
-    --slurpfile log <(printf '%s\n' "$log" | jq -c 'select(.crew == "did" or .crew == "undone" or .crew == "offer" or ((.result | type) == "string" and (.result | startswith("PR merged: "))))') \
+    --slurpfile log <(printf '%s\n' "$log" | jq -c 'select(.crew == "did" or .crew == "undone" or .crew == "offer" or .crew == "desk" or ((.result | type) == "string" and (.result | startswith("PR merged: "))))') \
     --slurpfile facts <(printf '%s\n' "$facts" | jq -c '{key, root, parent, model}') \
     --slurpfile steps <([ ${#steps[@]} -eq 0 ] || jq -c 'select(.item != null and .approved != null)' "${steps[@]}") \
     --slurpfile answers <([ ${#on[@]} -eq 0 ] || cat "${on[@]}") \

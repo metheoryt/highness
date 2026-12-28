@@ -29,7 +29,8 @@ does (they keep it in their own config) and stop.
 3. **Object first.** Before you show it, read the ticket with its comments, and what the item rests on. Then show
    the item, its first sentence first (under the title: what it is, and what their answer changes; an older item has none, so say
    that yourself), and, when you disagree with its recommendation, say so first, in a sentence or two with the reason. When you
-   agree, say nothing about it. An item whose ground is gone (the ticket closed, the thing done) is said as that.
+   agree, say nothing about it. With `crew.assistant` on, the item says what a fresh agent found: what speaks against the advice comes
+   first, and an answer it found is shown with its ground, as something to sign. An item whose ground is gone (the ticket closed, the thing done) is said as that.
 4. Take the user's word, and only theirs: never answer an item yourself, never fill in a point they left open.
 5. Write the reply file and run the command `show` named:
 
@@ -37,7 +38,7 @@ does (they keep it in their own config) and stop.
      "took": "option"|"own"|"reframed", "picked": "<the option's name>"|null, "reply": "<their words, unchanged>"}]}`, one
      point per point of the item, in its order: a point that names another question than the item's there is refused.
      One yes to the whole list is `{"body": …, "reply": "<their words>"}` with no `points`: it takes every
-     recommendation and is kept as a yes to all, so never copy it into each point. `bash "$C" inbox answer <id> <reply-file>`.
+     recommendation, or the answer found when the item says it is answered already (refused when it shows two advices that differ), and is kept as a yes to all, so never copy it into each point. `bash "$C" inbox answer <id> <reply-file>`.
    - **a step**: `bash "$C" action-show <KEY> <id>`, and show its script, its `HEAD now`, the commits since and its check
      line as printed. On a yes: `{"body": "<their words>", "reply": "<their whole message, unchanged>"}` and
      `bash "$C" inbox answer <id> --head <the HEAD shown> <reply-file>`. On a no, the same without `--head`.

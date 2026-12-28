@@ -31,7 +31,10 @@ bash "$C" record T-1 '{"dispatch":"ctx_new"}'; bash "$C" stand-sweep; check 'a n
 alone; look; R=$(prun); tkt I-1 "$R" open; echo '{"state":"open","draft":true}' >"$T/pr/I-1"
 idle() { jq -nc --arg e "$1" --arg w "$T/ws/I-1" '{hook_event_name: $e, session_id: "s1", cwd: $w}' | HI_AGENT_PID=$$ bash "$HERE/../lib/session-state.sh" hook; }
 idle Stop; look; check 'just stopped: it may wait for a job of its own' "$(stands)" ''
-HI_IDLE_STUCK=0 look; has 'long idle, no report and no question: an item' "$(stands)" 'I-1: its worker ended its turn'
+mkdir -p "$T/state/crew/inbox/I-1"; echo '{"id":"q-1","kind":"question","ticket":"I-1","work":{"agent":true},"closed":{"at":"2026-01-01T00:00:00Z","how":"sent on","routed":"I-9"}}' >"$T/state/crew/inbox/I-1/q-1.json"
+HI_IDLE_STUCK=0 look; check 'its question went to other work, and it waits for that: no item' "$(stands)" ''; sed -i.bak 's/"agent":true/"agent":false/' "$T/state/crew/inbox/I-1/q-1.json"
+# From here it is at an issue nobody has, where it may wait for ever.
+HI_IDLE_STUCK=0 look; has 'long idle, no report and no question: an item' "$(stands)" 'I-1: its worker ended its turn'; rm "$T/state/crew/inbox/I-1/"q-1.json*
 idle UserPromptSubmit; bash "$C" stand-sweep; check 'at work again: gone' "$(stands)" ''
 echo '{"state":"open","draft":false}' >"$T/pr/I-1"; look; idle Stop; HI_IDLE_STUCK=0 look; check 'its pull request is with people: no item' "$(stands)" ''
 echo '{"state":"merged"}' >"$T/pr/I-1"; look; HI_IDLE_STUCK=0 look; has 'merged, and it never reported: an item' "$(stands)" 'I-1: its worker ended its turn'

@@ -350,6 +350,27 @@ finished one gets a new round, and for one that is gone it waits for the next. I
 an hour (`HI_MESSAGE_STUCK`, in minutes), or whose ticket was closed first, is listed as what stands still. `inbox thread` shows
 each message as delivered or replied to: delivered means only that the worker has it.
 
+**A question looked through first.** With this beside it in your own config, no worker's question comes to you raw:
+
+```json
+{"crew": {"inbox": true, "assistant": true}}
+```
+
+A fresh agent that only reads takes some minutes over each one: the running agents and what they were told, open tickets and pull
+requests, the code, the goal's plan, your past answers and sessions. Then one of three things happens:
+
+- **Work under way covers it:** the question goes there, the asker goes on with the rest, and you are not asked.
+  `inbox done` lists it. When that work ends the asker is told, and asks again if it was not answered.
+- **It is answered already**, by your past decision, a rule or a check: it comes to be signed, with the answer and the line it
+  rests on, found again by a script. A plain yes takes that answer. Nothing is settled without you.
+- **It is yours:** it comes with what was found, which options fell away, what speaks against the advice and what is left to decide.
+  When the two advices differ, name the option: a plain yes is refused.
+
+What cannot be undone and what your list keeps for you is never called answered. A question nobody could look through within
+45 minutes (no room in the plan, a crash) comes as it was asked and says so. Prepared steps, reports, and what a worker asks through Orca
+alone come as before. For a question of your own session or an open one in a document: `crew.sh consider [--from <document>] <file.json>`. Each
+look is one Claude session on your plan; taking the line out turns it off, and what waits then comes as it was asked.
+
 An answer that picks an option lets the worker do that option, and only that, without asking again. Before each change
 outside a pull request, and before it merges its own, it writes down what, where, on which answer or which kind of
 decision your authority list gives it, what in it left the ticket or the plan, and the exact way back (`crew.sh inbox

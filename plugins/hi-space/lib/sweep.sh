@@ -234,13 +234,8 @@ END
     return 1
   fi
   # What each call was and what it returned: where evidence has to be found again.
-  jq -cs --arg look "$look " --arg s "$STATE" '
-    ([.[] | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use") | {key: .id, value: .input}] | from_entries) as $in
-    | .[] | select(.type == "user") | .message.content | arrays | .[] | select(.type == "tool_result" and .is_error != true)
-    | ($in[.tool_use_id] // {}) as $i
-    | {call: ([$i | .. | strings] | join(" ")),
-       from: ($i.command // $i.file_path // ([$i.pattern, $i.path] | map(strings) | join(" in ")) | ltrimstr($look)),
-       text: (.content | if type == "array" then map(.text? // "") | join("\n") else tostring end)}
+  jq -cs --arg look "$look " --arg s "$STATE" "$FOUND"'
+    sources($look)[]
     # A pass is no evidence for a pass.
     | select(.from | contains($s + "/sweep") or contains($s + "/jobs/sweep") | not)' "$W/lines" >"$W/sources"
   jq -ce '.result | strings | (index("{") // empty) as $i | .[$i:] | .[:(rindex("}") // -1) + 1] | fromjson?
@@ -251,14 +246,11 @@ END
 # {item, verdict, why, evidence: [{quote, from}], ticket, file}. A close or a fault whose evidence is
 # not found again is unclear.
 plan() {
-  jq -c --slurpfile items "$1" --slurpfile src "$W/sources" --arg home "$HOME" --arg host "$HOST" "$CLEAN"'
-    ([$src[] | {from, call: (.call | one), text: (.text | one)}]) as $s
-    | (.items | map(select(type == "object" and (.id | type) == "string")) | group_by(.id) | map(last)) as $v
+  jq -c --slurpfile items "$1" --slurpfile src "$W/sources" --arg home "$HOME" --arg host "$HOST" "$FOUND"'
+    (.items | map(select(type == "object" and (.id | type) == "string")) | group_by(.id) | map(last)) as $v
     | $items[] as $it | $v[] | select(.id == $it.id)
     | ("\($it.title) \($it.body // "") \($it.before.why // "")" | one) as $own
-    | ([(.evidence // []) | arrays | .[] | strings | one | select(length >= 12)] | unique
-       | map(. as $q | select($own | contains($q) | not)
-           | first($s[] | select((.text | contains($q)) and (.call | contains($q) | not))) as $f | {quote: ($q | .[:500] | mask), from: ($f.from | .[:300] | mask)})) as $ev
+    | ((.evidence // []) | found($src; $own)) as $ev
     # A ticket asks for as many things as it lists. Too many counted only leaves it open.
     | ($it.body // "" | split("\n")) as $lines
     | def count($re): [$lines[] | select(test($re))] | length;

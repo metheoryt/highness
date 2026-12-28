@@ -90,6 +90,9 @@
 #                                     HEAD now and runs it with relay --action --head
 #                                     (lib/action.sh)
 #   crew.sh ask <KEY> <file.json> | ask <KEY> --action <id>
+#   crew.sh consider [--root <dir>] [--from <where it stands>] <file.json>
+#                                     with `crew.assistant` true too: a question of a session or a document looked
+#                                     through before the person is asked, as a worker's is (lib/assistant.sh)
 #   crew.sh inbox [--count] [--root <dir>] | show | answer | thread | move | seen | settled | report | did | done | undone
 #                                     with `crew.inbox` true in the person's own file: a worker's question,
 #                                     prepared step or report as a file that waits for the person, and
@@ -2295,7 +2298,7 @@ cmd_asks() {
       terminal_open "$(printf '%s' "$line" | cut -f7)" && continue
     fi
     printf '%s\n' "$line" | cut -f1-5,8
-  done
+  done | desk_asks
   [ -z "$unread" ]
 }
 
@@ -2460,7 +2463,7 @@ cmd_reports() {
 # R_MERGE, R_ASK, R_MARKER, R_PREFS, R_LOOK, R_CREW, R_INBOX and R_LANGUAGE. The ticket's clone may only narrow the merge and Asking
 # lines (highness#616); with <unknown> set merging is a person's, since a ban of the clone's could not
 # be looked for. Dies on an invalid authority list or crew.merge.
-R_MERGE='' R_ASK='' R_MARKER='' R_PREFS='' R_LOOK='' R_CREW='' R_INBOX='' R_LANGUAGE=''
+R_MERGE='' R_ASK='' R_MARKER='' R_PREFS='' R_LOOK='' R_CREW='' R_INBOX='' R_DESK='' R_LANGUAGE=''
 spec_rules() {
   local root=$1 clone=${2:-}
   # The merge line and the Asking lines come from the context's authority list (lib/authority.sh):
@@ -2488,6 +2491,7 @@ spec_rules() {
   R_CREW="bash $(q "$HERE/crew.sh")"
   [ -z "${HIGHNESS_STATE:-}" ] || R_CREW="HIGHNESS_STATE=$(q "$HIGHNESS_STATE") $R_CREW"
   R_INBOX=$(! inbox_on || echo 1)
+  R_DESK=$(! desk_on || echo 1)
   R_LANGUAGE=$(! inbox_on || person_rule)
   R_MERGE=$merge R_ASK=$ask
 }
@@ -2581,12 +2585,12 @@ not_worker() {
 # {{#FRESH}}…{{/FRESH}}, {{#HANDOVER}}…{{/HANDOVER}} and {{#TASK}}…{{/TASK}} (each on a line of its
 # own, never nested) keep only the mode's own blocks: a handover replaces the fresh-ticket steps,
 # never contradicts them. {{#TICKET}} blocks are FRESH and HANDOVER's shared ones. With `crew.inbox` on
-# (lib/inbox.sh) {{#INBOX}} replaces {{#ORCA}}, but in a task's spec, and {{#ITEMS}} replaces {{#FAILED}} in all.
+# (lib/inbox.sh) {{#INBOX}} replaces {{#ORCA}}, but in a task's spec, {{#DESK}} is there with `crew.assistant` on too, and {{#ITEMS}} replaces {{#FAILED}} in all.
 # RULES=1 prints only the rules a session must never work without: the bullets marked {{!}} and the
 # Asking part. So what a compaction or a resume restates is the template's own text, never a second
 # copy of it.
 spec_render() {
-  PREFS=$R_PREFS ASK=$R_ASK MARKER=$R_MARKER MERGE=$R_MERGE LOOK=$R_LOOK CREW=$R_CREW INBOX=$R_INBOX LANGUAGE_RULE=$R_LANGUAGE CLAIMS="$HERE/claims.md" awk '
+  PREFS=$R_PREFS ASK=$R_ASK MARKER=$R_MARKER MERGE=$R_MERGE LOOK=$R_LOOK CREW=$R_CREW INBOX=$R_INBOX DESK=$R_DESK LANGUAGE_RULE=$R_LANGUAGE CLAIMS="$HERE/claims.md" awk '
     function rep(s, ph, val,   out, i) {
       out = ""
       while ((i = index(s, ph)) > 0) { out = out substr(s, 1, i - 1) val; s = substr(s, i + length(ph)) }
@@ -2595,7 +2599,7 @@ spec_render() {
     function block(s, open) { return substr(s, 1, 3) == (open ? "{{#" : "{{/") && substr(s, length(s) - 1) == "}}" }
     block($0, 1) { n = substr($0, 4, length($0) - 5)
       on = ENVIRON["INBOX"] != ""; asks = on && ENVIRON["MODE"] != "TASK"
-      skip = !(n == ENVIRON["MODE"] || (n == "TICKET" && ENVIRON["MODE"] != "TASK") || (n == "INBOX" && asks) || (n == "ORCA" && !asks) ||
+      skip = !(n == ENVIRON["MODE"] || (n == "TICKET" && ENVIRON["MODE"] != "TASK") || (n == "INBOX" && asks) || (n == "DESK" && asks && ENVIRON["DESK"] != "") || (n == "ORCA" && !asks) ||
         (n == "ITEMS" && on) || (n == "FAILED" && !on)); next }
     block($0, 0) { skip = 0; next }
     skip { next }
@@ -4199,6 +4203,7 @@ cmd_watch() {
   # What waits for the person as files (lib/inbox.sh): off by default, and then it costs one config read.
   if inbox_on; then
     step inbox_cmd_sweep </dev/null || :
+    step desk_tick </dev/null || :
     step msg_overdue </dev/null || :
     step pass_sweep </dev/null || :
     step overdue_pass </dev/null || :
@@ -6792,6 +6797,7 @@ cmd_dispatch() {
 }
 
 . "$HERE/action.sh"
+. "$HERE/assistant.sh"
 . "$HERE/inbox.sh"
 . "$HERE/overdue.sh"
 . "$HERE/message.sh"
@@ -6824,6 +6830,8 @@ case "$sub" in
   action-check) cmd_action_check "$@" ;;
   action-run) cmd_action_run "$@" ;;
   look) cmd_look "$@" ;;
+  consider) cmd_consider "$@" ;;
+  desk-run) cmd_desk_run "$@" ;;
   look-answer) cmd_look_answer "$@" ;;
   look-trial) cmd_look_trial "$@" ;;
   look-trials) cmd_look_trials "$@" ;;

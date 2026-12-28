@@ -155,8 +155,11 @@ ev_try() {
         "The worker was not sent this: its pane $pane waits on $(screen_say "$k"). Only the person can answer it, there; once they have, send this on to the worker"
       return
     fi
+    # `say`: the whole of it, for news that stands on no pull request (assistant.sh).
+    k=$(printf '%s' "$e" | jq -r '.say // empty')
+    [ -z "$k" ] || k="hi-crew: $what$late.$NL$NL$k"
     ev_send "$1" "dispatch:$d" "$h" "$key: $what" \
-      "hi-crew watch: $what on $pr$late. This is yours to handle, as your spec says: read it on the PR and act on it. Ask the coordinator only when a person must decide."
+      "${k:-hi-crew watch: $what on $pr$late. This is yours to handle, as your spec says: read it on the PR and act on it. Ask the coordinator only when a person must decide.}"
     rc=$?
     if [ $rc -eq 0 ]; then
       ev_settled "$1" worker

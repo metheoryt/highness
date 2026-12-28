@@ -314,6 +314,11 @@ started for another plugin): read that guide file and handle the message
 as it says. Its answers still go through `relay`, below; it has no ticket and no PR of its own,
 so nothing of a ticket's close applies to it.
 
+- **A question of your own**, or an open one you find in a spec or another document: when
+  `bash "${CLAUDE_PLUGIN_ROOT}/lib/config.sh" get --user .crew.assistant` is `true`, have it looked through before
+  you put it to the user: write it as the file `bash "$C" ask --help` describes, run
+  `bash "$C" consider [--from <the document>] <file.json>` in the background (some minutes), and do as it prints. A worker's
+  question has been through this when it reaches you. Not for a word on what the two of you are talking about.
 - **A question** (`ask`) or a **decision gate**: the worker stops for a person's decision. Never answer it yourself, even
   when the answer looks obvious: show it to the user point by point,
   short and in the person's terms: each option with what it loses, the recommendation,

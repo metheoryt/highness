@@ -1,7 +1,7 @@
 # done.jq: `crew.sh inbox done` (answer.sh): what agents decided and changed without the person, for one place
 # of work, to be read in a minute: what left its ticket or plan first, then what was changed outside a pull
 # request, each with its way back; the rest is counted by goal (highness#583). jq -rn, with
-#   $log     the log's reports: "did", "undone" and the watch's "PR merged: <url>"
+#   $log     the log's reports: "did", "undone", "desk" (what became of a question before it reached the person) and the watch's "PR merged: <url>"
 #   $steps   the prepared steps that were approved
 #   $facts   the facts of every ticket, the closed ones too
 #   $answers the answers, for what each change rests on and what was asked
@@ -60,15 +60,21 @@ def rung: .rung // (if (.on | tostring | startswith("authority:")) then "other" 
 | [$did[] | rung | select(. != null)] as $rungs
 | def by: group_by(.) | map({n: length, r: .[0]}) | sort_by(-.n) | map("\(.r) \(.n)") | join(", ");
   ([$did[] | select($undone[.id])] | length) as $back
-| if $changes == [] and $merged == [] and $did == [] then "nothing was decided or changed without you"
+| [$log[] | select(.crew == "desk" and .at >= $since and here(.root // ""))] as $desk
+| ([$desk[] | select(.outcome == "routed")] | sort_by(.at) | reverse) as $sent
+| if $changes == [] and $merged == [] and $did == [] and $desk == [] then "nothing was decided or changed without you"
   else
     "Since \($since | if . == "" then "the beginning" else day end): decided without you \($rungs | length)\(if $rungs == [] then "" else " (\($rungs | by))" end), asked \($asked | length)\([$asked[].choices[]?.rung | strings] | if . == [] then "" else " (\(by))" end), taken back \($back)",
+    (if $desk == [] then empty else "Questions looked through before they reached you: \([$desk[].outcome] | by)" end),
     (if ($own | length) > $cap then "MORE THAN ONE CAN FOLLOW: \($own | length) changes, \([$own[] | select(.departs)] | length) of them left the ticket or the plan. To have agents ask first: crew.sh authority ask-all on" else empty end),
     ((if $all != "" then $changes else $changes[:$cap] end) as $shown
       | [$shown[] | select(.departs)] as $d | [$shown[] | select(.departs | not)] as $o
       | (if $d == [] then empty else "", "left the ticket or the plan:", ($d[] | show) end),
         (if $o == [] then empty else "", "changed outside a pull request:", ($o[] | show) end),
         (($changes | length) - ($shown | length) | select(. > 0) | "", "and \(.) more: --all")),
+    (if $sent == [] then empty else "", "sent on to work that has it in hand, so you were not asked:",
+      ((if $all != "" then $sent else $sent[:$cap] end)[] | "\(.at | day)  \(.item // .doc // "" | one)  \(.title | one) → \(.to | one)\n    why: \(.why // "" | one)"),
+      (($sent | length) - $cap | select(. > 0 and $all == "") | "and \(.) more: --all") end),
     (if $merged == [] then empty else "", "merged, by goal:",
       ($merged | group_by(.goal) | sort_by(-length)[] | . as $g
         | def n($h): [$g[] | select(.how == $h)] | length;

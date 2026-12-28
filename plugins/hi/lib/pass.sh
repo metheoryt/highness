@@ -376,6 +376,8 @@ pass_idle() {
   dispatch_live "$d" || return 0   # a lost one is lost.sh's
   lost_reported "$t" "$d"; [ $? -eq 1 ] || return 0
   ws=$(ask_open "$t" "$d" "$2") && [ -z "$ws" ] || return 0
+  # Its question went to an agent at work, and it hears when that ends (assistant.sh). An issue nobody has may stay open for long.
+  [ -z "$(desk_away "$key" | jq -c 'select(.work.agent == true)')" ] || return 0
   ws=$(printf '%s' "$t" | jq -r "$WS_PATH"); real=$(cd "$ws" 2>/dev/null && pwd -P) || real=$ws
   ! bash "$HERE/hold.sh" held | cut -f1 | grep -xF -e "$ws" -e "$real" >/dev/null || return 0
   EV_CAUSE="idle $at" event "$key" "$(fact "$t" run)" "$(printf '%s' "$t" | jq -r ".pr // ($WS_PATH)")" \

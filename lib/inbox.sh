@@ -261,15 +261,24 @@ JQ_OPENS='
       else "The watch, the script that looks after the agents, found something about \($on) that it cannot settle by itself: it stays so until you look, or have a session of yours look." | say end;'
 
 # INBOX_TEXT: an item as the person and Orca's `ask` have it (jq -r; $check: a step's check line; $words: words.sh).
-INBOX_TEXT="$JQ_SAID$JQ_OPENS"'
+INBOX_TEXT="$JQ_SAID$JQ_OPENS$JQ_DESK"'
   def trade_off: . as $l | [capture("^\\s*no\\s+rule\\s*:\\s*(?<a>.*\\S)\\s+vs\\.?\\s+(?<b>\\S.*)$"; "i")][0]
     | if . == null or $words == [] then $l else "no rule: \(.a) vs \(.b)" | say end;
   def line($l; $v): if ($v // "") == "" then empty else "\($l | say): \($v)" end;
-  said_item | .title, "", (opens_of | ., ""), (.text // empty), (line("Left for you"; .left) | "\n" + .),
+  # What the look at a question before it came here found (assistant.sh).
+  def looked: .work as $w | if $w == null or $w.outcome == "routed" then empty
+    elif $w.outcome == null then "", (if desk_waits then "An agent is looking it through now: nobody has checked it yet." else "NOT LOOKED THROUGH: \($w.failed // $w.last // "it took too long")" end | say)
+    else "", (if $w.outcome == "settled" then "Looked through: it is answered already, as below, and waits for your word." else "Looked through: it needs your word." end | say),
+      line("Not taken for answered, since"; $w.checked | if . then say else . end), line("Why"; $w.why), line("Against the advice"; $w.against), line("Found"; $w.found), line("Left to decide"; $w.left),
+      line("Not sure of"; $w.doubt), ($w.ground[]? | "\("Ground" | say): \(.quote) (\(.from | say))") end;
+  .work as $w |
+  said_item | .title, "", (opens_of | ., ""), (.text // empty), (line("Left for you"; .left) | "\n" + .), looked,
   (if .advice then "", line("Recommended"; .advice) else empty end),
   (.points // [] | to_entries[] | .key as $n | .value | "", "\($n + 1). \(.question)",
-    (.options[] | "   - \(.name)", "     \("loses" | say): \(.loses)", "     \("leans on" | say): \(.leans_on | trade_off)"),
-    "   \("Recommended" | say): \(.recommended)", "   \("Unsure" | say): \(.doubt)", "   \("A wrong choice would show" | say): \(.shows)"),
+    (.options[] | "   - \(.name)", "     \("loses" | say): \(.loses)", "     \("leans on" | say): \(.leans_on | trade_off)",
+      (.name as $o | $w.fell[]? | select(.point == $n + 1 and .option == $o) | "     \("falls away" | say): \(.why)")),
+    "   \("Recommended" | say): \(.recommended)",
+    (.recommended as $r | $w.answers[]? | select(.point == $n + 1 and ($w.outcome == "settled" or .pick != $r)) | "   \("After looking it through" | say): \(.pick)"), "   \("Unsure" | say): \(.doubt)", "   \("A wrong choice would show" | say): \(.shows)"),
   (if .kind == "step" then "", ("A prepared step, \(.id): it runs once, on your yes, at the HEAD you are shown (crew.sh action-show \(.ticket) \(.id))." | say), "\("Its check" | say): \($check | say)" else empty end),
   "", (if .undoable == null then empty else (if .undoable then "It can be undone afterwards." else "It CANNOT be undone afterwards." end | say) end),
   (if (.depends_on // []) == [] then empty else "\("Rests on" | say): \(.depends_on | join(", "))" end)'
@@ -371,15 +380,22 @@ cmd_ask() {
 # ask_file <KEY> <facts> <id> <its file> <item json>: asked as a file alone. The mark is what makes it an open
 # question to every reader (inbox_merge), so it is written before anyone is told.
 ask_file() {
-  local text add
+  local text add work=null
   text=$(inbox_text "$5")
   if [ -z "$(fact "$5" by_file)" ]; then
-    add=$(jq -nc --arg d "$(fact "$2" dispatch)" --arg t "$text$NL${NL}[item $3]" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{by_file: true, asker: $d, asked_at: $at, asked_text: $t}')
+    # With the assistant on it is worked through first, and comes to the person after (assistant.sh).
+    case "$4" in "$DIR"/actions/*) ;; *) ! desk_on || work="{\"since\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" ;; esac
+    add=$(jq -nc --argjson w "$work" --arg d "$(fact "$2" dispatch)" --arg t "$text$NL${NL}[item $3]" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{by_file: true, asker: $d, asked_at: $at, asked_text: $t} + (if $w then {work: $w} else {} end)')
     case "$4" in
       "$DIR"/actions/*) act_note "$4" "$(jq -c --argjson a "$add" '{asked_at: $a.asked_at, item: (.item + $a)}' "$4")" ;;
       *) inbox_set "$4" ". + $add" ;;
     esac || die "ask: $3 could not be marked as asked in $4; run the same command again"
   fi
+  case "$4" in "$DIR"/actions/*) ;; *) if desk_held | grep -xF -- "$3" >/dev/null; then
+    desk_start "$1" "$3"
+    printf 'asked %s: a fresh agent looks it through first, some minutes. You then hear that a work under way has it in hand, or it goes to the person, and their answer wakes you. End your turn once nothing is left that does not depend on it\n' "$3"
+    return
+  fi ;; esac
   ask_tell "$1" "$2" "$3" "$(fact "$5" title)" "$text" || warn "ask: $3 waits for the person, but its coordinator could not be told of it"
   printf 'asked %s: it waits for the person as a file, and any session of theirs can answer it. End your turn once nothing is left that does not depend on it; the answer wakes you\n' "$3"
 }
@@ -412,7 +428,7 @@ cmd_inbox() {
   ! pass_on || silent=$(pass_silent)
   if [ -n "$mine" ]; then words_load; else WORDS='[]'; fi
   if [ -n "$count" ]; then
-    inbox_open | jq -rs --arg r "$root" --arg s "$silent" --argjson words "$WORDS" "$JQ_SAY"'map(select(.root == $r or (.root // "") == ""))
+    inbox_open | jq -rs --arg r "$root" --arg s "$silent" --argjson words "$WORDS" "$JQ_SAY$JQ_DESK"'map(select((.root == $r or (.root // "") == "") and (desk_waits | not)))
       | [(map(select(.folder | IN("talk", "stand", "week") | not)) | length | select(. > 0) | "\(.) \("sign" | say)"), (map(select(.folder == "talk")) | length | select(. > 0) | "\(.) \("talk" | say)"),
          (map(select(.folder == "stand")) | length | select(. > 0) | "\(.) \("stuck" | say)"),
          (map(select(.folder == "week")) | select(length > 0) | "week" | say), ($s | select(. != "") | say)]
@@ -421,9 +437,10 @@ cmd_inbox() {
   fi
   od_load || :
   [ -z "$silent" ] || printf '%s: nothing starts, resumes or is noticed until it looks again (/hi-crew:setup checks it)\n' "$silent" | said_lines
-  inbox_open | jq -c --arg r "$root" 'select(.root == $r or (.root // "") == "")' | inbox_full | jq -rs --argjson words "$WORDS" --arg mine "$mine" "$JQ_SAID$JQ_OPENS"'
+  inbox_open | jq -c --arg r "$root" "$JQ_DESK"'select((.root == $r or (.root // "") == "") and (desk_waits | not))' | inbox_full | jq -rs --argjson words "$WORDS" --arg mine "$mine" "$JQ_SAID$JQ_OPENS"'
     def part($n; $f): [.[] | select((.folder | if IN("talk", "stand", "week") then . else "sign" end) == $f)] | sort_by(.at)
       | if length == 0 then empty else "\($n | say) (\(length))", (.[] | said_item | "  \(.id)  \(.at[:16] | sub("T"; " "))  \(.kind | say)\(if .ticket then "  " + .ticket else "" end)  \(.title | gsub("[[:cntrl:]]+"; " "))"
+          + (if .work.outcome == "settled" then "  → \([.work.answers[].pick] | join("; "))" else "" end)
           + (if (.root // "") == "" then "  \("(of no known place of work)" | say)" else "" end), (select($mine != "") | opens_of | "      \(gsub("[[:cntrl:]]+"; " "))")) end;
     if length == 0 then "nothing waits" | say else part("to sign"; "sign"), part("to talk over"; "talk"), part("stands still"; "stand"), part("once a week"; "week") end'
   printf '\n%s\n' "$(overdue_line)"
