@@ -11,7 +11,7 @@ has 'shown, with that nobody looked' "$(box show "$(id_of question)")" 'NOT LOOK
 check 'and logged' "$(logged .outcome)" failed
 new; says .; touch "$T/broken"; ask >/dev/null; jq -c '.work.since = "2026-01-01T00:00:00Z"' "$(file)" >"$T/x" && cp "$T/x" "$(file)"
 check 'past the limit it shows, whatever became of the look' "$(count)" '📥 1 sign'
-new; says .; touch "$T/broken"; ask >/dev/null; rm "$T/broken"; bash "$C" watch >/dev/null 2>&1; check 'the watch takes up one that was cut off' "$(of .work.outcome)" settled
+new; says .; touch "$T/broken"; ask >/dev/null; rm "$T/broken"; printf '#!/bin/sh\necho "$CLAUDE_CONFIG_DIR" >"$FAKE/account"\n' >"$T/meanwhile"; chmod +x "$T/meanwhile"; HI_ACCOUNT="$T/acc" bash "$C" watch >/dev/null 2>&1; check "on the watch's account" "$(cat "$T/account")" "$T/acc"; check 'the watch takes up one that was cut off' "$(of .work.outcome)" settled
 new; says .; touch "$T/broken"; ask >/dev/null; on; bash "$C" watch >/dev/null 2>&1; check 'turned off meanwhile: it shows' "$(of .work.failed)|$(count)" 'the assistant was turned off|📥 1 sign'
 new; says .; printf '#!/bin/sh\nf=$(ls "$HIGHNESS_STATE"/crew/inbox/K-1/q-*.json); HI_NO_BIND=1 bash "%s" inbox settled "$(basename "$f" .json)" "it fell away"\n' "$C" >"$T/meanwhile"; chmod +x "$T/meanwhile"; ask >/dev/null
 check 'closed while it was looked at: it stays closed' "$(of '"\(.closed.how) \(.work.outcome)"')" 'it fell away null'

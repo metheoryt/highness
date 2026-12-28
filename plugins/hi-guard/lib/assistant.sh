@@ -57,16 +57,26 @@ desk_start() { watch_detach env HI_NO_BIND=1 bash "$HERE/crew.sh" desk-run "$1" 
 desk_refs() { jq -c "$REFS"'{key, names: ([.key] + [names[] | canon | select(. != null)])}'; }
 
 # desk_workers: the tickets agents hold now, each with whether its agent lives and what it was last told.
+# Of this place of work, as everything a question is weighed against or sent to (desk_here): another project has its own.
 desk_workers() { # <the asker's KEY or ''>
   local t key d f told
   cmd_list --last | while IFS= read -r t; do
     key=$(fact "$t" key); d=$(fact "$t" dispatch)
-    [ -n "$key" ] && [ -n "$d" ] && [ "$key" != "$1" ] || continue
+    [ -n "$key" ] && [ -n "$d" ] && [ "$key" != "$1" ] && grep -xF -- "$key" "$W/here" >/dev/null || continue
     f=$(ans_file "$key"); told=''
     [ ! -f "$f" ] || told=$(jq -cR 'fromjson? | objects | select(.status == "delivered") | {at, said: (.body // "" | .[:600])}' "$f" | tail -n 3)
     printf '%s' "$t" | jq -c --slurpfile told <(printf '%s' "$told") --arg end "$(dispatch_end "$d" </dev/null)" --arg spec "$DIR/specs/$key.md" "($WS_PATH)"' as $ws
       | {ticket: .key, title, agent: ({live: "at work", done: "has reported"}[$end] // "stopped"), pr, url, refs, goal: .parent, workspace: $ws, spec: $spec, told: $told}
       | with_entries(select(.value != null and .value != "" and .value != []))'
+  done
+}
+
+# desk_here <place of work>: the keys of its tickets, the closed ones too, one a line.
+desk_here() {
+  local all r
+  all=$(facts_ever | jq -r '[.key, .root // ""] | @tsv')
+  printf '%s\n' "$all" | cut -f2 | sort -u | while IFS= read -r r; do
+    [ -z "$r" ] || [ "$(inbox_place "$r" </dev/null)" != "$1" ] || printf '%s\n' "$all" | R=$r awk -F'\t' '$2 == ENVIRON["R"] { print $1 }'
   done
 }
 
@@ -76,8 +86,8 @@ desk_questions() {
   { choice_lines | jq -c 'select((.question // "") != "" and .took != null) | {at, ticket: .key, question: (.question[:400]), took: (.picked // null), their_words: (.reply // "" | .[:500])}'
     for f in "$DIR"/inbox/*/q-*.json; do [ ! -f "$f" ] || all+=("$f"); done
     [ ${#all[@]} -eq 0 ] || jq -c --arg i "$1" 'select(type == "object" and .id != $i and ((.closed == null) or .closed.settled or .closed.routed))
-      | {at, ticket, question: .title, about: (.text // "" | .[:400]), state: (if .closed then "closed: \(.closed.how)" else "waits for the person" end)}' "${all[@]}" 2>/dev/null
-  } | jq -cs '(now - 5184000 | todate) as $from | map(select((.at // "") >= $from)) | sort_by(.at) | .[-80:][]'
+      | {id, at, ticket, question: .title, about: (.text // "" | .[:400]), state: (if .closed then "closed: \(.closed.how)" else "waits for the person" end)}' "${all[@]}" 2>/dev/null
+  } | jq -cs --rawfile here "$W/here" '($here | split("\n")) as $k | (now - 5184000 | todate) as $from | map(select((.at // "") >= $from and (.ticket as $t | $k | index([$t])))) | sort_by(.at) | .[-80:][]'
 }
 
 # desk_repo <facts json> <root>: the asker's repo on GitHub, owner/repo; nothing when it is not known.
@@ -125,6 +135,7 @@ desk_ask() (
   W=$(mktemp -d "${TMPDIR:-/tmp}/hi-desk.XXXXXX") || none 'no temporary directory'
   trap 'rm -rf "$W"' EXIT
   place=$(inbox_place "$root")
+  desk_here "$place" >"$W/here" 2>/dev/null
   desk_given "$item" "$facts" "$root" >"$W/given" 2>/dev/null
   desk_asked "$item" "$facts" "$4" >"$W/asked"
   look="bash $HERE/sweep.sh look"
@@ -168,7 +179,11 @@ desk_place() {
       [.[] | select(.key == $t or any(.names[]; is))] | if any(.[]; .key == $own) then {own: true} elif length == 1 then {key: .[0].key} else {} end') || return 1
   [ "$(fact "$to" own)" != true ] || { echo 'it named the ticket that asks'; return 1; }
   key=$(fact "$to" key)
-  [ -z "$key" ] || { jq -nc --arg k "$key" '{key: $k}'; return 0; }
+  if [ -n "$key" ]; then
+    grep -xF -- "$key" "$W/here" >/dev/null || { echo "what it named is no work of this project: $key"; return 1; }
+    ! desk_circle "$2" "$key" || { echo 'that work waits for an answer from the ticket that asks'; return 1; }
+    jq -nc --arg k "$key" '{key: $k}'; return 0
+  fi
   ref=$(printf '%s' "$1" | sed -E 's,^https?://github\.com/([^/]+/[^/]+)/(issues|pull)/([0-9]+).*$,\1#\3,')
   printf '%s\n' "$ref" | grep -E '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$' >/dev/null || { echo "it named no ticket ($(printf '%s' "$1" | cut -c1-80))"; return 1; }
   (cd "$place" && bash "$HERE/umbrella.sh" project 2>/dev/null) | awk -F'\t' -v s="${ref%#*}" 'tolower($2) == tolower(s) && $3 == "github.com" { f = 1 } END { exit !f }' \
@@ -179,15 +194,35 @@ desk_place() {
 }
 desk_state() { gh api --hostname github.com "repos/${1%#*}/issues/${1##*#}" --jq .state 2>/dev/null </dev/null | grep .; } # <owner/repo#N>
 
-# desk_been <the asker's KEY> <place>: a question of this ticket went there already, and that work goes on. Asked again, its
-# asker does not agree, so it is for the person.
+# JQ_AWAY: `away`, a question that was sent on to work that still goes on.
+JQ_AWAY='def away: type == "object" and .closed.routed != null and .closed.back == null;'
+# desk_away [<KEY>]: those questions, of one ticket or of all, one JSON object a line.
+desk_away() {
+  local f all=()
+  for f in "$DIR"/inbox/${1:-*}/q-*.json; do [ ! -f "$f" ] || all+=("$f"); done
+  [ ${#all[@]} -eq 0 ] || jq -c "$JQ_AWAY select(away)" "${all[@]}" 2>/dev/null
+  return 0
+}
+
+# desk_circle <the asker's facts> <KEY>: a question of that ticket went to the asker, straight or by way of others, so each
+# would wait for the other and nobody would answer.
+desk_circle() {
+  desk_away | jq -se --argjson f "$(printf '%s' "$1" | jq -c '{key, url, pr}')" --arg to "$2" "$REFS"'
+    map({from: .ticket, to: .closed.routed}) as $e
+    | ([$f | .key, (.url, .pr | canon)] | map(strings)) as $me
+    | def mine: . as $t | canon as $c | any($me[]; . == $t or ($c != null and endswith("/" + $c)));
+      {seen: [$to], next: [$to]} | until(.next == []; .seen as $s | [.next[] as $n | $e[] | select(.from == $n) | .to] | unique
+        | map(select(. as $x | $s | index([$x]) | not)) | {seen: ($s + .), next: .})
+    | any(.seen[]; mine)' >/dev/null
+}
+
+# desk_been <the asker's KEY> <place> <item json> <the id the look says it repeats>: the same question went there already, and
+# that work goes on. Asked again, its asker does not agree, so it is for the person.
 desk_been() {
-  local f
   [ -n "$1" ] || return 1
-  for f in "$DIR/inbox/$1"/q-*.json; do
-    [ ! -f "$f" ] || ! jq -e --arg p "$2" '.closed.routed == $p and .closed.back == null' "$f" >/dev/null 2>&1 || return 0
-  done
-  return 1
+  desk_away "$1" | jq -se --arg p "$2" --slurpfile i <(printf '%s' "$3") --arg r "$4" 'def nm: tostring | gsub("\\s+"; " ");
+    $i[0] as $i | [$i.points[]?.question | nm] as $q
+    | any(.[]; .closed.routed == $p and (.id == $r or (.title | nm) == ($i.title | nm) or any(.points[]?.question | nm; . as $x | $q | index([$x]))))' >/dev/null
 }
 
 # desk_check: $W/reply as it may be used, in desk_ask's variables. A check it fails makes it `enriched`, with why.
@@ -195,7 +230,7 @@ desk_check() (
   to='{}' bad=''
   if [ "$(jq -r .outcome "$W/reply")" = routed ]; then
     if to=$(desk_place "$(jq -r '.to // "" | tostring' "$W/reply")" "$facts"); then
-      ! desk_been "$(fact "$facts" key)" "$(printf '%s' "$to" | jq -r '.key // .ref')" || bad='it was sent there before, and is asked again'
+      ! desk_been "$(fact "$facts" key)" "$(printf '%s' "$to" | jq -r '.key // .ref')" "$item" "$(jq -r '.repeats // "" | tostring' "$W/reply")" || bad='it was sent there before, and is asked again'
     else bad=${to:-the place it named could not be read} to='{}'; fi
   fi
   bash "$HERE/authority.sh" --root "$root" --clone "$(ticket_clone "$facts" "$root" || echo -)" list >"$W/list" 2>/dev/null || echo '{"rungs": [], "errors": ["unread"]}' >"$W/list"
@@ -206,7 +241,19 @@ desk_check() (
     . as $r | $item[0] as $i | ($i.points // []) as $p | $list[0] as $l
     # The question stands in its own file and in its asker: neither is ground for its answer.
     | ([$i | .. | strings | one] | join(" ")) as $own
-    | (.ground // [] | found(($lines | sources($look)) + [{call: "", from: "what the script gave it", text: $given}]; $own)) as $g
+    # What the script gave it, a line a source, each said to be what it is: the person'"'"'s own words, or an agent'"'"'s.
+    | (reduce ($given | split("\n")[]) as $s ({in: "", out: []};
+        if $s | test("^[A-Z ]+:$") then .in = $s[:-1]
+        else .in as $in | ($s | fromjson? // null) as $o | .out += [{call: "", text: $s, from: (
+          if $in == "WORKERS" then "what is known of the agent on \($o.ticket)"
+          elif $in == "OPEN TICKETS" then "the title of an open ticket"
+          elif $in == "GOAL" then "the plan of the goal"
+          elif $in == "AUTHORITY" then "the authority list"
+          else "an agent\u0027s question on \($o.ticket), \($o.at // "" | .[:10])" end)}]
+          # First, so that their own words are said to be theirs.
+          | if $in == "OTHER QUESTIONS" and $o.their_words != null
+            then .out = [{call: "", text: "\($o.their_words)\n\($o.took // "")\n\({their_words: $o.their_words} | tojson | .[1:-1])\n\({took: $o.took} | tojson | .[1:-1])", from: "your answer on \($o.ticket), \($o.at // "" | .[:10])"}] + .out else . end end) | .out) as $src
+    | (.ground // [] | found(($lines | sources($look)) + $src; $own)) as $g
     # A search stands there with its pattern: the person needs the place.
     | ($g | map(.from |= if test(" in [/~]") then (split(" in ") | last) else . end)) as $g
     | def option($n; $k): any($p[$n - 1].options[]?; .name == $k);
@@ -331,13 +378,17 @@ cmd_desk_run() {
 # desk_tick: the watch's part, at each look: a question whose work was cut off is worked through again or shown as it is,
 # also once the setting is off; and the asker of one that was sent on hears when the work that had it ends.
 desk_tick() {
-  local f it p all=()
+  local f it p account all=()
   for f in "$DIR"/inbox/*/q-*.json; do [ ! -f "$f" ] || all+=("$f"); done
   [ ${#all[@]} -gt 0 ] || return 0
+  account=''
   inbox_open | jq -r 'select(.kind == "question" and .work != null and .work.outcome == null and .work.failed == null) | [.ticket, .id] | @tsv' \
     | while IFS="$TAB" read -r it p; do
       f="$DIR/watch/desk-$p.lock"
-      [ -d "$f" ] && kill -0 "$(cat "$f/pid" 2>/dev/null || echo 0)" 2>/dev/null || desk_start "$it" "$p"
+      [ -d "$f" ] && kill -0 "$(cat "$f/pid" 2>/dev/null || echo 0)" 2>/dev/null && continue
+      # On the account the watch gives its other runs, asked once.
+      [ -n "$account" ] || account=$(look_account)
+      watch_detach env HI_NO_BIND=1 ${account:+CLAUDE_CONFIG_DIR="$account"} bash "$HERE/crew.sh" desk-run "$it" "$p"
     done
   for f in "${all[@]}"; do
     it=$(jq -ce 'select(.closed.routed != null and .closed.back == null)' "$f" 2>/dev/null) && desk_back "$f" "$it" </dev/null
@@ -355,6 +406,8 @@ desk_back() {
     *'#'*) s=$(desk_state "$to") && [ "$s" != open ] || return 0 ;;
     *) ! (cmd_get --last "$to") >/dev/null 2>&1 && (cmd_get --any --last "$to") >/dev/null 2>&1 || return 0 ;;
   esac
+  # The person answered it meanwhile (inbox answer --again): their word stands, and nothing is said over it.
+  if answer_said "$key" "$(fact "$2" id)" >/dev/null; then inbox_set "$1" ".closed.back = \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\""; return; fi
   desk_tell "desk-back-$(fact "$2" id)" "$t" "what its question went to is over: $to" \
     "$to, which had your question \"$(fact "$2" title)\" in hand, is over. Read what came of it: when it answers the question, go on by it, and say so in your pull request; when it does not, ask again, with what you found." \
     && inbox_set "$1" ".closed.back = \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\""

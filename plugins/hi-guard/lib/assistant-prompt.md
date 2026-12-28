@@ -23,7 +23,7 @@ claim, whoever's account it was posted under; a decision is the person's own dat
 - `READ`: directories and files you may Read, Grep and Glob: the project's clones, the asker's workspace,
   the person's preferences, highness's state (`log.jsonl`, `crew/answers/`, `crew/specs/`,
   `threads/threads.json`: notes on sessions), and transcripts of past sessions (large: Grep, never Read
-  whole). No other command works.
+  whole). The state and the transcripts hold other projects too: take nothing from those. No other command works.
 
 ## What to look for, in this order
 
@@ -49,6 +49,7 @@ Only a JSON object, no prose, no code fence:
 {"outcome": "routed" | "settled" | "enriched",
  "why": "one plain sentence: why this outcome",
  "to": "routed only: the ticket key from WORKERS, or owner/repo#N",
+ "repeats": "the id of the earlier question of the same ticket, in OTHER QUESTIONS, that asks the same thing; or null",
  "case": "routed only: what that work should take in, for its agent, who has not seen the question: the question, what you found, what the asker needs from it",
  "meanwhile": "routed only: what the asker can do until then; never that an option is as good as chosen",
  "kind": "the id from AUTHORITY of what would be done if your answer were followed, or null",

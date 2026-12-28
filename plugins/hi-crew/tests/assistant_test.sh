@@ -36,6 +36,10 @@ no_settle 'a kind the list keeps for the person, by its worker' . 'your list kee
 no_settle 'and by the look' '.kind = "money"' 'your list keeps this kind of decision for you (money)'
 LIST='[]'
 
+echo '--- a ground says whose words it is'
+new; bash "$C" choice K-1 '{"question":"Old one?","took":"own","picked":null,"reply":"Keep every single table small"}'; says '.ground = ["Keep every single table small", "Rebuild the parser"]'; ask >/dev/null
+check 'the person'"'"'s answer, and a ticket' "$(of '[.work.ground[].from | sub(", .*"; "")] | join("|")')" 'your answer on K-1|the title of an open ticket'
+
 echo '--- enriched'
 new; says '.outcome = "enriched" | .left = "Speed or one part."'; ask >/dev/null; S=$(box show "$(id_of question)")
 has 'against the advice' "$S" 'Against the advice: A is a second store.'; has 'what is left' "$S" 'Left to decide: Speed or one part.'

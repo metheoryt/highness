@@ -26,4 +26,19 @@ not_routed 'a closed issue' 'o/r#9' 'what it named is not open: o/r#9'
 not_routed 'a repo of another project' 'x/y#9' 'what it named is in no repo of this project: x/y'
 not_routed 'its own ticket' 'o/r#1' 'it named the ticket that asks'
 
+
+echo '--- one question of several, and two tickets that ask each other'
+new; ticket K-2 "$T/root" ctx_b; says "$R"; ask >/dev/null
+jq '.title = "Which name" | .points[0].question = "X or Y?"' "$T/q.json" >"$T/q4.json"; ask "$T/q4.json" >/dev/null
+check 'another question goes to the same work' "$(cat "$T/state/crew/inbox/K-1"/q-*.json | jq -r .closed.routed | tr '\n' ' ')" 'K-2 K-2 '
+bash "$C" record K-2 '{"asks":"file"}'; says "$R"' | .to = "K-1"'; bash "$C" ask K-2 "$T/q4.json" >/dev/null 2>&1
+check 'it does not come back to the one that waits for it' "$(jq -r '"\(.work.outcome) \(.work.checked)"' "$T/state/crew/inbox/K-2"/q-*.json)" 'enriched that work waits for an answer from the ticket that asks'
+new; ticket K-3 "$T/other" ctx_c; says "$R"' | .to = "K-3"'; ask >/dev/null
+check 'a worker of another project is no place' "$(of '"\(.work.outcome) \(.work.checked)"')" 'enriched what it named is no work of this project: K-3'; hasnt 'nor is it told of' "$(cat "$T/given")" '"ticket":"K-3"'
+
+echo '--- answered by the person after all'
+new; ticket K-2 "$T/root" ctx_b; says "$R"; ask >/dev/null; bash "$C" inbox answer "$(of .id)" --again "$T/reply" >/dev/null 2>&1
+check 'their answer is taken' "$(bash "$C" choices K-1 | jq -r .picked)" A
+bash "$C" done K-2 >/dev/null 2>&1 || bash "$C" close K-2 >/dev/null 2>&1; bash "$C" watch >/dev/null 2>&1
+hasnt 'the end of the other work is not told over it' "$(sent)" 'is over. Read what came of it'; hasnt 'and that is settled' "$(of .closed.back)" null
 exit "$fail"

@@ -270,7 +270,7 @@ INBOX_TEXT="$JQ_SAID$JQ_OPENS$JQ_DESK"'
     elif $w.outcome == null then "", (if desk_waits then "An agent is looking it through now: nobody has checked it yet." else "NOT LOOKED THROUGH: \($w.failed // $w.last // "it took too long")" end | say)
     else "", (if $w.outcome == "settled" then "Looked through: it is answered already, as below, and waits for your word." else "Looked through: it needs your word." end | say),
       line("Not taken for answered, since"; $w.checked | if . then say else . end), line("Why"; $w.why), line("Against the advice"; $w.against), line("Found"; $w.found), line("Left to decide"; $w.left),
-      line("Not sure of"; $w.doubt), ($w.ground[]? | "\("Ground" | say): \(.quote) (\(.from))") end;
+      line("Not sure of"; $w.doubt), ($w.ground[]? | "\("Ground" | say): \(.quote) (\(.from | say))") end;
   .work as $w |
   said_item | .title, "", (opens_of | ., ""), (.text // empty), (line("Left for you"; .left) | "\n" + .), looked,
   (if .advice then "", line("Recommended"; .advice) else empty end),
