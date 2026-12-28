@@ -74,7 +74,9 @@ out=$(bash "$WT" dispatch "$OP" --brief "$SANDBOX/brief.md" 2>/dev/null); rc=$?
 assert_status "orca: exit 0" 0 "$rc"
 assert_eq "orca: stdout" "$U	orca	h1" "$out"
 assert_contains "orca: terminal create argv" "$(logged)" "orca terminal create --worktree id:R::\\\\wsl.localhost\\d"
-assert_contains "orca: title and command" "$(logged)" "--title refund spike --command claude $AD --session-id $U --name 'refund spike'"
+assert_not_contains "orca: the tab has no title of its own" "$(logged)" "--title"
+assert_eq "orca: the session's name is ours to replace" 'refund spike' "$(cat "${HIGHNESS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/highness}/session-title/$U.given")"
+assert_contains "orca: name and command" "$(logged)" "--command claude $AD --session-id $U --name 'refund spike'"
 assert_not_contains "orca: no tmux" "$(logged)" "tmux "
 printf '%s\n' '{"ok":false,"error":{"code":"terminal_failed"}}' > "$FX/term.json"; reset_log
 out=$(bash "$WT" dispatch "$OP" --brief "$SANDBOX/brief.md" 2>/dev/null)

@@ -111,7 +111,8 @@ Makes up for: a person who leaves a session loses most of its context; an agent 
 it. (metheoryt, 2026-12-22)
 Leans on: Claude Code, Orca. (metheoryt, 2026-12-22)
 
-- A session renames its own tab, by its own terminal handle, never Orca's default target. `plugins/hi-space/tests/tab_title_test.sh::terminal: rename names the handle explicitly`
+- A session has one name, its title, and its tab shows it; a terminal tab is never renamed. `plugins/hi-space/tests/tab_title_test.sh::terminal: Orca is not called`
+- A name the person gave a session is never replaced. `plugins/hi-space/tests/tab_title_test.sh::hook: the person's own name stays`
 
 ## Context
 One separate area of the person's work, with its own config, register and log. One context per box

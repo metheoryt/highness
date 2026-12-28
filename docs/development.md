@@ -17,12 +17,12 @@ scripts:
 A personal hook set in Orca's repo settings takes precedence over `orca.yaml` unless the repo's
 command source policy says otherwise; `/hi-space:repo-setup` shows which one Orca will run.
 
-In an Orca tab, `hi` asks the agent to name the tab after the work in it — the ticket or the thing
-being fixed, not the skill that opened the session — and to rename it when the subject changes
-(`lib/tab-title.sh`; `highness tab-title "<title>"` from a shell). Turn off Orca's own **Auto
-Generate Tab Titles** so the two do not overwrite each other. A tab opened from another Orca
-window, with this host as its remote server, keeps its old name there: Orca stores the rename on
-this host but that window does not redraw it.
+In an Orca tab, `hi-space` asks the agent to name the session after the work in it — the ticket or
+the thing being fixed, not the skill that opened it — and again when the subject changes
+(`lib/tab-title.sh`). The name goes to the session's own title, which `/resume` lists and Orca shows
+on the tab; it applies with the person's next message. A name given with `/rename` is never
+replaced. A name given to the tab in Orca stays on the tab only. Turn off Orca's own **Auto Generate Tab
+Titles**, which names a tab after what was typed first.
 
 ## Requirements
 

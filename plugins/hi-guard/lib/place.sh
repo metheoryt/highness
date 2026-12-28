@@ -115,7 +115,7 @@ place_start() {
   [ -z "$av" ] || [ ! -d "$av" ] || line="$line --plugin-dir $(q "$av")"
   [ -z "$model" ] || line="$line --model $(q "$model")"
   [ -z "$effort" ] || line="$line --effort $(q "$effort")"
-  PLACED_PANE=$("$(orca_cmd)" terminal create --worktree "path:$ws" --keep-open --title "$(basename "$ws")" --command "$line" --json 2>/dev/null </dev/null \
+  PLACED_PANE=$("$(orca_cmd)" terminal create --worktree "path:$ws" --keep-open --command "$line" --json 2>/dev/null </dev/null \
     | jq -r 'select(.ok == true) | .result.terminal.handle // .result.handle // empty' 2>/dev/null) || PLACED_PANE=''
   [ -n "$PLACED_PANE" ] || { place_refused 'Orca opened no terminal for it'; return 1; }
   # On that account for certain, and past every question: only a person may answer one.

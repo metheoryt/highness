@@ -515,11 +515,11 @@ rc=0"
 check 'fork: its own thread under the new session, linked to the parent' \
   "$(jq -r '.threads[] | select(.title == "Side: the cache") | [.status, .waits_on, (.sessions | join(",")), .parent] | @tsv' "$DIR/threads.json")" \
   "active	person	aaaa-1	$pid"
-check 'fork: the terminal opens in the repo, titled after the topic' \
-  "$(sed -n '3,6p' "$T/orca.args" | tr '\n' '|')" "--worktree|path:$T/umb/repos/svc|--title|Side: the cache|"
-cmdl=$(sed -n '8p' "$T/orca.args")
+check 'fork: the terminal opens in the repo, with no title of its own' \
+  "$(sed -n '3,5p' "$T/orca.args" | tr '\n' '|')" "--worktree|path:$T/umb/repos/svc|--command|"
+cmdl=$(sed -n '6p' "$T/orca.args")
 case "$cmdl" in
-  "cd '$T/umb/repos/svc' && claude --dangerously-skip-permissions --model opus --resume pf --fork-session --session-id aaaa-1 'This session is a fork"*'Side: the cache'*) ok 'fork: resumes this session as a fork, with its permission and model flags' ;;
+  "cd '$T/umb/repos/svc' && claude --dangerously-skip-permissions --model opus --resume pf --fork-session --session-id aaaa-1 --name 'Side: the cache' 'This session is a fork"*'Side: the cache'*) ok 'fork: resumes this session as a fork, with its permission and model flags' ;;
   *) no "fork: resumes this session as a fork, with its permission and model flags: got [$cmdl]" ;;
 esac
 case "$cmdl" in *plugin-dir*|*old-id*|*'parent name'*|*'do the main thing'*) no 'fork: never the parent'"'"'s prompt, name, ids or plugin dirs' ;;
