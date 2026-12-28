@@ -33,12 +33,17 @@ jq '.title = "Which name" | .points[0].question = "X or Y?"' "$T/q.json" >"$T/q4
 check 'another question goes to the same work' "$(cat "$T/state/crew/inbox/K-1"/q-*.json | jq -r .closed.routed | tr '\n' ' ')" 'K-2 K-2 '
 bash "$C" record K-2 '{"asks":"file"}'; says "$R"' | .to = "K-1"'; bash "$C" ask K-2 "$T/q4.json" >/dev/null 2>&1
 check 'it does not come back to the one that waits for it' "$(jq -r '"\(.work.outcome) \(.work.checked)"' "$T/state/crew/inbox/K-2"/q-*.json)" 'enriched that work waits for an answer from the ticket that asks'
+new; echo open >"$T/issue-2"; says "$R"' | .to = "o/r#2"'; ask >/dev/null; ticket K-2 "$T/root" ctx_b; ticket K-3 "$T/root" ctx_c
+for k in K-2 K-3; do bash "$C" record $k '{"asks":"file"}'; done; bash "$C" record K-2 '{"url":"https://github.com/o/r/issues/2"}'
+says "$R"' | .to = "K-3"'; bash "$C" ask K-2 "$T/q4.json" >/dev/null 2>&1; says "$R"' | .to = "K-1"'; bash "$C" ask K-3 "$T/q4.json" >/dev/null 2>&1
+check 'nor round three, one of them an issue taken since' "$(jq -r .work.outcome "$T/state/crew/inbox/K-2"/q-*.json "$T/state/crew/inbox/K-3"/q-*.json | tr '\n' ' ')" 'routed enriched '
 new; ticket K-3 "$T/other" ctx_c; says "$R"' | .to = "K-3"'; ask >/dev/null
 check 'a worker of another project is no place' "$(of '"\(.work.outcome) \(.work.checked)"')" 'enriched what it named is no work of this project: K-3'; hasnt 'nor is it told of' "$(cat "$T/given")" '"ticket":"K-3"'
 
 echo '--- answered by the person after all'
 new; ticket K-2 "$T/root" ctx_b; says "$R"; ask >/dev/null; bash "$C" inbox answer "$(of .id)" --again "$T/reply" >/dev/null 2>&1
 check 'their answer is taken' "$(bash "$C" choices K-1 | jq -r .picked)" A
+bash "$C" watch >/dev/null 2>&1; hasnt 'it is away no more, though that work goes on' "$(of .closed.back)" null
 bash "$C" done K-2 >/dev/null 2>&1 || bash "$C" close K-2 >/dev/null 2>&1; bash "$C" watch >/dev/null 2>&1
-hasnt 'the end of the other work is not told over it' "$(sent)" 'is over. Read what came of it'; hasnt 'and that is settled' "$(of .closed.back)" null
+hasnt 'the end of the other work is not told over it' "$(sent)" 'is over. Read what came of it'
 exit "$fail"

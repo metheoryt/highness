@@ -73,8 +73,12 @@ desk_workers() { # <the asker's KEY or ''>
 
 # desk_here <place of work>: the keys of its tickets, the closed ones too, one a line.
 desk_here() {
-  local all r
-  all=$(facts_ever | jq -r '[.key, .root // ""] | @tsv')
+  local all r a
+  # With no root known, or one that is gone, by its workspace.
+  all=$(facts_ever | jq -r "[.key, .root // \"\", (($WS_PATH) // \"\")] | @tsv" | while IFS= read -r r; do
+    a=$(printf '%s' "$r" | cut -f2); [ -d "$a" ] || a=$(printf '%s' "$r" | cut -f3)
+    printf '%s\t%s\n' "${r%%"$TAB"*}" "$a"
+  done)
   printf '%s\n' "$all" | cut -f2 | sort -u | while IFS= read -r r; do
     [ -z "$r" ] || [ "$(inbox_place "$r" </dev/null)" != "$1" ] || printf '%s\n' "$all" | R=$r awk -F'\t' '$2 == ENVIRON["R"] { print $1 }'
   done
@@ -83,7 +87,8 @@ desk_here() {
 # desk_questions <the item's id>: the other questions of the last 60 days, with what the person answered.
 desk_questions() {
   local f all=()
-  { choice_lines | jq -c 'select((.question // "") != "" and .took != null) | {at, ticket: .key, question: (.question[:400]), took: (.picked // null), their_words: (.reply // "" | .[:500])}'
+  # An answer the person gave anew stands for the one it replaced.
+  { choice_lines | jq -cs '. as $all | .[] | . as $c | select(any($all[]; .supersedes != null and .supersedes == $c.at and .key == $c.key and .ask == $c.ask) | not) | select((.question // "") != "" and .took != null) | {at, ticket: .key, question: (.question[:400]), took: (.picked // null), their_words: (.reply // "" | .[:500])}'
     for f in "$DIR"/inbox/*/q-*.json; do [ ! -f "$f" ] || all+=("$f"); done
     [ ${#all[@]} -eq 0 ] || jq -c --arg i "$1" 'select(type == "object" and .id != $i and ((.closed == null) or .closed.settled or .closed.routed))
       | {id, at, ticket, question: .title, about: (.text // "" | .[:400]), state: (if .closed then "closed: \(.closed.how)" else "waits for the person" end)}' "${all[@]}" 2>/dev/null
@@ -207,8 +212,10 @@ desk_away() {
 # desk_circle <the asker's facts> <KEY>: a question of that ticket went to the asker, straight or by way of others, so each
 # would wait for the other and nobody would answer.
 desk_circle() {
-  desk_away | jq -se --argjson f "$(printf '%s' "$1" | jq -c '{key, url, pr}')" --arg to "$2" "$REFS"'
-    map({from: .ticket, to: .closed.routed}) as $e
+  # A question may have gone to an issue before somebody took it: by the key it has now.
+  desk_away | jq -se --slurpfile open <(cmd_list --last | desk_refs) --argjson f "$(printf '%s' "$1" | jq -c '{key, url, pr}')" --arg to "$2" "$REFS"'
+    def key: . as $t | canon as $c | (first($open[] | select(.key == $t or ($c != null and any(.names[]; . == $c or endswith("/" + $c)))) | .key) // $t);
+    map({from: .ticket, to: (.closed.routed | key)}) as $e
     | ([$f | .key, (.url, .pr | canon)] | map(strings)) as $me
     | def mine: . as $t | canon as $c | any($me[]; . == $t or ($c != null and endswith("/" + $c)));
       {seen: [$to], next: [$to]} | until(.next == []; .seen as $s | [.next[] as $n | $e[] | select(.from == $n) | .to] | unique
@@ -306,7 +313,7 @@ desk_routed() {
   local to; to=$(fact "$2" to)
   printf 'Your question "%s" does not go to the person: %s has it in hand. %s\n\n' "$(fact "$1" title)" "$to" "$(fact "$2" why)"
   if [ -n "$3" ]; then printf 'The agent at work there was told to take it in as one more case.\n'
-  else printf 'No agent is at work there now. Write this on it as a comment, by the rules you comment by, unless it says so already:\n\n%s\n' "$(fact "$2" case)"; fi
+  else printf 'No agent is at work there now, so it may take long: when nothing of your work is left but this, ask again and say so. Write this on it as a comment, by the rules you comment by, unless it says so already:\n\n%s\n' "$(fact "$2" case)"; fi
   printf '\nUntil then: %s\nThis is no decision, so take none of the options as decided. If your question is not answered by that work, ask it again and say why.\n' "$(fact "$2" meanwhile | grep . || echo 'go on with what does not depend on it.')"
 }
 
@@ -400,14 +407,14 @@ desk_tick() {
 desk_back() {
   local to s t key
   to=$(printf '%s' "$2" | jq -r .closed.routed); key=$(fact "$2" ticket)
+  # The person answered it meanwhile (inbox answer --again): their word stands, and nothing is said over it.
+  if answer_said "$key" "$(fact "$2" id)" >/dev/null; then inbox_set "$1" ".closed.back = \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\""; return; fi
   # Its asker is done too: nobody is left to hear.
   t=$(cmd_get --last "$key" 2>/dev/null) || return 0
   case "$to" in
     *'#'*) s=$(desk_state "$to") && [ "$s" != open ] || return 0 ;;
     *) ! (cmd_get --last "$to") >/dev/null 2>&1 && (cmd_get --any --last "$to") >/dev/null 2>&1 || return 0 ;;
   esac
-  # The person answered it meanwhile (inbox answer --again): their word stands, and nothing is said over it.
-  if answer_said "$key" "$(fact "$2" id)" >/dev/null; then inbox_set "$1" ".closed.back = \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\""; return; fi
   desk_tell "desk-back-$(fact "$2" id)" "$t" "what its question went to is over: $to" \
     "$to, which had your question \"$(fact "$2" title)\" in hand, is over. Read what came of it: when it answers the question, go on by it, and say so in your pull request; when it does not, ask again, with what you found." \
     && inbox_set "$1" ".closed.back = \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\""

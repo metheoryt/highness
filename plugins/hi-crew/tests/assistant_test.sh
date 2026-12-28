@@ -37,8 +37,12 @@ no_settle 'and by the look' '.kind = "money"' 'your list keeps this kind of deci
 LIST='[]'
 
 echo '--- a ground says whose words it is'
-new; bash "$C" choice K-1 '{"question":"Old one?","took":"own","picked":null,"reply":"Keep every single table small"}'; says '.ground = ["Keep every single table small", "Rebuild the parser"]'; ask >/dev/null
+new; bash "$C" choice K-1 '{"question":"Old one?","took":"own","picked":null,"reply":"Keep every single table small"}'; bash "$C" choice K-1 '{"question":"Size?","ask":"m1","at":"2099-01-01T00:00:00Z","took":"own","picked":null,"reply":"Make the pages very wide"}'; bash "$C" choice K-1 '{"question":"Size?","ask":"m1","at":"2099-01-02T00:00:00Z","supersedes":"2099-01-01T00:00:00Z","took":"own","picked":null,"reply":"Make the pages narrow"}'
+bash "$C" record K-1 "{\"root\":\"/gone/away\",\"workspace\":\"$T/root\"}"; cd "$T/root" || exit 1
+says '.ground = ["Keep every single table small", "Rebuild the parser"]'; ask >/dev/null; cd - >/dev/null || exit 1
 check 'the person'"'"'s answer, and a ticket' "$(of '[.work.ground[].from | sub(", .*"; "")] | join("|")')" 'your answer on K-1|the title of an open ticket'
+
+G=$(cat "$T/given"); has 'an answer given anew' "$G" 'Make the pages narrow'; hasnt 'without the one it replaced' "$G" 'Make the pages very wide'
 
 echo '--- enriched'
 new; says '.outcome = "enriched" | .left = "Speed or one part."'; ask >/dev/null; S=$(box show "$(id_of question)")
