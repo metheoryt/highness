@@ -42,6 +42,8 @@ run bash "$T" set "PAY-14: taxes" >/dev/null 2>&1
 assert_eq "hook: the person's own name stays" "" "$(hook s1 "my name")"
 assert_eq "hook: and stays on the next message" "" "$(hook s1 "my name")"
 assert_eq "hook: a fork's made-up name is replaced" "PAY-14: taxes" "$(hook s1 "go on (Branch)")"
+run bash "$T" given s1 "refund spike" >/dev/null 2>&1
+assert_eq "hook: a name highness started the session under is replaced" "PAY-14: taxes" "$(hook s1 "refund spike")"
 assert_eq "hook: a bad payload is silence" "" "$(printf 'nope' | run bash "$T" hook 2>&1)"
 assert_eq "hook: an id that is a path is refused" "" "$(hook ../session-title/s1)"
 

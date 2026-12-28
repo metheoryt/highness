@@ -4,6 +4,8 @@
 #   tab-title.sh set <title>   the name this session is to have
 #   tab-title.sh context       the SessionStart hook (hooks/hooks.json): print the naming rule
 #                              into the session's context, only when the session runs in Orca
+#   tab-title.sh given <session> <name>  a session is being started under <name> (`claude --name`) by
+#                              highness, so the name is ours to replace, not the person's
 #   tab-title.sh hook          the UserPromptSubmit hook (its JSON on stdin): give Claude Code the name
 #
 # Claude Code names a session once, after what was typed first, and never again, so a session opened
@@ -12,7 +14,7 @@
 #
 # The name has one home, the session's title. Orca shows it on a terminal tab by itself, a /rename
 # too (measured 2026-12-28, Orca 1.4.324, Claude Code 2.1.358), so a terminal tab is never renamed
-# here: a name set on the tab would cover the session's from then on. Claude Code takes a title from
+# here: a name set on the tab, by `terminal create --title` too, would cover the session's from then on. Claude Code takes a title from
 # a UserPromptSubmit hook and not from PostToolUse or Stop (same day), so `set` only records the name
 # and the person's next message applies it. A chat tab was not measured: `set` renames it too.
 #
@@ -55,6 +57,11 @@ cmd_set() {
   printf 'tab-title: %s\n' "$title"
 }
 
+cmd_given() {
+  valid_id "${1:-}" && [ -n "${2:-}" ] || { echo 'tab-title: usage: given <session> <name>' >&2; return 2; }
+  { mkdir -p "$DIR" && printf '%s\n' "$2" >"$DIR/$1.given"; } 2>/dev/null || :
+}
+
 # The payload's session_title is the custom title only: absent while the session has just the name
 # Claude Code made up.
 cmd_hook() {
@@ -88,6 +95,7 @@ EOF
 case "${1:-}" in
   set) shift; cmd_set "$@" ;;
   context) cmd_context ;;
+  given) shift; cmd_given "$@" ;;
   hook) cmd_hook ;;
-  *) echo 'usage: tab-title.sh set <title> | context | hook' >&2; exit 2 ;;
+  *) echo 'usage: tab-title.sh set <title> | context | given <session> <name> | hook' >&2; exit 2 ;;
 esac

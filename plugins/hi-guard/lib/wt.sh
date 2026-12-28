@@ -1690,8 +1690,10 @@ EOF
   fi
 
   sent=$(date +%s)
+  # The tab gets no title of its own: it shows the session's name, which follows the work (tab-title.sh).
+  [ -n "$resume" ] || bash "$HERE/tab-title.sh" given "$uuid" "$name" || :
   if [ -n "$sel" ] && [ -n "$ORCA" ]; then
-    js=$(orca_terminal "$ORCA" create --worktree "$(_osel "$sel" "$wt")" --title "$name" --command "$line")
+    js=$(orca_terminal "$ORCA" create --worktree "$(_osel "$sel" "$wt")" --command "$line")
     if [ "$(printf '%s' "$js" | jq -r '.ok // false' 2>/dev/null)" = true ]; then
       via=orca
       handle=$(printf '%s' "$js" | jq -r '.result.terminal.handle // .result.handle // ""' 2>/dev/null)

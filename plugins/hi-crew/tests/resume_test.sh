@@ -417,7 +417,7 @@ inpane FAKE_START=1 FAKE_PANE_GONE=closed FAKE_CREATE=1
 check 'new terminal: exit 0' "$rc" 0
 check 'new terminal: in its workspace, kept open, its own session relaunched on the workers'"'"' account' \
   "$(cat "$FAKE_LOG.create" 2>/dev/null)" \
-  "terminal create --worktree path:$T/ws --keep-open --title AB-1 (resumed) --command CLAUDE_CONFIG_DIR='$T/cfg' claude --resume sid1 --plugin-dir '$T/av' --dangerously-skip-permissions --model 'opus' --json"
+  "terminal create --worktree path:$T/ws --keep-open --command CLAUDE_CONFIG_DIR='$T/cfg' claude --resume sid1 --plugin-dir '$T/av' --dangerously-skip-permissions --model 'opus' --json"
 [ -s "$FAKE_LOG.send" ] && no 'new terminal: typed nothing into a pane' || ok 'new terminal: typed nothing into a pane'
 args=$(cat "$FAKE_LOG" 2>/dev/null)
 has 'new terminal: the new Dispatch goes into it' "$args" '--terminal term_new --run run_aaa111 --from term_coord'
@@ -435,7 +435,7 @@ inpane FAKE_START=1 FAKE_PANE_GONE=closed FAKE_CREATE=1 HOME="$T/home"
 check 'new terminal on the default ~/.claude: exit 0' "$rc" 0
 check 'new terminal on the default ~/.claude: no CLAUDE_CONFIG_DIR' \
   "$(cat "$FAKE_LOG.create" 2>/dev/null)" \
-  "terminal create --worktree path:$T/ws --keep-open --title AB-1 (resumed) --command claude --resume sid1 --plugin-dir '$T/av' --dangerously-skip-permissions --model 'opus' --json"
+  "terminal create --worktree path:$T/ws --keep-open --command claude --resume sid1 --plugin-dir '$T/av' --dangerously-skip-permissions --model 'opus' --json"
 jq --arg d "$T/cfg" '.crew.budget.config_dir = $d' "$T/user.json" >"$T/user.json.new" && mv "$T/user.json.new" "$T/user.json"
 
 # Opened, but the session never seen running there: stop, start nothing beside it.

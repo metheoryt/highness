@@ -480,13 +480,14 @@ th_fork() {
     $0 == "--permission-mode" || $0 == "--model" || $0 == "--effort" { printf " %s", $0; take = 1; next }
     $0 ~ /^--(permission-mode|model|effort)=[A-Za-z0-9._:-]+$/ { printf " %s", $0 }')
   opening="This session is a fork of the conversation above, opened in its own tab for one side topic: $topic. The main conversation goes on in the other tab: stay on this topic here, and do not act on the main topic's open decisions or files. Start by saying in two or three lines, in the language of the conversation, what you take the side topic to be and where you would begin."
-  line="claude$flags --resume $sid --fork-session --session-id $new $(jq -rn --arg o "$opening" '$o | @sh')"
+  line="claude$flags --resume $sid --fork-session --session-id $new --name $(jq -rn --arg t "$topic" '$t | @sh') $(jq -rn --arg o "$opening" '$o | @sh')"
   [ -z "${CLAUDE_CONFIG_DIR:-}" ] || line="env CLAUDE_CONFIG_DIR=$(jq -rn --arg c "$CLAUDE_CONFIG_DIR" '$c | @sh') $line"
   line="cd $(jq -rn --arg c "$cwd" '$c | @sh') && $line"
+  bash "$HERE/tab-title.sh" given "$new" "$topic" || :
   orca=${HI_ORCA:-orca}
   root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || root=$cwd
   if command -v "$orca" >/dev/null 2>&1 &&
-     js=$("$orca" terminal create --worktree "path:$root" --title "$topic" --command "$line" --json 2>/dev/null) &&
+     js=$("$orca" terminal create --worktree "path:$root" --command "$line" --json 2>/dev/null) &&
      [ "$(printf '%s' "$js" | jq -r '.ok // false' 2>/dev/null)" = true ]; then
     handle=$(printf '%s' "$js" | jq -r '.result.terminal.handle // .result.handle // ""' 2>/dev/null)
     printf 'opened\t%s\t%s\n' "$handle" "$new"; return 0
