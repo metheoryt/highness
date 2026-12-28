@@ -46,7 +46,8 @@ Public Claude Code plugin marketplace of five plugins, each self-sufficient and 
   with several workers at once full runs took hours and every merge made the others run again):
   `bash tests/run.sh --jq <dir>/jq --only "<words>" --bash <dir>/bash </dev/null`, on the floors, on the
   commit that lands. The words name the test files of every script and skill the diff touches, and of what
-  calls the changed functions (`grep -l` over `plugins/*/tests`); the pull request says which ran and why
+  calls the changed functions (`grep -l` over `plugins/*/tests`), and `words` whenever a script's
+  message is new or reworded: `words_test.sh` reads them all (highness#771); the pull request says which ran and why
   these. After merging `main` in without a conflict, only the tests where both changes meet run again.
   The full suite runs before landing only when nearly every test rests on the change: `lib/hi-lib.sh`
   or `lib/config.sh`. Once a night the owner's machine runs it all on `main`, on both

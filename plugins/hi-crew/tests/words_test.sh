@@ -42,7 +42,7 @@ cat >"$T/not" <<'EOF'
 ^[.] Once they have, and it sits idle with no brief
 ^(groups: |query|s register| )
 ^(crew\.sh inbox thread X1$|X1: that the message X1 is not delivered could not be kept)
-is keptX1$|^PR #X1 is X1, but|^its new Dispatch X1X1 is recorded, but [^;]*$|^X1another open ticket|to settle, X1 it now$
+^PR #X1 is X1, but|^its new Dispatch X1X1 is recorded, but [^;]*$|^X1another open ticket|to settle, X1 it now$
 EOF
 texts() {
   local f; for f in crew lost closeout start pass hold action message answers; do awk -f "$HERE/_watch_texts.awk" "$L/$f.sh"; done
@@ -50,9 +50,22 @@ texts() {
   sed -n '/^run_held_why/,/^}/p' "$L/runs.sh" | sed 's/printf /echo /' | awk -f "$HERE/_watch_texts.awk"
   sed -n '/^_reason_text/,/^}/p' "$L/wt.sh" | awk -f "$HERE/_watch_texts.awk"
 }
-texts | sed -E -e 's/%s/X1/g' -e 's/\\n$//' -e 's/^crew: (X1|start): //' -e 's/^(start|resume): //' -e 's/^X1: (finished|the watch)/\1/' | grep -E '[a-zA-Z]+ [a-zA-Z0-9]+ [a-zA-Z0-9]+' | sort -u >"$T/texts"
+texts | sed -E -e 's/%s/X1/g' -e 's/\\n$//' -e 's/^crew: (X1|start): //' -e 's/^(start|resume): //' -e 's/^X1: (finished|the watch)/\1/' -e 's/ is keptX1$/ is kept/' | grep -E '[a-zA-Z]+ [a-zA-Z0-9]+ [a-zA-Z0-9]+' | sort -u >"$T/texts"
 [ "$(grep -c . "$T/texts")" -gt 100 ] && ok 'the texts of the watch are found' || no "only $(grep -c . "$T/texts") texts found"
 check 'each has its pair' "$(say <"$T/texts" | paste -d '\t' "$T/texts" - | awk -F'\t' '$1 == $2 { print $1 }' | grep -vE -f "$T/not")" ''
+# Those a script puts together from parts, each part with its pair, still need one that fits them whole: English words left are none of ours.
+asked() { (PANES=$1; eval "$(sed -n '/^pane_asked()/,/^}/p' "$L/crew.sh")"; pane_list() { [ -n "$PANES" ] && echo "$PANES"; }; die() { printf '%s\n' "${1#resume: }"; exit 2; }; pane_asked K-1 /w "$2"); }
+late() { (eval "$(grep '^take_late()' "$L/crew.sh")"; take_late 'workspace w1, dispatch ctx_a'); }
+# ours <name> <text> <words of ours it must hold, or the script no longer says it>
+ours() { local s; s=$(echo "$2" | say); case "$2" in *"$3"*) ;; *) no "$1: the script said [$2]"; return ;; esac
+  check "$1" "$(latin "$(printf '%s' "$s" | sed 's/{"reopening":null}//; s/dispatch//; s/term_[0-9]//g; s/todo//')")" ''; }
+ours 'a terminal Orca never named, and it lists none now' "the watch could not resume it: $(asked '' '[]')" 'does not say now'
+ours 'one there since' "the watch could not resume it: $(asked '["term_1","term_2"]' '["term_1"]')" 'has term_2.'
+ours 'what was there before is not known' "the watch could not resume it: $(asked '["term_1"]' '"unlisted"')" 'has term_1.'
+T1='its worker was stopped and its facts closed; the ticket was left as it was, the workspace /w is kept'
+ours 'a ticket another took at the same moment' "could not take the ticket ($(late)): $T1" 'was first'
+ours 'one moved back' "could not take the ticket (the lock comment failed: 5; moved back to todo): $T1" 'moved back'
+ours 'one that could not be read after' "could not take the ticket (the lock comment failed: 5; the ticket was not read after it either, so whether another machine has the ticket is not known: look at it, it was not given back): $T1" 'not given back'
 check 'a new one with none would be seen' "$(echo 'its worker went for a walk' | say)" 'its worker went for a walk'
 has 'what a tool said is left as it is' "$(echo 'the watch could not resume it: gh: not logged in, loses' | say)" 'gh: not logged in, loses'
 
