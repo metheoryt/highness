@@ -2,7 +2,7 @@
   <img src="docs/assets/highness.png" alt="Highness, under a royal crown" width="400">
 </p>
 
-<h3 align="center">You reign. Agents do the work.</h3>
+<h3 align="center">You reign, they work.</h3>
 
 <p align="center">
   <a href="https://code.claude.com/docs/en/plugins"><img src="https://img.shields.io/badge/Claude_Code-plugins-261608" alt="Claude Code plugins"></a>
