@@ -96,6 +96,7 @@ them by name, such as `claude plugin install hi-threads --marketplace metheoryt/
 - [The plugins](docs/plugins.md) in full
 - [Configuration](docs/configuration.md): settings, ticket trackers (GitHub, Jira, YouTrack), who may decide what
 - [For a team](docs/working.md#for-a-team): one setup for everybody
+- [The model](docs/model.md): what highness is for and where it is going, on one page
 - [The domain model](docs/domain.md): the ideas behind it and the rules the code holds to
 - [Orca, requirements and tests](docs/development.md)
 
