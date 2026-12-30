@@ -27,7 +27,7 @@ In the morning you open a session and see: the direction "Search" moved on by tw
 - A talk gives a topic, a topic a direction or a task. A talk changes nothing without the person's word.
 - A new direction and a change of way go through the person. The order of tasks, starting them and answers from earlier decisions do not need them.
 - Between talks **the one on duty** runs the work: an agent that wakes on a date or an event, one for a realm. It goes over the directions and moves the tasks. If two directions get in each other's way, it queues the tasks; if their ways conflict, it asks the person.
-- A decision widens no permission. If a decision, a permission and a rule of the realm differ, the strictest holds.
+- A decision widens no permission. If a decision, a permission and a rule of the realm differ, the strictest holds. But the person's later word stands in for their own earlier one until it ends ("I am away till eight, spend it all"); a rule of the realm it does not lift.
 - All of it can be seen at any moment: what is going on, what waits for the person, how fresh it is.
 
 ## Insurance: needed because any worker errs
